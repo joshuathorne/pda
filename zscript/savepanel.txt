@@ -1,0 +1,499 @@
+// ============================================================================
+//  PDA_SavePanel - the PDA's own save and load screen
+// ============================================================================
+//
+// Read UI.md's "Save and load belong to us" first. In short: `SavegameManager`
+// is a fully exposed native ui struct (loadsavemenu.zs:34-61) and the stock
+// menu has NO privileged access to it - it is another ZScript consumer of the
+// same calls. So the PDA owns this screen rather than handing the player out
+// to the stock one, because that hand-off is the exact seam a front end exists
+// to remove.
+//
+// It is a PANEL, not a Menu: it draws into a rectangle the owning Menu gives
+// it and reports back what it wants done. Two things genuinely need a Menu and
+// are therefore asked for rather than taken:
+//
+//   naming a save   TextEnterMenu.OpenTextEnter(parent, ...) needs a Menu as
+//                   the parent, and sends MKEY_Input back to it.
+//   confirming a    StartMessage() is a Menu method, and the answer arrives as
+//   delete          MKEY_MBYes.
+//
+// Activate() therefore REPORTS what it wants (ACT_NAME) instead of doing it,
+// and the delete path is CanDelete/DeleteTitle/ConfirmDelete - the owner puts
+// the question and brings back the answer.
+//
+// ---------------------------------------------------------------------------
+// What the engine will not let this screen do
+//
+// SAVING REQUIRES gamestate == GS_LEVEL. G_SaveGame refuses outright
+// otherwise, printing TXT_NOTINLEVEL and writing nothing (g_game.cpp:2203),
+// and the stock menu never gets that far because M_SetMenu blocks the whole
+// save menu with SAVEDEAD first (doommenu.cpp:247). The PDA opens at the
+// INTERMISSION, where gamestate is GS_INTERMISSION, so the SAVE tab cannot
+// write there - and the failure is silent, a console line nobody reads.
+//
+// So this panel checks the same condition the engine does and SAYS so. The
+// list, the thumbnails and the comments still work; only the write is refused,
+// and the moment the PDA opens inside a level it starts working with no
+// change here.
+//
+// Loading has no such restriction: LoadSavegame sets gameaction and calls
+// M_ClearMenus itself (savegamemanager.cpp:209-218), so it works from the
+// intermission and takes the PDA down with it.
+class PDA_SavePanel ui
+{
+	// Design units.
+	const ROW_H    = 44.0;
+	const PIC_W    = 560.0;		// 4:3 thumbnail, so the height follows
+	const PIC_MIN  = 320.0;
+	const LIST_W   = 900.0;
+	const LABEL_S  =  0.26;
+
+	SavegameManager mgr;
+	PDA_Grid list;
+
+	// Which half of the job this is. The panel is built once and switched,
+	// because the two differ by one flag and a handful of rules.
+	bool saveMode;
+
+	// Whether InsertNewSaveNode's extra row is currently in the manager's
+	// list. Tracked rather than inferred: it is inserted on entering save mode
+	// and MUST be removed on leaving, and an unpaired insert leaves a phantom
+	// "new save game" row in the load screen.
+	bool newNode;
+
+	// The slot whose thumbnail and comment are loaded, so ExtractSaveData is
+	// called when the selection CHANGES rather than every frame - it reads the
+	// savegame off disk.
+	int shown;
+
+	// Set by the owner while a TextEnterMenu is up, because TextEnterMenu
+	// draws nothing of its own in keyboard mode (textentermenu.zs:301-303 just
+	// forwards to the parent) - the row being typed into is ours to draw.
+	bool entering;
+	String enterText;
+
+	// Deferred to the next tic ON PURPOSE. The stock menu's comment is worth
+	// repeating verbatim: "Do not start the save here, it would cause some
+	// serious execution ordering problems." DoSave tears down the level the
+	// menu is drawing over.
+	String pendingSave;
+
+	// What a name entry starts from: the slot's current title, or "" for the
+	// new-save row. Read by the owner when Activate() asks for ACT_NAME.
+	String inputSeed;
+
+	// Laid out in real pixels by Layout().
+	private double lx, ly, lw, lh, u;
+	private double px, py, pw, ph;
+
+	static PDA_SavePanel Create()
+	{
+		let p = new("PDA_SavePanel");
+		p.mgr = SavegameManager.GetManager();
+		p.list = PDA_Grid.CreateList(ROW_H);
+		p.shown = -1;
+		return p;
+	}
+
+	// ------------------------------------------------------------- lifetime
+
+	// Called every frame with the destination the rail is on. Opening and
+	// closing are driven from here rather than from the tab switch, so there
+	// is one place that can leave the new-save node behind.
+	void Sync(bool wantSave, bool active)
+	{
+		if(!active)
+		{
+			Shutdown();
+			return;
+		}
+
+		if(mgr.SavegameCount() == 0 && shown < 0)
+			mgr.ReadSaveStrings();
+
+		if(saveMode != wantSave || shown < 0)
+		{
+			DropNewNode();
+
+			saveMode = wantSave;
+			mgr.ReadSaveStrings();
+
+			if(saveMode)
+			{
+				mgr.InsertNewSaveNode();
+				newNode = true;
+			}
+
+			list.cursor = max(0, mgr.ExtractSaveData(-1));
+			list.scroll = 0;
+			shown = list.cursor;
+		}
+	}
+
+	// Everything that must happen before this panel stops being looked at,
+	// whether that is a tab switch or the menu closing.
+	void Shutdown()
+	{
+		if(shown < 0 && !newNode) return;
+
+		DropNewNode();
+		mgr.UnloadSaveData();
+
+		shown = -1;
+		entering = false;
+		enterText = "";
+		pendingSave = "";
+	}
+
+	private void DropNewNode()
+	{
+		if(!newNode) return;
+
+		newNode = false;
+
+		// The manager renumbers when the node goes, so the cursor follows it
+		// down - exactly what SaveMenu.OnDestroy does.
+		if(mgr.RemoveNewSaveNode() && list.cursor > 0)
+			list.cursor--;
+	}
+
+	// The deferred save. Driven from the owning Menu's Ticker.
+	void Tick()
+	{
+		if(pendingSave.Length() == 0) return;
+
+		String name = pendingSave;
+		pendingSave = "";
+
+		mgr.DoSave(list.cursor, name);
+	}
+
+	// ---------------------------------------------------------------- rules
+
+	// The engine's own test, asked before offering the action rather than
+	// after it fails. See the header.
+	static bool CanSaveNow()
+	{
+		return gamestate == GS_LEVEL;
+	}
+
+	// Loading during a netgame is what $LOADNET exists to refuse. The stock
+	// load menu gets that block from its MENUDEF NetgameMessage, which only
+	// applies to a ListMenu - a GenericMenu has to ask.
+	static bool CanLoadNow()
+	{
+		return !netgame;
+	}
+
+	// Is this particular slot safe to load?
+	bool SlotLoadable(int i) const
+	{
+		if(i < 0 || i >= mgr.SavegameCount()) return false;
+
+		let n = mgr.GetSavegame(i);
+		return n && !n.bMissingWads && !n.bOldVersion;
+	}
+
+	// The new-save row in save mode is index 0 and is not a file.
+	bool IsNewSlot(int i) const
+	{
+		return saveMode && newNode && i == 0;
+	}
+
+	// ---------------------------------------------------------------- input
+
+	// What the owner should do about an activation. Returned rather than acted
+	// on, because every one of these needs something only a Menu has.
+	enum EAction
+	{
+		ACT_NONE,
+		ACT_DENIED,		// refused; the owner makes the noise
+		ACT_NAME,		// open the text entry, seeded with inputSeed
+		ACT_LOADED,		// the engine is tearing the menus down already
+	}
+
+	int Activate()
+	{
+		int sel = list.cursor;
+		if(sel < 0 || sel >= mgr.SavegameCount()) return ACT_DENIED;
+
+		if(saveMode)
+		{
+			if(!CanSaveNow()) return ACT_DENIED;
+
+			inputSeed = IsNewSlot(sel) ? "" : mgr.GetSavegame(sel).SaveTitle;
+			return ACT_NAME;
+		}
+
+		if(!CanLoadNow() || !SlotLoadable(sel)) return ACT_DENIED;
+
+		mgr.LoadSavegame(sel);
+		return ACT_LOADED;
+	}
+
+	// Delete is offered only where the engine allows it, and never for the
+	// new-save row, which is not a file.
+	bool CanDelete() const
+	{
+		int sel = list.cursor;
+
+		if(sel < 0 || sel >= mgr.SavegameCount()) return false;
+		if(IsNewSlot(sel)) return false;
+
+		let n = mgr.GetSavegame(sel);
+		return n && !n.bNoDelete;
+	}
+
+	String DeleteTitle() const
+	{
+		int sel = list.cursor;
+
+		if(sel < 0 || sel >= mgr.SavegameCount()) return "";
+
+		return mgr.GetSavegame(sel).SaveTitle;
+	}
+
+	// The answer to the confirmation.
+	void ConfirmDelete()
+	{
+		int sel = list.cursor;
+		if(sel < 0 || sel >= mgr.SavegameCount()) return;
+
+		list.cursor = max(0, mgr.RemoveSaveSlot(sel));
+		shown = -1;
+		Refresh();
+	}
+
+	// Pull the selected slot's thumbnail and comment, when the selection has
+	// actually moved. ExtractSaveData reads the file.
+	void Refresh()
+	{
+		int sel = list.cursor;
+
+		if(sel == shown) return;
+
+		shown = sel;
+		mgr.UnloadSaveData();
+
+		if(sel >= 0 && sel < mgr.SavegameCount())
+			mgr.ExtractSaveData(sel);
+	}
+
+	// ----------------------------------------------------------------- draw
+
+	void Layout(double left, double right, double top, double floorY,
+				double unit)
+	{
+		u = unit;
+
+		double gap = 30 * u;
+
+		// The preview takes a share of the width between a floor and a
+		// ceiling, so it is neither squeezed to a stamp on 4:3 nor blown up
+		// to half the page on an ultrawide.
+		pw = clamp((right - left) * 0.32, PIC_MIN * u, PIC_W * u);
+		ph = pw * 0.75;
+
+		px = right - pw;
+		py = top;
+
+		lx = left;
+		ly = top;
+
+		// Capped. Uncapped, the selection bar ran the full 1300px to the
+		// preview for titles like "thvsavetest", which reads as a layout
+		// mistake rather than as a list.
+		lw = clamp(px - gap - left, 120 * u, LIST_W * u);
+		lh = max(ROW_H * u, floorY - top);
+
+		list.Layout(lx, lx + lw, ly, ly + lh, u, mgr.SavegameCount());
+	}
+
+	// mx/my may be anywhere on the screen; the widget sorts out whether that
+	// is over a row.
+	void Hover(double mx, double my)
+	{
+		list.hover = list.CellAt(mx, my);
+	}
+
+	void Draw(Font f, Font slotFont, double alpha)
+	{
+		DrawList(slotFont, alpha);
+		DrawPreview(f, slotFont, alpha);
+		DrawNotice(f, alpha);
+	}
+
+	private void DrawList(Font f, double alpha)
+	{
+		double rowH = ROW_H * u;
+		double scl = (22.0 * u) / max(1.0, f.GetHeight());
+		double pad = 16 * u;
+
+		PDA_Chrome.Panel(lx, ly, lw, lh, u, alpha);
+
+		if(mgr.SavegameCount() == 0)
+		{
+			PDA_Text.Draw(f, Stringtable.Localize("$MNU_NOFILES"),
+						  lx + lw * 0.5, ly + rowH, Font.CR_GOLD, scl, true,
+						  alpha, u);
+			return;
+		}
+
+		for(int i = list.FirstVisible(); i < list.LastVisible(); i++)
+		{
+			let n = mgr.GetSavegame(i);
+			if(!n) continue;
+
+			double ry = list.CellTop(i);
+			bool on = (i == list.cursor);
+			bool hot = (i == list.hover);
+
+			if(on)
+				Screen.Dim(Color(46, 62, 78), 0.92 * alpha,
+						   int(lx), int(ry), int(lw), int(rowH - 2 * u));
+			else if(hot)
+				Screen.Dim(Color(34, 44, 56), 0.70 * alpha,
+						   int(lx), int(ry), int(lw), int(rowH - 2 * u));
+
+			// The two broken states get a colour before they get a word, the
+			// same way the stock menu does it (loadsavemenu.zs:228-246) - red
+			// for a save this engine can no longer read, yellow for one whose
+			// wads are not loaded.
+			int col = Font.CR_TAN;
+
+			if(n.bOldVersion)       col = Font.CR_RED;
+			else if(n.bMissingWads) col = Font.CR_YELLOW;
+			else if(on)             col = Font.CR_WHITE;
+
+			String title = n.SaveTitle;
+
+			// The row being typed into shows the text, not the old title.
+			if(on && entering)
+				title = enterText .. f.GetCursor();
+			else if(IsNewSlot(i))
+				col = on ? Font.CR_GOLD : Font.CR_DARKGRAY;
+
+			Screen.SetClipRect(int(lx), int(ry), int(lw), int(rowH - 2 * u));
+
+			PDA_Text.Draw(f, title, lx + pad,
+						  ry + (rowH - f.GetHeight() * scl) * 0.5,
+						  col, scl, false, alpha, u);
+
+			Screen.ClearClipRect();
+		}
+
+		DrawBar(alpha);
+	}
+
+	// The same gutter the sprite grid uses, so the two scroll the same way.
+	private void DrawBar(double alpha)
+	{
+		if(!list.Scrollable()) return;
+
+		double bw = PDA_Grid.BAR_W * u;
+		double bx = lx + lw - bw * 0.5;
+
+		Screen.Dim(Color(70, 85, 100), 0.45 * alpha,
+				   int(bx), int(ly), max(1, int(3 * u)), int(lh));
+
+		double frac = double(list.visRows) / max(1, list.visRows + list.maxScroll);
+		double tall = max(16 * u, lh * frac);
+		double at = (list.maxScroll > 0)
+					? (lh - tall) * (double(list.scroll) / list.maxScroll)
+					: 0.0;
+
+		Screen.Dim(Color(170, 215, 245), 0.85 * alpha,
+				   int(bx), int(ly + at), max(1, int(3 * u)), int(tall));
+	}
+
+	private void DrawPreview(Font f, Font slotFont, double alpha)
+	{
+		PDA_Chrome.Panel(px, py, pw, ph, u, alpha);
+
+		// DrawSavePic reports whether there was one. A slot with no shot - a
+		// new save row, or a save written headless - gets a word rather than
+		// the previous slot's picture left on screen.
+		bool got = false;
+
+		if(shown >= 0 && shown < mgr.SavegameCount() && !IsNewSlot(shown))
+			got = mgr.DrawSavePic(int(px), int(py), int(pw), int(ph));
+
+		if(!got)
+			PDA_Text.Draw(f, "NO IMAGE", px + pw * 0.5, py + ph * 0.5,
+						  Font.CR_DARKGRAY, LABEL_S * u, true, alpha, u);
+
+		double cy = py + ph + 18 * u;
+
+		// Whatever is wrong with this slot, said in words under the picture.
+		String flaw = SlotFlaw();
+
+		if(flaw.Length() > 0)
+		{
+			PDA_Text.Draw(f, flaw, px, cy, Font.CR_BRICK, LABEL_S * u, false,
+						  alpha, u);
+			cy += f.GetHeight() * LABEL_S * u + 10 * u;
+		}
+
+		// The engine's own description of the save: map, skill, play time.
+		String comment = mgr.SaveCommentString;
+		if(comment.Length() == 0) return;
+
+		double scl = (20.0 * u) / max(1.0, slotFont.GetHeight());
+		let lines = slotFont.BreakLines(comment, int(pw / scl));
+
+		for(int i = 0; lines && i < lines.Count(); i++)
+		{
+			PDA_Text.Draw(slotFont, lines.StringAt(i), px, cy,
+						  Font.CR_ORANGE, scl, false, alpha, u);
+
+			cy += slotFont.GetHeight() * scl + 2 * u;
+		}
+	}
+
+	private String SlotFlaw() const
+	{
+		if(shown < 0 || shown >= mgr.SavegameCount()) return "";
+		if(IsNewSlot(shown)) return "";
+
+		let n = mgr.GetSavegame(shown);
+		if(!n) return "";
+
+		if(n.bOldVersion)  return "SAVED BY A DIFFERENT ENGINE VERSION";
+		if(n.bMissingWads) return "REQUIRES FILES THAT ARE NOT LOADED";
+
+		return "";
+	}
+
+	// The one line that says what this tab can and cannot do right now.
+	//
+	// Drawn in the list's own foot rather than over the rows, because it is a
+	// statement about the screen and not about a slot.
+	private void DrawNotice(Font f, double alpha)
+	{
+		String msg;
+		int col = Font.CR_DARKGRAY;
+
+		if(saveMode && !CanSaveNow())
+		{
+			msg = "CANNOT SAVE BETWEEN MAPS - THE ENGINE ONLY WRITES INSIDE A LEVEL";
+			col = Font.CR_BRICK;
+		}
+		else if(!saveMode && !CanLoadNow())
+		{
+			msg = Stringtable.Localize("$LOADNET");
+			col = Font.CR_BRICK;
+		}
+		else if(saveMode)
+		{
+			msg = "ENTER NAMES THE SLOT   DEL DELETES";
+		}
+		else
+		{
+			msg = "ENTER LOADS   DEL DELETES";
+		}
+
+		PDA_Text.Draw(f, msg, lx, ly + lh + 10 * u, col, 0.22 * u, false,
+					  alpha, u);
+	}
+}

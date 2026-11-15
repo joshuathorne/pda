@@ -1,0 +1,349 @@
+// ============================================================================
+//  PDA_Chrome - the console look, shared by every PDA surface
+// ============================================================================
+//
+// Late-90s techno-futurist: scanlines, a faint grid, corner brackets, and a
+// sweep that runs once when a page opens and then SETTLES. Framework-level on
+// purpose - the parry picker and every future tab get the same treatment from
+// the same code, which is the whole point of UI.md.
+//
+// Two rules it is built around:
+//
+//   It settles.  A permanently sweeping line is period-correct and unreadable.
+//                The motion happens on ARRIVAL and on CHANGE; the resting
+//                state is still.
+//   It is background. The scanlines and the grid are meant to be noticed only
+//                if you look for them. What should be loud is a Flare - see
+//                below - because a flash that means something is worth more
+//                than one that means the page exists.
+//
+// Cost: Screen.Dim rectangles only, no textures and no shaders. The scanline
+// pass is the expensive one at roughly H/SCAN_GAP rects a frame - about 135 at
+// 1080p - which is why the gap is in design units and not pixels.
+//
+// ui scope, like everything else that can call it.
+class PDA_Chrome ui
+{
+	// Design units between scanlines. Wide enough that the pass stays cheap
+	// and the lines read as texture rather than as stripes.
+	const SCAN_GAP = 8.0;
+
+	// How long the opening sweep takes, in tics. Short: this is punctuation,
+	// not an animation to sit through.
+	const SWEEP_TICS = 26.0;
+
+	// Where the chassis puts its rules, in design units from the frame's own
+	// top and bottom. Named so a screen can ask rather than guess: the tab
+	// strip sits ON the header rule, and the footer rule is what the hit-zone
+	// strip clears.
+	const HEADER_BAR = 46.0;		// the UAC title bar's own height
+	const HEADER_H = 250.0;
+	const FOOTER_H = 190.0;
+
+	// ------------------------------------------------------------ the layer
+	//
+	// Drawn UNDER everything the page puts on top of it, so it is called first.
+	//
+	//   tic       the page's own clock. It owns one precisely so this can
+	//             animate while the engine is paused behind a menu.
+	//   animate   false draws the settled state immediately. csh_tally_animate
+	//             means "count the figures up", and someone who turned that
+	//             off wants stillness - so they keep the look and lose the
+	//             motion rather than losing both.
+	static void Draw(double x, double y, double w, double h, double u,
+					 int tic, bool animate)
+	{
+		double sweep = animate ? clamp(tic / SWEEP_TICS, 0.0, 1.0) : 1.0;
+
+		Scanlines(x, y, w, h, u, sweep);
+		Frame(x, y, w, h, u, sweep);
+		Chassis(x, y, w, h, u, sweep);
+
+		// The sweep itself: a bright line that crosses once and is gone. Only
+		// while it is crossing - a resting page has no moving parts.
+		if(sweep < 1.0)
+		{
+			double sy = y + h * sweep;
+
+			Screen.Dim(Color(150, 220, 255), 0.30 * (1.0 - sweep * 0.4),
+					   int(x), int(sy), int(w), max(1, int(3 * u)));
+
+			// A soft shoulder above it, so the line reads as travelling
+			// rather than as a rule that happens to be there.
+			Screen.Dim(Color(90, 150, 200), 0.10,
+					   int(x), int(sy - 26 * u), int(w), max(1, int(26 * u)));
+		}
+	}
+
+	// Horizontal lines at SCAN_GAP, revealed top-down by the sweep so the
+	// texture arrives with it rather than snapping on.
+	private static void Scanlines(double x, double y, double w, double h,
+								  double u, double sweep)
+	{
+		double gap = SCAN_GAP * u;
+		if(gap < 1.0) return;
+
+		double limit = y + h * sweep;
+
+		for(double ly = y; ly < y + h; ly += gap)
+		{
+			if(ly > limit) break;
+
+			Screen.Dim(Color(120, 170, 210), 0.045,
+					   int(x), int(ly), int(w), max(1, int(u)));
+		}
+	}
+
+	// The permanent part: a rule under the header band and another above the
+	// footer, so the page reads as a chassis with regions rather than as text
+	// floating on a backdrop.
+	//
+	// These do NOT fade with the sweep once it has passed - that is what
+	// "permanent chrome" means. The sweep only decides when they arrive.
+	private static void Chassis(double x, double y, double w, double h,
+								double u, double sweep)
+	{
+		if(sweep < 0.5) return;
+
+		double t = max(1.0, 2 * u);
+		Color rule = Color(150, 200, 235);
+
+		// Header band: under the score block, where the tab strip sits.
+		double hy = y + HEADER_H * u;
+		Screen.Dim(rule, 0.35, int(x), int(hy), int(w), max(1, int(t)));
+
+		// Footer band: above the hit zones and the elements strip.
+		double fyy = y + h - FOOTER_H * u;
+		Screen.Dim(rule, 0.22, int(x), int(fyy), int(w), max(1, int(t)));
+
+		// Tick marks along the header rule. Pure instrument furniture - the
+		// thing that makes a horizontal line read as a scale rather than as a
+		// divider.
+		double gap = 48 * u;
+		for(double tx = x + gap; tx < x + w - gap; tx += gap)
+			Screen.Dim(rule, 0.22, int(tx), int(hy - 5 * u),
+					   max(1, int(t)), max(1, int(5 * u)));
+	}
+
+	// A rule down each side and a bracket at each corner. The brackets are
+	// what make it read as an instrument rather than as a web page.
+	private static void Frame(double x, double y, double w, double h, double u,
+							  double sweep)
+	{
+		double t = max(1.0, 2 * u);		// rule thickness
+		double arm = 46 * u;			// bracket arm length
+		double a = 0.55 * sweep;
+
+		Color edge = Color(150, 200, 235);
+
+		// Verticals, grown from the top with the sweep.
+		double vh = h * sweep;
+		Screen.Dim(edge, a * 0.5, int(x), int(y), int(t), max(1, int(vh)));
+		Screen.Dim(edge, a * 0.5, int(x + w - t), int(y), int(t),
+				   max(1, int(vh)));
+
+		// Brackets, which arrive only once the sweep has reached them.
+		if(sweep > 0.08) Bracket(x, y, arm, t, edge, a, 1, 1);
+		if(sweep > 0.08) Bracket(x + w, y, arm, t, edge, a, -1, 1);
+
+		if(sweep > 0.92)
+		{
+			Bracket(x, y + h, arm, t, edge, a, 1, -1);
+			Bracket(x + w, y + h, arm, t, edge, a, -1, -1);
+		}
+	}
+
+	// One corner. sx/sy are -1 or 1 and say which way the arms run, so one
+	// routine serves all four and they cannot drift apart.
+	// A sunken panel: a readable well for content that is not the page itself.
+	//
+	// Shared because the first two that wanted one - the save list and its
+	// preview - were each a bare Screen.Dim of near-black, which over this
+	// mod's backdrop is INVISIBLE. A panel has to be a shade apart from the
+	// glass AND carry an edge, or it reads as a gap rather than as a box with
+	// something in it.
+	static void Panel(double x, double y, double w, double h, double u,
+					  double alpha = 1.0)
+	{
+		if(w <= 0 || h <= 0 || alpha <= 0.01) return;
+
+		double t = max(1.0, 2 * u);
+		Color edge = Color(120, 165, 200);
+
+		Screen.Dim(Color(16, 22, 30), 0.72 * alpha,
+				   int(x), int(y), int(w), int(h));
+
+		Screen.Dim(edge, 0.40 * alpha, int(x), int(y), int(w), max(1, int(t)));
+		Screen.Dim(edge, 0.40 * alpha, int(x), int(y + h - t), int(w),
+				   max(1, int(t)));
+		Screen.Dim(edge, 0.28 * alpha, int(x), int(y), max(1, int(t)), int(h));
+		Screen.Dim(edge, 0.28 * alpha, int(x + w - t), int(y), max(1, int(t)),
+				   int(h));
+	}
+
+	private static void Bracket(double cx, double cy, double arm, double t,
+								Color col, double a, int sx, int sy)
+	{
+		double x0 = sx > 0 ? cx : cx - arm;
+		double y0 = sy > 0 ? cy : cy - t;
+
+		Screen.Dim(col, a, int(x0), int(y0), max(1, int(arm)), max(1, int(t)));
+
+		double x1 = sx > 0 ? cx : cx - t;
+		double y1 = sy > 0 ? cy : cy - arm;
+
+		Screen.Dim(col, a, int(x1), int(y1), max(1, int(t)), max(1, int(arm)));
+	}
+
+	// ------------------------------------------------------------ the header
+	//
+	// The device's own title bar: who made it, what it is, and what it is
+	// currently looking at. Drawn at the top of the CHROME area, not the
+	// screen, because the tab rail lives outside the chrome - the rail is the
+	// device's edge and this is the device's face.
+	//
+	// Flat caps and a hard rule rather than anything rounded. This is a
+	// late-90s military handheld, and the whole look rests on it reading as
+	// stamped metal instead of as a web page.
+	static double Header(Font f, double x, double y, double w, double u,
+						 String context, double alpha = 1.0)
+	{
+		double h = HEADER_BAR * u;
+
+		Screen.Dim(Color(24, 32, 42), 0.86 * alpha,
+				   int(x), int(y), int(w), int(h));
+
+		// The hard rule under it, brighter than the chassis rules: this is the
+		// top of the device, and every other line on screen hangs off it.
+		Screen.Dim(Color(170, 215, 245), 0.85 * alpha,
+				   int(x), int(y + h), int(w), max(1, int(3 * u)));
+
+		double pad = 20 * u;
+		double ts = 0.30 * u;
+		double cy = y + (h - f.GetHeight() * ts) * 0.5;
+
+		// UAC first and loudest - it is a brand plate, so it reads before the
+		// words that explain it.
+		PDA_Text.Draw(f, "UAC", x + pad, cy, Font.CR_ORANGE, ts, false,
+					  alpha, u);
+
+		double after = x + pad + f.StringWidth("UAC") * ts + 14 * u;
+
+		Screen.Dim(Color(150, 200, 235), 0.5 * alpha,
+				   int(after), int(y + 12 * u), max(1, int(2 * u)),
+				   int(h - 24 * u));
+
+		PDA_Text.Draw(f, "PERSONAL DATA ASSISTANT", after + 14 * u, cy,
+					  Font.CR_GRAY, ts * 0.8, false, alpha * 0.9, u);
+
+		// Right-ALIGNED, never drawn from the margin: a string drawn from the
+		// right edge runs off it, which is how the old dismissal hint shipped
+		// clipped on every aspect ratio there is.
+		if(context.Length() > 0)
+			PDA_Text.Draw(f, context,
+						  x + w - pad - f.StringWidth(context) * ts * 0.8, cy,
+						  Font.CR_DARKGRAY, ts * 0.8, false, alpha * 0.9, u);
+
+		return h + 3 * u;
+	}
+
+	// -------------------------------------------------------- the transition
+	//
+	// What happens when a page changes what it is showing: the old data flashes
+	// away, two seeker lines hunt across and down and cross, and the new data
+	// flashes in behind them. One routine so every destination arrives the same
+	// way - a device whose screens each change differently is not one device.
+	//
+	// TRANS_TICS is short on purpose. This is a cut, not a scene; anything long
+	// enough to admire is long enough to resent on the fiftieth map.
+	const TRANS_TICS = 20.0;
+
+	// How visible the CONTENT should be, mid-transition.
+	//
+	// Dips to nothing at the crossing and comes back, so the caller multiplies
+	// its own alpha by this and the whole page flashes away and in without
+	// knowing anything about seeker lines.
+	static double ContentAlpha(int age)
+	{
+		if(age < 0 || age >= TRANS_TICS) return 1.0;
+
+		double t = age / TRANS_TICS;
+
+		// Out fast, in slow: the blank moment wants to be brief, and the
+		// return is where the new data should feel like it is arriving rather
+		// than merely appearing.
+		if(t < 0.40) return clamp(1.0 - t / 0.40, 0.0, 1.0);
+
+		return clamp((t - 0.40) / 0.60, 0.0, 1.0);
+	}
+
+	// The seeker lines themselves, drawn OVER the content.
+	static void Transition(double x, double y, double w, double h, double u,
+						   int age)
+	{
+		if(age < 0 || age >= TRANS_TICS) return;
+
+		double t = age / TRANS_TICS;
+		double tt = max(1.0, 2 * u);
+
+		// They converge on the centre, meet at the blank moment, and retreat.
+		// Easing matters here: linear seekers read as a wipe, and the whole
+		// point is that the device is LOOKING for something.
+		double seek = (t < 0.40) ? (t / 0.40) : 1.0 - (t - 0.40) / 0.60;
+		seek = clamp(seek, 0.0, 1.0);
+		seek = seek * seek * (3.0 - 2.0 * seek);		// smoothstep
+
+		double hx = x + w * seek;
+		double hy = y + h * seek;
+
+		Color line = Color(170, 225, 255);
+
+		// The vertical hunter, sweeping across.
+		Screen.Dim(line, 0.55, int(hx), int(y), max(1, int(tt)), int(h));
+
+		// The horizontal, sweeping down.
+		Screen.Dim(line, 0.55, int(x), int(hy), int(w), max(1, int(tt)));
+
+		// The crossing: a bright node where they meet, which is what sells
+		// them as one instrument rather than two unrelated wipes.
+		double node = 14 * u;
+		Screen.Dim(line, 0.85,
+				   int(hx - node * 0.5), int(hy - node * 0.5),
+				   max(1, int(node)), max(1, int(node)));
+
+		// A full-field flash at the blank moment, so the cut lands.
+		if(t > 0.32 && t < 0.50)
+		{
+			double f = 1.0 - abs(t - 0.41) / 0.09;
+			Screen.Dim(Color(200, 240, 255), 0.22 * clamp(f, 0.0, 1.0),
+					   int(x), int(y), int(w), int(h));
+		}
+	}
+
+	// ------------------------------------------------------------ the flare
+	//
+	// A brief wash over a rectangle, for the moment something CHANGES - a new
+	// selection, a tab switch, a figure landing. This is the loud half of the
+	// look, and it is loud because it means something; the layer above is
+	// deliberately almost invisible.
+	//
+	//   age   tics since the thing happened. Past `life` this draws nothing,
+	//         so a caller can hand it a stale number and get stillness rather
+	//         than having to test first.
+	static void Flare(double x, double y, double w, double h, double u,
+					  int age, int life = 12, Color col = 0xFFB0E0FF)
+	{
+		if(age < 0 || age >= life) return;
+
+		double p = 1.0 - double(age) / life;
+
+		Screen.Dim(col, 0.22 * p * p, int(x), int(y), int(w), int(h));
+
+		// An edge that contracts as it fades, which is what reads as a pulse
+		// rather than as the whole box blinking.
+		double t = max(1.0, 2 * u);
+		Screen.Dim(col, 0.6 * p, int(x), int(y), int(w), max(1, int(t)));
+		Screen.Dim(col, 0.6 * p, int(x), int(y + h - t), int(w),
+				   max(1, int(t)));
+	}
+}

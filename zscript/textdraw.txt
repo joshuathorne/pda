@@ -1,0 +1,76 @@
+// ============================================================================
+//  PDA_TextDraw - outlined text, the primitive every PDA surface draws with
+// ============================================================================
+//
+// Moved here from Josh's Arcade Doom, where it was CSH_TextDraw. It is the
+// drawing underneath PDA_Text, so it had to travel with the framework: a copy
+// in each mod is a fatal duplicate class the day both load (measured - see
+// README.md), and leaving it behind would have made the framework depend on
+// the mod instead of the other way round.
+
+class PDA_TextDraw
+{
+	// Draw centred text at `pos` inside a virtual canvas of `canvas` units,
+	// scaled by `scl`. Scaling is done by shrinking the canvas rather than with
+	// scale tags, which keeps centring exact at any resolution.
+	ui static void Centered(Font fnt, String text, vector2 pos, vector2 canvas,
+							int color, double alpha, double scl)
+	{
+		if(!fnt || text.Length() == 0 || scl <= 0) return;
+
+		double vw = canvas.x / scl;
+		double vh = canvas.y / scl;
+		double w  = fnt.StringWidth(text);
+
+		Screen.DrawText(fnt, color,
+			(pos.x / scl) - (w * 0.5),
+			(pos.y / scl),
+			text,
+			DTA_VirtualWidthF, vw,
+			DTA_VirtualHeightF, vh,
+			DTA_KeepRatio, true,
+			DTA_Alpha, alpha
+		);
+	}
+
+	// Same, with a heavy black outline underneath.
+	//
+	// The CSHARCADE glyphs are deliberately solid white with no baked outline:
+	// baking one in would make GZDoom's colour translation tint it along with
+	// the fill, turning black into dark brown on a gold string. Drawing the
+	// ring here in CR_BLACK keeps it pure at any colour.
+	ui static void Outlined(Font fnt, String text, vector2 pos, vector2 canvas,
+							int color, double alpha, double scl,
+							int thickness = 2, bool center = true)
+	{
+		if(!fnt || text.Length() == 0 || scl <= 0) return;
+
+		double vw = canvas.x / scl;
+		double vh = canvas.y / scl;
+		double w  = center ? fnt.StringWidth(text) * 0.5 : 0;
+		double x  = (pos.x / scl) - w;
+		double y  = (pos.y / scl);
+
+		for(int i = 0; i < 8; i++)
+		{
+			double ox = (i == 0 || i == 4 || i == 5) ? -thickness
+					  : (i == 1 || i == 2 || i == 6) ?  thickness : 0;
+			double oy = (i == 2 || i == 3 || i == 4) ? -thickness
+					  : (i == 0 || i == 6 || i == 7) ?  thickness : 0;
+
+			Screen.DrawText(fnt, Font.CR_BLACK, x + ox, y + oy, text,
+				DTA_VirtualWidthF, vw,
+				DTA_VirtualHeightF, vh,
+				DTA_KeepRatio, true,
+				DTA_Alpha, alpha
+			);
+		}
+
+		Screen.DrawText(fnt, color, x, y, text,
+			DTA_VirtualWidthF, vw,
+			DTA_VirtualHeightF, vh,
+			DTA_KeepRatio, true,
+			DTA_Alpha, alpha
+		);
+	}
+}

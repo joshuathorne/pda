@@ -1,0 +1,254 @@
+// ============================================================================
+//  PDA_Grid - the sprite grid every navigable screen in this stack is built on
+// ============================================================================
+//
+// Read UI.md first. In short: this exists because the same grid was written
+// twice - once for Arcade Doom's results page and once for the parry range
+// picker, whose own header records that it was ported from the first - and the
+// two had already drifted apart on cell size and label rules.
+//
+// It owns the ARITHMETIC and the STATE, not the drawing:
+//
+//   layout      how many columns fit, how many rows are visible
+//   cursor      which cell is selected, and the view following it
+//   scroll      including the clamp and the "is it scrollable" question
+//   hit-test    which cell a pointer is over
+//
+// The owner keeps its own draw loop and asks where each cell goes. That seam is
+// deliberate: the two screens draw cells differently - one reveals them one at
+// a time and labels every cell, the other does neither - and forcing a single
+// draw routine would mean a pile of flags inside it. Where they genuinely agree
+// is the geometry, which is also the part that silently drifted.
+//
+// ui scope, because everything that can own one is: a GenericMenu or a
+// StatusScreen. It can therefore never read play state - see UI.md on how
+// figures get across.
+class PDA_Grid ui
+{
+	// ------------------------------------------------------------- geometry
+	//
+	// THE single home for cell size. It used to live in statscreen.txt and
+	// again, differently, in the parry picker - 142 against 132 - which is the
+	// drift this whole file exists to end. Anything that needs these reads
+	// PDA_Grid.CELL_W rather than keeping a copy, tools included.
+	//
+	// 142x150 is Arcade Doom's, which is the more evolved of the two: it has
+	// room under the art for a name AND a count, which 132 does not.
+	const CELL_W = 142.0;
+	const CELL_H = 150.0;
+	const BAR_W  =  22.0;
+
+	// Design units, converted by Layout().
+	double cellWDesign;
+	double cellHDesign;
+
+	// The scrollbar gutter, reserved whether or not a bar is drawn.
+	//
+	// Taken unconditionally on purpose. If it were taken only when scrollable,
+	// adding it could drop a column, which could add a row, which could make
+	// the grid scrollable - a layout whose outcome decides its own inputs.
+	double barWDesign;
+
+	// A LIST is this same grid with one column whose cells fill the width.
+	//
+	// Two fields rather than a second widget. The save screen needs a cursor,
+	// a scroll, a clamp, a follow and a hit-test, which is this file verbatim;
+	// the only thing it needs differently is that a row spans the content
+	// instead of being 142 units of sprite cell. UI.md exists because the same
+	// arithmetic got written twice - writing it a third time for a list would
+	// be the same mistake in a new shape.
+	//
+	//   colsMax  0 for as many as fit, or a hard cap
+	//   stretch  divide the content width among the columns that survived the
+	//            cap, instead of leaving the remainder as margin
+	int colsMax;
+	bool stretch;
+
+	// Resolved by Layout(), in real pixels.
+	double x, y, w, u;
+	double cellW, cellH;
+
+	int cols;			// columns that fit
+	int visRows;		// rows that fit above the floor
+	int cells;			// usable cells the owner handed us
+	int maxScroll;
+
+	// ---------------------------------------------------------------- state
+	// cursor is a SELECTION and survives the pointer leaving the grid.
+	// hover is where the pointer is right now, or -1. They are different
+	// questions and a screen may want to draw them differently.
+	int cursor;
+	int scroll;
+	int hover;
+
+	static PDA_Grid Create(double cellW = CELL_W, double cellH = CELL_H,
+						   double barW = BAR_W, int colsMax = 0,
+						   bool stretch = false)
+	{
+		let g = new("PDA_Grid");
+		g.cellWDesign = cellW;
+		g.cellHDesign = cellH;
+		g.barWDesign = barW;
+		g.colsMax = colsMax;
+		g.stretch = stretch;
+		g.hover = -1;
+		return g;
+	}
+
+	// A full-width row list: one column, cells as wide as the content area.
+	static PDA_Grid CreateList(double rowH, double barW = BAR_W)
+	{
+		return Create(1.0, rowH, barW, 1, true);
+	}
+
+	// Everything a page starts over.
+	void Reset()
+	{
+		cursor = 0;
+		scroll = 0;
+		hover = -1;
+		cells = 0;
+		cols = 1;
+		visRows = 1;
+		maxScroll = 0;
+	}
+
+	// Work out the shape of the grid against the real screen.
+	//
+	//   lx, rx    left edge and right margin, in pixels
+	//   top       where the first row of cells begins
+	//   floorY    the lowest pixel a cell may occupy; whatever the owner has
+	//             reserved below the grid comes off this before it is passed
+	//   unit      the design-space scale
+	//   count     usable cells, which is NOT the number of rows in the source:
+	//             a malformed entry draws nothing and must not reserve a slot
+	void Layout(double lx, double rx, double top, double floorY, double unit,
+				int count)
+	{
+		u = unit;
+		x = lx;
+		y = top;
+		w = rx - lx;
+
+		cellW = cellWDesign * u;
+		cellH = cellHDesign * u;
+		cells = max(0, count);
+
+		cols = max(1, int((w - barWDesign * u) / cellW));
+		if(colsMax > 0) cols = min(cols, colsMax);
+
+		// After the cap, never before it: stretching first would make the
+		// division that decides `cols` depend on its own answer.
+		if(stretch) cellW = max(1.0, (w - barWDesign * u) / cols);
+
+		visRows = max(1, int((floorY - top) / cellH));
+
+		int allRows = (cells + cols - 1) / cols;
+		maxScroll = max(0, allRows - visRows);
+
+		cursor = clamp(cursor, 0, max(0, cells - 1));
+		scroll = clamp(scroll, 0, maxScroll);
+
+		FollowCursor();
+	}
+
+	// The view follows the selection rather than the other way round, which is
+	// what makes the scrolling discoverable: you move, and the page moves with
+	// you.
+	void FollowCursor()
+	{
+		if(cols <= 0) return;
+
+		int row = cursor / cols;
+
+		if(row < scroll) scroll = row;
+		else if(row >= scroll + visRows) scroll = row - visRows + 1;
+
+		scroll = clamp(scroll, 0, maxScroll);
+	}
+
+	int FirstVisible() const { return scroll * cols; }
+	int LastVisible()  const { return min(cells, FirstVisible() + visRows * cols); }
+
+	bool IsVisible(int cell) const
+	{
+		return cell >= FirstVisible() && cell < LastVisible();
+	}
+
+	bool Scrollable() const { return maxScroll > 0; }
+
+	// Where a cell's box starts, in pixels. Only meaningful for a visible cell.
+	double CellLeft(int cell) const
+	{
+		return x + ((cell - FirstVisible()) % cols) * cellW;
+	}
+
+	double CellTop(int cell) const
+	{
+		return y + ((cell - FirstVisible()) / cols) * cellH;
+	}
+
+	// ---------------------------------------------------------------- input
+	// Travel, not events. Callers accumulate and hand over a delta, so a
+	// dropped frame costs a step rather than desynchronising anything.
+	//
+	// A vertical step is a whole ROW, which is what makes this read as a grid
+	// rather than as a list that happens to wrap.
+	bool MoveCursor(int dx, int dy)
+	{
+		if(cells <= 0 || (dx == 0 && dy == 0)) return false;
+
+		int was = cursor;
+		cursor = clamp(cursor + dx + dy * max(1, cols), 0, cells - 1);
+
+		FollowCursor();
+		return cursor != was;
+	}
+
+	// Moves the VIEW, which is what a wheel does everywhere else, and keeps
+	// working before the player has touched the keyboard at all.
+	bool ScrollView(int step)
+	{
+		if(maxScroll <= 0 || step == 0) return false;
+
+		int was = scroll;
+		scroll = clamp(scroll + step, 0, maxScroll);
+
+		if(scroll == was) return false;
+
+		// Drag the selection along only as far as it needs to come, so it ends
+		// up on the edge of the new view rather than jumping to the middle.
+		int row = cursor / max(1, cols);
+
+		if(row < scroll)
+			cursor = scroll * cols + (cursor % max(1, cols));
+		else if(row >= scroll + visRows)
+			cursor = (scroll + visRows - 1) * cols + (cursor % max(1, cols));
+
+		cursor = clamp(cursor, 0, max(0, cells - 1));
+		return true;
+	}
+
+	// Which cell a pointer is over, or -1.
+	//
+	// The two explicit edge tests are not redundant with the range checks
+	// below them: int() truncates toward ZERO, not down, so a pointer just
+	// left of the grid gives -0.4 -> column 0 and would light up the first
+	// cell from outside it.
+	int CellAt(double mx, double my) const
+	{
+		if(cells <= 0 || cellW <= 0 || cellH <= 0) return -1;
+		if(mx < x || my < y) return -1;
+
+		int col = int((mx - x) / cellW);
+		int row = int((my - y) / cellH);
+
+		if(col < 0 || col >= cols) return -1;
+		if(row < 0 || row >= visRows) return -1;
+
+		int cell = FirstVisible() + row * cols + col;
+		if(cell < 0 || cell >= cells) return -1;
+
+		return cell;
+	}
+}

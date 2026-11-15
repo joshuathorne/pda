@@ -1,0 +1,172 @@
+// ============================================================================
+//  PDA_Tabs - the tab strip every PDA surface navigates with
+// ============================================================================
+//
+// Icon over label, in the chrome's instrument blue. Framework-level, so a new
+// tab is a Push and not a new widget - see UI.md.
+//
+// Like PDA_Grid it owns the ARITHMETIC and the STATE and leaves the content to
+// whoever owns it: the strip knows which tab is active, where each one sits and
+// which the pointer is over, and nothing at all about what a tab contains.
+//
+// ui scope, like everything that can own one.
+class PDA_Tabs ui
+{
+	// Design units. The rail is sized from these, not from the screen, so it
+	// scales with everything else.
+	//
+	// VERTICAL, down the left edge. It was horizontal across the top first,
+	// and seven destinations did not fit: tools/audit_statscreen_bounds.py
+	// measured the rail overrunning by 57px at 1280x1024, where the content
+	// half-width is clamped to the screen rather than scaled by height. A
+	// stack does not compete for width, so the rail can grow destinations
+	// without ever running out of room - which a PDA's rail has to be able to
+	// do.
+	const TAB_W   = 172.0;
+	const TAB_H   =  62.0;
+	const ICON    =  30.0;
+	const LABEL_S =   0.19;
+
+	private Array<String> labels;
+	private Array<String> icons;
+
+	// Resolved by Layout(), in real pixels.
+	private double x, y, w, h, u;
+
+	int active;
+	int hover;
+
+	static PDA_Tabs Create()
+	{
+		let t = new("PDA_Tabs");
+		t.hover = -1;
+		return t;
+	}
+
+	// icon is a texture path, or "" for a label-only tab.
+	void Push(String label, String icon)
+	{
+		labels.Push(label);
+		icons.Push(icon);
+	}
+
+	int Size() const { return labels.Size(); }
+
+	String Label(int i) const
+	{
+		return (i >= 0 && i < labels.Size()) ? labels[i] : "";
+	}
+
+	void Layout(double lx, double top, double unit)
+	{
+		u = unit;
+		x = lx;
+		y = top;
+		w = TAB_W * u;
+		h = TAB_H * u;
+	}
+
+	// The rail's own extent: width is one tab, height is all of them.
+	double Width() const { return w; }
+	double Height() const { return h * labels.Size(); }
+
+	double TabTop(int i) const { return y + i * h; }
+
+	// Which tab the pointer is over, or -1.
+	//
+	// The explicit left/top tests are not redundant with the range check: int()
+	// truncates toward ZERO, so a pointer just left of the strip gives -0.4 ->
+	// tab 0 and would light the first tab from outside it. Same trap as
+	// PDA_Grid.CellAt.
+	int TabAt(double mx, double my) const
+	{
+		if(labels.Size() == 0 || w <= 0 || h <= 0) return -1;
+		if(mx < x || my < y) return -1;
+		if(mx >= x + w) return -1;
+
+		int i = int((my - y) / h);
+		return (i >= 0 && i < labels.Size()) ? i : -1;
+	}
+
+	// Travel, like every other input in this framework - the caller
+	// accumulates and hands over a delta, so a dropped frame costs a step.
+	bool Move(int d)
+	{
+		if(labels.Size() == 0 || d == 0) return false;
+
+		int was = active;
+		active = clamp(active + d, 0, labels.Size() - 1);
+		return active != was;
+	}
+
+	// Wraps, because a strip you cycle with one key has to come back round.
+	bool Cycle()
+	{
+		if(labels.Size() <= 1) return false;
+
+		active = (active + 1) % labels.Size();
+		return true;
+	}
+
+	// ----------------------------------------------------------------- draw
+	//
+	// alpha lets the strip arrive with the rest of the chrome rather than
+	// snapping on ahead of it.
+	void Draw(Font f, double alpha = 1.0)
+	{
+		if(labels.Size() == 0 || alpha <= 0.0) return;
+
+		double iconPx = ICON * u;
+		double scl = LABEL_S * u;
+		double pad = 14 * u;
+
+		for(int i = 0; i < labels.Size(); i++)
+		{
+			double ty = TabTop(i);
+			bool on = (i == active);
+			bool hot = (i == hover);
+
+			// The active tab is a filled panel; the rest are bare. That
+			// difference is what says "you are here" without a second cue.
+			if(on)
+				Screen.Dim(Color(46, 62, 78), 0.92,
+						   int(x), int(ty), int(w), int(h - 3 * u));
+			else if(hot)
+				Screen.Dim(Color(34, 44, 56), 0.75,
+						   int(x), int(ty), int(w), int(h - 3 * u));
+
+			// The marker runs down the INNER edge on a vertical rail, where a
+			// horizontal one underlined. Either way it sits against the
+			// content, so the active tab reads as joined to what it shows.
+			double mt = max(1.0, 3 * u);
+
+			Screen.Dim(on ? Color(170, 215, 245) : Color(90, 110, 130),
+					   (on ? 0.95 : 0.30) * alpha,
+					   int(x + w - mt), int(ty), max(1, int(mt)),
+					   int(h - 3 * u));
+
+			// Icon left, label right: in a narrow stack that reads as a row of
+			// destinations, where icon-over-label reads as a grid of buttons.
+			if(icons[i].Length() > 0)
+			{
+				TextureID ic = TexMan.CheckForTexture(icons[i], TexMan.Type_Any);
+
+				if(ic.IsValid())
+					Screen.DrawTexture(ic, false,
+									   x + pad + iconPx * 0.5,
+									   ty + (h - 3 * u) * 0.5,
+									   DTA_DestWidth, int(iconPx),
+									   DTA_DestHeight, int(iconPx),
+									   DTA_CenterOffset, 1,
+									   DTA_KeepRatio, true,
+									   DTA_Alpha, (on ? 1.0 : 0.55) * alpha);
+			}
+
+			PDA_Text.Draw(f, labels[i],
+						  x + pad + iconPx + 10 * u,
+						  ty + (h - 3 * u) * 0.5 - f.GetHeight() * scl * 0.5,
+						  on ? Font.CR_WHITE : Font.CR_DARKGRAY,
+						  scl, false, (on ? 1.0 : 0.7) * alpha, u);
+		}
+	}
+}

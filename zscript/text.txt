@@ -1,0 +1,35 @@
+// ============================================================================
+//  PDA_Text - outlined text, the way every PDA surface draws it
+// ============================================================================
+//
+// Every screen in this framework draws over a lit, busy backdrop - the
+// intermission's own art, or the level behind a menu - so plain text is
+// unreadable in exactly the places it matters. A black ring round every glyph
+// is what makes one font work on any background.
+//
+// Framework-level because the alternative is each screen keeping its own copy
+// of the ring maths, which is how the two sprite grids drifted apart. See
+// UI.md.
+class PDA_Text ui
+{
+	// Ring thickness in VIRTUAL units, so it survives scaling.
+	//
+	// The outline is drawn in the shrunken virtual canvas, so a fixed
+	// thickness vanishes at small scales. 2.5 design units of ring at any
+	// size, with a floor of 2 so it never disappears entirely.
+	static int Ring(double scl)
+	{
+		return max(2, int(2.5 / max(0.05, scl)));
+	}
+
+	static void Draw(Font f, String s, double x, double y, int col,
+					 double scl, bool center, double alpha, double u)
+	{
+		if(!f || s.Length() == 0 || alpha <= 0.01) return;
+
+		PDA_TextDraw.Outlined(f, s, (x, y),
+							  (Screen.GetWidth(), Screen.GetHeight()),
+							  col, clamp(alpha, 0.0, 1.0), scl, Ring(scl),
+							  center);
+	}
+}

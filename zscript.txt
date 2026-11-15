@@ -1,0 +1,26 @@
+version "4.12"
+
+// ============================================================================
+//  The PDA - a tabbed console UI for Doom mods
+// ============================================================================
+//
+// Read README.md and UI.md. The short version: every navigable screen in this
+// family is a GenericMenu, because that is the only surface that can take a
+// mouse at the intermission AND exist in-game, and a mod contributes a screen
+// by declaring a class rather than by registering one.
+//
+// LOAD THIS BEFORE ANY MOD THAT USES IT. ZScript resolves a base class only
+// against archives already loaded: a consumer loaded first fails with "Class
+// X has unknown base class Y", which says nothing about load order. Measured,
+// not assumed.
+
+// The primitive, then the widgets built on it.
+#include "zscript/textdraw.txt"
+#include "zscript/text.txt"
+#include "zscript/grid.txt"
+#include "zscript/tabs.txt"
+#include "zscript/chrome.txt"
+
+// The play-to-ui mailbox, and the one screen that belongs to no single mod.
+#include "zscript/bridge.txt"
+#include "zscript/savepanel.txt"

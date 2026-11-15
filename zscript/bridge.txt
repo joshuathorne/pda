@@ -1,0 +1,87 @@
+// ============================================================================
+//  PDA_Bridge - the engine's intermission figures, where a Menu can read them
+// ============================================================================
+//
+// MONSTERS, ITEMS, SECRETS, TIME, LEVEL PAR and TOTAL come from `wbs` and
+// `Plrs[]`, and those are INSTANCE FIELDS ON StatusScreen (statscreen.zs:87-88),
+// filled in its Start(). ZScript has no mutable statics, so a Menu cannot reach
+// another object's instance fields - not with more cleverness, not ever.
+//
+// That is the one place UI.md's "every navigable screen is a Menu" rule needs
+// help, and this is the help: a dozen ints copied across once, at initStats,
+// by the only thing that can see them.
+//
+// A StaticEventHandler purely because it OUTLIVES THE LEVEL, the same reason
+// CSH_MouseProbe is one. Every field is `ui`, because both ends are ui scope -
+// a StatusScreen and a Menu - and ui code cannot write play state.
+//
+// Kept separate from CSH_MouseProbe deliberately. That one carries INPUT and is
+// written by the menu every frame; this one carries SCREEN DATA and is written
+// once per page by the status screen. Folding them together would make one
+// object with two unrelated lifetimes and two unrelated writers.
+class PDA_Bridge : StaticEventHandler
+{
+	// Straight out of Plrs[me] - this player's totals for the map just played.
+	ui int skills, sitems, ssecret, stime;
+
+	// Straight out of wbs - the map's own totals, and the two clocks.
+	ui int maxkills, maxitems, maxsecret, partime, totaltime;
+
+	// ------------------------------------------------- the page's own timing
+	// The intermission state machine and the page that animates under it are
+	// now different objects, and these are the only two things they have to
+	// agree about.
+	//
+	// The split is deliberate. The MENU owns the clock, because Menu.Ticker()
+	// runs while the engine is paused and the status screen's ticker does not
+	// (screenjob.zs:478). The STATUS SCREEN owns dismissal, because
+	// acceleratestage, End() and initShowNextLoc() are StatusScreen members
+	// and the three csh_tally_page modes exit differently - logic that is
+	// intricate, already correct, and not worth moving.
+	//
+	// skip         screen -> page: finish the reveal NOW. Set for a
+	//              wi_autoadvance session, for gameinfo's intermissioncounter,
+	//              and for the first keypress, which finishes the count rather
+	//              than leaving.
+	// revealDone   page -> screen: the count has finished, so a press now
+	//              means "leave" rather than "hurry up".
+	ui bool skip;
+	ui bool revealDone;
+
+	// False until a status screen has filled this in. A page that drew the
+	// engine block from an unpopulated bridge would quietly show a row of
+	// zeroes, which reads as a real result rather than as missing data.
+	ui bool valid;
+
+	// StaticEventHandler.Find, NOT EventHandler.Find - two different natives
+	// over two different lists (events.cpp:1638 vs :1649), and a static
+	// handler is invisible to the first one. See
+	// [[gzdoom-silent-failure-traps]]; it cost a whole debugging session once.
+	clearscope static PDA_Bridge Get()
+	{
+		return PDA_Bridge(StaticEventHandler.Find("PDA_Bridge"));
+	}
+
+	// Called by the status screen at initStats, which is the only moment and
+	// the only object that can see these.
+	ui void Publish(int kills, int items, int secrets, int time,
+					int maxK, int maxI, int maxS, int par, int total)
+	{
+		skills = kills;
+		sitems = items;
+		ssecret = secrets;
+		stime = time;
+
+		maxkills = maxK;
+		maxitems = maxI;
+		maxsecret = maxS;
+		partime = par;
+		totaltime = total;
+
+		valid = true;
+
+		// A fresh page: last map's timing must not leak into this one.
+		skip = false;
+		revealDone = false;
+	}
+}
