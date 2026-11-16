@@ -183,6 +183,15 @@ class PDA_Skin ui
 	// for the split to divide.
 	double headerSplit;
 
+	// What the turning UAC badge on the header is painted in. A role of its
+	// own rather than the header ink: the ink follows the plate so it stays
+	// legible against it, and the badge is lit instrumentation that reads the
+	// same on every plate this family ships.
+	//
+	// PDA_Mark draws the badge through DTA_FillColor, so this is the whole of
+	// its colour - the source art contributes shape alone.
+	Color markInk;
+
 	// How heavy the black ring under the text is, as a multiple of what
 	// PDA_Text.Ring works out. 1 is what every surface drew before this.
 	//
@@ -391,9 +400,12 @@ class PDA_Skin ui
 	// --------------------------------------------------------- the watermark
 	// A house mark washed across the glass, under everything else on it.
 	//
-	// The framework ships no art - that would be shipping a consumer's look,
-	// the same call that keeps it silent rather than carrying an SNDINFO - so
-	// every skin here leaves this empty and a CONSUMER names its own file
+	// the framework ships no art FOR THE DEVICE - shipping one would be
+	// shipping a consumer's look, the same call that keeps it silent rather
+	// than carrying an SNDINFO. (The training range's surfaces are the one
+	// exception and are not the device's: nothing here reads them and no
+	// screen draws them - see mapinfo.txt.)
+	// So every skin here leaves this empty and a CONSUMER names its own file
 	// through SetEmblem(). An unresolvable path leaves it empty too, which is
 	// the degradation that matters: a skin naming art that is not loaded
 	// draws the rest of itself correctly instead of failing.
@@ -469,6 +481,11 @@ class PDA_Skin ui
 		s.inkHover    = Color(255, 255, 255, 255);
 		s.inkPress    = Color(255, 170, 215, 245);
 
+		// Electric blue. Here with every other default rather than on
+		// PDA_Mark: the widget draws the badge, the skin says what colour
+		// anything is.
+		s.markInk     = Color(255, 0, 191, 255);
+
 		s.dim         = 0.72;
 		s.scanAlpha   = 0.045;
 		s.chromeAlpha = 1.0;
@@ -513,7 +530,7 @@ class PDA_Skin ui
 		s.washAlpha   = 0.0;
 		s.washFromTop = false;
 
-		// No watermark, because the framework ships no art. A consumer names
+		// No watermark: the framework ships none for the device. A consumer names
 		// one with SetEmblem(); these two are only where it lands if it does.
 		s.emblemAlpha = 0.0;
 		s.emblemFrac  = 0.64;

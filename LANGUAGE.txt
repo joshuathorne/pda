@@ -1,0 +1,32 @@
+[enu default]
+
+// The training range. Moved here with the room itself; the ids were renamed on
+// the way across because "PARRY_PARRY_RANGE" reading "PARRY RANGE" is the
+// vestige this clean-up exists to remove. They are named from MENUDEF and
+// nowhere else, so the rename was one pass over one file.
+RANGE_ENTER = "Enter The Training Range";
+RANGE_SETTINGS = "Training Range Settings...";
+RANGE_MODE_PARRY = "Parry - ranged, on the firing line";
+RANGE_TITLE = "TRAINING RANGE";
+RANGE_ENTER_SHORT = "Enter The Range";
+
+// Stated on the range menu. It was defined in the parry mod, which left
+// the menu showing a raw $ token for anyone who had the range without it.
+RANGE_NO_DEATH_HERE = "You cannot die in the range.";
+
+// ----------------------------------------------------------- the range menu
+//
+// A screen may only reference strings its OWN archive defines: the engine does
+// not fall back for an undefined id, it prints the id.
+RANGE_CANCEL_MELEE_IN_YOUR_FACE    = "Cancel - melee, in your face";
+RANGE_SPARRING                     = "Sparring";
+RANGE_MODE                         = "Mode";
+RANGE_PARTNER_ATTACK               = "The Partner's Attack";
+RANGE_ONE_ON_ONE                   = "One On One";
+RANGE_FLOOR_BANDS                  = "The floor is banded at 128, 256 and 384 units.";
+RANGE_AUTO_FIRE_AT_YOU             = "Auto-fire At You";
+RANGE_SHOT_SPEED                   = "Shot Speed";
+RANGE_FIRING_DISTANCE              = "Firing Distance";
+RANGE_TICS_BETWEEN_SHOTS           = "Tics Between Shots";
+RANGE_RESPAWN_THE_PARTNER          = "Respawn The Partner";
+RANGE_CHOOSE_PARTNER               = "Choose Partner...";

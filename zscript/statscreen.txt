@@ -3,11 +3,8 @@
 // ============================================================================
 //
 // The PDA owns the end screen. A consumer does not build one and does not
-// re-implement the intermission handshake; it says what the page IS and what
-// the policy is, and adds information to it. Everything below is the part that
-// is the same for every consumer, and it was the same for one consumer first -
-// this file is Josh's Arcade Doom's intermission state machine with the arcade
-// taken out of it.
+// re-implement the intermission handshake: it says what the page IS and what
+// the policy is, and adds information to it.
 //
 // ---------------------------------------------------------------------------
 // WHY THERE ARE TWO OBJECTS
@@ -40,11 +37,9 @@
 // ---------------------------------------------------------------------------
 // WHAT A CONSUMER SUPPLIES
 //
-// Four virtuals, and no cvars. The framework deliberately declares none of its
-// own for this: a consumer already has a config file, an options menu and a
-// player who has configured both, and a second cvar meaning the same thing in
-// the framework would be the same number in two places. So POLICY is a method
-// the consumer overrides and DATA is a class it names.
+// Four virtuals and no cvars: a consumer already has a config file and a
+// player who has configured it, so POLICY is a method it overrides and DATA
+// is a class it names.
 //
 //   PageClassName()  which Menu to open. Returned as a Name and cast at
 //                    runtime, so this file never names a consumer's class and

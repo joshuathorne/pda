@@ -592,6 +592,33 @@ class PDA_SpriteView ui
 	}
 
 
+	// How tall the current frame DRAWS inside a box of this size, or 0.
+	//
+	// For a caller that wants to centre the thing rather than stand it on the
+	// floor of the box: Draw anchors centre-bottom, so a consumer cannot know
+	// where the sprite actually sits without the fit scale. Same arithmetic as
+	// Draw, in one place, because two copies of a fit drift.
+	double FitHeight(double w, double h, int rotation = 0) const
+	{
+		if (!cur || w <= 0 || h <= 0) return 0;
+		if (!cur.ValidateSpriteFrame()) return 0;
+
+		TextureID tex;
+		bool flip;
+		vector2 scale;
+
+		[tex, flip, scale] = cur.GetSpriteTexture(rotation);
+		if (!tex.IsValid()) return 0;
+
+		vector2 sz = TexMan.GetScaledSize(tex);
+		if (sz.x <= 0 || sz.y <= 0) return 0;
+
+		double sw = sz.x * (scale.x != 0 ? scale.x : 1.0);
+		double sh = sz.y * (scale.y != 0 ? scale.y : 1.0);
+
+		return sh * min(w / sw, h / sh);
+	}
+
 	// Draw the current frame, fitted inside the box and anchored centre-bottom
 	// so a tall monster and a short one stand on the same line.
 	//

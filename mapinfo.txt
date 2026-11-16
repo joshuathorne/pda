@@ -3,5 +3,38 @@
 // never runs. It lives with the framework now, so the framework registers it.
 GameInfo
 {
-	AddEventHandlers = "PDA_Bridge", "PDA_Input"
+	AddEventHandlers = "PDA_SaveStampHandler", "PDA_Bridge", "PDA_Input",
+					   "ParryRange_Handler"
+}
+
+// ============================================================================
+//  The training range
+// ============================================================================
+//
+// WHY A MAP IS IN THE FRAMEWORK, when the framework ships nothing else.
+//
+// This mod carries no art, no sounds and no content anywhere else, and the
+// reason is stated in four places: art is a CONSUMER'S LOOK, and a framework
+// that ships one imposes it. The range is the deliberate exception, and it is
+// an exception for a reason that does not weaken the rule.
+//
+// It is not a look. It is a PLACE - somewhere to stand and try a thing the
+// device just explained - and it belongs to no single mod: the parry mod
+// teaches parrying in it, but arming yourself, spawning a crowd and clearing
+// the floor are nobody's feature in particular. It lived in the parry mod and
+// that made the room a parry feature, which it never was.
+//
+// So the surfaces here are the ROOM's, not the device's. Nothing in
+// PDA_Skin reads them and no screen draws them; a consumer reskinning the
+// device is unaffected by them entirely.
+map PARRYRNG "Training Range"
+{
+	sky1 = "PRGSKY"
+	music = "D_RUNNIN"
+	cluster = 1
+	next = "PARRYRNG"
+	secretnext = "PARRYRNG"
+	par = 0
+	NoIntermission
+	NoCrouch
 }

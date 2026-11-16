@@ -45,7 +45,11 @@ class PDA_Pager ui
 	const PIP_W   = 14.0;	// one pip and its gap
 	const PIP_H   =  8.0;
 	const PIP_GAP =  6.0;
-	const CARET_W = 34.0;	// the PREV / NEXT button at either end
+	// The PREV / NEXT button at either end. Wide enough to be a target: at
+	// 34 it was a sliver beside a 14-wide pip, and the consumer most people
+	// meet it on - the armory's weapon view - is a thing you page through
+	// repeatedly.
+	const CARET_W = 46.0;
 	const BTN_PAD =  8.0;	// how far outside the strip they still take a click
 
 	// The most pips drawn at once. Past this the strip windows around the
@@ -257,10 +261,10 @@ class PDA_Pager ui
 
 		// The two controls. Dim at an end that cannot be travelled to, so a
 		// pager with wrap off SAYS so rather than ignoring the click.
-		Button(f, sx, sy, caret, sh, "<", skin, alpha,
+		Button(f, sx, sy, caret, sh, false, skin, alpha,
 			   wrap || !AtStart(), hoverPrev);
 
-		Button(f, sx + sw - caret, sy, caret, sh, ">", skin, alpha,
+		Button(f, sx + sw - caret, sy, caret, sh, true, skin, alpha,
 			   wrap || !AtEnd(), hoverNext);
 
 		for(int i = 0; i < shown; i++)
@@ -296,7 +300,7 @@ class PDA_Pager ui
 	// says it can be clicked - and the hover fill is what tells the player the
 	// pointer is somewhere that will do something.
 	private void Button(Font f, double bx, double by, double bw, double bh,
-						String glyph, PDA_Skin skin, double alpha,
+						bool right, PDA_Skin skin, double alpha,
 						bool live, bool hot)
 	{
 		if(alpha <= 0.01) return;
@@ -319,12 +323,42 @@ class PDA_Pager ui
 		Screen.Dim(edge, (live ? (hot ? 0.9 : 0.45) : 0.25) * alpha,
 				   int(bx), int(y0 + h - t), max(1, int(bw)), max(1, int(t)));
 
-		double scl = PDA_Text.Scale(f, 19.5, u);
+		// DRAWN, not typed. This was PDA_Text.Draw of "<" and ">", and the
+		// consumer font has neither: tools/make_font.py renders digits, A-Z
+		// and `+ - ! % . , : / ' ?` only, so StringWidth came back 0 and the
+		// buttons were empty wells with nothing in them to click toward.
+		Color ink = live ? (hot ? skin.inkHover : skin.ink) : skin.inkDim;
 
-		PDA_Text.Draw(f, glyph, bx + bw * 0.5,
-					  y0 + (h - f.GetHeight() * scl) * 0.5,
-					  live ? (hot ? Font.CR_WHITE : Font.CR_GRAY)
-						   : Font.CR_DARKGRAY,
-					  scl, true, alpha);
+		Chevron(bx + bw * 0.5, y0 + h * 0.5, min(bw, h) * 0.30, right,
+				ink, (live ? (hot ? 1.0 : 0.75) : 0.3) * alpha);
+	}
+
+	// A chevron as two arms of square dots, which needs no glyph and scales
+	// with the button.
+	private void Chevron(double cx, double cy, double size, bool right,
+						 Color col, double alpha)
+	{
+		if(alpha <= 0.01 || size <= 0) return;
+
+		double t = max(1.0, size * 0.34);		// one dot
+		int n = 3;								// dots per arm
+		double dir = right ? 1.0 : -1.0;
+
+		// Centred on its own width rather than on the first dot, so the mark
+		// sits in the middle of the well instead of leaning out of it.
+		double x0 = cx - dir * (n - 1) * t * 0.5;
+
+		for(int i = 0; i < n; i++)
+		{
+			double x = x0 + dir * i * t;
+
+			Screen.Dim(col, alpha, int(x - t * 0.5),
+					   int(cy - i * t - t * 0.5),
+					   max(1, int(t)), max(1, int(t)));
+
+			Screen.Dim(col, alpha, int(x - t * 0.5),
+					   int(cy + i * t - t * 0.5),
+					   max(1, int(t)), max(1, int(t)));
+		}
 	}
 }

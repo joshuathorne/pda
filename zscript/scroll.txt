@@ -9,20 +9,10 @@
 //   PDA_Pager   here is ONE, there are more behind it (pages)
 //   PDA_Scroll  here is ALL OF IT, look at any part   (one tall canvas)
 //
-// ---------------------------------------------------------------------------
-// WHY THIS EXISTS
-//
-// Because the alternatives all LOSE INFORMATION, and they lose it silently.
-//
-// The results screen squeezed its figure column to make it fit - a real
-// `leftFit` scale factor that shrank the text until the last row cleared the
-// footer. The per-map card stacked a monster grid underneath itself and then
-// refused to draw it at all when the room ran out. A grid capped at the
-// visible rows showed "1-15 OF 40" and left 25 species unreachable.
-//
-// All three are the same bug wearing three hats: content that exists, that the
-// player cannot get to. A scroll region is the honest answer - draw everything
-// at full size, and let them move.
+// The alternatives all lose information silently: shrinking text to fit,
+// refusing to draw what will not fit, or capping a grid so "1-15 OF 40"
+// leaves 25 rows unreachable. Draw everything at full size and let the player
+// move instead.
 //
 // ---------------------------------------------------------------------------
 // HOW A TAB USES ONE
@@ -43,9 +33,8 @@
 // and this class cannot: a body with conditional rows is a different height
 // every frame.
 //
-// MEASURED-ON-DRAW, not measured-then-drawn. A separate measure pass is a
-// second copy of the layout that nobody notices has gone stale - the same
-// argument the card heights make. The cost is that a change in content height
+// MEASURED-ON-DRAW. A separate measure pass is a second copy of the layout
+// that goes stale unnoticed. The cost is that a change in content height
 // settles one frame later, which at these sizes is invisible.
 //
 // ---------------------------------------------------------------------------
@@ -146,10 +135,8 @@ class PDA_Scroll ui
 		// indication that there is anything above it.
 		scroll = clamp(scroll, 0, MaxScroll());
 
-		[oldX, oldY, oldW, oldH] = Screen.GetClipRect();
+		[oldX, oldY, oldW, oldH] = PDA_Clip.Push(vx, vy, vw, vh);
 		clipped = true;
-
-		Screen.SetClipRect(int(vx), int(vy), int(vw), int(vh));
 
 		return vy - scroll;
 	}
@@ -163,9 +150,7 @@ class PDA_Scroll ui
 
 		clipped = false;
 
-		// Restore rather than clear - see the field comment.
-		if(oldW > 0 && oldH > 0) Screen.SetClipRect(oldX, oldY, oldW, oldH);
-		else                     Screen.ClearClipRect();
+		PDA_Clip.Pop(oldX, oldY, oldW, oldH);
 	}
 
 	// ----------------------------------------------------------------- draw

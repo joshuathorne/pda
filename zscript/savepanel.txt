@@ -64,6 +64,9 @@ class PDA_SavePanel ui
 	// "new save game" row in the load screen.
 	bool newNode;
 
+	// One index prune per panel, not one per frame. See Prune().
+	private bool pruned;
+
 	// The slot whose thumbnail and comment are loaded, so ExtractSaveData is
 	// called when the selection CHANGES rather than every frame - it reads the
 	// savegame off disk.
@@ -196,6 +199,25 @@ class PDA_SavePanel ui
 		// mode.
 		if(slot < 0) return;
 		if(slot > 0 && slot >= mgr.SavegameCount()) return;
+
+		// The index is keyed by FILENAME. An OVERWRITE already has one - the
+		// node is right there - so it is recorded now. A NEW save has none
+		// until the engine writes, so the handler takes the filenames that
+		// exist now and claims whatever is new afterwards.
+		String over = "";
+		Array<String> existing;
+
+		for(int i = 0; i < mgr.SavegameCount(); i++)
+		{
+			let n = mgr.GetSavegame(i);
+			if(!n) continue;
+
+			existing.Push(n.Filename);
+
+			if(i == slot && !IsNewSlot(i)) over = n.Filename;
+		}
+
+		PDA_SaveStampHandler.Expect(over, existing);
 
 		mgr.DoSave(slot, name);
 	}
@@ -373,6 +395,8 @@ class PDA_SavePanel ui
 		lh = max(ROW_H * u, floorY - top);
 
 		list.Layout(lx, lx + lw, ly, ly + lh, u, mgr.SavegameCount());
+
+		Prune();
 	}
 
 	// mx/my may be anywhere on the screen; the widget sorts out whether that
@@ -429,8 +453,15 @@ class PDA_SavePanel ui
 			// wads are not loaded.
 			int col = Font.CR_TAN;
 
+			// A THIRD broken state, and the one the engine cannot see:
+			// bMissingWads only checks the IWAD and the map's wad, so a save
+			// made under a different gameplay stack passes it silently. See
+			// PDA_SaveStamp.
+			bool foreign = !PDA_SaveStamp.Matches(n.Filename);
+
 			if(n.bOldVersion)       col = Font.CR_RED;
 			else if(n.bMissingWads) col = Font.CR_YELLOW;
+			else if(foreign)        col = Font.CR_ORANGE;
 			else if(on)             col = Font.CR_WHITE;
 
 			String title = n.SaveTitle;
@@ -441,16 +472,43 @@ class PDA_SavePanel ui
 			else if(IsNewSlot(i))
 				col = on ? Font.CR_GOLD : Font.CR_DARKGRAY;
 
-			Screen.SetClipRect(int(lx), int(ry), int(lw), int(rowH - 2 * u));
+			// SAVED AND PUT BACK. A row title is clipped to its row, and this
+			// panel draws inside whatever the page already clipped to, so
+			// clearing here would hand the rest of the page the whole screen.
+			int rx0, ry0, rw0, rh0;
+			[rx0, ry0, rw0, rh0] = PDA_Clip.Push(lx, ry, lw, rowH - 2 * u);
 
 			PDA_Text.Draw(f, title, lx + pad,
 						  ry + (rowH - f.GetHeight() * scl) * 0.5,
 						  col, scl, false, alpha);
 
-			Screen.ClearClipRect();
+			PDA_Clip.Pop(rx0, ry0, rw0, rh0);
 		}
 
 		DrawBar(alpha);
+	}
+
+	// Drop index records for saves that no longer exist.
+	//
+	// Here because this is the one place that sees every filename there is,
+	// and it runs when the list is laid out - which is after a delete, after
+	// a save, and after the panel is opened. `once` keeps it to one pass per
+	// panel rather than one per frame: the index is a cvar and rewriting it
+	// sixty times a second would be absurd.
+	private void Prune()
+	{
+		if(pruned) return;
+		pruned = true;
+
+		Array<String> alive;
+
+		for(int i = 0; i < mgr.SavegameCount(); i++)
+		{
+			let n = mgr.GetSavegame(i);
+			if(n) alive.Push(n.Filename);
+		}
+
+		PDA_SaveStamp.Prune(alive);
 	}
 
 	// The same gutter the sprite grid uses, so the two scroll the same way.
@@ -502,6 +560,28 @@ class PDA_SavePanel ui
 			cy += f.GetHeight() * PDA_Text.Scale(f, LABEL_PX, u) + 10 * u;
 		}
 
+		// WHAT IT WAS MADE WITH, when that is known and different. Said as
+		// the two stacks rather than as a verdict: "different" is useless
+		// without the difference, and the player is the one who knows which
+		// of the two they want.
+		String was = (shown >= 0 && shown < mgr.SavegameCount()
+					  && !IsNewSlot(shown))
+				   ? PDA_SaveStamp.StampFor(mgr.GetSavegame(shown).Filename)
+				   : "";
+
+		if(was.Length() > 0 && was != PDA_SaveStamp.Current())
+		{
+			double ls = PDA_Text.Scale(f, LABEL_PX, u);
+
+			PDA_Text.Draw(f, "SAVED WITH  " .. was, px, cy,
+						  Font.CR_ORANGE, ls, false, alpha);
+			cy += f.GetHeight() * ls + 4 * u;
+
+			PDA_Text.Draw(f, "LOADED NOW  " .. PDA_SaveStamp.Current(),
+						  px, cy, Font.CR_DARKGRAY, ls, false, alpha);
+			cy += f.GetHeight() * ls + 10 * u;
+		}
+
 		// The engine's own description of the save: map, skill, play time.
 		String comment = mgr.SaveCommentString;
 		if(comment.Length() == 0) return;
@@ -528,6 +608,11 @@ class PDA_SavePanel ui
 
 		if(n.bOldVersion)  return "SAVED BY A DIFFERENT ENGINE VERSION";
 		if(n.bMissingWads) return "REQUIRES FILES THAT ARE NOT LOADED";
+
+		// The engine checks the IWAD and the map's wad and nothing else, so
+		// this is the only warning a changed gameplay stack ever gets.
+		if(!PDA_SaveStamp.Matches(n.Filename))
+			return "MADE WITH A DIFFERENT MOD STACK";
 
 		return "";
 	}

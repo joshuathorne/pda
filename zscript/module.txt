@@ -2,41 +2,25 @@
 //  PDA_ModuleTab - a destination contributed by a mod that cannot link to us
 // ============================================================================
 //
-// THE PROBLEM THIS SOLVES, which the README states and then leaves standing:
-// a mod that subclasses PDA_Tab CANNOT LOAD WITHOUT THIS FRAMEWORK. ZScript
-// binds a base class at compile time, so there is no runtime left in which to
-// fall back. That is fine for a consumer built around the device - Arcade
-// Doom is not going to be played without it - and it is wrong for everyone
-// else: a mod that wants ONE screen here had to choose between shipping a
-// separate pk3 nobody remembers to load, and making the PDA mandatory.
+// Subclassing PDA_Tab binds a base class at COMPILE time, so a mod that wants
+// one screen here would have to make this framework mandatory. A module
+// carries its entry in its own pk3 instead.
 //
-// So a module carries its own entry instead, and carries it in its OWN pk3,
-// which loads with or without this one.
+// The channel is `Service` (engine/service.zs), which every GZDoom has, so a
+// module is bound to nothing of ours. Absent, nobody calls it.
 //
-// ---------------------------------------------------------------------------
-// THE CHANNEL IS `Service`, WHICH IS AN ENGINE CLASS
-//
-// That is the whole trick and it is the only reason this works. A module
-// subclasses `Service` (engine/service.zs) - something every GZDoom has - and
-// is therefore bound to nothing of ours. If we are absent, nobody ever calls
-// it and it costs one allocation at startup. If we are present, this page
-// finds it, reads a description out of it, and builds a destination.
-//
-// MEASURED, because the one thing this depends on is the thing most likely to
-// be wrong: `ServiceIterator` RESOLVES FROM ui SCOPE and `GetStringUI`
-// answers. A probe in RenderOverlay - the same scope a Menu is - printed
-// `found=1 answers=[ui-ok]` on UZDoom 5.0.3 (E:/tmp/svcprobe.pk3,
-// E:/tmp/svcprobe_live.log). It was worth proving: the global `AllServices` is
-// declared `internal` and is genuinely unreachable from a mod, and that is a
-// different fact from the ITERATOR being unreachable. Conflating the two is
-// what would have sent this through a play-side relay it does not need.
+// MEASURED: `ServiceIterator` resolves from ui scope and `GetStringUI`
+// answers - a probe in RenderOverlay printed `found=1 answers=[ui-ok]` on
+// UZDoom 5.0.3 (E:/tmp/svcprobe.pk3). The global `AllServices` is `internal`
+// and unreachable from a mod; the ITERATOR is not, and the two are different
+// facts.
 //
 // ---------------------------------------------------------------------------
 // THE PROTOCOL
 //
-// Nine requests, all answered in `ui`. A module implements GetStringUI and
-// GetIntUI and nothing else; it never draws, never holds a cursor, and never
-// learns what a grid is.
+// All answered in `ui`. A module implements GetStringUI and GetIntUI and
+// nothing else: it never draws, never holds a cursor, never learns what a grid
+// is.
 //
 //   GetStringUI("pda.tab")              "LABEL;ORDER;CONTEXTS" -- "" opts out
 //   GetStringUI("pda.head",   path)     the heading over the grid
@@ -44,72 +28,46 @@
 //   GetStringUI("pda.row",    path, n)  "CLASS;NAME;SUB;CHAINS"
 //   GetStringUI("pda.card",   path, n)  "LINE|LINE|..." under the grid
 //   GetStringUI("pda.art",    path, n)  "path|path|..." or "" for none
-//   GetStringUI("pda.open",   path, n)  what ENTER does here -- see below
+//   GetStringUI("pda.open",   path, n)  what ENTER does - see below
 //   GetStringUI("pda.layout", path)     "LIST" for rows, anything else a grid
 //
-// `CLASS` is an actor class name, animated live in the cell; `CHAINS` is an
-// optional COMMA list of STATE LABELS to animate instead of the actor's own
-// Spawn/See/Missile/Melee, for a class whose animation lives somewhere the
-// engine has no field for. With no class the cell draws its first `pda.art`
-// texture instead, which is what a roster of pictures wants.
+// `CLASS` is an actor class name, animated live in the cell. `CHAINS` is an
+// optional COMMA list of state labels to animate instead of the actor's own
+// Spawn/See/Missile/Melee. With no class the cell draws its first `pda.art`
+// texture, which is what a roster of pictures wants.
 //
-// ---------------------------------------------------------------------------
-// `path` - A MODULE WITH MORE THAN ONE SCREENFUL
+// `path` is the module's own invention: the tab hands back whatever string the
+// module last gave it, so the shape is the module's and this class never
+// parses one. "" is wherever a tab opens. Answers stay PURE - a function of
+// (path, row) - because where the player IS belongs to the tab, which is `ui`
+// and can hold it.
 //
-// Every request carries one, and the module invented it: the tab hands back
-// whatever string the module last gave it, so the shape is the module's to
-// choose and this class never parses one. "" is wherever a tab opens.
+// `pda.open` takes four answers, so the verb is the module's choice:
 //
-// A module that has one flat roster ignores the argument entirely and behaves
-// exactly as before - which is why this is the stringArg rather than a new
-// request. The answers stay PURE: still a function of (path, row), still with
-// no state on the module's side. Where the player IS, is the tab's, like the
-// cursor and the scroll, and for the same reason: the tab is `ui` and can
-// hold it.
-//
-// ---------------------------------------------------------------------------
-// `pda.open` - WHAT ENTER DOES
-//
-// Four answers, and the verb is the module's choice rather than this class's
-// guess:
-//
-//   ""                  nothing. ENTER pages the row's pictures, as before
+//   ""                  ENTER pages the row's pictures
 //   ">SUBPATH"          go there. Esc comes back, cursor where it was
 //   "map:LUMP"          start that level, after a yes/no
 //   "event:NAME,a,b,c"  SendNetworkEvent, for a module's own play side
 //
-// A module that answers nothing to this request gets the old behaviour, so
-// every existing one is unaffected.
+// ---------------------------------------------------------------------------
+// TWO THINGS THAT COMPILE CLEAN AND ARE WRONG
 //
-// THREE SEPARATORS, NESTED, AND THEY MUST ALL DIFFER. "|" between records,
-// ";" between a record's fields, "," inside a field. The chain list was
-// ";"-separated for one build and the record split swallowed it: every cell
-// drew its first two chain labels where the name and the count belong
-// (E:/tmp/fmpda/p14.png). A nested list may not share its parent's
-// separator.
+// THREE NESTED SEPARATORS, ALL DIFFERENT: "|" between records, ";" between a
+// record's fields, "," inside a field. A nested list sharing its parent's
+// separator is swallowed by the parent's split - a ";"-separated chain list
+// put two chain labels where the name and the count belong
+// (E:/tmp/fmpda/p14.png).
 //
-// WHY IT IS STRINGS AND NOT AN INTERFACE. ZScript has no duck typing: calling
-// a method needs a type, and any type we could name would be ours, which is
-// the dependency this exists to remove. `Service` hands over String, int,
-// double, Object and Name, so the contract has to be expressible in those.
-// Rows and lines are packed the way every other roster in this stack packs
-// them - ";" within a record, "|" between records - so a module that already
-// has that format hands it straight over.
+// A MODULE MAY CACHE, and one with a big catalogue should, but only in a
+// `ui`-QUALIFIED field. That is writable from the Service's own GetStringUI
+// and survives the frame - measured on UZDoom 5.0.3 (E:/tmp/svcui): a lump
+// parsed on the first call still read back on the third, `fills=1 size=3`
+// three frames running. The engine keeps one instance per Service for the
+// session. An UNQUALIFIED field is play scope and unwritable from a ui call.
 //
-// WHY THE MODULE IS READ-ONLY. Its answers are pure functions of a path and a
-// row index. Everything that CHANGES while the screen is open - the cursor,
-// the scroll, which picture of a set you are looking at, where in a tree the
-// player has got to - is state, and state belongs to the thing the player is
-// driving: this tab.
+// The contract is strings because ZScript has no duck typing: calling a method
+// needs a type, and any type we could name would be ours.
 //
-// A module may still hold a CACHE, and one with a big catalogue should. A
-// `ui`-qualified field on a Service IS writable from that Service's own
-// GetStringUI and survives the frame - measured on UZDoom 5.0.3, E:/tmp/svcui,
-// where a lump parsed on the first call still read back on the third
-// (`fills=1 size=3` three frames running). The engine builds one instance of
-// each Service at startup and keeps it, so that cache lasts the session. What
-// is ruled out is an UNQUALIFIED field, which is play scope and unwritable
-// from a ui call.
 class PDA_ModuleTab : PDA_SharedTab
 {
 	// WHO WE ARE SPEAKING TO. Set by Bind before the page adopts this tab,
@@ -243,12 +201,20 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (!it) return;
 
 		Service s;
+		int offered, adopted;
+
 		while (s = it.Next())
 		{
 			if (!s) continue;
 
 			String desc = s.GetStringUI("pda.tab");
+
+			// NOT counted as offered. A service that answers nothing is every
+			// other mod in the stack, which is the normal case and not a
+			// fault worth a line.
 			if (desc.Length() == 0) continue;
+
+			offered++;
 
 			// Cleared before every Split: FString::Split APPENDS and never
 			// clears (zstring.cpp:1265-1291). Declaring it in the loop body
@@ -258,7 +224,15 @@ class PDA_ModuleTab : PDA_SharedTab
 			Array<String> p;
 			p.Clear();
 			desc.Split(p, ";");
-			if (p.Size() < 1 || p[0].Length() == 0) continue;
+
+			if (p.Size() < 1 || p[0].Length() == 0)
+			{
+				PDA_Report.Bad(s, "pda.tab", desc,
+							   "a destination needs a LABEL. Format is "
+							   "\"LABEL;ORDER;CONTEXTS\" and only LABEL is "
+							   "required.");
+				continue;
+			}
 
 			let t = new("PDA_ModuleTab");
 			t.mod = s;
@@ -271,7 +245,10 @@ class PDA_ModuleTab : PDA_SharedTab
 
 			t.page = page;
 			into.Push(t);
+			adopted++;
 		}
+
+		PDA_Report.Found("destinations (pda.*)", adopted, offered);
 	}
 
 	override String Label() { return modLabel; }

@@ -1,0 +1,311 @@
+// ============================================================================
+//  PDA_SaveStamp - what was loaded when this save was made
+// ============================================================================
+//
+// THE ENGINE DOES NOT RECORD THE MOD LIST, and its own safeguard is narrower
+// than it looks. A savegame header holds Save Version, Engine, Game WAD, Map
+// WAD, Title, Current Map, Creation Time and a Comment - no mods. The yellow
+// "missing wads" row the stock menu draws comes from
+// G_CheckSaveGameWads (g_game.cpp:1937), which validates exactly two strings:
+// the IWAD and the wad the MAP lives in. Load a save made under a different
+// gameplay stack and nothing flags it.
+//
+// ---------------------------------------------------------------------------
+// TWO HALVES, BECAUSE NEITHER IS ENOUGH ALONE
+//
+//   IN THE SAVE    DStaticEventHandler::Serialize (events.h:276) writes a
+//                  handler's fields into the savegame, so a stamp put on one
+//                  travels with it. Read only AFTER loading - but it cannot
+//                  be lost, and it is right even on another machine.
+//   THE INDEX      the load list has to warn BEFORE you commit, and ZScript
+//                  cannot read a save's contents without loading it: the API
+//                  gives SaveTitle, Filename, bOldVersion, bMissingWads, the
+//                  comment and the picture, and no file I/O. So the stamp is
+//                  also kept beside the save, keyed by its FILENAME, in an
+//                  archived cvar.
+//
+// ---------------------------------------------------------------------------
+// WHY A DECLARED CLASS AND NOT A Service
+//
+// Everything else a mod contributes here arrives over `Service`, whose
+// requests are `GetStringUI` - ui scope. A stamp has to be readable from BOTH
+// scopes: play, because that is where the handler field that rides inside the
+// save lives, and ui, because that is where the load list draws. A consumer
+// therefore declares a PDA_StampSource and the stamp is `clearscope`, which
+// both sides can call.
+//
+// A mod with nothing to say declares nothing and costs nothing.
+class PDA_StampSource
+{
+	// A SHORT, STABLE string: what is loaded, not what is happening. It is
+	// compared verbatim, so anything that changes between two runs of the
+	// same stack - a score, a time, a map - makes every save look foreign.
+	clearscope virtual String Stamp() const { return ""; }
+
+	// What to call this source when the two disagree.
+	clearscope virtual String Label() const { return ""; }
+}
+
+class PDA_SaveStamp
+{
+	// The index lives here. One cvar, because the framework owns one piece of
+	// per-save state and a cvar per anything is how this tree already keeps
+	// tables - see the consumer's bestiary and armoury.
+	const INDEX_CVAR = "pda_savestamps";
+
+	// RECORD SEPARATORS. `>` cannot appear in a Windows filename and `|`
+	// cannot appear in a path either, so neither can be produced by the key.
+	const REC_SEP = "|";
+	const KEY_SEP = ">";
+
+	// How many records the index keeps. A cvar is a string in an ini and an
+	// unbounded one would grow for the life of the profile; saves are far
+	// fewer than this in practice, and the oldest record is the least useful.
+	const MAX_RECORDS = 64;
+
+	// ------------------------------------------------------------- the stamp
+
+	// Every declared source, joined. Order is AllClasses order, which is
+	// stable for a given load order - and a stamp is only ever compared
+	// against another stamp built the same way.
+	clearscope static String Current()
+	{
+		String s = "";
+
+		for(int i = 0; i < AllClasses.Size(); i++)
+		{
+			class<PDA_StampSource> c = (class<PDA_StampSource>)(AllClasses[i]);
+			if(!c) continue;
+
+			let src = PDA_StampSource(new(c));
+			if(!src) continue;
+
+			String one = src.Stamp();
+			if(one.Length() == 0) continue;
+
+			if(s.Length() > 0) s = s .. " ";
+			s = s .. one;
+		}
+
+		return s;
+	}
+
+	// ------------------------------------------------------------- the index
+
+	clearscope static String Read()
+	{
+		let c = CVar.FindCVar(INDEX_CVAR);
+		return c ? c.GetString() : "";
+	}
+
+	// The stamp recorded for one save file, or "".
+	//
+	// The filename is matched WHOLE: two saves differing only in directory
+	// are different saves, and a prefix match would hand one the other's
+	// stamp.
+	// StampFor, NOT For: `for` is a ZScript keyword and identifiers match
+	// case-insensitively, so a method called For dies at its own declaration
+	// with "Unexpected 'for', expecting identifier".
+	clearscope static String StampFor(String filename)
+	{
+		if(filename.Length() == 0) return "";
+
+		Array<String> recs;
+		Read().Split(recs, REC_SEP, TOK_SKIPEMPTY);
+
+		for(int i = 0; i < recs.Size(); i++)
+		{
+			Array<String> kv;
+			recs[i].Split(kv, KEY_SEP);
+
+			if(kv.Size() < 2) continue;
+			if(kv[0] != filename) continue;
+
+			return kv[1];
+		}
+
+		return "";
+	}
+
+	// Record one, replacing any entry this file already had.
+	//
+	// ui-callable: the save list is a menu, and a cvar write from ui is what
+	// the consumer's own map tab already does for its view toggle. This is a
+	// client cvar, not play state.
+	ui static void Record(String filename, String stamp)
+	{
+		if(filename.Length() == 0 || stamp.Length() == 0) return;
+
+		let c = CVar.FindCVar(INDEX_CVAR);
+		if(!c) return;
+
+		Array<String> recs;
+		c.GetString().Split(recs, REC_SEP, TOK_SKIPEMPTY);
+
+		String s = filename .. KEY_SEP .. stamp;
+		int kept = 0;
+
+		for(int i = 0; i < recs.Size() && kept < MAX_RECORDS - 1; i++)
+		{
+			Array<String> kv;
+			recs[i].Split(kv, KEY_SEP);
+
+			if(kv.Size() < 2 || kv[0] == filename) continue;
+
+			s = s .. REC_SEP .. recs[i];
+			kept++;
+		}
+
+		c.SetString(s);
+	}
+
+	// Drop records for saves that are gone, so the index cannot outgrow the
+	// directory it describes. Called from the list, which is the one place
+	// that knows every filename there is.
+	ui static void Prune(Array<String> alive)
+	{
+		let c = CVar.FindCVar(INDEX_CVAR);
+		if(!c) return;
+
+		Array<String> recs;
+		c.GetString().Split(recs, REC_SEP, TOK_SKIPEMPTY);
+
+		String s = "";
+		int dropped = 0;
+
+		for(int i = 0; i < recs.Size(); i++)
+		{
+			Array<String> kv;
+			recs[i].Split(kv, KEY_SEP);
+
+			if(kv.Size() < 2) { dropped++; continue; }
+
+			if(alive.Find(kv[0]) == alive.Size()) { dropped++; continue; }
+
+			if(s.Length() > 0) s = s .. REC_SEP;
+			s = s .. recs[i];
+		}
+
+		if(dropped > 0) c.SetString(s);
+	}
+
+	// ---------------------------------------------------------- the question
+
+	// Does this save's stamp match what is loaded now? A save with no record
+	// is NOT a mismatch - it predates the index, or came from another
+	// machine, and calling that "wrong" would cry wolf on every old save.
+	clearscope static bool Matches(String filename)
+	{
+		String was = StampFor(filename);
+
+		return was.Length() == 0 || was == Current();
+	}
+}
+
+// ============================================================================
+//  PDA_SaveStampHandler - the half that rides inside the save
+// ============================================================================
+//
+// `stamp` is an unqualified field, so it is PLAY scope and goes into the
+// savegame with the handler. On a load it comes back holding whatever was
+// current when the file was written, which is the only copy that cannot be
+// lost with the ini.
+//
+// Registered from MAPINFO. An unregistered StaticEventHandler compiles clean
+// and never runs, which is a silent nothing rather than an error.
+class PDA_SaveStampHandler : StaticEventHandler
+{
+	String stamp;
+
+	// The pending save, for the index. `ui`, because the save list is a menu
+	// and only it knows a save was asked for - and INSTANCE fields, because
+	// ZScript has no static fields at all ("Invalid qualifiers... static not
+	// allowed"). Reached through the singleton, the way PDA_Input is.
+	ui Array<String> before;
+	ui int wantTics;
+
+	// StaticEventHandler.Find, NOT EventHandler.Find: this handler lives in
+	// the static list and the other native returns null for it forever. Same
+	// trap PDA_Input's header records.
+	clearscope static PDA_SaveStampHandler Get()
+	{
+		return PDA_SaveStampHandler(
+			StaticEventHandler.Find("PDA_SaveStampHandler"));
+	}
+
+	override void WorldLoaded(WorldEvent e)
+	{
+		String now = PDA_SaveStamp.Current();
+
+		// A fresh level is simply stamped. A LOADED one is compared first,
+		// because `stamp` still holds what the file was written with.
+		if(e.IsSaveGame && stamp.Length() > 0 && stamp != now)
+		{
+			Console.Printf("\cg[PDA] This save was made with a different "
+						   "mod stack.\c-");
+			Console.Printf("  saved with : %s", stamp);
+			Console.Printf("  loaded now : %s", now);
+		}
+
+		stamp = now;
+	}
+
+	// The index write for a NEW save, which is the only case where the
+	// filename is not already known: DoSave defers to the next gametic
+	// (gameaction = ga_savegame) and tears the menu down before the file
+	// exists. So the list hands over the filenames that existed BEFORE, and
+	// whatever is here afterwards and was not there before is the new one.
+	//
+	// NOT "the first node with that title". InsertSaveNode sorts
+	// ALPHABETICALLY by SaveTitle (savegamemanager.cpp:139), so with two
+	// saves sharing a name the first match is arbitrary.
+	override void UiTick()
+	{
+		if(wantTics <= 0) return;
+
+		wantTics--;
+		if(wantTics > 0) return;
+
+		let mgr = SavegameManager.GetManager();
+		if(!mgr) { before.Clear(); return; }
+
+		mgr.ReadSaveStrings();
+
+		for(int i = 0; i < mgr.SavegameCount(); i++)
+		{
+			let n = mgr.GetSavegame(i);
+			if(!n) continue;
+
+			if(before.Find(n.Filename) != before.Size()) continue;
+
+			PDA_SaveStamp.Record(n.Filename, PDA_SaveStamp.Current());
+			break;
+		}
+
+		before.Clear();
+	}
+
+	// Called by the save list when it asks the engine to write.
+	//
+	// `filename` is the slot being overwritten, or "" for a new save. An
+	// overwrite KEEPS its filename, so it is recorded here and needs no
+	// search at all; only a new save has to be found afterwards.
+	ui static void Expect(String filename, Array<String> existing)
+	{
+		if(filename.Length() > 0)
+		{
+			PDA_SaveStamp.Record(filename, PDA_SaveStamp.Current());
+			return;
+		}
+
+		let h = Get();
+		if(!h) return;
+
+		h.before.Clear();
+
+		for(int i = 0; i < existing.Size(); i++)
+			h.before.Push(existing[i]);
+
+		h.wantTics = 12;	// a few tics past the deferred write
+	}
+}

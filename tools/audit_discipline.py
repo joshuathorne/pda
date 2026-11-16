@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""The four rules this framework is built on, checked instead of remembered.
+
+WHY THIS EXISTS
+---------------
+A 2026-11-16 review measured the framework as clean on all four and found the
+exceptions all sat in one recently-moved file. Clean is not a state a tree
+stays in on its own: every rule here was already written down in a header
+comment somewhere, and a rule enforced by prose is a rule that drifts the first
+time somebody writes the next screen.
+
+Each check names what it is protecting, because a failure that only says
+"forbidden" teaches nobody why.
+
+   COLOUR    nothing outside skin.txt picks a colour. A skin names roles, and
+             a literal somewhere else is a surface that cannot be reskinned.
+   FONT      no file names a font. The page resolves ONE face and threads it;
+             a draw that reaches for smallfont ignores the skin.
+   CANVAS    the design canvas is declared once. It was in four places, one of
+             which had drifted to a formula that disagreed at any aspect but
+             16:9.
+   CLIP      the clip rectangle is saved and RESTORED through PDA_Clip, never
+             cleared. Clearing is "draw anywhere"; a zero rect is "draw
+             nowhere", and getting that backwards loses the rest of the page.
+
+WHAT IT DOES NOT DO
+-------------------
+A text scan, not a parser. It strips // comments and string literals first,
+because every one of these words appears legitimately in prose - this file's
+own docstring would fail three of the four checks.
+"""
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ZS = os.path.join(HERE, "..", "zscript")
+
+# Two files, and neither of them CHOOSES a colour, which is what the rule is
+# actually about:
+#
+#   keycap.txt       real controller buttons. A green A and a red B are facts
+#                    about the hardware in the player's hands; a skin that
+#                    recoloured them would be lying.
+#   skinservice.txt  the parser that turns "a0d0f0" into a Color. It constructs
+#                    them from a mod's data and picks none of its own.
+COLOUR_OK = {"keycap.txt", "skinservice.txt"}
+
+# Naming a face is allowed only where the choice IS the decision, and each of
+# these carries its reason in the source:
+#
+#   skin.txt      defines what "the page's font" means
+#   page.txt      PageFont() - the default a page resolves, once
+#   picker.txt    the same, for the modal screen
+#   guide.txt     ReadFace() - body prose needs real lowercase, and Doom's
+#                 SmallFont maps every lowercase glyph to its capital
+#   tabsave.txt   a save title is whatever the PLAYER typed, so it cannot go
+#                 through an uppercase-only arcade face
+FONT_OK = {"skin.txt", "page.txt", "picker.txt", "guide.txt", "tabsave.txt"}
+
+# The canvas lives here and the clip helper lives here.
+CANVAS_OK = {"layout.txt"}
+CLIP_OK = {"layout.txt"}
+
+FONTS = r"\b(smallfont|bigfont|newsmallfont|newconsolefont|confont|" \
+        r"intermissionfont|alterbigfont|originalsmallfont)\b"
+
+
+def strip(src):
+    """Comments and string bodies out, so prose cannot trip a check."""
+    src = re.sub(r"//[^\n]*", "", src)
+    src = re.sub(r'"(?:[^"\\]|\\.)*"', '""', src)
+    return src
+
+
+def files():
+    for n in sorted(os.listdir(ZS)):
+        if n.endswith((".txt", ".zs")):
+            yield n, strip(open(os.path.join(ZS, n), encoding="utf-8").read())
+
+
+def main(argv):
+    fails = []
+
+    for name, src in files():
+        # ---------------------------------------------------------- COLOUR
+        if name not in COLOUR_OK and name != "skin.txt":
+            for m in re.finditer(r"Color\s*\(\s*\d+", src):
+                fails.append((name, "COLOUR", m.group(0).strip(),
+                              "a literal colour. Add a role to PDA_Skin and "
+                              "take it from the skin."))
+            for m in re.finditer(r"0x[0-9A-Fa-f]{6,8}\b", src):
+                fails.append((name, "COLOUR", m.group(0),
+                              "a packed colour literal. Same answer: name it "
+                              "in PDA_Skin."))
+
+        # ------------------------------------------------------------ FONT
+        if name not in FONT_OK:
+            for m in re.finditer(FONTS, src, re.I):
+                fails.append((name, "FONT", m.group(0),
+                              "a named face. Take the Font the page threaded "
+                              "in; PDA_Page resolves it once."))
+
+        # ---------------------------------------------------------- CANVAS
+        if name not in CANVAS_OK:
+            for m in re.finditer(r"const\s+DESIGN_[WH]\b", src):
+                fails.append((name, "CANVAS", m.group(0),
+                              "a second copy of the canvas. Call "
+                              "PDA_Layout.Scale(W, H)."))
+
+        # ------------------------------------------------------------ CLIP
+        if name not in CLIP_OK:
+            for m in re.finditer(r"Screen\s*\.\s*(SetClipRect|ClearClipRect|"
+                                 r"GetClipRect)\b", src):
+                fails.append((name, "CLIP", m.group(0),
+                              "a raw clip call. PDA_Clip.Push/Pop restores "
+                              "what was there instead of clearing it."))
+
+    if not fails:
+        print("discipline: colour, font, canvas and clip all held across "
+              "%d files" % len(list(files())))
+        return 0
+
+    print("\nFAIL: %d departure(s) from the framework's own rules.\n"
+          % len(fails))
+
+    for name, rule, what, why in fails:
+        print("   %-18s %-7s %-22s %s" % (name, rule, what, why))
+
+    print()
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

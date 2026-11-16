@@ -1,0 +1,160 @@
+// ============================================================================
+//  A worked Service - COPY THIS FILE into your own mod
+// ============================================================================
+//
+// THIS FILE IS NOT COMPILED. `zscript.txt` deliberately does not include it,
+// so it adds no class to this pk3 and nothing in the device knows it exists.
+// It ships here because the thing a developer wants is a file that already
+// works, not a listing to retype - and because a separate example MOD would
+// be a fifth thing in the load order that could be loaded by accident, which
+// would put an EXAMPLE tab and a green skin on somebody's real device.
+//
+// One class, three contributions, and NOT ONE MENTION of a PDA class anywhere
+// in it. `Service` is an engine class (engine/service.zs) that every GZDoom
+// has, so this compiles and loads with the PDA absent - nobody calls it and
+// it costs one allocation at startup.
+//
+// That is the whole architecture: the device asks in strings, a mod answers in
+// strings, and neither side names a class belonging to the other.
+//
+//   1. A DESTINATION on the rail          pda.*
+//   2. A PAGE in SKILLS                   guide.*
+//   3. A SKIN the player can choose        skin.*
+//
+// To make this yours: rename the class, change the three ID strings marked
+// below, and replace the content. Nothing else needs touching.
+//
+// ---------------------------------------------------------------------------
+// IF NOTHING APPEARS
+//
+// `pda_dev 1` in the console. Every protocol says what it rejected and why,
+// and each discovery pass says how many it adopted of how many were offered -
+// so "my service was never found" and "my service was found and refused" stop
+// looking the same.
+class PDAExample_Service : Service
+{
+	// Change these three and the rest of the file follows.
+	const TAB_LABEL  = "EXAMPLE";
+	const SKIN_NAME  = "EXAMPLE GREEN";
+	const GUIDE_KEY  = "ex.intro";
+
+	// How many cells the destination shows. Monsters, because every stack has
+	// them and a cell animates whatever actor class it is given.
+	static const String ROWS[] =
+	{
+		"DoomImp;IMP;the common one",
+		"Demon;PINKY;charges, no ranged attack",
+		"Cacodemon;CACODEMON;floats, spits lightning",
+		"BaronOfHell;BARON;the one with the health bar"
+	};
+
+	override String GetStringUI(String request, String s, int i, double d,
+								Object o, Name n)
+	{
+		// ================================================== 1. a destination
+		//
+		// "LABEL;ORDER;CONTEXTS". ORDER sorts the rail (lower is higher up);
+		// CONTEXTS is a bitfield - 1 intermission, 2 in a level, 4 title - and
+		// leaving it off means everywhere.
+		if (request == "pda.tab")
+			return TAB_LABEL .. ";500";
+
+		// The heading over the grid. `s` is the PATH, which is "" at the top
+		// level; a module with a tree gets its own path back here.
+		if (request == "pda.head")
+			return "AN EXAMPLE ROSTER";
+
+		// "CLASS;NAME;SUB;CHAINS". CLASS is an actor animated live in the
+		// cell. With no class the cell draws its first `pda.art` texture
+		// instead, which is what a roster of pictures wants.
+		if (request == "pda.row")
+			return (i >= 0 && i < ROWS.Size()) ? ROWS[i] : "";
+
+		// The card under the grid, for whichever cell is selected. Lines
+		// joined by "|".
+		if (request == "pda.card")
+		{
+			if (i < 0 || i >= ROWS.Size()) return "";
+
+			Array<String> p;
+			ROWS[i].Split(p, ";");
+
+			return "This card is whatever you want to say about row "
+				   .. i .. ".|"
+				   .. "|"
+				   .. "The class is " .. p[0] .. ".";
+		}
+
+		// ===================================================== 2. a SKILLS page
+		//
+		// "" answers EVERY host, which is what a mod with one page wants. Name
+		// a host only when you have pages for more than one.
+		if (request == "guide.for")
+			return "";
+
+		// "TITLE;KEY" joined by "|". A third field names a parent's KEY and
+		// nests this row under it.
+		if (request == "guide.entries")
+			return "EXAMPLE MOD;" .. GUIDE_KEY;
+
+		// The document, as "KIND;PAYLOAD" blocks joined by "|".
+		//
+		//   HEAD / TEXT / NOTE   prose
+		//   IMAGE / VIDEO        a full path with extension
+		//   KEYS;L=cmd,L=cmd     drawn from the PLAYER'S OWN binds
+		//   RULE;                a divider
+		if (request == "guide.page" && s == GUIDE_KEY)
+			return "HEAD;WHAT THIS IS"
+				.. "|TEXT;This page came from a Service in another pk3. The "
+				   "mod that supplied it names no class belonging to the "
+				   "device, and the device names none belonging to it."
+				.. "|RULE;"
+				.. "|HEAD;KEYS"
+				.. "|KEYS;OPEN=+use,FIRE=+attack"
+				.. "|NOTE;Those are read out of the player's own binds, so "
+				   "this page is never wrong about which key does what.";
+
+		// ========================================================= 3. a skin
+		//
+		// The name the player picks with `pda_skin`. 24 characters or fewer.
+		if (request == "skin.name")
+			return SKIN_NAME;
+
+		// Which built-in to start from: "", "brutal", "station" or "plain".
+		// Everything not overridden below keeps the base's value.
+		if (request == "skin.base")
+			return "default";
+
+		// "role=value|role=value". Six hex digits mean OPAQUE.
+		//
+		// TRY IT LIVE before writing it here:
+		//
+		//   set pda_skin_roles "accent=40ff80|rule=208040"
+		//
+		// applies over whatever skin is current, immediately. The string you
+		// arrive at is this string.
+		if (request == "skin.roles")
+			return "accent=40ff80"
+				.. "|accentDim=206040"
+				.. "|rule=2e8f5c"
+				.. "|glassEdge=47b37a"
+				.. "|seek=8affc0"
+				.. "|glow=1f6b43"
+				.. "|ink=d8ffe8"
+				.. "|cursor=aaff44"
+				.. "|markInk=40ff80"
+				.. "|deviceName=EXAMPLE DEVICE";
+
+		return "";
+	}
+
+	override int GetIntUI(String request, String s, int i, double d,
+						  Object o, Name n)
+	{
+		// How many cells the destination has at this path.
+		if (request == "pda.rows")
+			return ROWS.Size();
+
+		return 0;
+	}
+}

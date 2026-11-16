@@ -20,8 +20,20 @@ version "4.12"
 // palette that declares a field of it.
 #include "zscript/nineslice.txt"
 
+// The turning UAC badge, drawn off Project Brutality's own frames. Before the
+// palette, which names the colour it takes.
+#include "zscript/mark.txt"
+
+// Why a contribution did not appear. Early, because every protocol below
+// reports through it.
+#include "zscript/report.txt"
+
 // The palette, as roles. Everything that draws takes one.
 #include "zscript/skin.txt"
+
+// How a mod contributes one of those over Service, and how one is tuned live.
+// After skin.txt, whose fields it sets.
+#include "zscript/skinservice.txt"
 #include "zscript/layout.txt"
 
 #include "zscript/textdraw.txt"
@@ -55,6 +67,9 @@ version "4.12"
 // to no single mod.
 #include "zscript/input.txt"
 #include "zscript/bridge.txt"
+// What was loaded when a save was made. Before savepanel, which reads it.
+#include "zscript/savestamp.txt"
+
 #include "zscript/savepanel.txt"
 
 // The device itself: a destination, then the shell that hosts them. A consumer
@@ -90,3 +105,11 @@ version "4.12"
 // The end-of-level screen. A consumer names its page and its policy and adds
 // information; the intermission handshake is not its problem.
 #include "zscript/statscreen.txt"
+
+// The training range. The room is the framework's (see mapinfo.txt);
+// these are what runs in it - the setup runner, the sparring roster, and the
+// picker that offers it.
+#include "zscript/range.zs"
+#include "zscript/rangemenu.zs"
+#include "zscript/rangepicker.zs"
+#include "zscript/rangeservice.zs"

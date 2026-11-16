@@ -1,0 +1,19 @@
+// The training range's own surfaces. graphics/PRG*.png are build output from
+// tools/make_rangetex.py.
+//
+// Declared as `texture` and not `flat`, and used for BOTH floors and walls:
+// GZDoom resolves a floor or ceiling name through the same texture manager a
+// wall uses, so one declaration serves both and there is no second set of
+// 64x64 flats to keep in step.
+//
+// WorldPanning, so the grid is measured in MAP UNITS rather than in multiples
+// of the texture - which is the whole point of a grid floor. Without it a
+// 64x64 tile still lands every 64 units on a floor, but a wall of any other
+// height stretches its courses to fit and the two stop agreeing at the corner.
+texture PRGDECK, 64, 64 { XScale 1.0 YScale 1.0 WorldPanning Patch PRGDECK, 0, 0 }
+texture PRGBAND, 64, 64 { XScale 1.0 YScale 1.0 WorldPanning Patch PRGBAND, 0, 0 }
+texture PRGWALL, 64, 64 { XScale 1.0 YScale 1.0 WorldPanning Patch PRGWALL, 0, 0 }
+texture PRGTRIM, 64, 64 { XScale 1.0 YScale 1.0 WorldPanning Patch PRGTRIM, 0, 0 }
+texture PRGVOID, 64, 64 { XScale 1.0 YScale 1.0 WorldPanning Patch PRGVOID, 0, 0 }
+texture PRGSWCH, 64, 64 { XScale 1.0 YScale 1.0 WorldPanning Patch PRGSWCH, 0, 0 }
+texture PRGSKY, 256, 256 { XScale 1.0 YScale 1.0 Patch PRGSKY, 0, 0 }

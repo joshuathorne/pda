@@ -29,13 +29,10 @@ class PDA_Page : GenericMenu
 {
 	// ---------------------------------------------------------------- design
 	//
-	// The canvas and the content width live in PDA_Layout now - they are
-	// LAYOUT, and keeping a second copy here is the duplication this whole
-	// pass exists to delete. What stays is pacing, which is timing.
-	//
-	// NOTE for whoever finishes the conversion: tools/audit_statscreen_bounds.py
-	// still reads DESIGN_H and HALF_W out of csh_classes/resultspage.txt. When
-	// that file is deleted, repoint it at pda/zscript/layout.txt.
+	// The canvas and the content width live in PDA_Layout - they are LAYOUT,
+	// and a second copy here is duplication. What stays is pacing, which is
+	// timing. The bounds audit reads the same constants out of layout.txt, so
+	// the check and the code cannot drift apart.
 	//
 	// Reveal pacing: a row arrives every ROW_STEP tics, a figure counts up
 	// over COUNT_TICS.
@@ -74,14 +71,14 @@ class PDA_Page : GenericMenu
 	int viewFlareTic;
 
 	// ----------------------------------------------------- input bookkeeping
-	// Seeded from PDA_Input rather than zeroed: its counters outlive the page,
+	// Seeded from PDA_Input rather than zeroed: its cancels outlive the page,
 	// so starting at 0 reads the whole of the previous page's travel as a
 	// delta on the first frame.
 	int seenMove, seenClick, seenWheel, seenView;
 
 	// Where the pointer was last frame while the button was down, and whether
 	// it was down at all. The drag delta is the DIFFERENCE of two positions
-	// rather than a counter, so a dropped frame costs nothing: the next one
+	// rather than a cancel, so a dropped frame costs nothing: the next one
 	// still measures the whole distance travelled.
 	int dragX, dragY;
 	bool dragging;
@@ -140,10 +137,13 @@ class PDA_Page : GenericMenu
 
 	// Art for a destination THIS PAGE DID NOT WRITE.
 	//
-	// SAVE, LOAD and SETTINGS are the framework's own, and the framework ships
-	// no graphics - shipping art would be shipping a consumer's look, the same
-	// call that keeps it silent rather than carrying an sndinfo. So they draw
-	// label-only unless the page says otherwise, and this is where it says so.
+	// SAVE, LOAD and SETTINGS are the framework's own, and the framework ships no art FOR THE DEVICE - shipping one would be
+	// shipping a consumer's look, the same call that keeps it silent rather
+	// than carrying an SNDINFO. (The training range's surfaces are the one
+	// exception and are not the device's: nothing here reads them and no
+	// screen draws them - see mapinfo.txt.)
+	// So they draw label-only unless the page says otherwise, and this is
+	// where it says so.
 	//
 	// Return "" to keep whatever the tab itself answers, which is what every
 	// consumer's OWN tabs rely on and what a module's data-driven icon needs.
@@ -312,8 +312,18 @@ class PDA_Page : GenericMenu
 
 		context = ResolveContext();
 
-		skin = MakeSkin();
+		// A SKIN A MOD CONTRIBUTED WINS, because choosing one is the player
+		// saying what they want the device to look like, and a consumer's
+		// MakeSkin is only its preference. Empty cvar and nothing changes,
+		// which is every stack that has not asked for a theme.
+		skin = PDA_SkinService.Named(PDA_SkinService.Chosen());
+
+		if(!skin) skin = MakeSkin();
 		if(!skin) skin = PDA_Skin.Default();
+
+		// Last, so console tuning beats everything above it - including a
+		// contributed skin, which is what makes tuning one possible.
+		PDA_SkinService.ApplyConsole(skin);
 
 		lay = MakeLayout();
 		if(!lay) lay = PDA_Layout.Default();
@@ -352,7 +362,40 @@ class PDA_Page : GenericMenu
 		seenView  = inp ? inp.viewSeq  : 0;
 		if(inp) inp.Rearm();
 
-		if(tabs.Size() > 0) tabs[0].OnEnter();
+		// BACK WHERE THE PLAYER LEFT IT, if that destination is on this rail
+		// in this context. RestoreTab answers 0 - the first entry - when there
+		// is nothing to go back to.
+		active = RestoreTab();
+		if(rail) rail.active = active;
+
+		if(tabs.Size() > 0) tabs[active].OnEnter();
+	}
+
+	// Which destination this open should land on.
+	//
+	// The remembered CLASS NAME is matched against this rail rather than
+	// trusted as a position - a tab can be absent here, and a consumer can
+	// have added one since - so a name that is not found simply falls back to
+	// the first entry instead of landing somewhere arbitrary.
+	//
+	// Virtual so a page that opens for a REASON can refuse it outright.
+	protected virtual int RestoreTab()
+	{
+		let br = PDA_Bridge.Get();
+		if(!br) return 0;
+
+		// The intermission keeps no slot, so it lands on its tally.
+		Name want = 'None';
+
+		if(context == CTX_LEVEL)      want = br.lastTabLevel;
+		else if(context == CTX_TITLE) want = br.lastTabTitle;
+
+		if(want == 'None') return 0;
+
+		for(int i = 0; i < tabs.Size(); i++)
+			if(tabs[i].GetClassName() == want) return i;
+
+		return 0;
 	}
 
 	override void OnDestroy()
@@ -615,6 +658,17 @@ class PDA_Page : GenericMenu
 
 		let now = ActiveTab();
 		if(now) now.OnEnter();
+
+		// Where to come back to next time. Action entries are left out: they
+		// are verbs, and reopening the device onto QUIT would be an odd place
+		// to come back to. The keyboard can still travel to one, which is why
+		// this is asked here rather than assumed.
+		let br = PDA_Bridge.Get();
+		if(br && now && !now.IsAction())
+		{
+			if(context == CTX_LEVEL)      br.lastTabLevel = now.GetClassName();
+			else if(context == CTX_TITLE) br.lastTabTitle = now.GetClassName();
+		}
 
 		FocusChanged();
 	}
@@ -955,8 +1009,18 @@ class PDA_Page : GenericMenu
 		// Decided in ONE place so two of them can never both act on it.
 		int railHit = rail.TabAt(p.curX, p.curY);
 
+		// An ACTION entry takes the click itself rather than being opened -
+		// see PDA_Tab.IsAction. Focus does not move, so the player is left
+		// where they were if whatever it does declines to happen.
+		if(railHit >= 0 && railHit < tabs.Size()
+		   && tabs[railHit] && tabs[railHit].IsAction())
+		{
+			tabs[railHit].Activate();
+			return;
+		}
+
 		if(railHit >= 0)        Focus(railHit);
-		else if(footHot)        Leave();
+		else if(footHot)        { if(!FooterAct()) Leave(); }
 		else if(!pageFull)      MarkFull();
 		else if(t)              t.Activate();
 	}
@@ -1080,7 +1144,10 @@ class PDA_Page : GenericMenu
 
 		let r = lay.Region(PDA_Layout.REG_GLASS);
 
-		PDA_Chrome.Draw(r.x, r.y, r.w, r.h, u, pageTic, Animate(), skin);
+		// The bands the layout resolved, which are the content region's own
+		// edges - see PDA_Layout.Resolve.
+		PDA_Chrome.Draw(r.x, r.y, r.w, r.h, u, pageTic, Animate(), skin,
+						lay.bandTop, lay.bandBot);
 	}
 
 	// The navigation, in the rail's region.
@@ -1153,6 +1220,18 @@ class PDA_Page : GenericMenu
 	{
 		return (context == CTX_INTERMISSION) ? "CONTINUE" : "CLOSE";
 	}
+
+	// WHAT THE BUTTON DOES, which is not always "leave".
+	//
+	// The default is, because everywhere the device is a GUEST - opened over
+	// a level, or over an intermission - the way out is the only thing the
+	// one button on screen can usefully be. A page that IS the menu has
+	// somewhere to send the player instead, and then a button that closes the
+	// device is a button back to the thing the device replaced.
+	//
+	// True means handled. False falls through to Leave(), so a page that does
+	// not override this is unchanged.
+	protected virtual bool FooterAct() { return false; }
 
 	protected virtual void DrawFooter(Font f)
 	{

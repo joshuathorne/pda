@@ -1,0 +1,89 @@
+// The PDA's own cvars.
+
+// WHAT WAS LOADED WHEN EACH SAVE WAS MADE, as FILENAME>STAMP records joined
+// by '|'. See PDA_SaveStamp for why it is a cvar and not something inside the
+// save.
+//
+// `nosave`, AND IT MUST BE. The three scopes are not interchangeable:
+//
+//   user    CVAR_USERINFO. Every write runs D_UserInfoChanged, which does
+//           `if (4 + strlen(name) + escaped.Len() > 256) I_Error(...)` -
+//           FATAL (d_netinfo.cpp:569). D_EscapeUserInfo rewrites every ''
+//           as '%/', doubling it, and a save path is mostly backslashes, so
+//           an index of a few records kills the game. It is also broadcast
+//           (DEM_UINFCHANGED), and FindCVar returns the MASTER rather than
+//           the per-player copy (c_cvars.cpp:1430-1445).
+//   server  CVAR_SERVERINFO. Serialized into every savegame by
+//           C_SerializeCVars and settable only by a net settings controller.
+//   nosave  CVAR_CONFIG_ONLY, which CLEARS both of the above
+//           (d_main.cpp:1698-1701) while the base flags keep CVAR_ARCHIVE.
+//           Archived to the ini, out of savegames, off the wire, and
+//           FindCVar resolves it. The ini has no line cap - ReadConfig uses
+//           a dynamic TArray (configfile.cpp:622).
+nosave string pda_savestamps = "";
+
+// ============================================================================
+//  The training range
+// ============================================================================
+//
+// THE `parryrange_` PREFIX STAYS, and that is deliberate rather than laziness.
+// These are `server` cvars, so they are ARCHIVED - they sit in the player's
+// ini with whatever shot speed and firing distance they tuned. Renaming an
+// archived cvar silently resets every one of them, which is a worse thing to
+// do to somebody than an out-of-date prefix is. The room moved; the settings
+// did not have to.
+// --- the training range ----------------------------------------------------
+// PRACTICE, not a fight: one shot at a time from a fixed distance so the same
+// arrival can be practised until the timing is in your hands. The map's three
+// bright floor bands are 128, 256 and 384 units out.
+server bool  parryrange_drill       = true;
+server float parryrange_speed       = 12.0;  // map units per tic
+server float parryrange_distance    = 384.0; // where each shot is born
+server int   parryrange_interval    = 70;    // tics between shots (70 = 2s)
+// Sparring partners, by CLASS NAME, comma separated. Empty by default: the
+// range is for timing, and a room full of monsters teaches nothing. By name
+// and not by editor number because the monster packs replace those with a
+// roster that rerolls on every load, and practice you cannot repeat teaches
+// nothing. Names absent from the current stack are skipped and reported.
+server           string parryrange_monsters       = "";
+// One melee partner, kept topped up so it keeps attacking - for practising
+// cancels against a windup rather than killing it.
+server           string parryrange_melee          = "";
+// --- the sparring partner --------------------------------------------------
+// One monster at a time, chosen from rangemon.txt - the list of monsters that
+// actually fire something the parry can catch, resolved from the tables by
+// tools/make_rangelist.py because ZScript cannot see which projectile a state
+// fires. Empty picks the first on the list.
+server           string parryrange_partner        = "";
+// Cancel mode: the partner stands in melee reach instead of on the firing
+// line, keeps its normal reluctance to shoot, and the range prints the intent
+// countdown so the cancel window can be read as a number. Needs Arcade Doom
+// loaded for the intent chain.
+server bool  parryrange_cancel     = false;
+// One on one. Clears every other monster when a partner is placed, because a
+// practice with bystanders is not practice - the cancel countdown reported
+// turned out to belong to another monster entirely, 664 units from the
+// partner it named. Off keeps whatever else you have spawned.
+server bool  parryrange_solo        = true;
+// DEVELOPER DIAGNOSTICS. Off by default; on, every contribution protocol says
+// what it rejected and why, and each discovery pass says how many it adopted
+// of how many were offered. See PDA_Report.
+//
+// `nosave`, for the reasons spelled out at the top of this file and one more.
+// A `user` cvar is CVAR_USERINFO, and CVar.GetCVar returns the MASTER copy
+// rather than the player's without a PlayerInfo argument
+// (c_cvars.cpp:1430-1445) - which is null in a menu at the title screen,
+// where there is no player to pass. Measured: written as `user`, this printed
+// nothing at all. `nosave` is CVAR_CONFIG_ONLY, so it is archived to the ini,
+// kept out of savegames, kept off the wire, and readable from anywhere.
+nosave bool pda_dev = false;
+
+// THE SKIN A MOD CONTRIBUTED, by the name it answers to skin.name. Empty means
+// the page's own choice stands, which is what every consumer had before this.
+nosave string pda_skin = "";
+
+// LIVE TUNING, in the same "role=value|role=value" format a contributed skin
+// uses. Applied over whatever skin is current, so a colour can be tried in the
+// console and seen on the next frame. What you end up with is already the
+// string to paste into skin.roles.
+nosave string pda_skin_roles = "";

@@ -1,0 +1,83 @@
+// ============================================================================
+//  PDA_Report - why your contribution did not appear
+// ============================================================================
+//
+// THE PROBLEM THIS SOLVES. A mod contributes a destination, a guide page, a
+// picker or a skin by answering string requests from a Service. Every one of
+// those protocols drops data it cannot use and carries on - which is right,
+// because one mod's typo must not take the device down with it. The cost is
+// that a developer who gets one character wrong sees NOTHING: no tab, no
+// message, and no way to tell "I spelled the request wrong" from "my record
+// has the wrong number of fields" from "the framework never found me".
+//
+// A 2026-11-16 count: 184 places across the four protocols drop data silently,
+// and not one line of diagnostic anywhere in the framework.
+//
+// So: `pda_dev 1` and every rejection says what it rejected and why.
+//
+// ---------------------------------------------------------------------------
+// WHY IT REPORTS SUCCESS TOO
+//
+// "Nothing appeared and nothing was said" has two causes that need different
+// fixes - the service was never found, or it was found and refused. A line
+// counting what WAS adopted separates them in one glance, which is the single
+// most useful thing this prints.
+//
+// ---------------------------------------------------------------------------
+// WHY A CVAR AND NOT A COMPILE FLAG
+//
+// The person who needs this is not always the person who built the mod. A
+// player reporting "the armoury tab vanished" can be asked to turn it on, and
+// the answer arrives in their console rather than in a debugging session
+// nobody can reproduce.
+//
+// Off by default and free when off: every call site is one bool test, and the
+// String.Format that builds the message is the CALLER'S - which is why every
+// one of them is written `if(PDA_Report.On())` rather than handing a formatted
+// string to a function that might throw it away.
+class PDA_Report ui
+{
+	// The one gate. Written as a function so a call site reads as a question
+	// and the cvar is looked up in one place.
+	static bool On()
+	{
+		let c = CVar.GetCVar('pda_dev');
+		return c && c.GetBool();
+	}
+
+	// A problem with what a mod answered. `who` is the Service's own class
+	// name, so the developer knows which of their classes to open.
+	static void Bad(Object who, String request, String got, String why)
+	{
+		if(!On()) return;
+
+		String name = who ? String.Format("%s", who.GetClassName())
+						  : "(unknown service)";
+
+		// The RAW ANSWER is quoted, because the commonest faults are an empty
+		// string and a trailing separator, and neither is visible described.
+		Console.Printf("\cgPDA\c-  %s  %s -> \"%s\"\n       %s",
+					   name, request, got, why);
+	}
+
+	// What a discovery pass ended up with. `kind` names the protocol, so four
+	// passes in one page open read as four lines rather than one repeated.
+	static void Found(String kind, int adopted, int offered)
+	{
+		if(!On()) return;
+
+		// Both numbers, because "0 of 0" and "0 of 3" are different bugs: the
+		// first is nobody answering, the second is everybody being refused.
+		Console.Printf("\ccPDA\c-  %s: adopted %d of %d offered",
+					   kind, adopted, offered);
+	}
+
+	// A plain note from a protocol that wants to say something that is neither
+	// a rejection nor a tally.
+	static void Note(String s)
+	{
+		if(!On()) return;
+
+		Console.Printf("\ccPDA\c-  %s", s);
+	}
+}

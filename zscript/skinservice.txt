@@ -1,0 +1,288 @@
+// ============================================================================
+//  A MOD CONTRIBUTES A SKIN, without linking to this framework
+// ============================================================================
+//
+// A theme over `Service`, like every other contribution here: a destination,
+// a guide page, a modal picker, a save stamp. Answer three requests and the
+// device wears yours, with no dependency either way.
+//
+//   GetStringUI("skin.name")    "UAC STATION" - what to call it. "" opts out
+//   GetStringUI("skin.base")    which built-in to start from:
+//                               "" / "default", "brutal", "station", "plain"
+//   GetStringUI("skin.roles")   "role=value|role=value|..."
+//
+// A ROLE IS A NAME, NOT A POSITION, so a skin that sets three of them is three
+// fields long and keeps the rest of its base. That is also what makes the
+// format survive a role being added here later: an older skin simply does not
+// mention it.
+//
+// Values by role type:
+//
+//   Color    RRGGBB or AARRGGBB hex - "a0d0f0", "ff203040"
+//   double   a decimal - "0.72"
+//   int      a whole number - "20"
+//   bool     "1" / "0", or "true" / "false"
+//   String   the text itself
+//
+// ---------------------------------------------------------------------------
+// THE ALPHA TRAP, WHICH THIS FORMAT CANNOT FALL INTO
+//
+// Three of the roles read the colour's PACKED alpha as a blend amount, and
+// ZScript's three-argument Color() leaves that byte null - the trap written up
+// at length in skin.txt. Six hex digits here mean OPAQUE and the parser says
+// so, so a tint written the short way is a visible tint rather than a silent
+// no-op. Write eight digits to mean something else.
+//
+// ---------------------------------------------------------------------------
+// TUNING ONE LIVE
+//
+// `pda_skin_roles` takes the same string and applies it over whatever skin is
+// current, so colours can be tried in the console and seen on the next frame
+// rather than through a repack:
+//
+//   set pda_skin_roles "accent=ff4040|rule=802020|dim=0.9"
+//
+// What you end up with is already the string to paste into `skin.roles`, which
+// is the point - there is no separate export step and nothing to transcribe.
+class PDA_SkinService ui
+{
+	// Every skin a loaded mod offers. Names out, services out, index-for-index.
+	static void Collect(out Array<String> names, out Array<Service> mods)
+	{
+		names.Clear();
+		mods.Clear();
+
+		ServiceIterator it = ServiceIterator.Find("");
+		if(!it) return;
+
+		Service s;
+		int offered;
+
+		while(s = it.Next())
+		{
+			if(!s) continue;
+
+			String n = s.GetStringUI("skin.name");
+			if(n.Length() == 0) continue;
+
+			offered++;
+
+			// A skin nobody can name is a skin nobody can choose, and the
+			// settings row that lists them would draw a blank.
+			if(n.Length() > 24)
+			{
+				PDA_Report.Bad(s, "skin.name", n,
+							   "a skin name must fit a settings row - 24 "
+							   "characters or fewer.");
+				continue;
+			}
+
+			names.Push(n);
+			mods.Push(s);
+		}
+
+		PDA_Report.Found("skins (skin.*)", names.Size(), offered);
+	}
+
+	// The skin a mod describes, or null if it describes none.
+	static PDA_Skin Build(Service s)
+	{
+		if(!s) return null;
+
+		let sk = BaseNamed(s.GetStringUI("skin.base"));
+		if(!sk) return null;
+
+		Apply(sk, s.GetStringUI("skin.roles"), s);
+
+		return sk;
+	}
+
+	// Which skin the player asked for, or "" for the page's own choice.
+	static String Chosen()
+	{
+		let c = CVar.GetCVar('pda_skin');
+		return c ? c.GetString() : "";
+	}
+
+	// Find a contributed skin by name. Returns null rather than a default: the
+	// caller knows what it wants to fall back to and this does not.
+	static PDA_Skin Named(String want)
+	{
+		if(want.Length() == 0) return null;
+
+		Array<String> names;
+		Array<Service> mods;
+		Collect(names, mods);
+
+		for(int i = 0; i < names.Size(); i++)
+			if(names[i] == want) return Build(mods[i]);
+
+		return null;
+	}
+
+	private static PDA_Skin BaseNamed(String n)
+	{
+		if(n == "brutal")  return PDA_Skin.Brutal();
+		if(n == "station") return PDA_Skin.Station();
+		if(n == "plain")   return PDA_Skin.Plain();
+
+		return PDA_Skin.Default();
+	}
+
+	// ------------------------------------------------------------- the parser
+	//
+	// `who` is only ever used to say whose string was wrong, and may be null
+	// for the console cvar, which has no owner to blame.
+	static void Apply(PDA_Skin sk, String roles, Service who = null)
+	{
+		if(!sk || roles.Length() == 0) return;
+
+		Array<String> parts;
+		roles.Split(parts, "|");
+
+		for(int i = 0; i < parts.Size(); i++)
+		{
+			String rec = parts[i];
+			int eq = rec.IndexOf("=");
+
+			if(eq <= 0)
+			{
+				PDA_Report.Bad(who, "skin.roles", rec,
+							   "every field is \"role=value\".");
+				continue;
+			}
+
+			String key = rec.Left(eq);
+			String val = rec.Mid(eq + 1);
+
+			if(!Set(sk, key, val))
+				PDA_Report.Bad(who, "skin.roles", rec,
+							   String.Format("no role called \"%s\". See "
+											 "PDA_Skin for the list.", key));
+		}
+	}
+
+	// SIX DIGITS MEANS OPAQUE. See the alpha trap above.
+	private static Color HexColor(String v)
+	{
+		int n = v.Length();
+		int packed = v.ToInt(16);
+
+		if(n <= 6) return Color(255, (packed >> 16) & 0xFF,
+								(packed >> 8) & 0xFF, packed & 0xFF);
+
+		return Color((packed >> 24) & 0xFF, (packed >> 16) & 0xFF,
+					 (packed >> 8) & 0xFF, packed & 0xFF);
+	}
+
+	private static bool Truth(String v)
+	{
+		return v == "1" || v == "true" || v == "TRUE" || v == "yes";
+	}
+
+	// One long branch rather than a table, because ZScript has no map from a
+	// name to a field and a switch on strings is not a thing either. It reads
+	// as the list it is, which is what anyone looking a role up wants.
+	//
+	// Returns false for a name it does not know, so the caller can say so.
+	private static bool Set(PDA_Skin s, String k, String v)
+	{
+		// ----------------------------------------------------- the device
+		if(k == "ground")       { s.ground = HexColor(v);      return true; }
+		if(k == "chassis")      { s.chassis = HexColor(v);     return true; }
+		if(k == "glass")        { s.glass = HexColor(v);       return true; }
+		if(k == "glassEdge")    { s.glassEdge = HexColor(v);   return true; }
+		if(k == "well")         { s.well = HexColor(v);        return true; }
+
+		// ------------------------------------------------------ structure
+		if(k == "rule")         { s.rule = HexColor(v);        return true; }
+		if(k == "divider")      { s.divider = HexColor(v);     return true; }
+		if(k == "scan")         { s.scan = HexColor(v);        return true; }
+
+		// ---------------------------------------------------------- state
+		if(k == "accent")       { s.accent = HexColor(v);      return true; }
+		if(k == "accentDim")    { s.accentDim = HexColor(v);   return true; }
+		if(k == "select")       { s.select = HexColor(v);      return true; }
+		if(k == "hover")        { s.hover = HexColor(v);       return true; }
+
+		// --------------------------------------------------------- motion
+		if(k == "glow")         { s.glow = HexColor(v);        return true; }
+		if(k == "seek")         { s.seek = HexColor(v);        return true; }
+		if(k == "flash")        { s.flash = HexColor(v);       return true; }
+		if(k == "flare")        { s.flare = HexColor(v);       return true; }
+
+		// ---------------------------------------------------------- marks
+		if(k == "inkHover")     { s.inkHover = HexColor(v);    return true; }
+		if(k == "inkPress")     { s.inkPress = HexColor(v);    return true; }
+		if(k == "ink")          { s.ink = HexColor(v);         return true; }
+		if(k == "inkDim")       { s.inkDim = HexColor(v);      return true; }
+		if(k == "cursor")       { s.cursor = HexColor(v);      return true; }
+		if(k == "absent")       { s.absent = HexColor(v);      return true; }
+
+		// ---------------------------------------------------------- alpha
+		if(k == "dim")          { s.dim = v.ToDouble();        return true; }
+		if(k == "scanAlpha")    { s.scanAlpha = v.ToDouble();  return true; }
+		if(k == "chromeAlpha")  { s.chromeAlpha = v.ToDouble();return true; }
+
+		// ------------------------------------------------------ graticule
+		if(k == "grid")         { s.grid = HexColor(v);        return true; }
+		if(k == "gridAlpha")    { s.gridAlpha = v.ToDouble();  return true; }
+		if(k == "gridDiv")      { s.gridDiv = v.ToInt();       return true; }
+		if(k == "gridMajor")    { s.gridMajor = v.ToInt();     return true; }
+		if(k == "gridSquare")   { s.gridSquare = Truth(v);     return true; }
+		if(k == "regMarks")     { s.regMarks = Truth(v);       return true; }
+
+		if(k == "wash")         { s.wash = HexColor(v);        return true; }
+		if(k == "washAlpha")    { s.washAlpha = v.ToDouble();  return true; }
+		if(k == "washFromTop")  { s.washFromTop = Truth(v);    return true; }
+
+		// ----------------------------------------------------------- line
+		if(k == "ruleWeight")   { s.ruleWeight = v.ToDouble(); return true; }
+		if(k == "ringScale")    { s.ringScale = v.ToDouble();  return true; }
+
+		// ---------------------------------------------------------- plate
+		if(k == "headerInk")    { s.headerInk = HexColor(v);   return true; }
+		if(k == "headerSplit")  { s.headerSplit = v.ToDouble();return true; }
+		if(k == "markInk")      { s.markInk = HexColor(v);     return true; }
+		if(k == "deviceName")   { s.deviceName = v;            return true; }
+
+		// ---------------------------------------------------------- lamp
+		if(k == "statusText")   { s.statusText = v;            return true; }
+		if(k == "statusInk")    { s.statusInk = HexColor(v);   return true; }
+		if(k == "statusLive")   { s.statusLive = v;            return true; }
+		if(k == "statusLiveInk"){ s.statusLiveInk = HexColor(v);return true; }
+
+		// --------------------------------------------------------- panels
+		if(k == "panelFill")    { s.panelFill = v.ToDouble();  return true; }
+		if(k == "panelScan")    { s.panelScan = v.ToDouble();  return true; }
+		if(k == "cornerCut")    { s.cornerCut = v.ToDouble();  return true; }
+		if(k == "edgeGround")   { s.edgeGround = v.ToDouble(); return true; }
+
+		// ----------------------------------------------------------- rail
+		if(k == "railIconsOnly"){ s.railIconsOnly = Truth(v);  return true; }
+		if(k == "iconSuffix")   { s.iconSuffix = v;            return true; }
+
+		// --------------------------------------------------------- emblem
+		if(k == "emblemAlpha")  { s.emblemAlpha = v.ToDouble();return true; }
+		if(k == "emblemFrac")   { s.emblemFrac = v.ToDouble(); return true; }
+		if(k == "emblemBiasX")  { s.emblemBiasX = v.ToDouble();return true; }
+
+		return false;
+	}
+
+	// THE LIVE OVERRIDE. Applied last, over whatever skin the page built, so
+	// it wins against a consumer's own and costs one empty-string test when
+	// nobody is tuning.
+	static void ApplyConsole(PDA_Skin sk)
+	{
+		if(!sk) return;
+
+		let c = CVar.GetCVar('pda_skin_roles');
+		if(!c) return;
+
+		String r = c.GetString();
+		if(r.Length() == 0) return;
+
+		Apply(sk, r, null);
+	}
+}

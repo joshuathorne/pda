@@ -1,0 +1,94 @@
+// ============================================================================
+//  PDA_Mark - the UAC badge, turning
+// ============================================================================
+//
+// Project Brutality renders the UAC badge rotating about its vertical axis as
+// 40 frames. They are declared in PB's own Textures.txt as uac_00p..uac_39p,
+// with the art under HIRES/PDA, and all 40 resolve in a PB stack - measured in
+// engine, every name, with nothing missing. So this draws them by name and
+// carries no art of its own.
+//
+// THE `p` SET IS THE ONE TO DRAW. Its colour is a flat near-black and its
+// alpha is a hard mask - frame 0 measures 48044 opaque pixels and 0 partial -
+// so DTA_FillColor repaints it in any colour with a clean edge. PB's other
+// set, uac_00..uac_39, carries baked red.
+//
+// DTA_FillColor ALONE, WITHOUT DTA_AlphaChannel. That flag says the source
+// INTENSITY carries the mask and selects STYLE_Shaded (v_draw.cpp:1411-1416),
+// and this art's intensity is the near-black it is drawn in. Measured on a
+// black ground at alpha 1, with the flag: 31% coverage at 36px, 33% at 110px,
+// 49% at 330px - tracking the source's brightness rather than its size. The
+// fill colour alone selects STYLE_Stencil: 100% at all three.
+//
+// The frames belong to PB, so Draw returns the width it covered and 0 where
+// they are absent. A caller reads that and draws the lettering it drew before.
+class PDA_Mark ui
+{
+	const FRAMES = 40;
+
+	// One turn in 3.4 seconds. The clock is MSTime because this draws inside
+	// a menu, which holds the engine paused, and at the intermission, where
+	// the menu clock is not running either.
+	const MS_PER_FRAME = 85;
+
+	// WHERE THE BADGE SITS IN ITS 512x512 FRAME. The union of all 40 frames'
+	// alpha bounds is [61, 69, 450, 410]: a quarter of the texture is margin,
+	// so a badge drawn to fill a box arrives two thirds the size asked for.
+	// Callers give the size they want THE BADGE and these convert it to the
+	// size of the texture that carries it.
+	//
+	// The UNION of all 40 rather than one frame's bounds, so the badge holds
+	// still while it turns.
+	const FILL_H = 0.666;		// 341 / 512
+	const ASPECT = 1.141;		// 389 / 341
+	const MID_X  = 0.499;		// the badge's centre, left to right
+	const MID_Y  = 0.468;		// and top to bottom
+
+	// The frame due now.
+	private static int Tick()
+	{
+		return int((MSTime() / MS_PER_FRAME) % FRAMES);
+	}
+
+	// THE NAME IS BUILT, NEVER WRITTEN INLINE. A missing texture name is a
+	// runtime miss that CheckForTexture answers with an invalid id, which is
+	// the whole fallback path below.
+	//
+	// PB declares these 32x32 and hangs the 512x512 art off each as a hi-res
+	// replacement. Redeclaring them at 512x512 in a TEXTURES lump here was
+	// tried and measured identical - 788 painted pixels either way at the
+	// header's own size - so the badge goes through PB's names.
+	static TextureID Frame(int i)
+	{
+		String nm = String.Format("uac_%02dp", i % FRAMES);
+		return TexMan.CheckForTexture(nm, TexMan.Type_Any);
+	}
+
+	// How wide the badge is at a given height - what a caller advances its
+	// cursor by.
+	static double Width(double size)
+	{
+		return size * ASPECT;
+	}
+
+	// Draws the badge `size` tall centred on (cx, cy) in screen pixels, and
+	// returns the width it covered. 0 says PB's frames are absent and the
+	// caller still owes its header a brand.
+	static double Draw(double cx, double cy, double size, Color ink,
+					   double alpha = 1.0)
+	{
+		TextureID t = Frame(Tick());
+		if(!t.IsValid() || size <= 0) return 0;
+
+		double d = size / FILL_H;		// the square texture carrying it
+
+		Screen.DrawTexture(t, false, cx - d * MID_X, cy - d * MID_Y,
+						   DTA_DestWidthF, d,
+						   DTA_DestHeightF, d,
+						   DTA_TopLeft, true,
+						   DTA_FillColor, ink,
+						   DTA_Alpha, alpha);
+
+		return Width(size);
+	}
+}

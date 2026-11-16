@@ -111,7 +111,7 @@ class PDA_Tab ui
 	// pointer must only follow it while it is moving, or a resting pointer
 	// drags the cursor back under itself every frame and the arrow keys are
 	// unusable for as long as the mouse happens to lie over the grid. The page
-	// already knows - it drains the counter - so no tab has to keep a sequence
+	// already knows - it drains the cancel - so no tab has to keep a sequence
 	// number of its own to find out.
 	virtual void Hover(double mx, double my, bool moved) {}
 
@@ -131,7 +131,7 @@ class PDA_Tab ui
 
 	// The pointer button's STATE, handed over every frame while the page has
 	// a live pointer - not an edge. Same bargain as Hover and the travel
-	// counters: the page reports what is true and the widget works out what
+	// cancels: the page reports what is true and the widget works out what
 	// changed, so a dropped frame cannot leave a cell stuck lit.
 	//
 	// The base forwards it to NavGrid(), so a destination that uses the
@@ -144,6 +144,20 @@ class PDA_Tab ui
 
 	// Enter, or a click on whatever is selected.
 	virtual void Activate() {}
+
+	// IS THIS A PLACE, OR A BUTTON?
+	//
+	// A destination is somewhere you go; a few rail entries are things you
+	// DO - quit being the obvious one. For those, opening a page first is a
+	// decision with nothing in it, so the page sends a rail click straight to
+	// Activate() and never changes focus.
+	//
+	// The KEYBOARD still travels here, because an entry that cannot be
+	// focused cannot be reached without a mouse. So an action tab is drawn
+	// and activated like any other when the player tabs onto it; what it does
+	// not get is a click that means "open me" before the click that means
+	// "do it".
+	virtual bool IsAction() { return false; }
 
 	// The DEL key, and a controller's MKEY_Clear.
 	virtual void Remove() {}

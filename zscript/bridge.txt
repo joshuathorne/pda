@@ -98,6 +98,29 @@ class PDA_Bridge : StaticEventHandler
 	// must not name a consumer's class to find out how it was opened.
 	ui bool mainMenuTakeover;
 
+	// ------------------------------------------------ where the page last was
+	//
+	// The destination the player last stood on, so reopening the device
+	// returns to it rather than to the first entry on the rail.
+	//
+	// A CLASS NAME, NOT AN INDEX. The rail is rebuilt per context - a
+	// destination absent at the title screen is present in a level - so the
+	// same index names a different tab in each, and one remembered in a level
+	// would land somewhere arbitrary at the title.
+	//
+	// ONE SLOT PER CONTEXT, AND THE INTERMISSION HAS NONE. It opens with a
+	// tally to count up, so there is nothing there worth returning to and the
+	// memory would talk over the one screen the player did not choose. Leaving
+	// it out of the data is that exemption, rather than a test somewhere.
+	// Separate slots also stop a look at the title screen from costing the
+	// player the destination they were on in the level.
+	//
+	// Here rather than on the page because a page is built fresh on every open
+	// - which is the thing the memory exists to undo - and here rather than in
+	// a cvar because it is worth exactly one session.
+	ui Name lastTabLevel;
+	ui Name lastTabTitle;
+
 	// StaticEventHandler.Find, NOT EventHandler.Find - two different natives
 	// over two different lists (events.cpp:1638 vs :1649), and a static
 	// handler is invisible to the first one. See

@@ -6,9 +6,32 @@ their own screens on.
 
 It does nothing on its own. It is a framework that other mods draw with.
 
-**Adding a tab, a SKILLS page or a skin to this device? Read
-[DEVELOPING.md](DEVELOPING.md)** - worked examples for each, and the
-traps that compile clean. This file is the reference behind it.
+## Adding something to this device?
+
+**Start with [DEVELOPING.md](DEVELOPING.md)** — "I want to add X, what do I
+type", with worked examples and the traps that compile clean. This file is the
+reference behind it: what every class is, and why.
+
+Then copy **[example_service.txt](example_service.txt)**, beside this file. One
+`Service` class, ~150 lines, contributing all three — a destination, a SKILLS
+page and a skin — and naming no class of ours. It is deliberately NOT compiled
+into this pk3; it is there to be taken.
+
+And when something you wrote does not appear: **`pda_dev 1`**. Silence is the
+one thing this framework used to be bad at.
+
+### What each file here is
+
+| File | What it is |
+|---|---|
+| `DEVELOPING.md` | The task guide. Read this first |
+| `README.md` | This — the reference |
+| `example_service.txt` | A complete worked `Service` to copy. Not compiled |
+| `zscript.txt` | The include list, in dependency order, with the reason for each |
+| `zscript/` | The framework. One class per concern, each with its own header |
+| `cvarinfo.txt` | The device's four, documented below, plus the range's own |
+| `tools/` | The audits, and `pack.py` |
+| `mapinfo.txt`, `TEXTURES.txt`, `rangemon.txt`, `KEYCONF.txt` | The training range's own — a PLACE the device links to, not part of the device. See `mapinfo.txt` for why it lives here |
 
 ## Install
 
@@ -192,22 +215,94 @@ there anyway.
 
 ## What is in it
 
+Grouped by what you reach for it for. Everything is `ui` scope and takes the
+skin or the font rather than picking one.
+
+### Drawing
+
+| Class | What it owns |
+|---|---|
+| `PDA_Text` / `PDA_TextDraw` | Outlined text, which is what makes one font readable over the level behind it. Size through `PDA_Text.Scale`, never a bare multiplier |
+| `PDA_Chrome` | Scanlines, the graticule, chassis, the UAC header and its status tab, registration marks, flares, the transition, sunken panels, meters |
+| `PDA_Keycap` | What key does a thing, drawn as the key - the player's own binds, pad buttons as buttons, no art |
+| `PDA_Mark` | The UAC badge, turning. Drawn off Project Brutality's own 40 frames; falls back to lettering without them |
+| `PDA_NineSlice` | A PNG stretched as a UI element: fixed corners, stretching edges |
+
+### Navigating
+
 | Class | What it owns |
 |---|---|
 | `PDA_Grid` | Layout, cursor, scroll, hit-test. A 2D sprite grid, or a 1-column list via `CreateList` |
-| `PDA_Tabs` | The vertical rail |
-| `PDA_Chrome` | Scanlines, the graticule, chassis, the UAC header and its status tab, registration marks, flares, the transition, sunken panels |
-| `PDA_Text` / `PDA_TextDraw` | Outlined text, which is what makes one font readable over the level behind it |
+| `PDA_Pager` | One of many - page N of M, with wrap |
+| `PDA_Scroll` | A region that scrolls, clipping itself and putting the clip back |
+| `PDA_Strip` | A short horizontal row of icon-and-label chips |
+| `PDA_Tabs` | The vertical rail. Subclass it to replace the navigation outright |
+
+### Showing something
+
+| Class | What it owns |
+|---|---|
+| `PDA_SpriteView` | A live, animated actor preview - `PDA_WeaponView` and `PDA_LabelView` pick other chains |
+| `PDA_Viewport` | A cropped, zoomable window onto one frame. Needed because first-person weapon art is a screen canvas |
+
+### Geometry and the shell
+
+| Class | What it owns |
+|---|---|
+| `PDA_Page` | The device itself: discovery, context, the clock, the shell, input, the intermission handshake |
+| `PDA_Tab` / `PDA_SharedTab` | A destination. Declare a subclass and it appears - there is no register call |
+| `PDA_Layout` | Where every region sits, and **the one declaration of the design canvas**. `PDA_Layout.Scale(W, H)` when you have no layout |
+| `PDA_Rect` | A rectangle and its splitters. Split rather than compute: four rectangles from one parent cannot drift |
+| `PDA_Clip` | `Push`/`Pop` the clip rectangle. **Never `ClearClipRect` to finish** - that discards whatever clipped *you* |
+| `PDA_Input` | The one mailbox a page reads travel out of |
+
+### Contributed over `Service` - no dependency either way
+
+| Class | What it owns |
+|---|---|
+| `PDA_ModuleTab` | A destination contributed by a mod that cannot link to us - `pda.*` |
+| `PDA_Picker` | A modal **choose one of these**, driven by data - `pick.*` |
+| `PDA_Guide` | A stack of entries and the page each opens - text, images and video - `guide.*` |
+| `PDA_SkinService` | A whole theme, as named roles - `skin.*` |
+| `PDA_Report` | Why a contribution did not appear. See **Cvars** |
+
+### The framework's own screens
+
+| Class | What it owns |
+|---|---|
 | `PDA_SavePanel` | Save and load, on `SavegameManager` |
-| `PDA_StatusScreen` | **The end-of-level screen itself** — the intermission state machine |
-| `PDA_Bridge` | The engine figures a menu cannot reach, and the page↔screen handshake |
-| `PDA_ModuleTab` | A destination contributed over `Service` by a mod that cannot link to us |
-| `PDA_Picker` | A modal **choose one of these**, driven by data over the same `Service` channel |
-| `PDA_Guide` | A stack of entries and the page each opens — text, images and video, contributed over `Service` |
-| `PDA_Keycap` | What key does a thing, drawn as the key — the player's own binds, pad buttons as buttons, no art |
-| `PDA_Skin` | The look, as named ROLES — colours, line weights, art slots, the typeface |
-| `PDA_NineSlice` | A PNG stretched as a UI element: fixed corners, stretching edges |
-| `PDA_SpriteView` | A live, animated actor preview — `PDA_WeaponView` and `PDA_LabelView` pick other chains |
+| `PDA_TabSave` / `PDA_TabLoad` / `PDA_TabSaveBase` | Those two as destinations any page gets for free |
+| `PDA_TabSettings` | The engine's own option rows, borrowed out of MENUDEF, with a live search |
+| `PDA_StatusScreen` | **The end-of-level screen itself** - the intermission state machine |
+| `PDA_Bridge` | The engine figures a menu cannot reach, the page-to-screen handshake, and where the device was last open |
+| `PDA_SaveStamp` / `PDA_StampSource` / `PDA_SaveStampHandler` | What was loaded when a save was made, so the load list can warn before you load it |
+
+## Cvars
+
+| Cvar | What it does |
+|---|---|
+| `pda_dev` | **Turn this on first when something you contributed does not appear.** Every protocol then says what it rejected and why, and each discovery pass says how many it adopted of how many were offered |
+| `pda_skin` | Wear a skin a mod contributed, by the name it answers to `skin.name`. Empty leaves the consumer's own choice alone |
+| `pda_skin_roles` | Roles applied over the current skin, live. What you arrive at is already what goes in `skin.roles` |
+| `pda_savestamps` | The save-stamp index. Written by the device, not meant to be edited |
+
+All `nosave` - archived to the ini, kept out of savegames, kept off the wire.
+That is also the only scope a menu can read at the title screen: `user` means
+CVAR_USERINFO, and `CVar.GetCVar` returns the master copy rather than the
+player's without a `PlayerInfo` argument, and before a game starts there is no
+player to pass.
+
+## Checking your work
+
+```
+python tools/audit_discipline.py        # colour, font, canvas and clip rules
+python tools/audit_docs.py              # DEVELOPING.md's samples still resolve
+python tools/audit_case_collisions.py zscript ../yourmod
+```
+
+The last one matters more than it looks: ZScript identifiers are
+case-insensitive, so a field `grid` and a method `Grid()` in one class is a
+hard "Attempt to redefine" that names the identifier without explaining why.
 
 ## The look is a SKIN, and a skin is ROLES
 
@@ -227,6 +322,42 @@ Four ship: `Default()` (the instrument blue it was designed in), `Brutal()`
 consumer that wants the behaviour and not the look), and `Station()` — a
 terminal bolted to a bulkhead, which is the one that exercises everything
 below.
+
+### A mod can contribute a fifth, with no dependency on us
+
+Overriding `MakeSkin()` means subclassing `PDA_Page`, which is a hard
+dependency — and for a long time theming was the ONE contribution that needed
+one, while destinations, guide pages and pickers all went over `Service`
+naming nothing of ours. `pick.skin` proved the gap by letting a module NAME
+one of the four built-ins and giving it no way to define a fifth.
+
+`PDA_SkinService` closes it. Answer three requests:
+
+```zscript
+if (request == "skin.name")  return "MY THEME";       // 24 chars or fewer
+if (request == "skin.base")  return "station";        // or brutal/plain/""
+if (request == "skin.roles") return "accent=ff4040|rule=802020|dim=0.9";
+```
+
+Then `pda_skin "MY THEME"`. A role is a **name, not a position**, so a skin
+that sets three of them is three fields long and keeps the rest from its base
+— which is also what lets roles be added here later without breaking yours.
+
+Colours are `RRGGBB` or `AARRGGBB`, and **six digits means opaque**. That is
+not cosmetic: three roles read the colour's packed alpha as a blend amount, so
+a tint written with a zero alpha is silently no tint at all. The short form
+cannot fall into it.
+
+### Tune one live, then paste it
+
+```
+set pda_skin_roles "accent=ff4040|rule=802020|dim=0.9"
+```
+
+Applied over whatever skin is current, on the next frame, beating everything
+including a contributed skin — which is what makes tuning one possible. The
+string you arrive at **is** what goes in `skin.roles`; there is no export step
+and nothing to transcribe.
 
 ### Roles beyond colour
 
@@ -408,9 +539,23 @@ subclassing an ENGINE class and keeping every line of it in its own repo:
 
 ```
 GetStringUI("guide.for")        the host, e.g. "CSH_TabSkills" — "" answers all
-GetStringUI("guide.entries")    "TITLE;KEY|TITLE;KEY|..."
+GetStringUI("guide.entries")    "TITLE;KEY|TITLE;KEY;PARENT|..."
 GetStringUI("guide.page", KEY)  "HEAD;..|TEXT;..|KEYS;..|IMAGE;..|VIDEO;..|RULE;"
 ```
+
+A **third field names the parent's key**, which is how a mod keeps its own
+pages under one row of a stack everybody writes into — five mods contributing
+four pages each is a list nobody reads; collapsed, it is five rows. A parent is
+resolved within one module's own entries, so two modules may both use the key
+`window`; an unresolvable one leaves the entry at the top level rather than
+dropping it, and children must follow their parent in the list. The format did
+not have to change for this: the parse already took the first two fields and
+ignored the rest, so every module written before it reads exactly as it did.
+
+A row with children is a **group** — activating it opens or closes it instead
+of turning a page, and opening lands the cursor on its first child so the pane
+is never blank. It may still answer `guide.page` for its own key; an overview
+is the right thing to show while it is selected.
 
 `KEY` is the module's own name for the entry and travels back untouched, so it
 never has to know which index it landed on. Module entries are marked in the
@@ -442,6 +587,69 @@ the page under the reader.
 
 A page with no `IMAGE` and no `VIDEO` keeps the whole pane. Half a page of text
 beside nothing is just a narrower page.
+
+### SETTINGS walks the menu tree itself
+
+The rows were always the engine's real `OptionMenuItem`s, so a slider slid and
+an option cycled in place — but a **submenu** did not: `OptionMenuItemSubmenu`'s
+own `Activate` calls `Menu.SetMenu`, which opens the stock option menu over the
+device. The root options screen is almost entirely doors (six submenus and a
+static text in the engine's own menudef), so in practice the first click always
+left. The rows were native; the navigation was not.
+
+A door is now walked through in place. The tab keeps a trail of descriptor
+names, lists the deepest one, and draws a breadcrumb that is also the way back
+out — the mouse has no Esc, so without that a pointer-only player could walk in
+and never leave. Esc unwinds the search field first, then one room, and only
+then reaches the page.
+
+Two things it will not walk into, and both hand the row back to the engine:
+a **command** (`OptionMenuItemCommand` is a submenu by inheritance but is a
+verb), and a descriptor with **no items of its own** — the option search, the
+reverb editors and the joystick config are a `Class` and a `Title` and nothing
+else, and build their rows in that class's `Init`. The test is the items and
+not the class: `GameplayMenu` and `CompatibilityMenu` both declare a class
+*and* carry a full body, so a class test would have refused the two menus most
+worth having here.
+
+**A framework must not require a glyph.** The chevron that marked a door was
+`PText(">")`, and the consumer's face has no angle brackets — so the one mark
+that said "this row leads somewhere" rendered as nothing, and every submenu
+looked like a setting with no value. Anything structural is geometry now; the
+breadcrumb's separator is `/`, which is a mark a face is likely to carry.
+
+### A slider says what scale it is on, and takes a typed number
+
+A meter 190 design units wide, snapped to the row's own step, can be *aimed*
+at but not *stated* — and no width fixes that for a range like `0..65535`. So
+the meter stays the coarse control and the number becomes the precise one:
+**Enter on the row, or a click anywhere on it that is not the meter**, opens an
+entry seeded with the value already there. The answer is clamped to the row's
+range and deliberately **not** snapped to its step — the step is how far an
+arrow key travels, not what the cvar can hold, and somebody who typed `1.37`
+meant `1.37`.
+
+The row also prints its **range** beside the meter, and the value at the
+precision its `mStep` justifies — a step of `1` shown as `2.00` is false
+precision, and a step of `0.05` shown as `2` hides every move the arrow keys
+make. Range is as far as honesty goes: the engine carries no units for a
+slider, `mMin`/`mMax`/`mStep` being the whole of what a MENUDEF declares.
+
+**`TextEntered` writes an engine cvar, so where it is called from matters.** A
+non-mod cvar may only be written while `DMenu::InMenu` is raised, which the
+engine does around `OnUIEvent`, `OnInputEvent`, `MenuEvent` and `Drawer` and
+*not* around `Ticker` (`menu.cpp:286-324, 409`). The real path — `MKEY_Input`
+→ `MenuEvent` → here — is inside it. A probe that drove it from a `Ticker`
+instead got `Attempt to change CVAR 'm_sensitivity_y' outside of menu code`
+and a VM abort.
+
+**A child inherits its group's media** when it declares none of its own. The
+pages under a group are one section of one manual and the clip at the top of it
+demonstrates the whole section, so without this the group opened in two columns
+and every page beneath it dropped back to one wide column — the layout changed
+on every row of the same section, and the demonstration vanished the moment you
+opened the page explaining it. A child that brings its own picture or clip
+keeps it and inherits nothing. One level, which is all the tree has.
 
 ### A paragraph is not drawn in the Doom font
 

@@ -16,18 +16,14 @@
 // the item gets MenuEvent, Activate and SetSelection, so a slider slides and
 // an option list cycles exactly as it does in the stock menu.
 //
-// What is NOT the engine's is the drawing, and that is a deliberate reversal
-// of the first version of this file.
+// What is NOT the engine's is the drawing. `item.Draw()` renders in
+// `Menu.OptionFont()`, which hardcodes NewSmallFont (menu.zs:346-349),
+// through DrawOptionText, which hardcodes DTA_CleanNoMove_1 and ignores
+// `mDesc.mFont` entirely (menu.zs:361-365) - so a borrowed row would come out
+// in the engine's pixel font at the engine's scale inside a device drawn in a
+// stylised face, and no descriptor fiddling changes it.
 //
-// THE FIRST VERSION CALLED item.Draw(). That renders in `Menu.OptionFont()`,
-// which hardcodes NewSmallFont (menu.zs:346-349), through DrawOptionText,
-// which hardcodes DTA_CleanNoMove_1 and ignores `mDesc.mFont` entirely
-// (menu.zs:361-365). So the rows came out in the engine's small pixel font at
-// the engine's scale, inside a device drawn in a stylised face at its own
-// scale, and no amount of descriptor fiddling could change it. It read as two
-// programs sharing a window.
-//
-// So this reads each item's STATE and draws it in PageFont() instead:
+// So this reads each item's STATE and draws it in PageFont():
 //
 //   OptionMenuItemOptionBase   GetSelection() -> OptionValues.GetText()
 //   OptionMenuSliderBase       GetSliderValue(), mMin, mMax  -> a meter
@@ -37,18 +33,14 @@
 //   OptionMenuItemStaticText   a heading, not landable
 //
 // The cost is this list: a control type the engine adds later draws as its
-// label alone until a case is added here. That is a visible, harmless
-// degradation, and it is worth it - the alternative was a permanent visual
-// seam through the middle of the device.
+// label alone until a case is added here. Visible and harmless.
 //
 // ---------------------------------------------------------------------------
 // WHY THE SEARCH IS LIVE AND NOT A PROMPT
 //
-// The engine ships an option search (os_Menu) and it is a MENU: you open it,
-// type into a field, and it rebuilds a list. The same thing here would be a
-// second screen over the device.
-//
-// So the field IS the tab. PDA_Tab.TypedChar hands over raw keystrokes before
+// The engine's own option search (os_Menu) is a MENU - open it, type, get a
+// rebuilt list - which here would be a second screen over the device. So the
+// field IS the tab. PDA_Tab.TypedChar hands over raw keystrokes before
 // the page acts on them, the match list is rebuilt on every one, and what you
 // are looking at narrows as you type. No modal, no commit, no search button -
 // which is the whole difference between a search field and a search screen.
@@ -73,6 +65,10 @@ class PDA_TabSettings : PDA_SharedTab
 	// the walk already refuses to visit one twice, but a bound keeps a
 	// pathological stack from costing a frame.
 	virtual int SearchDepth() { return 6; }
+
+	// What the breadcrumb calls the root. A descriptor name is not a thing to
+	// show anybody, and a consumer that repoints RootMenu wants to rename it.
+	virtual String RootLabel() { return "OPTIONS"; }
 
 	// Row metrics, design units.
 	const ROW_H   = 34.0;
@@ -116,6 +112,19 @@ class PDA_TabSettings : PDA_SharedTab
 	// hands it over (page.txt:887).
 	private double ptrX, ptrY;
 
+	// The slider row a number is being TYPED into, or -1.
+	//
+	// WHY TYPING EXISTS. A meter 190 design units wide across a range of 0..10
+	// is one pixel per 0.05 at best and snaps to the row's own step, so a
+	// setting can be aimed at but not stated. Reported from play as the
+	// sliders being coarse and hard to set intentionally - which they are,
+	// and which no amount of widening fixes for a range like 0..65535.
+	//
+	// The meter stays the coarse control and the NUMBER becomes the precise
+	// one: Enter on the row, or a click anywhere on it that is not the meter,
+	// opens an entry seeded with the value it already holds.
+	private int typing;
+
 	// The slider the pointer took hold of, or null.
 	//
 	// The engine keeps this per MENU, in OptionMenu.mFocusControl, and sends
@@ -123,6 +132,35 @@ class PDA_TabSettings : PDA_SharedTab
 	// A PDA page is a Menu but not an OptionMenu, so that field does not exist
 	// here and the latch has to be ours.
 	private OptionMenuSliderBase grab;
+
+	// -------------------------------------------------- where we have walked
+	//
+	// WHY THIS EXISTS. The root options menu is almost entirely DOORS - a
+	// dozen submenus and barely a setting - and `OptionMenuItemSubmenu`'s own
+	// Activate calls `Menu.SetMenu(mAction)`, which opens the engine's option
+	// menu over the device. So clicking anything on the first screen left the
+	// PDA, which is the one thing a tab that borrows the engine's rows is
+	// meant to avoid: the rows were already native, the NAVIGATION was not.
+	//
+	// The descriptor the submenu points at is reachable by name, so the tab
+	// walks into it instead. `trail` is the menu names, deepest last; `crumbs`
+	// is the labels that were clicked to get there, index for index, because a
+	// descriptor name is not a thing to show anybody.
+	private Array<String> trail;
+	private Array<String> crumbs;
+
+	// The breadcrumb's own rectangle, for the pointer. Drawn outside the
+	// scroll's viewport, so this is absolute like the field and not content
+	// space like rowY.
+	private double crumbY, crumbH;
+	private bool crumbHot;
+
+	// Which menu the list is showing: the deepest thing walked into, or the
+	// root when nothing has been.
+	private String Here() const
+	{
+		return trail.Size() > 0 ? trail[trail.Size() - 1] : RootMenu();
+	}
 
 	override void OnAttach()
 	{
@@ -132,6 +170,10 @@ class PDA_TabSettings : PDA_SharedTab
 		query = "";
 		cursor = 0;
 		rowH = 16;
+
+		// -1, not 0: row 0 is a row, and a field defaulting to it would have
+		// the first slider on the screen permanently in edit mode.
+		typing = -1;
 
 		Rebuild();
 	}
@@ -143,6 +185,7 @@ class PDA_TabSettings : PDA_SharedTab
 		// missing and no obvious reason.
 		query = "";
 		cursor = 0;
+		typing = -1;
 		if(scroll) scroll.Reset();
 
 		Rebuild();
@@ -167,15 +210,19 @@ class PDA_TabSettings : PDA_SharedTab
 		// see.
 		grab = null;
 
+		// A row INDEX does not survive the list changing under it either -
+		// same hazard as the grab above, one field along.
+		typing = -1;
+
 		work.mItems.Clear();
 
 		if(query.Length() == 0)
 		{
-			let root = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(RootMenu()));
+			let here = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(Here()));
 
-			if(root)
-				for(int i = 0; i < root.mItems.Size(); i++)
-					work.mItems.Push(root.mItems[i]);
+			if(here)
+				for(int i = 0; i < here.mItems.Size(); i++)
+					work.mItems.Push(here.mItems[i]);
 		}
 		else
 		{
@@ -186,8 +233,12 @@ class PDA_TabSettings : PDA_SharedTab
 			terms.Clear();
 			query.MakeUpper().Split(terms, " ", TOK_SKIPEMPTY);
 
+			// FROM WHERE YOU ARE, not from the root. The field filters the
+			// list in front of you and everything under it; searching the
+			// whole tree from inside a submenu would answer with rows that
+			// are not in the screen the player is looking at.
 			Array<String> seen;
-			Collect(RootMenu(), terms, seen, 0);
+			Collect(Here(), terms, seen, 0);
 		}
 
 		ClampView();
@@ -323,6 +374,12 @@ class PDA_TabSettings : PDA_SharedTab
 
 	override bool TypedChar(int ch)
 	{
+		// A row's number entry is MODAL and owns the keyboard while it is up.
+		// The field below would otherwise be a second place the same keys
+		// land - belt and braces, since the entry is the current menu and the
+		// page is not, but the two fields must never both be live.
+		if(page && page.Entering()) return false;
+
 		if(ch < 32 || ch > 126) return false;
 
 		query = query .. String.Format("%c", ch);
@@ -335,6 +392,8 @@ class PDA_TabSettings : PDA_SharedTab
 
 	override bool TypedKey(int key)
 	{
+		if(page && page.Entering()) return false;
+
 		if(key != UIEvent.Key_Backspace) return false;
 		if(query.Length() == 0) return false;
 
@@ -346,18 +405,23 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// Esc clears the field before it leaves the destination, so a search is
-	// never something the player has to back all the way out of.
+	// Esc unwinds this destination before it leaves it: the field first,
+	// then one room of the walk. Only when both are empty does the page get
+	// the key - so a search, and now a submenu, are never things the player
+	// has to back all the way out of the device to escape.
 	override bool Back()
 	{
-		if(query.Length() == 0) return false;
+		if(query.Length() > 0)
+		{
+			query = "";
+			cursor = 0;
+			if(scroll) scroll.Home();
+			Rebuild();
 
-		query = "";
-		cursor = 0;
-		if(scroll) scroll.Home();
-		Rebuild();
+			return true;
+		}
 
-		return true;
+		return Ascend();
 	}
 
 	// ---------------------------------------------------------------- input
@@ -443,6 +507,12 @@ class PDA_TabSettings : PDA_SharedTab
 		ptrX = mx;
 		ptrY = my;
 
+		// The breadcrumb, tested whether or not the pointer MOVED: the row
+		// below returns early on a resting pointer, and a control that only
+		// lights while the mouse is travelling is one nobody sees light.
+		crumbHot = crumbH > 0 && my >= crumbY && my <= crumbY + crumbH
+				&& mx >= page.left && mx <= page.right;
+
 		if(!work || !moved || !scroll) return;
 
 		// The pointer has to be ON the list horizontally too. This tested `my`
@@ -465,12 +535,209 @@ class PDA_TabSettings : PDA_SharedTab
 		// (page.txt:887-921) so that is this frame's position.
 		if(GrabMeter(ptrX, ptrY)) return;
 
+		// The breadcrumb is a control, not a caption: clicking it walks back
+		// out. Tested before the rows because it is not one of them.
+		if(crumbHot) { Ascend(); return; }
+
 		let item = Cur();
 		if(!item) return;
 
-		// Activate first - that is what a submenu and a button want - and fall
-		// back to Enter, which is what a slider and an option list want.
+		// A SLIDER ROW TAKES A TYPED NUMBER. The meter was offered first, so
+		// anything reaching here is a press on the rest of the row - or the
+		// keyboard, which has no meter to press. See `typing`.
+		if(BeginNumber(cursor)) return;
+
+		// A DOOR IS WALKED THROUGH HERE, not handed to the engine.
+		// OptionMenuItemSubmenu.Activate calls Menu.SetMenu, which opens the
+		// stock option menu over the device - see the trail's header.
+		if(Descend(item)) return;
+
+		// Activate first - that is what a button wants - and fall back to
+		// Enter, which is what a slider and an option list want.
 		if(!item.Activate()) item.MenuEvent(Menu.MKEY_Enter, false);
+	}
+
+	// Walk into the menu this row is a door to. False means it was not one,
+	// or was one this tab cannot show.
+	private bool Descend(OptionMenuItem item)
+	{
+		// The order matters and is the same one DrawValue uses for the
+		// chevron: the hierarchy runs SafeCommand -> Command -> Submenu, so a
+		// command IS a submenu by inheritance and must not be followed. A
+		// command is a verb - it runs something - and the engine runs it.
+		if(!item || !(item is "OptionMenuItemSubmenu")) return false;
+		if(item is "OptionMenuItemCommand") return false;
+
+		String act = item.GetAction();
+		if(act.Length() == 0) return false;
+
+		// ONLY AN OPTION MENU. Some doors on the options screen lead to
+		// screens that are not descriptors of rows at all - the player setup
+		// and the engine's own search among them, which M_SetMenu resolves by
+		// NAME in C++ - and those still belong to the engine. A door this tab
+		// cannot open is left for it to open, which is the old behaviour and
+		// the honest fallback.
+		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(act));
+		if(!om || om == work) return false;
+
+		// IT HAS TO HAVE ROWS IN IT.
+		//
+		// Some menus BUILD themselves: the descriptor is a Class and a Title
+		// and nothing else, and the rows arrive in that class's Init - the
+		// engine's own option search (`os_Menu`, menudef.txt:2910-2914), the
+		// reverb editors, the joystick config read off live hardware. Walking
+		// into one of those borrows an empty array and draws a blank screen.
+		//
+		// The test is the ITEMS and not the class, which is where this landed
+		// first and was wrong: GameplayMenu and CompatibilityMenu both declare
+		// a class AND carry a full menudef body - the class only grays rows
+		// out in a netgame - so a class test would have refused the two menus
+		// most worth having here.
+		if(om.mItems.Size() == 0) return false;
+
+		trail.Push(act);
+		crumbs.Push(StringTable.Localize(item.mLabel));
+
+		// A filter does not survive a change of room: it was typed against
+		// the list you were looking at.
+		query = "";
+		cursor = 0;
+		if(scroll) scroll.Home();
+
+		Rebuild();
+		return true;
+	}
+
+	// Open a number entry on a slider row. False when the row is not one.
+	private bool BeginNumber(int at)
+	{
+		if(!page || at < 0 || at >= work.mItems.Size()) return false;
+
+		let sl = OptionMenuSliderBase(work.mItems[at]);
+		if(!sl || sl.IsGrayed()) return false;
+
+		// A ScaleSlider showing its word is not a number to type into: it is
+		// an off state the MENUDEF named, and the engine advances it by one.
+		// Same case the grab refuses.
+		let ss = OptionMenuItemScaleSlider(sl);
+		int sv = int(sl.GetSliderValue());
+
+		if(ss && (sv == 0 || sv == -1)) return false;
+
+		typing = at;
+		cursor = at;
+
+		// SEEDED WITH WHAT IT ALREADY HOLDS, so the common edit is a nudge of
+		// one digit rather than typing the whole thing out.
+		page.OpenEntry(NumberText(sl));
+
+		return true;
+	}
+
+	// The answer, and WHERE IT MAY BE CALLED FROM.
+	//
+	// This writes a cvar the engine owns, and a non-mod cvar may only be
+	// written while `DMenu::InMenu` is raised - which the engine does around
+	// OnUIEvent, OnInputEvent, MenuEvent and Drawer, and NOT around Ticker
+	// (menu.cpp:286-324, 409). The real path is MKEY_Input -> MenuEvent ->
+	// here, so it is inside; a probe that called it from a Ticker instead got
+	// "Attempt to change CVAR 'm_sensitivity_y' outside of menu code" and a
+	// VM abort. Anything that ever drives this from somewhere new has to
+	// check that first.
+	//
+	// Clamped to the row's own range, and NOT snapped to its step
+	// - the step is how far an arrow key travels, not what the cvar can hold,
+	// and a player who typed 1.37 meant 1.37.
+	override void TextEntered(String text)
+	{
+		int at = typing;
+		typing = -1;
+
+		if(at < 0 || at >= work.mItems.Size()) return;
+
+		let sl = OptionMenuSliderBase(work.mItems[at]);
+		if(!sl || sl.IsGrayed()) return;
+
+		// `ToDouble` answers 0.0 for anything it cannot read (base.zs:926),
+		// so an empty field or a typo would silently set the row to zero -
+		// which for a sensitivity is the setting that looks like a broken
+		// mouse. Nothing is written unless the text IS a number.
+		if(!IsNumber(text)) return;
+
+		double v = clamp(text.ToDouble(), sl.mMin, sl.mMax);
+
+		if(v ~== 0) v = 0;		// the engine's own guard against -0.0001
+
+		sl.SetSliderValue(v);
+		Menu.MenuSound("menu/change");
+	}
+
+	override void TextAborted() { typing = -1; }
+
+	// Digits, one optional sign, one optional point, and nothing else.
+	private static bool IsNumber(String t)
+	{
+		int n = t.Length();
+		if(n == 0) return false;
+
+		int digits, dots;
+
+		for(int i = 0; i < n; i++)
+		{
+			int c = t.ByteAt(i);
+
+			if(c >= 48 && c <= 57) { digits++; continue; }
+
+			// A sign is only a sign in front.
+			if((c == 45 || c == 43) && i == 0) continue;
+
+			if(c == 46 && dots == 0) { dots++; continue; }
+
+			return false;
+		}
+
+		return digits > 0;
+	}
+
+	// How many decimals this row's STEP can actually express. A step of 1
+	// printed as "2.00" is false precision, and a step of 0.05 printed as "2"
+	// hides every move the arrow keys make.
+	private static int Decimals(double step)
+	{
+		if(step <= 0) return 2;
+		if(step >= 1.0) return 0;
+		if(step >= 0.1) return 1;
+
+		return 2;
+	}
+
+	// The value, at the precision its step justifies.
+	//
+	// Built through a format string rather than "%.*f": String.Format has no
+	// star syntax, which the engine's own slider says in as many words
+	// (optionmenuitems.zs:744).
+	private String NumberText(OptionMenuSliderBase sl) const
+	{
+		String fmt = String.Format("%%.%df", Decimals(sl.mStep));
+
+		return String.Format(fmt, sl.GetSliderValue());
+	}
+
+	// Back out one level. False when there is nowhere to go, which is what
+	// lets Esc fall through to the page.
+	private bool Ascend()
+	{
+		if(trail.Size() == 0) return false;
+
+		trail.Pop();
+		crumbs.Pop();
+
+		query = "";
+		cursor = 0;
+		if(scroll) scroll.Home();
+
+		Rebuild();
+		return true;
 	}
 
 	// Take hold of the slider under the pointer, if there is one. True means
@@ -605,8 +872,20 @@ class PDA_TabSettings : PDA_SharedTab
 		// not a search box.
 		y = DrawField(f, left, right, y, u);
 
+		// ----------------------------------------------------- the breadcrumb
+		//
+		// Where the walk is, and the way back out of it. A CONTROL: the mouse
+		// has no Esc, so without this a pointer-only player could walk into a
+		// submenu and never leave it.
+		y = DrawCrumb(f, left, right, y, u);
+
 		// ---------------------------------------------------------- the rows
-		double floorY = H - 150 * u;
+		//
+		// The content region's own bottom, from the layout. `H - 150 * u` was
+		// a constant of our own that both overran it and left the chassis
+		// rule drawn across the list - see PDA_Layout.Resolve.
+		let content = page.lay.Region(PDA_Layout.REG_CONTENT);
+		double floorY = content ? content.Bottom() : H - 150 * u;
 
 		rowH = ROW_H * u;
 
@@ -619,8 +898,16 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(n == 0)
 		{
-			page.PText(f, "NO SETTING MATCHES \"" .. query.MakeUpper() .. "\"",
-					   cx, cy + 24 * u, Font.CR_DARKGRAY, 0.30 * u, true, 1.0);
+			// Two different nothings. A filter that matched nothing is the
+			// player's own doing; an empty menu is not, and telling them
+			// their search failed when they never made one is a screen
+			// blaming them for its own state.
+			String none = query.Length() > 0
+						? "NO SETTING MATCHES \"" .. query.MakeUpper() .. "\""
+						: "NOTHING IN HERE";
+
+			page.PText(f, none, cx, cy + 24 * u, Font.CR_DARKGRAY, 0.30 * u,
+					   true, 1.0);
 
 			scroll.End(60 * u);
 			return;
@@ -635,7 +922,8 @@ class PDA_TabSettings : PDA_SharedTab
 		{
 			rowY.Push(cy - vTop);
 
-			DrawRow(f, work.mItems[i], left, split, right, cy, u, i == cursor);
+			DrawRow(f, work.mItems[i], left, split, right, cy, u, i == cursor,
+					i);
 
 			cy += rowH;
 		}
@@ -650,7 +938,7 @@ class PDA_TabSettings : PDA_SharedTab
 	// authority on its VALUE - every read below is a call into it - so this
 	// cannot drift from what the engine thinks the setting is.
 	private void DrawRow(Font f, OptionMenuItem item, double lx, double split,
-						 double rx, double y, double u, bool sel)
+						 double rx, double y, double u, bool sel, int rowOf)
 	{
 		if(!item) return;
 
@@ -684,13 +972,13 @@ class PDA_TabSettings : PDA_SharedTab
 						: (sel ? Font.CR_WHITE : Font.CR_GRAY),
 				   scl, false, 1.0);
 
-		DrawValue(f, item, split, rx, y, ty, u, scl, sel, grey);
+		DrawValue(f, item, split, rx, y, ty, u, scl, sel, grey, rowOf);
 	}
 
 	// The right-hand half: whatever this particular control shows.
 	private void DrawValue(Font f, OptionMenuItem item, double split,
 						   double rx, double y, double ty, double u,
-						   double scl, bool sel, bool grey)
+						   double scl, bool sel, bool grey, int rowOf)
 	{
 		int col = grey ? Font.CR_DARKGRAY : (sel ? Font.CR_WHITE : Font.CR_GRAY);
 
@@ -732,18 +1020,55 @@ class PDA_TabSettings : PDA_SharedTab
 			double bw = MeterW(u);
 			double bx = MeterX(rx, u);
 
+			// THE SCALE THE NUMBER SITS ON, left of the meter.
+			//
+			// A row reading "2" says nothing about what 2 is: the engine
+			// carries no units for a slider - mMin, mMax and mStep are the
+			// whole of what a MENUDEF declares (optionmenuitems.zs:696-713) -
+			// so the range is the most this screen can honestly state, and
+			// without it the same 2 could be half of the scale or a fiftieth
+			// of it.
+			String span = String.Format(Decimals(sl.mStep) > 0 ? "%.1f - %.1f"
+															   : "%d - %d",
+										lo, hi);
+
+			page.PText(f, span, bx - 12 * u - f.StringWidth(span) * scl * 0.8,
+					   ty, grey ? Font.CR_DARKGRAY : Font.CR_DARKGRAY,
+					   scl * 0.8, false, 0.8);
+
 			PDA_Chrome.Meter(bx, y + rowH * 0.5 - 5 * u, bw, 10 * u,
 							 page.skin, frac,
 							 grey ? page.skin.inkDim : page.skin.accent, 1.0);
 
-			String num = String.Format("%.2f", v);
+			// ------------------------------------------- the number, or the field
+			//
+			// While this row is being typed into, the value column IS the
+			// field: TextEnterMenu draws nothing of its own on the keyboard
+			// path (textentermenu.zs:301-303), so the row it is editing has
+			// to show what has been typed.
+			bool mine = page.Entering() && typing == rowOf;
 
-			// Trailing zeroes on a whole number read as false precision.
-			if(num.IndexOf(".00") == int(num.Length()) - 3)
-				num = String.Format("%d", int(v));
+			String num = mine ? page.EntryText() : NumberText(sl);
+			double nw = f.StringWidth(num) * scl;
 
-			page.PText(f, num, rx - f.StringWidth(num) * scl, ty, col, scl,
-					   false, 1.0);
+			if(mine)
+			{
+				// A lit well, so an editable row in the middle of a list of
+				// settings cannot be mistaken for one that merely reads out.
+				Screen.Dim(page.skin.select, 0.85,
+						   int(rx - 70 * u), int(y + 2 * u),
+						   max(1, int(70 * u)), max(1, int(rowH - 4 * u)));
+
+				// The caret blinks on the PAGE's clock, which runs while the
+				// engine is paused - the only state this is ever seen in.
+				if((page.pageTic / 12) & 1)
+					Screen.Dim(page.skin.ink, 0.9, int(rx + 2 * u),
+							   int(y + 6 * u), max(1, int(2 * u)),
+							   max(1, int(rowH - 12 * u)));
+			}
+
+			page.PText(f, num, rx - nw, ty,
+					   mine ? Font.CR_WHITE : col, scl, false, 1.0);
 			return;
 		}
 
@@ -805,9 +1130,86 @@ class PDA_TabSettings : PDA_SharedTab
 		// inheritance and would otherwise get a chevron it does not deserve.
 		if(item is "OptionMenuItemCommand") return;
 
+		// A SKIN COLOUR, not `col`. That is a Font.CR_* constant - a small
+		// integer - and handing it to something that wants a Color makes a
+		// near-black at almost no alpha: measured, the mark drew but could
+		// not be seen. The text path above is fine because PText takes the
+		// constant; anything drawn as GEOMETRY needs the real colour.
 		if(item is "OptionMenuItemSubmenu")
-			page.PText(f, ">", rx - f.StringWidth(">") * scl, ty, col, scl,
-					   false, 1.0);
+			Chevron(rx - 14 * u, y + (rowH - 12 * u) * 0.5, 12 * u,
+					grey ? page.skin.rule
+						 : (sel ? page.skin.accent : page.skin.ink),
+					grey ? 0.5 : (sel ? 1.0 : 0.7), u, false);
+	}
+
+	// A CHEVRON, DRAWN RATHER THAN TYPED.
+	//
+	// This was `PText(">")`, and the consumer's face has no such glyph -
+	// CSHARCADE carries digits, letters and eight punctuation marks
+	// (joshs_arcade_doom/fontdefs.txt), so the one mark that said "this row
+	// is a door" rendered as nothing at all. Every submenu looked like a
+	// setting with no value.
+	//
+	// A FRAMEWORK MUST NOT REQUIRE A GLYPH. It does not own the font - a
+	// consumer hands one over and may hand over any - so anything structural
+	// is geometry. Two strokes, which is what the mark is.
+	private void Chevron(double x, double y, double h, Color col,
+						 double alpha, double u, bool back)
+	{
+		double w = h * 0.5;
+		double t = max(1.0, 2.0 * u);
+		int a = int(clamp(alpha, 0.0, 1.0) * 255);
+
+		// The point, and the two arms running back from it.
+		double px = back ? x : x + w;
+		double bx = back ? x + w : x;
+
+		Screen.DrawThickLine(int(px), int(y + h * 0.5), int(bx), int(y),
+							 t, col, a);
+		Screen.DrawThickLine(int(px), int(y + h * 0.5), int(bx), int(y + h),
+							 t, col, a);
+	}
+
+	// WHERE YOU ARE, and the way back. Nothing when the walk has not started:
+	// a breadcrumb reading "OPTIONS" on the options screen is a row of furniture
+	// that says what the heading above it already said.
+	private double DrawCrumb(Font f, double left, double right, double y,
+							 double u)
+	{
+		crumbH = 0;
+
+		if(trail.Size() == 0) return y;
+
+		crumbY = y;
+		crumbH = 30 * u;
+
+		if(crumbHot)
+			Screen.Dim(page.skin.hover, 0.35, int(left), int(crumbY),
+					   int(right - left), max(1, int(crumbH)));
+
+		double scl = 0.26 * u;
+		double ty = crumbY + (crumbH - f.GetHeight() * scl) * 0.5;
+
+		// The whole path, not just the room: two menus deep with the same
+		// name on the last row is a place you cannot tell apart from another.
+		String path = RootLabel();
+
+		// A SLASH, and not the ">" this was. A path separator is TYPED, so it
+		// has to be a mark the consumer's face actually carries - CSHARCADE
+		// has "/" and has no angle brackets at all, and the version with ">"
+		// came out as two labels with a gap between them and no relationship
+		// stated. The arrow beside it is geometry for the same reason.
+		for(int i = 0; i < crumbs.Size(); i++)
+			path = path .. "  /  " .. crumbs[i].MakeUpper();
+
+		Chevron(left + 10 * u, crumbY + (crumbH - 12 * u) * 0.5, 12 * u,
+				crumbHot ? page.skin.ink : page.skin.accent, 1.0, u, true);
+
+		page.PText(f, path, left + 30 * u, ty,
+				   crumbHot ? Font.CR_WHITE : Font.CR_DARKGRAY, scl, false,
+				   1.0);
+
+		return y + crumbH + 6 * u;
 	}
 
 	// The search field: a label, what has been typed, and a blinking caret.

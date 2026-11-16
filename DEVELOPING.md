@@ -11,7 +11,8 @@ Three things a mod adds, and none of them need you to touch this pk3:
 | A destination I fully control | subclass `PDA_Tab` | yes, hard |
 | A page in SKILLS | `Service` answering `guide.*` | no |
 | A modal chooser | `Service` answering `pick.*` | no |
-| A different look | subclass `PDA_Skin`, override `MakeSkin()` | yes, hard |
+| A different look | `Service` answering `skin.*` | no |
+| A different look, as the consumer | subclass `PDA_Skin`, override `MakeSkin()` | yes, hard |
 
 `Service` is an **engine** class (`engine/service.zs`), present in every
 GZDoom. A mod that goes that route binds to nothing of ours: with no PDA
@@ -259,6 +260,298 @@ slant at a fixed width.
 a nine-slice ignoring its source rect looks perfectly plausible. The test is
 the same art at two sizes: ours measured a 17px chamfer on a 1771px panel and
 16px on a 115px button — 15.4× apart, 1px different.
+
+---
+
+## 4b. A skin, without depending on us
+
+Answer three requests and the player can wear your theme.
+
+```zscript
+class MyMod_Skin : Service
+{
+    override String GetStringUI(String request, String s, int i, double d,
+                                Object o, Name n)
+    {
+        if (request == "skin.name")  return "MY THEME";   // <= 24 chars
+        if (request == "skin.base")  return "station";    // or brutal/plain/""
+        if (request == "skin.roles")
+            return "accent=ff4040|rule=802020|dim=0.9|deviceName=MY DEVICE";
+        return "";
+    }
+}
+```
+
+Then `pda_skin "MY THEME"`. Empty goes back to the consumer's own.
+
+A role is a **name, not a position**, so a skin that sets three of them is
+three fields long and keeps everything else from its base. That is also what
+lets roles be added here later without breaking yours.
+
+| Type | Value |
+|---|---|
+| Color | `RRGGBB` or `AARRGGBB` — **six digits means opaque** |
+| double | `0.72` |
+| int | `20` |
+| bool | `1` / `0` |
+| String | the text |
+
+The six-digit rule matters: three roles read the colour's packed alpha as a
+blend amount, and a tint written with a zero alpha is silently no tint at all.
+Here, short means opaque.
+
+### Tune it live, then paste
+
+Do not edit-repack-relaunch to try a colour:
+
+```
+set pda_skin_roles "accent=ff4040|rule=802020|dim=0.9"
+```
+
+That applies over whatever skin is current, on the next frame, and beats
+everything — including a contributed skin, which is what makes tuning one
+possible. **The string you arrive at is already what goes in `skin.roles`.**
+There is no export step.
+
+---
+
+## 4c. When nothing appears
+
+```
+pda_dev 1
+```
+
+Every protocol then says what it rejected and why, and each discovery pass
+says how many it adopted of how many were offered:
+
+```
+PDA  skins (skin.*): adopted 1 of 1 offered
+PDA  destinations (pda.*): adopted 0 of 1 offered
+PDA  MyMod_Entry  pda.tab -> ";50"
+       a destination needs a LABEL. Format is "LABEL;ORDER;CONTEXTS" and
+       only LABEL is required.
+```
+
+The tally is the useful half: **"0 of 0" and "0 of 1" are different bugs.**
+The first is nobody answering — your request string is wrong, or your Service
+never loaded. The second is being found and refused, and the line above it
+says why.
+
+A picker that nothing claims prints the full set of `pick.for` names on offer
+beside the one it was looking for, because that fault is nearly always a near
+miss.
+
+---
+
+## 4d. A whole worked example
+
+**`example_service.txt`**, beside this file. One `Service` class, ~150 lines, that
+contributes **all three** — a destination, a SKILLS page and a skin — and
+names no class of ours.
+
+It ships here as a file to COPY, and `zscript.txt` deliberately does not
+include it: it adds no class to this pk3 and nothing in the device knows it
+exists. Copy it into your own mod, rename the class, change the three
+constants at the top.
+
+It compiles with the PDA absent, which is the point of the whole Service
+design and is worth checking once in your own tree:
+
+```
+-file YourMod            # alone: compiles, nobody calls it
+-file pda -file YourMod  # together: your tab appears
+```
+
+---
+
+## 5. The widget library
+
+Everything a tab draws with. **Reach for these before writing a draw loop** —
+each one already handles the thing that bites: scrolling that follows a cursor,
+text that survives a busy background, a clip that gets put back.
+
+All of them are `ui` and all of them take the skin or the font rather than
+picking one. Nothing here reads a cvar.
+
+| I need... | Use |
+|---|---|
+| Text that reads over anything | `PDA_Text.Draw` |
+| A grid of cells with a cursor | `PDA_Grid` |
+| A vertical list with a scrollbar | `PDA_Grid.CreateList` |
+| A region that scrolls | `PDA_Scroll` |
+| Page N of M | `PDA_Pager` |
+| A row of icon chips | `PDA_Strip` |
+| The rail itself, differently | subclass `PDA_Tabs` |
+| A monster or weapon, animating | `PDA_SpriteView` |
+| One frame, cropped to a box | `PDA_Viewport` |
+| "Press [E]" in the player's own binds | `PDA_Keycap` |
+| Panels, meters, the header | `PDA_Chrome` |
+| Rectangles and splits | `PDA_Rect` |
+| The design scale with no layout | `PDA_Layout.Scale` |
+| Narrowing the clip | `PDA_Clip` |
+| Art that stretches without smearing | `PDA_NineSlice` |
+| The turning UAC badge | `PDA_Mark` |
+
+### Text
+
+```zscript
+PDA_Text.Draw(f, "SOME TEXT", x, y, Font.CR_WHITE, scl, center, alpha,
+              tint, ringScl);
+
+double scl = PDA_Text.Scale(f, 19.5, u);   // "19.5 design units tall"
+```
+
+**Always size through `PDA_Text.Scale`, never a bare multiplier.** It converts
+a height in design units into a scale for *this* face, so a page keeps its
+proportions when a skin swaps the font. A hardcoded `0.30 * u` was tuned
+against one face and is a different size on every other.
+
+The outline ring is what makes text legible over the intermission's art. It is
+capped at a tenth of the glyph, because a constant ring is a *growing* fraction
+of a shrinking letter — at 2.5px it was 20% of a rail label's height and filled
+its cancels. `ringScl = 0` turns it off, which is right on an opaque plate.
+
+### Grid
+
+```zscript
+grid = PDA_Grid.Create();                  // cells
+grid = PDA_Grid.CreateList(rowH);          // one column, full width
+
+// Every frame: the box and the COUNT together.
+grid.Layout(left, right, top, floorY, u, count);
+
+for(int i = grid.FirstVisible(); i < grid.LastVisible(); i++)
+{
+    double cx = grid.CellLeft(i), cy = grid.CellTop(i);
+}
+```
+
+`Layout` takes the count — there is no separate setter, because a count that
+can be set without re-laying out is a count the scroll bounds have not seen.
+It calls `FollowCursor` for you and clamps `cursor` into range.
+
+`LastVisible()` is **exclusive** — `i < LastVisible()`, not `<=`. The cursor is
+the public field `grid.cursor`.
+
+### Scroll
+
+```zscript
+double y = scroll.Begin(x, top, w, h);   // returns the first y to draw at
+...draw...
+scroll.End(contentHeight);               // tells it how far it may travel
+```
+
+`Begin` narrows the clip and `End` puts it back. Between them, draw in
+unclipped coordinates starting at the returned `y` — the widget has already
+offset it.
+
+### Keycaps
+
+```zscript
+PDA_Keycap.DrawCommand(f, sk, "+use", x, y, u);
+double w = PDA_Keycap.WidthForCommand(f, "+use", u);
+```
+
+Takes a **command**, not a key. It reads the player's own binds, so a page
+never claims `E` to someone who rebound it, and it draws a pad button as the
+button rather than as the engine's name for it.
+
+### Chrome
+
+```zscript
+PDA_Chrome.Panel(x, y, w, h, u, sk);       // a sunken well for content
+PDA_Chrome.Meter(x, y, w, h, sk, frac, fillColor);
+double barH = PDA_Chrome.Header(f, x, y, w, u, context, sk);
+```
+
+`PDA_Chrome.Draw` is the page's job, not a tab's — a tab draws *into* the glass
+the chrome has already laid down.
+
+### Geometry
+
+```zscript
+PDA_Rect r = PDA_Rect.Make(x, y, w, h);
+PDA_Rect top, rest;
+[top, rest] = r.SplitTop(40 * u);          // also Bottom / Left / Right
+if(r.Contains(mx, my)) ...
+
+double u = PDA_Layout.Scale(W, H);         // when you have no PDA_Layout
+```
+
+**Split rather than compute.** Four rectangles derived from one parent cannot
+drift apart; four sets of arithmetic can, and did.
+
+### Clipping
+
+```zscript
+int ox, oy, ow, oh;
+[ox, oy, ow, oh] = PDA_Clip.Push(box.x, box.y, box.w, box.h);
+...draw...
+PDA_Clip.Pop(ox, oy, ow, oh);
+```
+
+**Never `Screen.ClearClipRect` to finish.** Clear means "draw anywhere", and
+whatever clipped *you* loses its clip for the rest of the frame. `Pop` restores
+what was there — including restoring *no* clip, which is the case the raw form
+gets wrong. `Save`/`Narrow` are the two halves, for a caller that narrows only
+sometimes.
+
+### Sprite previews
+
+```zscript
+view = PDA_SpriteView.Create();
+
+view.Show(cls);                  // null to blank it; walks the state chains
+view.Tick();
+
+if(view.Live())
+{
+    double h = view.FitHeight(w, maxH);
+    view.Draw(x, y, w, h, alpha);
+    String phase = view.PhaseName();   // "MELEE", "PAIN" - what it is doing
+}
+```
+
+It anchors **centre-bottom**, so a tall monster and a short one stand on the
+same line instead of floating at different heights.
+
+`PDA_WeaponView` and `PDA_LabelView` are subclasses that know about weapon
+sprites and labelled variants. For a cropped window onto one frame rather than
+a fitted whole, use `PDA_Viewport.DrawView(box, view, crop, alpha, rotation)`.
+
+---
+
+## 6. House rules
+
+The four the audit enforces (`tools/audit_discipline.py`), and why each exists.
+
+**Colour comes from the skin.** No `Color(...)` and no `0xRRGGBB` outside
+`skin.txt`. A literal anywhere else is a surface that cannot be reskinned, and
+the device ships four skins. The one standing exception is the controller
+button colours in `keycap.txt` — a green A is a fact about the hardware.
+
+**The page owns the font.** `PDA_Page` resolves one face and threads it as
+`Font f`. Do not name `smallfont`. The exceptions are all places where the
+choice *is* the decision and each says so in the source — notably save titles,
+which are whatever the player typed and so cannot go through an uppercase-only
+face.
+
+**One canvas.** `PDA_Layout` declares `DESIGN_W`/`DESIGN_H`. It lived in four
+places once, and the fourth had quietly drifted to a height-only scale that
+disagreed with the other three at any aspect but 16:9.
+
+**Clip through `PDA_Clip`.** See above.
+
+Run them with:
+
+```
+python tools/audit_discipline.py
+python tools/audit_case_collisions.py
+```
+
+The second one matters more than it looks: ZScript identifiers are
+case-insensitive, so a field `grid` and a method `Grid()` in one class is a
+hard compile error that names the identifier without explaining why.
 
 ---
 

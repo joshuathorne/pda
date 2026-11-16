@@ -2,54 +2,36 @@
 //  PDA_Picker - a modal "choose one of these" screen, driven entirely by data
 // ============================================================================
 //
-// A grid of things, an optional row of modes beside a preview pane, a card
-// describing what is selected, and a commit. The framework owns every one of
-// those; the mod that opens it owns WHAT THE THINGS ARE and WHAT CHOOSING ONE
-// DOES, and the two never name each other's classes.
+// A grid of things, an optional row of MODE TABS under the heading, and a left
+// panel carrying whatever is selected over a clip of the mode. The mod that
+// opens it owns WHAT THE THINGS ARE and WHAT CHOOSING ONE DOES.
+//
+// NOT PDA_ModuleTab. That is a DESTINATION on a rail, arrived at by
+// navigating, and read-only. This is MODAL and it has a RESULT: the commit at
+// the end is the whole reason it exists.
 //
 // ---------------------------------------------------------------------------
-// WHY THIS IS NOT `PDA_ModuleTab`
+// ROUTING IS THE OPENER'S CLASS NAME
 //
-// They share the channel and almost nothing else. A module tab is a
-// DESTINATION on a page's rail: it is one of several, the player arrives at it
-// by navigating, and its protocol is explicitly read-only because everything
-// that changes while it is open is the tab's own state.
-//
-// This is MODAL and it has a RESULT. It is opened instead of a menu, it is the
-// only thing on screen, and the point of it is the commit at the end. That
-// makes the one request a module tab refuses - "the player chose row N, do
-// your thing" - the whole reason this exists.
-//
-// ---------------------------------------------------------------------------
-// THE CHANNEL IS `Service`, AND THE ROUTING IS THE OPENER'S CLASS NAME
-//
-// Same trick as the module tab: a mod subclasses `Service`
-// (engine/service.zs), which every GZDoom has, so it is bound to nothing of
-// ours and loads with or without this framework.
-//
-// What is new here is finding the RIGHT module. A page can afford to adopt
-// every module that answers; a picker is opened for one purpose and must speak
-// to one module. The only name the two sides can legally share is the name of
-// a class the OPENER already owns:
+// A page can adopt every module that answers; a picker is opened for one
+// purpose and must speak to one. The only name the two sides can legally share
+// is one the OPENER already owns:
 //
 //     GetStringUI("pick.for")   ->  "ParryRange_Picker"
 //
-// The mod's own menu class opens this picker and passes itself as the parent;
-// this class asks every service which opener it serves and keeps the match.
-// Neither side ever names a class belonging to the other - the mod names its
-// own menu, and we name nothing at all.
+// The mod's own menu class opens this picker and passes itself as the parent.
+// Neither side names a class belonging to the other.
 //
 // ---------------------------------------------------------------------------
 // THE PROTOCOL
 //
-// All answered in `ui`. `GetStringUI` is declared `virtual ui`
-// (service.zs:44-47), so a module's override runs in ui scope and may do the
-// two things a commit needs: write a CVAR_MOD cvar and send a network event.
-// That is what makes `pick.choose` possible at all.
+// All answered in `ui`. `GetStringUI` is `virtual ui` (service.zs:44-47), so a
+// module's override may write a CVAR_MOD cvar and send a network event, which
+// is what makes `pick.choose` possible.
 //
 //   GetStringUI("pick.for")                  the opener's class name. "" opts out
 //   GetStringUI("pick.head")                 "TITLE;SUBTITLE"
-//   GetStringUI("pick.skin")                 "", "brutal" or "plain"
+//   GetStringUI("pick.skin")                 "", "brutal", "station", "plain"
 //   GetStringUI("pick.rows")                 "REC|REC|..." - the whole table
 //   GetIntUI   ("pick.start")                the row already chosen, or 0
 //   GetStringUI("pick.modes")                "LABEL;SUB|LABEL;SUB" - "" for none
@@ -59,60 +41,49 @@
 //
 //   REC = "CLASS;CHAINS;NAME;ART;CARD,CARD,..."
 //
-// `CLASS` is an actor class animated live in the cell; `CHAINS` is an optional
-// COMMA list of state labels to animate instead of the usual set; `ART` is a
-// texture path used when there is no class to animate; `CARD` is the lines
-// drawn under the grid when this row is selected.
+// `CLASS` is an actor class animated live in the cell; `CHAINS` an optional
+// COMMA list of state labels to animate instead of the usual set; `ART` a
+// texture path for a row with no class; `CARD` the lines drawn in the left
+// panel when the row is selected - first is the title, up to CARD_MAX shown.
 //
-// THE WHOLE TABLE ARRIVES IN ONE CALL, which is the one place this diverges
-// from the module tab's row-by-row protocol. A module's data usually lives in
-// a lump, and one call means one parse of it; a row-by-row protocol makes a
-// module that holds no cache re-read and re-split its whole lump once per row
-// - 145 parses of a 145-line file to open one screen. The card travels with
-// the row for the same reason: it would otherwise be a Service call on every
-// frame.
+// THE WHOLE TABLE ARRIVES IN ONE CALL, unlike the module tab's row-by-row
+// protocol. A module's data usually lives in a lump: row-by-row makes one
+// holding no cache re-split that lump once per row - 145 parses of a 145-line
+// file to open one screen. The card travels with the row for the same reason,
+// or it would be a Service call every frame.
 //
-// A module CAN cache its parse, and this paragraph used to say it could not.
-// A `ui`-qualified field on a Service is writable from that Service's own
-// GetStringUI and survives the frame - measured on UZDoom 5.0.3, E:/tmp/svcui.
-// What is unwritable from a ui call is an UNQUALIFIED field, which is play
-// scope. So one call is a convenience here rather than the only way, and a
-// module with a big catalogue should cache either way.
+// A module may cache in a `ui`-QUALIFIED field, writable from its own
+// GetStringUI and surviving the frame (measured, UZDoom 5.0.3, E:/tmp/svcui).
+// An UNQUALIFIED field is play scope and unwritable from a ui call.
 //
-// Three nested separators, and they must all differ: "|" between records, ";"
-// between a record's fields, "," inside a field. Two different fields may both
-// use "," - they are split independently - but a nested list may never share
-// its parent's separator.
+// THREE NESTED SEPARATORS, ALL DIFFERENT: "|" between records, ";" between
+// fields, "," inside a field. Two fields may both use "," - they split
+// independently - but a nested list may never share its parent's separator.
 //
-// THE MODE TRAVELS ON `pick.choose`, not on every change. Esc out of a picker
-// and nothing happened - which is what Esc means. A module that wrote the mode
-// cvar the moment the strip moved would be committing half a decision on the
-// way to cancelling it.
+// THE MODE TRAVELS ON `pick.choose`, not on every change, so Esc means nothing
+// happened. Writing the mode cvar when the strip moved would commit half a
+// decision on the way to cancelling it.
 //
 // ---------------------------------------------------------------------------
-// WHAT A MOD GETS BY USING THIS
+// THE MOD KEEPS ITS PICKER WITHOUT US
 //
-// Its own picker keeps working without the framework. The mod ships a plain
-// `ListMenu` as the MENUDEF target - a class it owns, always present - and
-// that class looks this one up BY NAME THROUGH A VARIABLE at Init:
+// It ships a plain `ListMenu` as the MENUDEF target - a class it owns, always
+// present - which looks this one up BY NAME THROUGH A VARIABLE:
 //
 //     Name want = 'PDA_Picker';
 //     let cls = (class<Menu>)(want);     // null when we are absent
 //
 // A Name LITERAL in that cast binds at COMPILE time and fails two opposite
-// ways - it returns null for a class that exists, and it is a fatal
-// "Unknown class name" for one that does not, which is exactly the stack an
-// optional-framework check exists to survive. Through a variable it is a
-// runtime lookup and null simply means "draw your own screen".
+// ways: null for a class that exists, and a fatal "Unknown class name" for one
+// that does not - exactly the stack an optional-framework check must survive.
 class PDA_Picker : GenericMenu
 {
-	// ---------------------------------------------------------------- design
-	const DESIGN_W = 1920.0;
-	const DESIGN_H = 1080.0;
-
-	const CELL_W     = 150.0;	// a picker cell is squarer than a roster cell
-	const CELL_H     = 150.0;
-	const CELL_ART_H =  96.0;
+	// Wider and taller than a roster cell: a roster captions a species, this
+	// grid captions a CLASS, and PB spells those PB_ZombieScientistChainsawGK.
+	// The extra height is the second caption line those names need.
+	const CELL_W     = 164.0;
+	const CELL_H     = 168.0;
+	const CELL_ART_H =  92.0;
 
 	// TEXT IS SIZED IN DESIGN PIXELS, NOT IN SCALE FACTORS, and that is not a
 	// preference. The rest of this framework states text as a multiplier of
@@ -133,13 +104,25 @@ class PDA_Picker : GenericMenu
 	const BODY_PX = 22.0;
 	const FOOT_PX = 20.0;
 
-	const BAND_H   = 190.0;		// the modes and the pane
-	const CARD_H   = 104.0;
-	const FOOT_H   =  68.0;
+	// ------------------------------------------------------------ the shape
+	//
+	// Two columns and a tab row. The mode tabs are sub-navigation and sit
+	// under the heading; the clip and the card share a LEFT PANEL because
+	// they answer the two halves of one question - who the partner is, and
+	// what you are practising - and the grid takes the rest at full height.
+	const PANEL_W = 430.0;		// the left column
+	const MODE_GAP =  12.0;		// under the tab row
+
+	// The bottom reserve clears the player's own status bar, which is drawn
+	// OVER this menu: measured against Project Brutality's, the health, armour
+	// and ammo readouts occupy the bottom ~115 design pixels. 124 is
+	// PDA_Layout.FOOT_BAND, so the floor lines up with the device's own pages
+	// rather than being a second number tuned to the same bar.
+	const FOOT_H   = 124.0;
 
 	// The most lines of card drawn. A module that answers more is telling us
 	// more than there is room for, and a clipped line reads as a bug.
-	const CARD_MAX = 3;
+	const CARD_MAX = 6;
 
 	// ----------------------------------------------------------- the module
 	private Service mod;
@@ -218,14 +201,46 @@ class PDA_Picker : GenericMenu
 		if (!it) return;
 
 		Service s;
+		Array<String> claimed;
+
 		while (s = it.Next())
 		{
 			if (!s) continue;
-			if (s.GetStringUI("pick.for") != opener) continue;
+
+			String want = s.GetStringUI("pick.for");
+			if (want.Length() == 0) continue;
+
+			if (want != opener)
+			{
+				// Kept rather than reported one by one: the useful message is
+				// the WHOLE set of names on offer beside the one being looked
+				// for, because the fault is nearly always a near miss.
+				claimed.Push(String.Format("%s->\"%s\"",
+										   s.GetClassName(), want));
+				continue;
+			}
 
 			mod = s;
+			PDA_Report.Found(String.Format("picker for %s", opener), 1, 1);
 			return;
 		}
+
+		if (!PDA_Report.On()) return;
+
+		// NO SERVICE CLAIMED THIS SCREEN. The only hard failure in any of
+		// these protocols: a picker with no module has nothing to show, so
+		// this is the one worth spelling out in full.
+		String others = "";
+
+		for (int i = 0; i < claimed.Size(); i++)
+			others = others .. (i > 0 ? ", " : "") .. claimed[i];
+
+		PDA_Report.Note(String.Format(
+			"picker for %s: no service answered pick.for = \"%s\".%s",
+			opener, opener,
+			claimed.Size() > 0
+				? "\n       Services answering pick.for: " .. others
+				: "\n       No service answered pick.for at all."));
 	}
 
 	private void Load()
@@ -568,14 +583,19 @@ class PDA_Picker : GenericMenu
 	{
 		double W = Screen.GetWidth();
 		double H = Screen.GetHeight();
-		double u = min(H / DESIGN_H, W / DESIGN_W);
+		double u = PDA_Layout.Scale(W, H);
 
 		if (!skin) skin = PDA_Skin.Default();
 
 		Font f = PickerFont();
 		if (!f) return;
 
-		PDA_Chrome.Draw(0, 0, W, H, u, pickTic, false, skin);
+		// The chassis rules frame THIS screen's own content band: under the
+		// title bar, and above the foot. The chrome no longer guesses - see
+		// PDA_Chrome.Chassis.
+		PDA_Chrome.Draw(0, 0, W, H, u, pickTic, false, skin,
+						(PDA_Chrome.HEADER_BAR + 3 + 6) * u,
+						H - (FOOT_H + 6) * u);
 
 		double headH = PDA_Chrome.Header(f, 0, 0, W, u, title, skin, 1.0,
 										 S(f, CARD_PX, u));
@@ -602,37 +622,43 @@ class PDA_Picker : GenericMenu
 			y += f.GetHeight() * ss + 10 * u;
 		}
 
-		// ------------------------------------------------------- the band
+		// -------------------------------------------------- the tab row
+		//
+		// Left-aligned under the heading, sized to its own tabs rather than to
+		// the space available: PDA_Strip centres on the x it is given, so the
+		// cx handed over is the middle of the tabs' OWN width and the row
+		// starts at the margin like everything else on the screen.
 		if (modes.Size() > 0)
 		{
-			double paneW = clamp((rx - lx) * 0.34, 240 * u, 420 * u);
-			double paneX = rx - paneW;
+			double stripW = min((rx - lx) * 0.6,
+								PDA_Strip.CELL_W * u * modes.Size());
 
-			DrawPane(f, paneX, y, paneW, BAND_H * u, u);
-
-			double stripW = (paneX - lx) - 20 * u;
-			double cx = lx + stripW * 0.5;
-
-			modes.Layout(cx, y, u, stripW);
+			modes.Layout(lx + stripW * 0.5, y, u, stripW);
 			modes.Draw(f, skin, 1.0, S(f, BODY_PX, u));
 
-			// The sub-line for the SELECTED mode only. Two subs side by side
-			// is the thing you are not reading competing with the thing you
-			// are.
-			String ms = modes.cursor < modeSub.Size() ? modeSub[modes.cursor]
-													  : "";
-
-			if (ms.Length() > 0)
-				PDA_Text.Draw(f, ms, cx, y + modes.Height(u) + 4 * u,
-							  Font.CR_DARKGRAY, S(f, BODY_PX, u), true, 0.9);
-
-			y += BAND_H * u + 14 * u;
+			y += modes.Height(u) + MODE_GAP * u;
 		}
 
-		// ------------------------------------------------------- the grid
-		double floorY = H - (CARD_H + FOOT_H) * u;
+		Screen.Dim(skin.divider, 0.5, int(lx), int(y),
+				   max(1, int(rx - lx)), max(1, int(2 * u)));
+		y += 16 * u;
 
-		grid.Layout(lx, rx, y, floorY, u, int(rowName.Size()));
+		// ------------------------------------------------ the two columns
+		//
+		// The hint sits ABOVE the reserve, not inside it, and is measured from
+		// its own height so it clears whatever font a consumer supplies.
+		double footH = f.GetHeight() * S(f, FOOT_PX, u);
+		double footY = H - FOOT_H * u - footH - 6 * u;
+
+		double floorY = footY - 12 * u;
+		double panelW = PANEL_W * u;
+		double gridX = lx + panelW + 32 * u;
+
+		// The grid first: the panel describes whatever it has selected, and
+		// Layout settles the cursor's window. The other way round the panel
+		// trails by a frame, which reads as the preview showing the wrong
+		// monster the moment the selection moves.
+		grid.Layout(gridX, rx, y, floorY, u, int(rowName.Size()));
 
 		int first = grid.FirstVisible();
 		int last = grid.LastVisible();
@@ -643,8 +669,102 @@ class PDA_Picker : GenericMenu
 		if (grid.Scrollable())
 			DrawRange(f, rx, floorY, u, first, last);
 
-		DrawCard(f, lx, rx, floorY + 10 * u, u);
-		DrawFoot(f, lx, rx, H - FOOT_H * u + 10 * u, u);
+		DrawPartner(f, lx, lx + panelW, y, floorY, u);
+
+		DrawFoot(f, lx, rx, footY, u);
+	}
+
+	// ---------------------------------------------------------- the partner
+	//
+	// The left column: who you picked at the top, what the mode is at the
+	// bottom. One panel rather than two - they are one answer, and a seam
+	// would invite reading them as separate screens.
+	//
+	// The clip is anchored to the FLOOR and the portrait takes whatever is
+	// left. A clip has a fixed aspect and a wrong one is obvious; a portrait
+	// is fitted to its box by the view and simply gets roomier.
+	private void DrawPartner(Font f, double lx, double rx, double top,
+							 double floorY, double u)
+	{
+		double w = rx - lx;
+		double h = floorY - top;
+		if (w <= 0 || h <= 0) return;
+
+		PDA_Chrome.Panel(lx, top, w, h, u, skin, 0.9);
+
+		double ix = lx + 16 * u;			// the panel's inside
+		double iw = w - 32 * u;
+		double y  = top + 14 * u;
+
+		int i = grid.cursor;
+
+		// -------------------------------------------------------- the mode
+		//
+		// Measured off the floor first so the portrait knows its budget.
+		// 384x206 is what tools/make_clips.py writes, and the box keeps that
+		// aspect so a clip is never stretched.
+		double clipH = iw / 1.864;
+		double clipY = floorY - 14 * u - clipH;
+
+		String ms = modes.cursor < modeSub.Size() ? modeSub[modes.cursor] : "";
+
+		if (ms.Length() > 0)
+		{
+			double ss = S(f, BODY_PX, u);
+
+			clipY -= f.GetHeight() * ss + 6 * u;
+
+			PDA_Text.Draw(f, ms, ix, clipY + clipH + 6 * u, Font.CR_DARKGRAY,
+						  ss, false, 0.9);
+		}
+
+		if (modes.Size() > 0)
+			DrawPane(f, ix, clipY, iw, clipH, u);
+		else
+			clipY = floorY;			// no modes, no clip: the portrait gets it all
+
+		// ----------------------------------------------------- the portrait
+		double artH = max(80 * u, clipY - y - 150 * u);
+
+		let v = i >= 0 && i < views.Size() ? views[i] : null;
+
+		if (v && v.Live())
+		{
+			v.Draw(ix, y, iw, artH, 1.0);
+		}
+		else if (i >= 0 && i < pic.Size() && pic[i].IsValid())
+		{
+			Vector2 sz = TexMan.GetScaledSize(pic[i]);
+			double s = min(iw / max(1.0, sz.x), artH / max(1.0, sz.y));
+
+			Screen.DrawTexture(pic[i], false, ix + iw * 0.5, y + artH,
+							   DTA_DestWidth, int(sz.x * s),
+							   DTA_DestHeight, int(sz.y * s),
+							   DTA_CenterBottomOffset, 1,
+							   DTA_KeepRatio, true);
+		}
+
+		y += artH + 10 * u;
+
+		// ---------------------------------------------------------- the card
+		if (i < 0 || i >= rowCard.Size()) return;
+
+		Array<String> lines;
+		rowCard[i].Split(lines, ",");
+
+		double scl = S(f, CARD_PX, u);
+
+		for (int k = 0; k < lines.Size() && k < CARD_MAX; k++)
+		{
+			if (y + f.GetHeight() * scl > clipY) break;
+
+			PDA_Text.Draw(f, lines[k], ix, y,
+						  k == 0 ? Font.CR_GOLD : Font.CR_GRAY, scl, false,
+						  1.0);
+
+			y += f.GetHeight() * scl + 4 * u;
+			scl = S(f, BODY_PX, u);
+		}
 	}
 
 	// Overridable so a consumer that ships a font can use it. BigFont is the
@@ -706,73 +826,73 @@ class PDA_Picker : GenericMenu
 					   max(1, int(artH * 0.64)));
 		}
 
-		// The name, shrunk to the cell with a FLOOR under the shrink and a cut
-		// past it. Fitting by scale alone drove long class names down to a
-		// couple of pixels, which is sub-pixel text pretending to be a label.
-		String nm = rowName[i];
-		double room = cw - 10 * u;
+		// The name wraps to two lines rather than being cut. PB spells its
+		// classes PB_ZombieScientistChainsawGK, and the END of such a name is
+		// where the information is - the GK suffix, the variant number - so a
+		// cut takes exactly the part that tells two cells apart.
+		double room = cw - 8 * u;
 		double ns = S(f, NAME_PX, u);
-		double nw = f.StringWidth(nm) * ns;
 
-		if (nw > room && nw > 0)
-		{
-			ns = max(S(f, NAME_PX * 0.66, u), ns * room / nw);
-			nw = f.StringWidth(nm) * ns;
+		String top, bot;
+		[top, bot] = Split2(f, rowName[i], room, ns);
 
-			if (nw > room)
-			{
-				// One proportional cut, not a shrink loop: this runs for every
-				// visible cell on every frame and StringWidth walks the string
-				// each time.
-				int keep = clamp(int(nm.Length() * room / nw) - 2, 3,
-								 nm.Length());
-				nm = nm.Mid(0, keep) .. "..";
-			}
-		}
+		int col = on ? Font.CR_GOLD : Font.CR_GRAY;
+		double a = on ? 1.0 : 0.85;
 
-		PDA_Text.Draw(f, nm, midX, baseY + 6 * u,
-					  on ? Font.CR_GOLD : Font.CR_GRAY, ns, true,
-					  on ? 1.0 : 0.85);
+		PDA_Text.Draw(f, top, midX, baseY + 6 * u, col, ns, true, a);
+
+		if (bot.Length() > 0)
+			PDA_Text.Draw(f, bot, midX,
+						  baseY + 6 * u + f.GetHeight() * ns + 1 * u,
+						  col, ns, true, a);
 	}
 
-	private void DrawCard(Font f, double lx, double rx, double y, double u)
+	// Break a label into at most two lines that each fit `room`.
+	//
+	// Breaks on SPACES ONLY, and a single word too wide for the cell is
+	// shrunk rather than broken: a name split mid-word is the truncation
+	// problem again with a line feed instead of dots. The scale comes back so
+	// the caller draws both lines at whatever the wider one forced.
+	private String, String Split2(Font f, String s, double room, out double scl)
 	{
-		if (!mod) return;
+		double full = scl;		// the floor below is a fraction of what we got
 
-		if (grid.cursor < 0 || grid.cursor >= rowCard.Size()) return;
+		if (f.StringWidth(s) * scl <= room) return s, "";
 
-		String packed = rowCard[grid.cursor];
-		if (packed.Length() == 0) return;
+		Array<String> words;
+		s.Split(words, " ");
 
-		Array<String> lines;
-		packed.Split(lines, ",");
-
-		// THE PANEL IS AS TALL AS WHAT IT WAS GIVEN; the RESERVE above it is
-		// not. Two numbers on purpose: a module answering one line should not
-		// sit under a slab of empty panel, but the height taken off the grid's
-		// floor has to be a constant - if it followed the selected row, a row
-		// with more lines would shrink the grid, which changes how many cells
-		// fit, which changes what is selected. A layout whose outcome decides
-		// its own inputs.
-		int shown = min(lines.Size(), CARD_MAX);
-
-		double lineH = f.GetHeight() * S(f, CARD_PX, u) + 3 * u;
-		double panelH = min((CARD_H - 14) * u, 16 * u + shown * lineH);
-
-		PDA_Chrome.Panel(lx, y, rx - lx, panelH, u, skin, 0.9);
-
-		double ly = y + 8 * u;
-		double scl = S(f, CARD_PX, u);
-
-		for (int i = 0; i < shown; i++)
+		if (words.Size() > 1)
 		{
-			PDA_Text.Draw(f, lines[i], lx + 12 * u, ly,
-						  i == 0 ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
-						  1.0);
+			// The LAST break that still fits, so the first line is as full as
+			// it can be and the second carries the remainder.
+			String a = words[0];
+			int k = 1;
 
-			ly += f.GetHeight() * scl + 3 * u;
-			scl = S(f, BODY_PX, u);
+			while (k < words.Size()
+				   && f.StringWidth(a .. " " .. words[k]) * scl <= room)
+			{
+				a = a .. " " .. words[k];
+				k++;
+			}
+
+			String b = "";
+			for (int j = k; j < words.Size(); j++)
+				b = b.Length() == 0 ? words[j] : b .. " " .. words[j];
+
+			// Whichever line is wider decides the scale for both.
+			double wide = max(f.StringWidth(a), f.StringWidth(b)) * scl;
+
+			if (wide > room && wide > 0) scl *= room / wide;
+
+			return a, b;
 		}
+
+		// One word. Shrink it, with a floor - sub-pixel text is not a label.
+		double w = f.StringWidth(s) * scl;
+		if (w > room && w > 0) scl = max(full * 0.6, scl * room / w);
+
+		return s, "";
 	}
 
 	// Where you are in a list that runs past the fold. A cut grid is otherwise
@@ -792,7 +912,7 @@ class PDA_Picker : GenericMenu
 	private void DrawFoot(Font f, double lx, double rx, double y, double u)
 	{
 		String keys = modes.Size() > 0
-					? "ARROWS MOVE    UP FROM THE TOP ROW PICKS A MODE    ENTER CHOOSES"
+					? "ARROWS MOVE    UP FROM THE TOP ROW SWITCHES MODE    ENTER CHOOSES"
 					: "ARROWS MOVE    ENTER CHOOSES";
 
 		PDA_Text.Draw(f, keys, lx, y, Font.CR_DARKGRAY, S(f, FOOT_PX, u),

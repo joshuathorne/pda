@@ -1,0 +1,64 @@
+// ============================================================================
+//  The training range's menus
+// ============================================================================
+//
+// The only MENUDEF the framework ships, and it is here for the same reason the
+// map is: the range is a PLACE, not part of the device's look. Nothing else in
+// this mod puts a row in anybody's menu.
+//
+// REACHED FROM THE GAME'S OWN OPTIONS, because the range no longer hangs off
+// the parry mod's menu and would otherwise be a screen with no door. That also
+// puts it in the device's own SETTINGS destination for free - that tab walks
+// OptionsMenu and draws whatever it finds.
+AddOptionMenu "OptionsMenu"
+{
+	Submenu "$RANGE_SETTINGS", "ParryRangeMenu"
+}
+
+//==========================================================================
+// The training range
+//
+// The fixed rows live here; the monster list is built at runtime by
+// ParryRange_Menu, because the roster is only known once the packs are read.
+//
+// The partner's numbers stay on screen where every other number went to
+// CVARINFO, because this menu IS the practice tool: shot speed and distance
+// are what you are there to vary.
+//==========================================================================
+
+OptionValue "ParryRangeMode"
+{
+	0.0, "$RANGE_MODE_PARRY"
+	1.0, "$RANGE_CANCEL_MELEE_IN_YOUR_FACE"
+}
+
+OptionMenu "ParryRangeMenu"
+{
+	Class "ParryRange_Menu"
+	Title "$RANGE_TITLE"
+
+	StaticText "$RANGE_SPARRING", 1
+	Option      "$RANGE_MODE",                 "parryrange_cancel", "ParryRangeMode"
+	Option      "$RANGE_ONE_ON_ONE",           "parryrange_solo",    "OnOff"
+	StaticText  ""
+	StaticText "$RANGE_PARTNER_ATTACK", 1
+	Option      "$RANGE_AUTO_FIRE_AT_YOU",     "parryrange_drill",   "OnOff"
+	Slider      "$RANGE_SHOT_SPEED",           "parryrange_speed",       2, 80, 2, 0
+	Slider      "$RANGE_FIRING_DISTANCE",      "parryrange_distance",   64, 1024, 32, 0
+	Slider      "$RANGE_TICS_BETWEEN_SHOTS",   "parryrange_interval",   35, 280, 35, 0
+	StaticText "$RANGE_FLOOR_BANDS", "gray"
+	StaticText "$RANGE_NO_DEATH_HERE", "gray"
+	StaticText  ""
+	SafeCommand "$RANGE_ENTER_SHORT",      "netevent parryrange_open"
+	Command     "$RANGE_RESPAWN_THE_PARTNER",  "netevent parryrange_respawn"
+	StaticText  ""
+	Submenu     "$RANGE_CHOOSE_PARTNER",    "ParryRangePicker"
+}
+
+// The sparring partner picker - a grid of the monsters' own sprites, ported
+// from Arcade Doom's score screen. Everything in it is built at runtime, so
+// the descriptor is just the hook.
+ListMenu "ParryRangePicker"
+{
+	Class "ParryRange_Picker"
+}

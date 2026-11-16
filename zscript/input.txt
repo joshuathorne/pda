@@ -54,7 +54,7 @@
 //
 // So the page is the menu and writes this from its own event overrides. The
 // mailbox is still separate from the page because it must OUTLIVE it: a page
-// is created and destroyed per intermission, and the travel counters have to
+// is created and destroyed per intermission, and the travel cancels have to
 // survive that or every new page reads the last one's leftovers as a delta.
 //
 // Registered by the framework's own MAPINFO - an unregistered handler compiles
@@ -66,12 +66,12 @@ class PDA_Input : StaticEventHandler
 	// rectangles it just drew without converting anything.
 	ui int curX, curY;
 
-	// Counters, not flags.
+	// Cancels, not flags.
 	//
 	// The page has no callback - it is not an event handler - so it polls
 	// these from its Drawer and subtracts what it last saw. A flag would have
 	// to be cleared by the reader, which makes the reader's timing part of the
-	// contract; a counter means nothing is ever consumed, so a frame dropped
+	// contract; a cancel means nothing is ever consumed, so a frame dropped
 	// during a reveal costs a wheel notch rather than desynchronising the two
 	// sides.
 	ui int moveSeq;
@@ -109,7 +109,7 @@ class PDA_Input : StaticEventHandler
 	// half-finished. A Menu's Ticker runs regardless of pause.
 	ui int tics;
 
-	// Bumped when the player asks for the next destination. A counter, not a
+	// Bumped when the player asks for the next destination. A cancel, not a
 	// bool, for the same reason as the rest: the page acts on a change and
 	// never has to clear anything.
 	ui int viewSeq;

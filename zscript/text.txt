@@ -41,10 +41,28 @@ class PDA_Text ui
 	// The outline is drawn in the shrunken virtual canvas, so a fixed
 	// thickness vanishes at small scales. 2.5 design units of ring at any
 	// size, with a floor of 2 so it never disappears entirely.
-	static int Ring(double scl)
+	//
+	// CAPPED AT A TENTH OF THE GLYPH, and that cap is why small text stopped
+	// looking soft. A constant ring in SCREEN pixels is a ring that grows as
+	// a FRACTION of the letter as the letter shrinks: measured against
+	// CSHARCADE's 65-unit glyphs it was 7.7% of the height on a heading and
+	// 20% on a rail label, so a 12px label carried 2.5px of black on every
+	// side - thicker than its own strokes. That fills the cancels and leaves
+	// a grey smear, which reads as blur rather than as an outline.
+	//
+	// The cap only ever bites on the small end: a heading's ring is unchanged
+	// (5 units), a rail label's drops from 13 to 6.
+	static int Ring(double scl, double glyphH = 0)
 	{
-		return max(2, int(2.5 / max(0.05, scl)));
+		int wide = int(2.5 / max(0.05, scl));
+
+		if(glyphH > 0) wide = min(wide, int(glyphH * RING_MAX_FRAC));
+
+		return max(2, wide);
 	}
+
+	// The most of a glyph's height the black ring may take on one side.
+	const RING_MAX_FRAC = 0.10;
 
 	// `tint` overlays a colour on the glyphs, for the states a SKIN carries as
 	// colours rather than as translations - PDA_Grid.InkFor hands one back.
@@ -64,7 +82,8 @@ class PDA_Text ui
 	{
 		if(!f || s.Length() == 0 || alpha <= 0.01) return;
 
-		int ring = (ringScl <= 0.0) ? 0 : int(Ring(scl) * ringScl);
+		int ring = (ringScl <= 0.0) ? 0
+								   : int(Ring(scl, f.GetHeight()) * ringScl);
 
 		PDA_TextDraw.Outlined(f, s, (x, y),
 							  (Screen.GetWidth(), Screen.GetHeight()),

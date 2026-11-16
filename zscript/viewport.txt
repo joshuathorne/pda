@@ -127,10 +127,7 @@ class PDA_Viewport ui
 		// same discipline PDA_Scroll.Begin uses, and the reason a viewport
 		// nested inside a scrolled panel still works.
 		int oldX, oldY, oldW, oldH;
-		[oldX, oldY, oldW, oldH] = Screen.GetClipRect();
-
-		Screen.SetClipRect(int(box.x), int(box.y),
-						   max(1, int(box.w)), max(1, int(box.h)));
+		[oldX, oldY, oldW, oldH] = PDA_Clip.Push(box.x, box.y, box.w, box.h);
 
 		Screen.DrawTexture(tex, false, originX, originY,
 						   DTA_DestWidth, max(1, int(drawW)),
@@ -139,8 +136,7 @@ class PDA_Viewport ui
 						   DTA_FlipX, flip,
 						   DTA_Alpha, alpha);
 
-		if (oldW > 0 && oldH > 0) Screen.SetClipRect(oldX, oldY, oldW, oldH);
-		else                      Screen.ClearClipRect();
+		PDA_Clip.Pop(oldX, oldY, oldW, oldH);
 
 		return true;
 	}

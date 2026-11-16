@@ -44,6 +44,12 @@ class PDA_Strip ui
 	const CELL_H  =  96.0;
 	const ICON_H  =  56.0;
 	const GAP     =   8.0;
+
+	// A row with no icons is a row of TABS and gets a tab's height: 56 of
+	// CELL_H is the icon slot, and a caller supplying no icons would
+	// otherwise pay for it and read as a panel that failed to load its art.
+	// The strip decides this from the data rather than taking a flag.
+	const BARE_H  =  46.0;
 	// Design units of height - 0.24 against CSHARCADE's 65. See
 	// PDA_Text.Scale.
 	const LABEL_PX = 15.6;
@@ -63,6 +69,10 @@ class PDA_Strip ui
 
 	// Resolved by Layout, read by HitTest and Draw.
 	private double x, y, w, h, u, cellW;
+
+	// Whether Layout found no icon on any entry. Decided there rather than
+	// asked per cell, so every cell in a row is the same height.
+	private bool bare;
 	private bool overflowed;
 
 	static PDA_Strip Create()
@@ -193,7 +203,11 @@ class PDA_Strip ui
 	{
 		u = unit;
 		cellW = CELL_W * u;
-		h = CELL_H * u;
+		bare = true;
+		for (int i = 0; i < icons.Size(); i++)
+			if (icons[i].Length() > 0) { bare = false; break; }
+
+		h = (bare ? BARE_H : CELL_H) * u;
 		y = top;
 
 		int n = icons.Size();
@@ -222,7 +236,9 @@ class PDA_Strip ui
 	// method differing only in case are a redefinition error.
 	bool DidShrink() const { return overflowed; }
 
-	double Height(double unit) const { return CELL_H * unit; }
+	// Agrees with Layout, which is the only place `bare` is decided. Before a
+	// first Layout it reports the tall cell, which is what it always did.
+	double Height(double unit) const { return (bare ? BARE_H : CELL_H) * unit; }
 
 	// ----------------------------------------------------------------- draw
 
@@ -316,7 +332,11 @@ class PDA_Strip ui
 			// The label takes the press and hover ink straight from the
 			// skin; the fill behind it is a separate signal and both can be
 			// on at once.
-			PDA_Text.Draw(f, lab, midX, y + h - f.GetHeight() * ls - pad,
+			// Centred in a bare cell, and on the floor under an icon.
+			double ly = bare ? y + (h - f.GetHeight() * ls) * 0.5
+							 : y + h - f.GetHeight() * ls - pad;
+
+			PDA_Text.Draw(f, lab, midX, ly,
 						  (i == cursor) ? Font.CR_WHITE : Font.CR_GRAY,
 						  ls, true, alpha, InkFor(i, skin, 0));
 		}

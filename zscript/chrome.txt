@@ -37,18 +37,18 @@ class PDA_Chrome ui
 	// not an animation to sit through.
 	const SWEEP_TICS = 26.0;
 
-	// Where the chassis puts its rules, in design units from the frame's own
-	// top and bottom. Named so a screen can ask rather than guess: the tab
-	// strip sits ON the header rule, and the footer rule is what the hit-zone
-	// strip clears.
 	const HEADER_BAR = 46.0;		// the UAC title bar's own height
 
 	// The header's lettering, in design units of height. 19.5 is what
 	// `0.30 * u` came to against CSHARCADE's 65-unit glyphs, so the face
 	// this was tuned on is unchanged and every other face now matches it.
 	const HEAD_PX = 19.5;
-	const HEADER_H = 250.0;
-	const FOOTER_H = 190.0;
+
+	// How much of the header bar's height the UAC badge takes. 36 units in a
+	// 46-unit bar: enough for the badge to read as a badge at the smallest
+	// scale this draws at, with a margin top and bottom so it sits ON the
+	// plate rather than spanning it.
+	const MARK_FRAC = 0.78;
 
 	// ------------------------------------------------------------ the layer
 	//
@@ -61,7 +61,8 @@ class PDA_Chrome ui
 	//             off wants stillness - so they keep the look and lose the
 	//             motion rather than losing both.
 	static void Draw(double x, double y, double w, double h, double u,
-					 int tic, bool animate, PDA_Skin sk)
+					 int tic, bool animate, PDA_Skin sk,
+					 double bandTop, double bandBot)
 	{
 		// A null skin draws NOTHING rather than falling back to a default.
 		// A missing skin is a caller bug, and painting it anyway would hide
@@ -80,7 +81,7 @@ class PDA_Chrome ui
 		FooterStrip(x, y, w, h, u, sweep, sk);
 		RegMarks(x, y, w, h, u, sweep, sk);
 		Frame(x, y, w, h, u, sweep, sk);
-		Chassis(x, y, w, h, u, sweep, sk);
+		Chassis(x, y, w, h, u, sweep, sk, bandTop, bandBot);
 
 		// The sweep itself: a bright line that crosses once and is gone. Only
 		// while it is crossing - a resting page has no moving parts.
@@ -260,10 +261,7 @@ class PDA_Chrome ui
 		// Clipped to the SWEPT height as well, so the mark is revealed
 		// top-down with the texture over it instead of snapping on whole.
 		int oldX, oldY, oldW, oldH;
-		[oldX, oldY, oldW, oldH] = Screen.GetClipRect();
-
-		Screen.SetClipRect(int(x), int(y), max(1, int(w)),
-						   max(1, int(h * sweep)));
+		[oldX, oldY, oldW, oldH] = PDA_Clip.Push(x, y, w, h * sweep);
 
 		Screen.DrawTexture(sk.emblem, false, ex, ey,
 						   DTA_DestWidthF, dw,
@@ -271,8 +269,7 @@ class PDA_Chrome ui
 						   DTA_TopLeft, true,
 						   DTA_Alpha, sk.emblemAlpha);
 
-		if(oldW > 0 && oldH > 0) Screen.SetClipRect(oldX, oldY, oldW, oldH);
-		else                     Screen.ClearClipRect();
+		PDA_Clip.Pop(oldX, oldY, oldW, oldH);
 	}
 
 	// A MEASURING GRID across the glass - the signature of Project
@@ -469,34 +466,41 @@ class PDA_Chrome ui
 				   max(1, int(RuleT(sk, u))));
 	}
 
-	// The permanent part: a rule under the header band and another above the
-	// footer, so the page reads as a chassis with regions rather than as text
-	// floating on a backdrop.
+	// The permanent part: a rule above the content and another below it, so
+	// the page reads as a chassis with regions rather than as text floating on
+	// a backdrop.
+	//
+	// THE CALLER SAYS WHERE THEY GO. They used to be two constants - 250 and
+	// 190 design units in from the frame's edges - carried over from the
+	// layout where the tab strip was HORIZONTAL and sat on the top one. With a
+	// vertical rail neither of them marks anything, and the first destination
+	// big enough to reach them simply had both rules drawn across it: measured
+	// at 2032x1113, the map's panel ran 138..960 and the rules fell at 258 and
+	// 947. A rule through the middle of a map is not a chassis.
+	//
+	// So the chassis is told the band it is framing, and every caller takes
+	// that from the region its own content actually occupies.
 	//
 	// These do NOT fade with the sweep once it has passed - that is what
 	// "permanent chrome" means. The sweep only decides when they arrive.
 	private static void Chassis(double x, double y, double w, double h,
-								double u, double sweep, PDA_Skin sk)
+								double u, double sweep, PDA_Skin sk,
+								double bandTop, double bandBot)
 	{
 		if(sweep < 0.5) return;
 
 		double t = RuleT(sk, u);
 		Color rule = sk.rule;
 
-		// Header band: under the score block, where the tab strip sits.
-		double hy = y + HEADER_H * u;
-		Screen.Dim(rule, 0.35, int(x), int(hy), int(w), max(1, int(t)));
+		Screen.Dim(rule, 0.35, int(x), int(bandTop), int(w), max(1, int(t)));
+		Screen.Dim(rule, 0.22, int(x), int(bandBot), int(w), max(1, int(t)));
 
-		// Footer band: above the hit zones and the elements strip.
-		double fyy = y + h - FOOTER_H * u;
-		Screen.Dim(rule, 0.22, int(x), int(fyy), int(w), max(1, int(t)));
-
-		// Tick marks along the header rule. Pure instrument furniture - the
-		// thing that makes a horizontal line read as a scale rather than as a
+		// Tick marks along the top rule. Pure instrument furniture - the thing
+		// that makes a horizontal line read as a scale rather than as a
 		// divider.
 		double gap = 48 * u;
 		for(double tx = x + gap; tx < x + w - gap; tx += gap)
-			Screen.Dim(rule, 0.22, int(tx), int(hy - 5 * u),
+			Screen.Dim(rule, 0.22, int(tx), int(bandTop - 5 * u),
 					   max(1, int(t)), max(1, int(5 * u)));
 	}
 
@@ -851,14 +855,28 @@ class PDA_Chrome ui
 		double ts = textScl > 0 ? textScl : PDA_Text.Scale(f, HEAD_PX, u);
 		double cy = y + (h - f.GetHeight() * ts) * 0.5;
 
-		// UAC first and loudest - it is a brand plate, so it reads before the
-		// words that explain it. The three strings share one colour at
-		// falling strengths rather than three colours, which is what keeps
-		// the hierarchy when a skin flattens them all to its own ink.
-		PDA_Text.Draw(f, "UAC", x + pad, cy, Font.CR_ORANGE, ts, false,
-					  alpha, sk.headerInk, ring);
+		// THE BRAND, first and loudest - it is a brand plate, so it reads
+		// before the words that explain it. PB's turning UAC badge where its
+		// frames are loaded, and the lettering where they are not; the
+		// separator and the device name hang off whichever was drawn.
+		//
+		// The badge keeps its own colour through a skin's flattening, because
+		// it is an instrument rather than a string. The two strings below
+		// still share one colour at falling strengths, which is what keeps
+		// their hierarchy when a skin flattens them to its own ink.
+		double markH = h * MARK_FRAC;
+		double brandW = PDA_Mark.Draw(x + pad + PDA_Mark.Width(markH) * 0.5,
+									  y + h * 0.5, markH, sk.markInk, alpha);
 
-		double after = x + pad + f.StringWidth("UAC") * ts + 14 * u;
+		if(brandW <= 0)
+		{
+			PDA_Text.Draw(f, "UAC", x + pad, cy, Font.CR_ORANGE, ts, false,
+						  alpha, sk.headerInk, ring);
+
+			brandW = f.StringWidth("UAC") * ts;
+		}
+
+		double after = x + pad + brandW + 14 * u;
 
 		// On a pale plate the structural rule colour is invisible, so the
 		// separator is drawn in the ink that the plate is legible against.
