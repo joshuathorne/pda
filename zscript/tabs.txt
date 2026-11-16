@@ -9,6 +9,16 @@
 // whoever owns it: the strip knows which tab is active, where each one sits and
 // which the pointer is over, and nothing at all about what a tab contains.
 //
+// ---------------------------------------------------------------------------
+// REPLACING IT
+//
+// Every method below that the page calls is VIRTUAL, so a consumer can return
+// something else entirely from PDA_Page.MakeRail() and the page will drive it
+// through the same four questions: how big are you, where is tab i, which tab
+// is the pointer over, and draw yourself. A horizontal strip, a radial dial,
+// an icon-only column or no rail at all are all subclasses rather than flags
+// this file has to keep honest.
+//
 // ui scope, like everything that can own one.
 class PDA_Tabs ui
 {
@@ -25,7 +35,10 @@ class PDA_Tabs ui
 	const TAB_W   = 172.0;
 	const TAB_H   =  62.0;
 	const ICON    =  30.0;
-	const LABEL_S =   0.19;
+	const ICON_SM =  22.0;		// in an icon-only rail, which stacks tighter
+	// In design units of HEIGHT - 0.19 against CSHARCADE's 65 - so the rail
+	// reads the same whatever face a skin brings. See PDA_Text.Scale.
+	const LABEL_PX = 12.35;
 
 	private Array<String> labels;
 	private Array<String> icons;
@@ -44,7 +57,7 @@ class PDA_Tabs ui
 	}
 
 	// icon is a texture path, or "" for a label-only tab.
-	void Push(String label, String icon)
+	virtual void Push(String label, String icon)
 	{
 		labels.Push(label);
 		icons.Push(icon);
@@ -57,20 +70,55 @@ class PDA_Tabs ui
 		return (i >= 0 && i < labels.Size()) ? labels[i] : "";
 	}
 
-	void Layout(double lx, double top, double unit)
+	// THROUGH Width(), NEVER A SECOND COPY OF IT. This held `TAB_W * u`, and
+	// the day Width() learned to answer a narrower number for an icon-only
+	// rail the two disagreed: the PAGE gave the rail a 74-unit edge while the
+	// rail went on drawing itself 172 wide, so every icon centred itself
+	// outside the strip it was supposed to be in. Measured on a capture -
+	// icons at x=88 in a rail that ended at x=76.
+	virtual void Layout(double lx, double top, double unit, PDA_Skin sk = null)
 	{
 		u = unit;
 		x = lx;
 		y = top;
-		w = TAB_W * u;
-		h = TAB_H * u;
+		w = Width(unit, sk);
+		h = ((sk && sk.railIconsOnly) ? ICON_H : TAB_H) * u;
 	}
 
-	// The rail's own extent: width is one tab, height is all of them.
-	double Width() const { return w; }
-	double Height() const { return h * labels.Size(); }
+	// The rail's own extent, as a PURE function of the scale.
+	//
+	// It takes the unit rather than reading the `w` that Layout() caches,
+	// because the page has to know how much edge to give the rail BEFORE it
+	// can place it - and a width that depends on Layout() having run is 0 on
+	// the first frame and one frame stale thereafter. Measured as exactly
+	// that bug.
+	//
+	// The page asks rather than assumes, which is also what lets a replacement
+	// be a different shape: a horizontal strip returns the full width and one
+	// tab's height.
+	// What the rail tells PDA_Page it needs. ICON_W when the skin asked for
+	// an icon column, because dropping the labels and keeping the width is a
+	// stripe of empty beside a row of pictures - the two are one decision and
+	// this is where they stay joined. See PDA_Skin.railIconsOnly.
+	const ICON_W = 74.0;
 
-	double TabTop(int i) const { return y + i * h; }
+	// And a SHORTER row to go with it. A 62-unit row is sized for an icon
+	// beside two words; with the words gone it is an icon in a field of
+	// nothing, and nine of them span the screen. 44 stacks them as a column
+	// of buttons, which is what the rail becomes once it stops being a list.
+	const ICON_H = 34.0;
+
+	virtual double Width(double unit, PDA_Skin sk = null) const
+	{
+		return ((sk && sk.railIconsOnly) ? ICON_W : TAB_W) * unit;
+	}
+	virtual double Height(double unit, PDA_Skin sk = null) const
+	{
+		return ((sk && sk.railIconsOnly) ? ICON_H : TAB_H) * unit
+			   * labels.Size();
+	}
+
+	virtual double TabTop(int i) const { return y + i * h; }
 
 	// Which tab the pointer is over, or -1.
 	//
@@ -78,7 +126,7 @@ class PDA_Tabs ui
 	// truncates toward ZERO, so a pointer just left of the strip gives -0.4 ->
 	// tab 0 and would light the first tab from outside it. Same trap as
 	// PDA_Grid.CellAt.
-	int TabAt(double mx, double my) const
+	virtual int TabAt(double mx, double my) const
 	{
 		if(labels.Size() == 0 || w <= 0 || h <= 0) return -1;
 		if(mx < x || my < y) return -1;
@@ -88,36 +136,29 @@ class PDA_Tabs ui
 		return (i >= 0 && i < labels.Size()) ? i : -1;
 	}
 
-	// Travel, like every other input in this framework - the caller
-	// accumulates and hands over a delta, so a dropped frame costs a step.
-	bool Move(int d)
-	{
-		if(labels.Size() == 0 || d == 0) return false;
-
-		int was = active;
-		active = clamp(active + d, 0, labels.Size() - 1);
-		return active != was;
-	}
-
-	// Wraps, because a strip you cycle with one key has to come back round.
-	bool Cycle()
-	{
-		if(labels.Size() <= 1) return false;
-
-		active = (active + 1) % labels.Size();
-		return true;
-	}
+	// NO Move() OR Cycle() HERE, AND THERE MUST NOT BE.
+	//
+	// This class had both. They moved `active` on the rail alone, which was
+	// right when the rail owned the selection - and wrong the moment
+	// PDA_Page.Focus did, because Focus is what sends OnLeave to the tab being
+	// left and OnEnter to the one arriving. A caller that moved the rail
+	// directly would light a different entry while the page kept drawing and
+	// feeding the old destination, which is a desync by construction rather
+	// than a bug anybody could make once and then avoid.
+	//
+	// So the rail has no opinion about what is selected: the page assigns
+	// `active` and the rail draws it. Travel belongs to PDA_Page.Focus().
 
 	// ----------------------------------------------------------------- draw
 	//
 	// alpha lets the strip arrive with the rest of the chrome rather than
 	// snapping on ahead of it.
-	void Draw(Font f, double alpha = 1.0)
+	virtual void Draw(Font f, PDA_Skin sk, double alpha = 1.0)
 	{
-		if(labels.Size() == 0 || alpha <= 0.0) return;
+		if(!sk || labels.Size() == 0 || alpha <= 0.0) return;
 
-		double iconPx = ICON * u;
-		double scl = LABEL_S * u;
+		double iconPx = (sk.railIconsOnly ? ICON_SM : ICON) * u;
+		double scl = PDA_Text.Scale(f, LABEL_PX, u);
 		double pad = 14 * u;
 
 		for(int i = 0; i < labels.Size(); i++)
@@ -129,10 +170,10 @@ class PDA_Tabs ui
 			// The active tab is a filled panel; the rest are bare. That
 			// difference is what says "you are here" without a second cue.
 			if(on)
-				Screen.Dim(Color(46, 62, 78), 0.92,
+				Screen.Dim(sk.select, 0.92 * alpha,
 						   int(x), int(ty), int(w), int(h - 3 * u));
 			else if(hot)
-				Screen.Dim(Color(34, 44, 56), 0.75,
+				Screen.Dim(sk.hover, 0.75 * alpha,
 						   int(x), int(ty), int(w), int(h - 3 * u));
 
 			// The marker runs down the INNER edge on a vertical rail, where a
@@ -140,20 +181,30 @@ class PDA_Tabs ui
 			// content, so the active tab reads as joined to what it shows.
 			double mt = max(1.0, 3 * u);
 
-			Screen.Dim(on ? Color(170, 215, 245) : Color(90, 110, 130),
+			Screen.Dim(on ? sk.accent : sk.accentDim,
 					   (on ? 0.95 : 0.30) * alpha,
 					   int(x + w - mt), int(ty), max(1, int(mt)),
 					   int(h - 3 * u));
 
 			// Icon left, label right: in a narrow stack that reads as a row of
 			// destinations, where icon-over-label reads as a grid of buttons.
+			//
+			// With no labels the icon takes the whole entry and CENTRES,
+			// because an icon left-padded in a column of its own reads as a
+			// list that lost its text rather than as a toolbar.
+			bool bare = sk.railIconsOnly;
+
 			if(icons[i].Length() > 0)
 			{
-				TextureID ic = TexMan.CheckForTexture(icons[i], TexMan.Type_Any);
+				// Through the skin, so a skin carrying its own icon set gets
+				// it here and one that does not falls back to the declared
+				// path. See PDA_Skin.iconSuffix.
+				TextureID ic = sk.ResolveIcon(icons[i]);
 
 				if(ic.IsValid())
 					Screen.DrawTexture(ic, false,
-									   x + pad + iconPx * 0.5,
+									   bare ? x + w * 0.5
+											: x + pad + iconPx * 0.5,
 									   ty + (h - 3 * u) * 0.5,
 									   DTA_DestWidth, int(iconPx),
 									   DTA_DestHeight, int(iconPx),
@@ -162,11 +213,13 @@ class PDA_Tabs ui
 									   DTA_Alpha, (on ? 1.0 : 0.55) * alpha);
 			}
 
-			PDA_Text.Draw(f, labels[i],
-						  x + pad + iconPx + 10 * u,
-						  ty + (h - 3 * u) * 0.5 - f.GetHeight() * scl * 0.5,
-						  on ? Font.CR_WHITE : Font.CR_DARKGRAY,
-						  scl, false, (on ? 1.0 : 0.7) * alpha, u);
+			if(!bare)
+				PDA_Text.Draw(f, labels[i],
+							  x + pad + iconPx + 10 * u,
+							  ty + (h - 3 * u) * 0.5
+								 - f.GetHeight() * scl * 0.5,
+							  on ? Font.CR_WHITE : Font.CR_DARKGRAY,
+							  scl, false, (on ? 1.0 : 0.7) * alpha);
 		}
 	}
 }

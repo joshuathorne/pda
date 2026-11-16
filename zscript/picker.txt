@@ -1,0 +1,924 @@
+// ============================================================================
+//  PDA_Picker - a modal "choose one of these" screen, driven entirely by data
+// ============================================================================
+//
+// A grid of things, an optional row of modes beside a preview pane, a card
+// describing what is selected, and a commit. The framework owns every one of
+// those; the mod that opens it owns WHAT THE THINGS ARE and WHAT CHOOSING ONE
+// DOES, and the two never name each other's classes.
+//
+// ---------------------------------------------------------------------------
+// WHY THIS IS NOT `PDA_ModuleTab`
+//
+// They share the channel and almost nothing else. A module tab is a
+// DESTINATION on a page's rail: it is one of several, the player arrives at it
+// by navigating, and its protocol is explicitly read-only because everything
+// that changes while it is open is the tab's own state.
+//
+// This is MODAL and it has a RESULT. It is opened instead of a menu, it is the
+// only thing on screen, and the point of it is the commit at the end. That
+// makes the one request a module tab refuses - "the player chose row N, do
+// your thing" - the whole reason this exists.
+//
+// ---------------------------------------------------------------------------
+// THE CHANNEL IS `Service`, AND THE ROUTING IS THE OPENER'S CLASS NAME
+//
+// Same trick as the module tab: a mod subclasses `Service`
+// (engine/service.zs), which every GZDoom has, so it is bound to nothing of
+// ours and loads with or without this framework.
+//
+// What is new here is finding the RIGHT module. A page can afford to adopt
+// every module that answers; a picker is opened for one purpose and must speak
+// to one module. The only name the two sides can legally share is the name of
+// a class the OPENER already owns:
+//
+//     GetStringUI("pick.for")   ->  "ParryRange_Picker"
+//
+// The mod's own menu class opens this picker and passes itself as the parent;
+// this class asks every service which opener it serves and keeps the match.
+// Neither side ever names a class belonging to the other - the mod names its
+// own menu, and we name nothing at all.
+//
+// ---------------------------------------------------------------------------
+// THE PROTOCOL
+//
+// All answered in `ui`. `GetStringUI` is declared `virtual ui`
+// (service.zs:44-47), so a module's override runs in ui scope and may do the
+// two things a commit needs: write a CVAR_MOD cvar and send a network event.
+// That is what makes `pick.choose` possible at all.
+//
+//   GetStringUI("pick.for")                  the opener's class name. "" opts out
+//   GetStringUI("pick.head")                 "TITLE;SUBTITLE"
+//   GetStringUI("pick.skin")                 "", "brutal" or "plain"
+//   GetStringUI("pick.rows")                 "REC|REC|..." - the whole table
+//   GetIntUI   ("pick.start")                the row already chosen, or 0
+//   GetStringUI("pick.modes")                "LABEL;SUB|LABEL;SUB" - "" for none
+//   GetIntUI   ("pick.mode")                 which mode is current
+//   GetStringUI("pick.pane",   "", mode)     a .ivf clip or a texture path
+//   GetStringUI("pick.choose", "", row, mode) COMMIT. "" stays open
+//
+//   REC = "CLASS;CHAINS;NAME;ART;CARD,CARD,..."
+//
+// `CLASS` is an actor class animated live in the cell; `CHAINS` is an optional
+// COMMA list of state labels to animate instead of the usual set; `ART` is a
+// texture path used when there is no class to animate; `CARD` is the lines
+// drawn under the grid when this row is selected.
+//
+// THE WHOLE TABLE ARRIVES IN ONE CALL, which is the one place this diverges
+// from the module tab's row-by-row protocol. A module's data usually lives in
+// a lump, and one call means one parse of it; a row-by-row protocol makes a
+// module that holds no cache re-read and re-split its whole lump once per row
+// - 145 parses of a 145-line file to open one screen. The card travels with
+// the row for the same reason: it would otherwise be a Service call on every
+// frame.
+//
+// A module CAN cache its parse, and this paragraph used to say it could not.
+// A `ui`-qualified field on a Service is writable from that Service's own
+// GetStringUI and survives the frame - measured on UZDoom 5.0.3, E:/tmp/svcui.
+// What is unwritable from a ui call is an UNQUALIFIED field, which is play
+// scope. So one call is a convenience here rather than the only way, and a
+// module with a big catalogue should cache either way.
+//
+// Three nested separators, and they must all differ: "|" between records, ";"
+// between a record's fields, "," inside a field. Two different fields may both
+// use "," - they are split independently - but a nested list may never share
+// its parent's separator.
+//
+// THE MODE TRAVELS ON `pick.choose`, not on every change. Esc out of a picker
+// and nothing happened - which is what Esc means. A module that wrote the mode
+// cvar the moment the strip moved would be committing half a decision on the
+// way to cancelling it.
+//
+// ---------------------------------------------------------------------------
+// WHAT A MOD GETS BY USING THIS
+//
+// Its own picker keeps working without the framework. The mod ships a plain
+// `ListMenu` as the MENUDEF target - a class it owns, always present - and
+// that class looks this one up BY NAME THROUGH A VARIABLE at Init:
+//
+//     Name want = 'PDA_Picker';
+//     let cls = (class<Menu>)(want);     // null when we are absent
+//
+// A Name LITERAL in that cast binds at COMPILE time and fails two opposite
+// ways - it returns null for a class that exists, and it is a fatal
+// "Unknown class name" for one that does not, which is exactly the stack an
+// optional-framework check exists to survive. Through a variable it is a
+// runtime lookup and null simply means "draw your own screen".
+class PDA_Picker : GenericMenu
+{
+	// ---------------------------------------------------------------- design
+	const DESIGN_W = 1920.0;
+	const DESIGN_H = 1080.0;
+
+	const CELL_W     = 150.0;	// a picker cell is squarer than a roster cell
+	const CELL_H     = 150.0;
+	const CELL_ART_H =  96.0;
+
+	// TEXT IS SIZED IN DESIGN PIXELS, NOT IN SCALE FACTORS, and that is not a
+	// preference. The rest of this framework states text as a multiplier of
+	// the font - 0.24, 0.44 - and those numbers were tuned against a
+	// CONSUMER'S OWN FACE: Arcade Doom's is rasterised at 72pt
+	// (tools/make_font.py:33). A stock engine font's glyphs are about a sixth
+	// of that, so the same 0.24 comes out at three pixels and the whole
+	// screen is unreadable. Captured exactly that way on the first run of
+	// this picker.
+	//
+	// A picker has no consumer font to assume, so every size here is a height
+	// in design pixels and `S` divides it by whatever the font actually
+	// measures. Override PickerFont with anything and the screen is the same
+	// size.
+	const NAME_PX = 20.0;
+	const SUB_PX  = 24.0;
+	const CARD_PX = 26.0;
+	const BODY_PX = 22.0;
+	const FOOT_PX = 20.0;
+
+	const BAND_H   = 190.0;		// the modes and the pane
+	const CARD_H   = 104.0;
+	const FOOT_H   =  68.0;
+
+	// The most lines of card drawn. A module that answers more is telling us
+	// more than there is room for, and a clipped line reads as a bug.
+	const CARD_MAX = 3;
+
+	// ----------------------------------------------------------- the module
+	private Service mod;
+
+	private String title, sub;
+
+	private Array<String> rowName;
+	private Array<String> rowArt;
+	private Array<String> rowCard;
+	private Array<PDA_LabelView> views;
+
+	// Resolved once per row, because ART is a path and TexMan.CheckForTexture
+	// on a miss is not free at 150 cells a frame.
+	private Array<TextureID> pic;
+
+	private PDA_Grid grid;
+	private PDA_Strip modes;
+	private Array<String> modeSub;
+
+	private PDA_Skin skin;
+
+	private int pickTic;
+	private int cellFlareTic;
+
+	// Where the pointer is. A GenericMenu is handed MouseEvent directly, so
+	// this needs no PDA_Input - that mailbox exists because a PAGE must
+	// survive an intermission, which a modal picker never sees.
+	private double curX, curY;
+	private bool curLive;
+
+	// Which of the two things has the cursor: the mode strip, or the grid.
+	// One cursor serves both - walking up off the top row of the grid lands
+	// in the strip - so there is no second control to learn.
+	private bool modeZone;
+
+	// --------------------------------------------------------- the pane clip
+	//
+	// A MoviePlayer is a native decoder and belongs to a ui object. It cannot
+	// live on an EventHandler: RenderOverlay is ui and a handler's fields are
+	// play, so every write is rejected as "Expression must be a modifiable
+	// value". A Menu is ui, so here it is legal.
+	private MoviePlayer clip;
+	private String clipName;
+	private int clipStart;
+	private bool clipMissing;
+
+	// A texture pane instead of a clip, when the module names one.
+	private TextureID paneTex;
+
+	// ------------------------------------------------------------------ init
+
+	override void Init(Menu parent)
+	{
+		Super.Init(parent);
+
+		DontDim = true;
+
+		grid = PDA_Grid.Create(CELL_W, CELL_H);
+		modes = PDA_Strip.Create();
+
+		Bind(parent);
+		Load();
+	}
+
+	// Which module is this picker for?
+	//
+	// The empty string matches every service - ServiceIterator compares with
+	// IndexOf, so "" is in every name (service.zs:139-141).
+	private void Bind(Menu parent)
+	{
+		if (!parent) return;
+
+		String opener = parent.GetClassName();
+
+		ServiceIterator it = ServiceIterator.Find("");
+		if (!it) return;
+
+		Service s;
+		while (s = it.Next())
+		{
+			if (!s) continue;
+			if (s.GetStringUI("pick.for") != opener) continue;
+
+			mod = s;
+			return;
+		}
+	}
+
+	private void Load()
+	{
+		if (!mod) return;
+
+		Array<String> h;
+		String head = mod.GetStringUI("pick.head");
+		head.Split(h, ";");
+
+		title = h.Size() > 0 ? h[0] : "";
+		sub = h.Size() > 1 ? h[1] : "";
+
+		skin = SkinNamed(mod.GetStringUI("pick.skin"));
+
+		// ------------------------------------------------------- the modes
+		String ms = mod.GetStringUI("pick.modes");
+
+		if (ms.Length() > 0)
+		{
+			Array<String> recs;
+			ms.Split(recs, "|");
+
+			for (int i = 0; i < recs.Size() && i < PDA_Strip.MAX_ENTRIES; i++)
+			{
+				Array<String> p;
+				recs[i].Split(p, ";");
+
+				if (p.Size() < 1 || p[0].Length() == 0) continue;
+
+				modes.Push("", p[0]);
+				modeSub.Push(p.Size() > 1 ? p[1] : "");
+			}
+
+			modes.Go(mod.GetIntUI("pick.mode"));
+		}
+
+		// -------------------------------------------------------- the rows
+		String table = mod.GetStringUI("pick.rows");
+
+		Array<String> recs;
+		table.Split(recs, "|");
+
+		for (int i = 0; i < recs.Size(); i++)
+		{
+			Array<String> p;
+			recs[i].Split(p, ";");
+
+			// A row that cannot say what it is called is not a choice. You
+			// pick out of this grid by recognising something.
+			if (p.Size() < 3 || p[2].Length() == 0) continue;
+
+			String art = p.Size() > 3 ? p[3] : "";
+
+			rowName.Push(p[2]);
+			rowArt.Push(art);
+			rowCard.Push(p.Size() > 4 ? p[4] : "");
+
+			// The animator, per row, so scrolling away and back does not
+			// restart somebody mid-stride. PDA_LabelView rather than the
+			// base, because a module's chains arrive as a string and that
+			// subclass is the one whose chain set is data.
+			let v = PDA_LabelView.CreateLabels(p.Size() > 1 ? p[1] : "");
+
+			// A Name in a VARIABLE, never a literal - see the header.
+			Name cn = p[0];
+			class<Actor> ac = p[0].Length() > 0 ? (class<Actor>)(cn) : null;
+
+			if (v) v.Show(ac);
+			views.Push(v);
+
+			// The still, for a cell whose animator finds nothing to play.
+			// Named art first, then the class's own states - a module that
+			// hands over only a CLASS still gets a picture, which is what
+			// stops a blank cell in a grid you pick out of by recognising
+			// something.
+			TextureID t = ArtFor(art);
+			if (!t.IsValid()) t = ArtFromClass(ac);
+
+			pic.Push(t);
+		}
+
+		grid.cursor = clamp(mod.GetIntUI("pick.start"), 0,
+							max(0, int(rowName.Size()) - 1));
+		grid.FollowCursor();
+	}
+
+	// A texture path, full with extension. Never a bare lump name: the engine
+	// stores an 8-character shortName per entry and names textures from it, so
+	// bare names collide; a name containing "/" goes through
+	// CheckNumForFullName instead and bypasses truncation entirely
+	// (texturemanager.cpp:244-250).
+	private static TextureID ArtFor(String path)
+	{
+		TextureID t;
+		if (path.Length() == 0) return t;
+
+		t = TexMan.CheckForTexture(path, TexMan.Type_Any);
+		if (!t.IsValid()) return t;
+
+		// IsValid is NOT "draws something" - the null sprite resolves to a
+		// perfectly valid TextureID and paints nothing.
+		Vector2 sz = TexMan.GetScaledSize(t);
+		if (sz.x < 2 || sz.y < 2)
+		{
+			TextureID none;
+			return none;
+		}
+
+		return t;
+	}
+
+	// The engine's own answer when a path misses: walk the class's state
+	// chains and take the first frame that resolves to something drawable.
+	//
+	// A monster's Spawn label is often a zero-tic dispatch frame, so the first
+	// state is not reliably drawable - hence a short walk rather than one
+	// lookup. GetSpriteTexture resolves sprite, frame and rotation in one go,
+	// which is what the name-based path cannot do. Both it and
+	// GetDefaultByType are used by the engine's own menus
+	// (playerdisplay.zs:96-99, :293), so they are legal from ui scope.
+	//
+	// FindStateByString, not FindState: a StateLabel resolves at COMPILE time,
+	// so a label chosen at runtime cannot be one (actor.zs:823-824).
+	private static TextureID ArtFromClass(class<Actor> c)
+	{
+		TextureID none;
+		if (!c) return none;
+
+		let def = GetDefaultByType(c);
+		if (!def) return none;
+
+		static const String LABELS[] = { "Spawn", "See", "Missile", "Melee",
+										 "Pain", "Raise" };
+
+		for (int L = 0; L < LABELS.Size(); L++)
+		{
+			State st = def.FindStateByString(LABELS[L]);
+
+			for (int n = 0; n < 16 && st; n++, st = st.NextState)
+			{
+				TextureID tex;
+				bool flip;
+				vector2 sc;
+				[tex, flip, sc] = st.GetSpriteTexture(0);
+
+				if (!tex.IsValid()) continue;
+
+				// IsValid is NOT "draws something": TNT1A0 - the null sprite
+				// so many Spawn chains begin with - returns a perfectly valid
+				// TextureID and paints nothing.
+				Vector2 sz = TexMan.GetScaledSize(tex);
+				if (sz.x < 2 || sz.y < 2) continue;
+
+				return tex;
+			}
+		}
+
+		return none;
+	}
+
+	// The palette, as a name the module hands over. The framework declares no
+	// cvar of its own for this, because a consumer already has a config file
+	// and the same number in two places is the drift this framework exists to
+	// delete.
+	private static PDA_Skin SkinNamed(String n)
+	{
+		if (n == "brutal") return PDA_Skin.Brutal();
+		if (n == "plain") return PDA_Skin.Plain();
+		if (n == "station") return PDA_Skin.Station();
+
+		return PDA_Skin.Default();
+	}
+
+	// --------------------------------------------------------------- the clock
+
+	override void Ticker()
+	{
+		Super.Ticker();
+
+		pickTic++;
+
+		// Only the visible animators, and only the ones that exist. A roster
+		// of 150 is normal here and ticking all of them is work nobody sees.
+		int first = grid.FirstVisible();
+		int last = grid.LastVisible();
+
+		for (int i = first; i < last && i < views.Size(); i++)
+			if (views[i]) views[i].Tick();
+	}
+
+	// ---------------------------------------------------------------- input
+
+	override bool MenuEvent(int mkey, bool fromcontroller)
+	{
+		switch (mkey)
+		{
+			case MKEY_Up:
+				// Walking up off the top row lands in the mode strip, so one
+				// cursor serves both and there is nothing extra to discover.
+				if (modes.Size() > 0 && grid.cursor < max(1, grid.cols))
+				{
+					if (!modeZone) { modeZone = true; Tick_(); return true; }
+				}
+				break;
+
+			case MKEY_Down:
+				if (modeZone) { modeZone = false; Tick_(); return true; }
+				break;
+
+			case MKEY_Left:
+			case MKEY_Right:
+				if (modeZone)
+				{
+					if (modes.Move(mkey == MKEY_Left ? -1 : 1))
+					{
+						// The pane follows the mode, and a clip is not
+						// rewindable - see EnsureClip.
+						clipName = "";
+						Tick_();
+					}
+					return true;
+				}
+				break;
+
+			case MKEY_Enter:
+				Choose();
+				return true;
+		}
+
+		if (modeZone) return Super.MenuEvent(mkey, fromcontroller);
+
+		int dx, dy;
+
+		switch (mkey)
+		{
+			case MKEY_Left:  dx = -1; break;
+			case MKEY_Right: dx =  1; break;
+			case MKEY_Up:    dy = -1; break;
+			case MKEY_Down:  dy =  1; break;
+
+			case MKEY_PageUp:   dy = -max(1, grid.visRows); break;
+			case MKEY_PageDown: dy =  max(1, grid.visRows); break;
+
+			default:
+				return Super.MenuEvent(mkey, fromcontroller);
+		}
+
+		if (grid.MoveCursor(dx, dy))
+		{
+			cellFlareTic = pickTic;
+			Tick_();
+		}
+
+		return true;
+	}
+
+	override bool MouseEvent(int type, int mx, int my)
+	{
+		curX = mx;
+		curY = my;
+		curLive = true;
+
+		int overMode = modes.CellAt(mx, my);
+		grid.hover = overMode >= 0 ? -1 : grid.CellAt(mx, my);
+
+		if (type == MOUSE_Click)
+		{
+			if (overMode >= 0)
+			{
+				if (modes.Go(overMode)) { clipName = ""; Tick_(); }
+				modeZone = true;
+				return true;
+			}
+
+			if (grid.hover >= 0)
+			{
+				// First click selects, second commits - the same two-step a
+				// mouse gets everywhere else in this family, and the reason a
+				// misclick in a 150-cell grid is not a decision.
+				if (grid.cursor == grid.hover) Choose();
+				else
+				{
+					grid.cursor = grid.hover;
+					modeZone = false;
+					cellFlareTic = pickTic;
+					Tick_();
+				}
+			}
+		}
+
+		return true;
+	}
+
+	override bool OnUIEvent(UIEvent ev)
+	{
+		// The wheel is not one of the three events Menu.OnUIEvent turns into a
+		// MouseEvent, so it is taken here or nothing scrolls.
+		if (ev.Type == UIEvent.Type_WheelUp && grid.ScrollView(-1)) return true;
+		if (ev.Type == UIEvent.Type_WheelDown && grid.ScrollView(1)) return true;
+
+		return Super.OnUIEvent(ev);
+	}
+
+	// The commit. The module does the work; we only report which row and which
+	// mode, and close if it says the choice landed.
+	private void Choose()
+	{
+		if (!mod || grid.cursor < 0 || grid.cursor >= rowName.Size()) return;
+
+		String done = mod.GetStringUI("pick.choose", "", grid.cursor,
+									  modes.Size() > 0 ? modes.cursor : 0);
+
+		if (done.Length() == 0) return;
+
+		MenuSound("menu/choose");
+		Close();
+	}
+
+	private static void Tick_()
+	{
+		MenuSound("menu/cursor");
+	}
+
+	// A decoder is a native allocation; closing the menu has to let it go.
+	override void OnDestroy()
+	{
+		if (clip)
+		{
+			clip.Destroy();
+			clip = null;
+		}
+
+		Super.OnDestroy();
+	}
+
+	// ----------------------------------------------------------------- draw
+
+	override void Drawer()
+	{
+		double W = Screen.GetWidth();
+		double H = Screen.GetHeight();
+		double u = min(H / DESIGN_H, W / DESIGN_W);
+
+		if (!skin) skin = PDA_Skin.Default();
+
+		Font f = PickerFont();
+		if (!f) return;
+
+		PDA_Chrome.Draw(0, 0, W, H, u, pickTic, false, skin);
+
+		double headH = PDA_Chrome.Header(f, 0, 0, W, u, title, skin, 1.0,
+										 S(f, CARD_PX, u));
+
+		double lx = 60 * u;
+		double rx = W - 60 * u;
+		double y = headH + 18 * u;
+
+		// A module with nothing to say gets a screen that says so, rather than
+		// an empty device that reads as a failed draw.
+		if (!mod || rowName.Size() == 0)
+		{
+			PDA_Text.Draw(f, mod ? "NOTHING TO CHOOSE FROM" : "NO MODULE",
+						  W * 0.5, H * 0.45, Font.CR_DARKGRAY,
+						  S(f, 34, u), true, 1.0);
+			return;
+		}
+
+		if (sub.Length() > 0)
+		{
+			double ss = S(f, SUB_PX, u);
+
+			PDA_Text.Draw(f, sub, lx, y, Font.CR_GRAY, ss, false, 0.9);
+			y += f.GetHeight() * ss + 10 * u;
+		}
+
+		// ------------------------------------------------------- the band
+		if (modes.Size() > 0)
+		{
+			double paneW = clamp((rx - lx) * 0.34, 240 * u, 420 * u);
+			double paneX = rx - paneW;
+
+			DrawPane(f, paneX, y, paneW, BAND_H * u, u);
+
+			double stripW = (paneX - lx) - 20 * u;
+			double cx = lx + stripW * 0.5;
+
+			modes.Layout(cx, y, u, stripW);
+			modes.Draw(f, skin, 1.0, S(f, BODY_PX, u));
+
+			// The sub-line for the SELECTED mode only. Two subs side by side
+			// is the thing you are not reading competing with the thing you
+			// are.
+			String ms = modes.cursor < modeSub.Size() ? modeSub[modes.cursor]
+													  : "";
+
+			if (ms.Length() > 0)
+				PDA_Text.Draw(f, ms, cx, y + modes.Height(u) + 4 * u,
+							  Font.CR_DARKGRAY, S(f, BODY_PX, u), true, 0.9);
+
+			y += BAND_H * u + 14 * u;
+		}
+
+		// ------------------------------------------------------- the grid
+		double floorY = H - (CARD_H + FOOT_H) * u;
+
+		grid.Layout(lx, rx, y, floorY, u, int(rowName.Size()));
+
+		int first = grid.FirstVisible();
+		int last = grid.LastVisible();
+
+		for (int i = first; i < last && i < rowName.Size(); i++)
+			DrawCell(f, i, u);
+
+		if (grid.Scrollable())
+			DrawRange(f, rx, floorY, u, first, last);
+
+		DrawCard(f, lx, rx, floorY + 10 * u, u);
+		DrawFoot(f, lx, rx, H - FOOT_H * u + 10 * u, u);
+	}
+
+	// Overridable so a consumer that ships a font can use it. BigFont is the
+	// engine's, which every game has.
+	virtual Font PickerFont() { return BigFont; }
+
+	// A height in design pixels, as a scale for THIS font. See NAME_PX.
+	private static double S(Font f, double px, double u)
+	{
+		return px * u / max(1.0, f.GetHeight());
+	}
+
+	private void DrawCell(Font f, int i, double u)
+	{
+		double cx = grid.CellLeft(i);
+		double cy = grid.CellTop(i);
+		double cw = grid.cellW;
+		double ch = grid.cellH;
+
+		double midX = cx + cw * 0.5;
+		double artH = CELL_ART_H * u;
+		double baseY = cy + artH;
+
+		bool on = (i == grid.cursor);
+
+		if (on && cellFlareTic > 0)
+			PDA_Chrome.Flare(cx + 3 * u, cy - 2 * u, cw - 6 * u, ch - 8 * u, u,
+							 pickTic - cellFlareTic, skin);
+
+		if (on) CursorBox(cx + 3 * u, cy - 2 * u, cw - 6 * u, ch - 8 * u, u);
+		else if (i == grid.hover)
+			Screen.Dim(skin.hover, 0.22, int(cx + 3 * u), int(cy - 2 * u),
+					   max(1, int(cw - 6 * u)), max(1, int(ch - 8 * u)));
+
+		// The live animation first, the still art as the fallback. A module
+		// that names a class gets a monster that breathes; one that names only
+		// a path gets its picture.
+		let v = i < views.Size() ? views[i] : null;
+
+		if (v && v.Live())
+		{
+			v.Draw(cx + cw * 0.09, cy, cw * 0.82, artH, 1.0);
+		}
+		else if (i < pic.Size() && pic[i].IsValid())
+		{
+			Vector2 sz = TexMan.GetScaledSize(pic[i]);
+			double s = min(cw * 0.82 / max(1.0, sz.x), artH / max(1.0, sz.y));
+
+			Screen.DrawTexture(pic[i], false, midX, baseY,
+							   DTA_DestWidth, int(sz.x * s),
+							   DTA_DestHeight, int(sz.y * s),
+							   DTA_CenterBottomOffset, 1,
+							   DTA_KeepRatio, true);
+		}
+		else
+		{
+			Screen.Dim(skin.absent, 0.22, int(midX - cw * 0.26),
+					   int(baseY - artH * 0.72), max(1, int(cw * 0.52)),
+					   max(1, int(artH * 0.64)));
+		}
+
+		// The name, shrunk to the cell with a FLOOR under the shrink and a cut
+		// past it. Fitting by scale alone drove long class names down to a
+		// couple of pixels, which is sub-pixel text pretending to be a label.
+		String nm = rowName[i];
+		double room = cw - 10 * u;
+		double ns = S(f, NAME_PX, u);
+		double nw = f.StringWidth(nm) * ns;
+
+		if (nw > room && nw > 0)
+		{
+			ns = max(S(f, NAME_PX * 0.66, u), ns * room / nw);
+			nw = f.StringWidth(nm) * ns;
+
+			if (nw > room)
+			{
+				// One proportional cut, not a shrink loop: this runs for every
+				// visible cell on every frame and StringWidth walks the string
+				// each time.
+				int keep = clamp(int(nm.Length() * room / nw) - 2, 3,
+								 nm.Length());
+				nm = nm.Mid(0, keep) .. "..";
+			}
+		}
+
+		PDA_Text.Draw(f, nm, midX, baseY + 6 * u,
+					  on ? Font.CR_GOLD : Font.CR_GRAY, ns, true,
+					  on ? 1.0 : 0.85);
+	}
+
+	private void DrawCard(Font f, double lx, double rx, double y, double u)
+	{
+		if (!mod) return;
+
+		if (grid.cursor < 0 || grid.cursor >= rowCard.Size()) return;
+
+		String packed = rowCard[grid.cursor];
+		if (packed.Length() == 0) return;
+
+		Array<String> lines;
+		packed.Split(lines, ",");
+
+		// THE PANEL IS AS TALL AS WHAT IT WAS GIVEN; the RESERVE above it is
+		// not. Two numbers on purpose: a module answering one line should not
+		// sit under a slab of empty panel, but the height taken off the grid's
+		// floor has to be a constant - if it followed the selected row, a row
+		// with more lines would shrink the grid, which changes how many cells
+		// fit, which changes what is selected. A layout whose outcome decides
+		// its own inputs.
+		int shown = min(lines.Size(), CARD_MAX);
+
+		double lineH = f.GetHeight() * S(f, CARD_PX, u) + 3 * u;
+		double panelH = min((CARD_H - 14) * u, 16 * u + shown * lineH);
+
+		PDA_Chrome.Panel(lx, y, rx - lx, panelH, u, skin, 0.9);
+
+		double ly = y + 8 * u;
+		double scl = S(f, CARD_PX, u);
+
+		for (int i = 0; i < shown; i++)
+		{
+			PDA_Text.Draw(f, lines[i], lx + 12 * u, ly,
+						  i == 0 ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
+						  1.0);
+
+			ly += f.GetHeight() * scl + 3 * u;
+			scl = S(f, BODY_PX, u);
+		}
+	}
+
+	// Where you are in a list that runs past the fold. A cut grid is otherwise
+	// indistinguishable from the end of one.
+	private void DrawRange(Font f, double rx, double floorY, double u,
+						   int first, int last)
+	{
+		String s = String.Format("%d-%d OF %d", first + 1, last,
+								 int(rowName.Size()));
+
+		double scl = S(f, FOOT_PX, u);
+
+		PDA_Text.Draw(f, s, rx - f.StringWidth(s) * scl, floorY - 22 * u,
+					  Font.CR_GRAY, scl, false, 0.9);
+	}
+
+	private void DrawFoot(Font f, double lx, double rx, double y, double u)
+	{
+		String keys = modes.Size() > 0
+					? "ARROWS MOVE    UP FROM THE TOP ROW PICKS A MODE    ENTER CHOOSES"
+					: "ARROWS MOVE    ENTER CHOOSES";
+
+		PDA_Text.Draw(f, keys, lx, y, Font.CR_DARKGRAY, S(f, FOOT_PX, u),
+					  false, 0.8);
+	}
+
+	// The pane beside the modes: whatever the module names for the mode that
+	// is selected. A clip if it ends in .ivf, a texture otherwise, and a panel
+	// that SAYS what it wanted if neither resolves - a blank box reads as
+	// "this mode has nothing to show".
+	private void DrawPane(Font f, double x, double y, double w, double h,
+						  double u)
+	{
+		String want = mod.GetStringUI("pick.pane", "",
+									  modes.Size() > 0 ? modes.cursor : 0);
+
+		if (want.Length() == 0) return;
+
+		PDA_Chrome.Panel(x, y, w, h, u, skin, 0.95);
+
+		if (want.IndexOf(".ivf") >= 0)
+		{
+			DrawClip(f, want, x, y, w, h, u);
+			return;
+		}
+
+		if (clipName != want)
+		{
+			clipName = want;
+			paneTex = ArtFor(want);
+		}
+
+		if (!paneTex.IsValid())
+		{
+			Missing(f, want, x, y, w, h, u);
+			return;
+		}
+
+		Vector2 sz = TexMan.GetScaledSize(paneTex);
+		double fit = min(w / max(1.0, sz.x), h / max(1.0, sz.y));
+
+		Screen.DrawTexture(paneTex, false, x + w * 0.5, y + h * 0.5,
+						   DTA_DestWidthF, sz.x * fit,
+						   DTA_DestHeightF, sz.y * fit,
+						   DTA_CenterOffset, 1);
+	}
+
+	// A clip, letterboxed into the pane rather than stretched.
+	//
+	// THERE IS NO REWIND. MoviePlayer.Frame returns false at the end and the
+	// texture then holds the last frame for ever, so a loop IS a Destroy and a
+	// Create. Measured in the spike this was ported from: ten captures 500 ms
+	// apart showed 0.0% of pixels changing, which looked exactly like a decode
+	// failure and was not.
+	private void DrawClip(Font f, String want, double x, double y, double w,
+						  double h, double u)
+	{
+		if (clipName != want || (!clip && !clipMissing))
+		{
+			if (clip) { clip.Destroy(); clip = null; }
+
+			clipName = want;
+			clipMissing = false;
+			clipStart = MenuTime();
+
+			Array<int> snd;
+			clip = MoviePlayer.Create(want, snd, 0, -1, -1, -1);
+
+			if (!clip) clipMissing = true;
+			else clip.Start();
+		}
+
+		if (!clip || clipMissing)
+		{
+			Missing(f, want, x, y, w, h, u);
+			return;
+		}
+
+		// Nanoseconds, the convention MoviePlayerJob uses (screenjob.zs:291).
+		double clock = double(MenuTime() - clipStart) * 1000000000.0
+					 / GameTicRate;
+
+		if (!clip.Frame(clock))
+		{
+			// Ran out. Dropping the name rebuilds it next frame, which loops.
+			clipName = "";
+			return;
+		}
+
+		TextureID tex = clip.GetTexture();
+		if (!tex.IsValid()) return;
+
+		Vector2 sz = TexMan.GetScaledSize(tex);
+		double fit = min(w / max(1.0, sz.x), h / max(1.0, sz.y));
+
+		Screen.DrawTexture(tex, false, x + (w - sz.x * fit) * 0.5,
+						   y + (h - sz.y * fit) * 0.5,
+						   DTA_DestWidthF, sz.x * fit,
+						   DTA_DestHeightF, sz.y * fit,
+						   DTA_Masked, false);
+	}
+
+	private void Missing(Font f, String want, double x, double y, double w,
+						 double h, double u)
+	{
+		PDA_Text.Draw(f, "NOT FOUND", x + w * 0.5, y + h * 0.38,
+					  Font.CR_DARKGRAY, S(f, 28, u), true, 1.0);
+
+		PDA_Text.Draw(f, want, x + w * 0.5, y + h * 0.38 + 24 * u,
+					  Font.CR_DARKGRAY, S(f, FOOT_PX, u), true, 0.8);
+	}
+
+	// Four edges rather than a filled box: the cell holds a sprite on a dark
+	// panel and a fill behind it would either hide the sprite or read as a
+	// second background. Screen.Dim takes rectangles only, so this is four.
+	private void CursorBox(double x, double y, double w, double h, double u)
+	{
+		double t = 0.72 + 0.28 * sin(pickTic * 9.0);
+		int th = max(2, int(3 * u));
+		Color c = skin.cursor;
+
+		int ix = int(x), iy = int(y), iw = max(1, int(w)), ih = max(1, int(h));
+
+		Screen.Dim(c, t, ix, iy, iw, th);
+		Screen.Dim(c, t, ix, iy + ih - th, iw, th);
+		Screen.Dim(c, t, ix, iy, th, ih);
+		Screen.Dim(c, t, ix + iw - th, iy, th, ih);
+	}
+}

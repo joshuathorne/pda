@@ -1,0 +1,144 @@
+// ============================================================================
+//  PDA_Input - the cursor, the travel and the clock a PDA page runs on
+// ============================================================================
+//
+// A page is a Menu, so it has no event callbacks of its own worth having: its
+// Drawer polls this and subtracts what it last saw. This is the mailbox.
+//
+// ---------------------------------------------------------------------------
+// WHY A MENU AT ALL, AND WHY THIS IS NEEDED BESIDE IT
+//
+// A StatusScreen cannot read a mouse. It is ui scope - StatusScreen derives
+// from ScreenJob, declared `class ScreenJob : Object UI` (screenjob.zs:2) - and
+// the only input it is ever handed is a raw InputEvent from
+// ScreenJobResponder. An InputEvent carries no cursor position: motion reaches
+// it as nothing at all, and buttons reach it as KeyDown with Key_Mouse1..8.
+//
+// The obvious route is a StaticEventHandler with IsUiProcessor and RequireMouse
+// set, which is how a mod normally gets UiEvent.MouseX/MouseY. It was built
+// that way first and it does not work, for a reason no amount of care in the
+// handler can fix:
+//
+//     else if (ev->type == EV_GUI_Event && ev->subtype == EV_GUI_LButtonDown
+//              && ConsoleState != c_down && gamestate != GS_LEVEL
+//              && m_use_mouse)
+//     {
+//         M_StartControlPanel(true);
+//         M_SetMenu(NAME_Mainmenu, -1);                  (menu.cpp:784-790)
+//     }
+//
+// That is the title-screen rule - click anywhere, get the menu - and the
+// intermission is GS_CUTSCENE, so it qualifies the moment anything turns GUI
+// capture on. Reported from play as "when I click on the monster panel, the
+// game options come up".
+//
+// It cannot be headed off downstream: M_Responder runs BEFORE G_Responder
+// (d_event.cpp:96-101) and mod handlers are only reached through the latter, so
+// the menu is already open before UiProcess could swallow the click. And every
+// term in that condition is out of a mod's reach - m_use_mouse is refused by
+// the VM ("Attempt to change CVAR 'm_use_mouse' outside of menu code", measured
+// at a probe run's first intermission), M_EnableMenu has no ZScript binding
+// (menu.h:305), ConsoleState and gamestate are not writable.
+//
+// Being a Menu is the only way past it, and it is better on every other count:
+//
+//   - M_Responder takes its FIRST branch instead (CurrentMenu != nullptr &&
+//     menuactive != MENU_Off, menu.cpp:619), so :784 is never reached.
+//   - GUI capture follows menuactive rather than IsUiProcessor, so the mouse
+//     is never taken away from GAMEPLAY to make a screen work.
+//   - MouseEvent arrives with absolute screen coordinates for free
+//     (menu.zs:226-259).
+//   - The wheel keeps working. Under GUI capture the Windows hook posts
+//     EV_GUI_WheelUp/WheelDown (win32/i_input.cpp:292-306) rather than a
+//     KeyDown carrying KEY_MWHEELUP.
+//
+// So the page is the menu and writes this from its own event overrides. The
+// mailbox is still separate from the page because it must OUTLIVE it: a page
+// is created and destroyed per intermission, and the travel counters have to
+// survive that or every new page reads the last one's leftovers as a delta.
+//
+// Registered by the framework's own MAPINFO - an unregistered handler compiles
+// clean and then silently never runs.
+class PDA_Input : StaticEventHandler
+{
+	// Where the cursor is, in real screen pixels - the same space
+	// Screen.GetWidth/GetHeight report, so a page can test them against the
+	// rectangles it just drew without converting anything.
+	ui int curX, curY;
+
+	// Counters, not flags.
+	//
+	// The page has no callback - it is not an event handler - so it polls
+	// these from its Drawer and subtracts what it last saw. A flag would have
+	// to be cleared by the reader, which makes the reader's timing part of the
+	// contract; a counter means nothing is ever consumed, so a frame dropped
+	// during a reveal costs a wheel notch rather than desynchronising the two
+	// sides.
+	ui int moveSeq;
+	ui int clickSeq;
+	ui int wheelNet;		// signed: down positive, matching ScrollView
+	ui int navX, navY;
+
+	// Which tab the player asked for, or -1. Set by a click on the rail; the
+	// page picks it up and clears it. A cycle key arrives as viewSeq instead -
+	// the two are different questions: "the next one" and "that one".
+	ui int wantTab;
+
+	// Whether anything has been written yet, so a coordinate left over from a
+	// previous map cannot move this map's cursor.
+	ui bool live;
+
+	// THERE IS NO `held` FLAG HERE, and there was one for an afternoon.
+	//
+	// A drag needs to know the button is down, and a flag written on
+	// MOUSE_Click and cleared on MOUSE_Release looks like the way to carry
+	// it. It is not, because this mailbox OUTLIVES every page: the release
+	// edge reaches a menu only while that menu holds mMouseCapture
+	// (menu.zs:252-260), so a press delivered to one screen and released
+	// over another leaves the flag set for the rest of the session. Measured
+	// as a 3D map that orbited continuously with nobody touching the mouse.
+	//
+	// The engine already keeps the right flag, per menu, and clears it in
+	// Menu.Init (menu.zs:159): `mMouseCapture`. The page reads that.
+
+	// The menu's own tick count, and the reason it has one.
+	//
+	// An open menu holds the engine's `paused`, which stops the screen job's
+	// ticker (screenjob.zs:478) - so while a page is up the intermission's
+	// clock stands still and a reveal driven from that side would stall
+	// half-finished. A Menu's Ticker runs regardless of pause.
+	ui int tics;
+
+	// Bumped when the player asks for the next destination. A counter, not a
+	// bool, for the same reason as the rest: the page acts on a change and
+	// never has to clear anything.
+	ui int viewSeq;
+
+	// StaticEventHandler.Find, NOT EventHandler.Find.
+	//
+	// Two different natives over two different lists, and the name gives no
+	// hint of it:
+	//
+	//   EventHandler.Find        currentVMLevel->localEventManager  (events.cpp:1638)
+	//   StaticEventHandler.Find  staticEventManager                 (events.cpp:1649)
+	//
+	// This class is static, so it lives in the second list and the first one
+	// returns null for it forever. It compiles clean either way, and the only
+	// symptom is a feature that never happens - measured as found=0 on every
+	// tic of a full level transition before the call was corrected.
+	clearscope static PDA_Input Get()
+	{
+		return PDA_Input(StaticEventHandler.Find("PDA_Input"));
+	}
+
+	// A page starting fresh must not read the last one's travel as a delta.
+	ui void Rearm()
+	{
+		live = false;
+		navX = 0;
+		navY = 0;
+		tics = 0;
+		viewSeq = 0;
+		wantTab = -1;
+	}
+}

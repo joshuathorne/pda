@@ -1,0 +1,324 @@
+// ============================================================================
+//  PDA_Strip - a horizontal row of icon-and-label choices
+// ============================================================================
+//
+// The third navigable primitive, beside PDA_Grid (a 2D sprite grid or a list)
+// and PDA_Pager (a pip strip for pages). This one is for a SMALL, BOUNDED set
+// of alternatives shown side by side - a weapon's fire modes.
+//
+// Travel in, a hit test, and a Draw. Same contract as its siblings: it owns
+// layout, cursor and hover, and it never decides what an entry MEANS.
+//
+// ---------------------------------------------------------------------------
+// THIS IS NOT THE HORIZONTAL RAIL THAT WAS REFUSED
+//
+// PDA_Layout refuses a horizontal navigation RAIL, and the reason is measured:
+// tools/audit_statscreen_bounds.py found the strip overrunning by 57px at
+// 1280x1024 with seven destinations, because content half-width is clamped to
+// the screen rather than scaled by height. A rail has to grow destinations
+// forever, so it cannot live on the axis that competes for width.
+//
+// A MODE strip is the bounded case - two to eight entries inside the content
+// column, a number set by the weapon rather than by how many screens the mod
+// grows - so it fits on that axis and stays fitting. MAX_ENTRIES makes the
+// bound explicit rather than hoped for, and Layout() reports whether it was
+// hit so an audit can assert it.
+//
+// ---------------------------------------------------------------------------
+// WHY ENTRIES ARE STRINGS AND NOT OBJECTS
+//
+// An entry is an icon path and a label, both Strings, pushed in order. The
+// owner keeps whatever the entry means - a token to give, a clip to play - in
+// its own parallel array, indexed by `cursor`.
+//
+// That is deliberate: it keeps this widget ignorant of PB, of tokens and of
+// video, and it means an icon that fails to resolve degrades to a label-only
+// cell instead of a hole. A row whose art is missing is still a usable row.
+class PDA_Strip ui
+{
+	// The bound this widget promises to stay inside. See the header.
+	const MAX_ENTRIES = 8;
+
+	// Cell metrics, design units.
+	const CELL_W  = 108.0;
+	const CELL_H  =  96.0;
+	const ICON_H  =  56.0;
+	const GAP     =   8.0;
+	// Design units of height - 0.24 against CSHARCADE's 65. See
+	// PDA_Text.Scale.
+	const LABEL_PX = 15.6;
+
+	// Where the cursor is, and where the pointer is. -1 for no hover, like
+	// PDA_Grid and PDA_Pager.
+	int cursor;
+	int hover;
+
+	// Which cell the pointer is held down on, or -1. The same three-state
+	// question PDA_Grid answers, and answered the same way so a strip and a
+	// grid on one screen cannot disagree about what a press looks like.
+	int pressed;
+
+	private Array<String> icons;
+	private Array<String> labels;
+
+	// Resolved by Layout, read by HitTest and Draw.
+	private double x, y, w, h, u, cellW;
+	private bool overflowed;
+
+	static PDA_Strip Create()
+	{
+		let s = new("PDA_Strip");
+		s.cursor = 0;
+		s.hover = -1;
+		s.pressed = -1;
+		return s;
+	}
+
+	// ------------------------------------------------------------- contents
+
+	void Clear()
+	{
+		icons.Clear();
+		labels.Clear();
+		cursor = 0;
+		hover = -1;
+		pressed = -1;
+	}
+
+	// The press, latched on the cell it began on. See PDA_Grid.Press.
+	bool Press(bool down)
+	{
+		if(down)
+		{
+			if(pressed < 0) { pressed = hover; return pressed >= 0; }
+
+			return false;
+		}
+
+		if(pressed < 0) return false;
+
+		pressed = -1;
+		return true;
+	}
+
+	bool IsPressed(int cell) const { return pressed >= 0 && pressed == cell; }
+
+	Color InkFor(int cell, PDA_Skin sk, Color rest) const
+	{
+		if(!sk) return rest;
+
+		if(IsPressed(cell)) return sk.inkPress;
+		if(pressed < 0 && cell == hover) return sk.inkHover;
+
+		return rest;
+	}
+
+	// An icon path - full, with extension, never a bare lump name, which
+	// truncates to 8 characters and collides - and what to call it. Either may
+	// be empty: no icon draws a label-only cell, no label draws the icon
+	// alone.
+	void Push(String icon, String label)
+	{
+		if (icons.Size() >= MAX_ENTRIES) return;
+
+		icons.Push(icon);
+		labels.Push(label);
+	}
+
+	int Size() const { return icons.Size(); }
+
+	String IconAt(int i) const
+	{
+		return (i >= 0 && i < icons.Size()) ? icons[i] : "";
+	}
+
+	String LabelAt(int i) const
+	{
+		return (i >= 0 && i < labels.Size()) ? labels[i] : "";
+	}
+
+	// What is selected, for an owner reading its own parallel array.
+	String Selected() const { return LabelAt(cursor); }
+
+	// ---------------------------------------------------------------- input
+
+	// Travel, like every widget here: a delta rather than an event, so a
+	// dropped frame costs a step.
+	//
+	// It does NOT wrap. A strip is short and visible in one look, so running
+	// off the end and reappearing at the other reads as a glitch rather than
+	// as a feature - which is the opposite of PDA_Pager, where wrapping 32
+	// pages is a convenience.
+	bool Move(int d)
+	{
+		if (icons.Size() == 0 || d == 0) return false;
+
+		int was = cursor;
+		cursor = clamp(cursor + d, 0, icons.Size() - 1);
+
+		return cursor != was;
+	}
+
+	bool Go(int i)
+	{
+		if (icons.Size() == 0) return false;
+
+		int was = cursor;
+		cursor = clamp(i, 0, icons.Size() - 1);
+
+		return cursor != was;
+	}
+
+	// Which cell the pointer is over, or -1.
+	int CellAt(double mx, double my) const
+	{
+		if (icons.Size() == 0 || cellW <= 0) return -1;
+		if (my < y || my > y + h) return -1;
+		if (mx < x || mx > x + w) return -1;
+
+		int i = int((mx - x) / cellW);
+
+		return (i >= 0 && i < icons.Size()) ? i : -1;
+	}
+
+	// ---------------------------------------------------------------- layout
+
+	// Centre the row on `cx` at `top`. Returns the height it took, so a card
+	// can lay out what comes after it without knowing the metrics.
+	//
+	// The cell width SHRINKS to fit when the row would overrun the space it
+	// was given, rather than overrunning it - which is the failure the
+	// horizontal rail was refused for, so this widget declines to repeat it.
+	double Layout(double cx, double top, double unit, double maxW = 0)
+	{
+		u = unit;
+		cellW = CELL_W * u;
+		h = CELL_H * u;
+		y = top;
+
+		int n = icons.Size();
+		overflowed = false;
+
+		if (n == 0) { w = 0; x = cx; return 0; }
+
+		w = cellW * n;
+
+		if (maxW > 0 && w > maxW)
+		{
+			overflowed = true;
+			cellW = maxW / n;
+			w = maxW;
+		}
+
+		x = cx - w * 0.5;
+
+		return h;
+	}
+
+	// Whether Layout had to shrink. For an audit, which is the point: the
+	// bound in the header is only worth stating if something checks it.
+	//
+	// DidShrink, not Overflowed: `overflowed` is the field, and a field and a
+	// method differing only in case are a redefinition error.
+	bool DidShrink() const { return overflowed; }
+
+	double Height(double unit) const { return CELL_H * unit; }
+
+	// ----------------------------------------------------------------- draw
+
+	// `labelScl` overrides LABEL_S when a caller's font is a different size
+	// from the one this widget's constants were tuned against.
+	//
+	// They were tuned against a consumer's own face - Arcade Doom's is
+	// rendered at 72pt - and a caller using a stock engine font gets glyphs
+	// about a sixth of that height, so 0.24 of it is three pixels. A caller
+	// that knows its font can hand over a scale derived from the font's own
+	// metrics instead; 0 keeps the constant and changes nothing.
+	void Draw(Font f, PDA_Skin skin, double alpha = 1.0, double labelScl = 0)
+	{
+		if (!skin || icons.Size() == 0 || alpha <= 0.01) return;
+
+		double iconH = ICON_H * u;
+		double pad = GAP * u;  // not `gap`: GAP is the const, and identifiers are case-insensitive
+
+		for (int i = 0; i < icons.Size(); i++)
+		{
+			double cxp = x + i * cellW;
+			double inner = cellW - pad;
+
+			if (inner <= 0) continue;
+
+			// The ground, which is what says WHICH cell you are on. Selected
+			// reads stronger than hovered, because the selection is a
+			// decision and the hover is a question.
+			Color fill = (i == cursor) ? skin.select
+					   : (i == hover)  ? skin.hover : skin.glass;
+
+			Screen.Dim(fill, (i == cursor ? 0.95 : 0.7) * alpha,
+					   int(cxp + pad * 0.5), int(y),
+					   max(1, int(inner)), max(1, int(h)));
+
+			// The selected cell gets a rule under it as well as a fill - the
+			// fills are close in value by design, and a skin may flatten them
+			// further, so colour alone cannot be the only signal.
+			if (i == cursor)
+			{
+				double t = max(1.0, 2.0 * u);
+
+				Screen.Dim(skin.accent, alpha,
+						   int(cxp + pad * 0.5), int(y + h - t),
+						   max(1, int(inner)), max(1, int(t)));
+			}
+
+			double midX = cxp + cellW * 0.5;
+
+			// The icon, fitted into its slot. A path that does not resolve
+			// leaves the cell to its label, which is why an absent icon is not
+			// an absent mode.
+			String art = IconAt(i);
+
+			if (art.Length() > 0)
+			{
+				TextureID tex = TexMan.CheckForTexture(art, TexMan.Type_Any);
+
+				if (tex.IsValid())
+				{
+					vector2 sz = TexMan.GetScaledSize(tex);
+
+					if (sz.x > 0 && sz.y > 0)
+					{
+						double s = min((inner - pad) / sz.x, iconH / sz.y);
+
+						Screen.DrawTexture(tex, false,
+										   midX, y + pad + iconH * 0.5,
+										   DTA_DestWidth, max(1, int(sz.x * s)),
+										   DTA_DestHeight, max(1, int(sz.y * s)),
+										   DTA_CenterOffset, 1,
+										   DTA_KeepRatio, true,
+										   DTA_Alpha, alpha);
+					}
+				}
+			}
+
+			// The label, fitted to the cell. PB's mode names are written out
+			// in full - "Dragon's Breath Shells" - and that full name is the
+			// point, so it is scaled down rather than cut.
+			String lab = LabelAt(i);
+			if (lab.Length() == 0) continue;
+
+			double ls = labelScl > 0 ? labelScl
+									 : PDA_Text.Scale(f, LABEL_PX, u);
+			double fit = inner - pad;
+			double lw = f.StringWidth(lab) * ls;
+
+			if (lw > fit && lw > 0) ls *= fit / lw;
+
+			// The label takes the press and hover ink straight from the
+			// skin; the fill behind it is a separate signal and both can be
+			// on at once.
+			PDA_Text.Draw(f, lab, midX, y + h - f.GetHeight() * ls - pad,
+						  (i == cursor) ? Font.CR_WHITE : Font.CR_GRAY,
+						  ls, true, alpha, InkFor(i, skin, 0));
+		}
+	}
+}

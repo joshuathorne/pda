@@ -1,0 +1,370 @@
+// ============================================================================
+//  PDA_Rect / PDA_Layout - the device's regions, named and resolved in ONE place
+// ============================================================================
+//
+// The sibling of PDA_Skin, and the same contract: the page owns one, hands it
+// down, and a null one draws nothing. A skin says what a thing LOOKS like;
+// this says where it IS.
+//
+// ---------------------------------------------------------------------------
+// WHY REGIONS AND NOT NUMBERS
+//
+// The geometry used to be computed inline in the page's Drawer and then AGAIN
+// in its footer layout, from the same inputs, which is how two pieces of one
+// screen come to disagree about where the bottom is. So the device is a list
+// of NAMED REGIONS, every one of them resolved by Resolve() below and by
+// nothing else. A component asks for its rectangle; it never works one out.
+//
+//   REG_SCREEN    everything. The ground the device sits on.
+//   REG_RAIL      the navigation's edge strip. Zero-width when there is none.
+//   REG_GLASS     the display: the screen minus the rail. The chrome's extent.
+//   REG_HEADER    the title bar, inside the glass. Zero-height when off.
+//   REG_CONTENT   what a destination draws into, clear of all of the above.
+//   REG_FOOTER    the "leave" panel's own box.
+//
+// That list is the contract. Adding a region means adding it here, resolving
+// it here, and nowhere else - which is the whole point.
+//
+// ---------------------------------------------------------------------------
+// TWO WAYS TO CHANGE THE DEVICE
+//
+// REARRANGE - same components, different places. That is this object: which
+// edge the rail is on, how wide the content is, which corner the footer sits
+// in. One override, no new code.
+//
+// REPLACE - a different component entirely. No amount of metrics expresses
+// that, so the framework does not try: every region PDA_Page draws is a
+// VIRTUAL, and overriding one redirects that region to whatever a consumer
+// wants. Replacing the navigation outright is `MakeRail()` plus a PDA_Tabs
+// subclass; the page neither knows nor cares.
+//
+// ---------------------------------------------------------------------------
+// WHAT IS DELIBERATELY NOT HERE
+//
+// A HORIZONTAL rail. It was horizontal first and it was measured failing:
+// tools/audit_statscreen_bounds.py found the strip overrunning by 57px at
+// 1280x1024 with seven destinations, because the content half-width is clamped
+// to the screen rather than scaled by height. A vertical stack does not
+// compete for width, so it can grow destinations forever - which is what a
+// device's rail has to be able to do. A consumer that wants one anyway can
+// have it through REPLACE: subclass PDA_Tabs, lay out horizontally, return it
+// from MakeRail(). One class, rather than a flag this file has to keep honest
+// at every resolution.
+
+// A rectangle, in real pixels. Small on purpose: the device has one geometry
+// type and every region is one of these.
+class PDA_Rect ui
+{
+	double x, y, w, h;
+
+	void Set(double nx, double ny, double nw, double nh)
+	{
+		x = nx; y = ny; w = nw; h = nh;
+	}
+
+	double Right() const { return x + w; }
+	double Bottom() const { return y + h; }
+	double MidX() const { return x + w * 0.5; }
+	double MidY() const { return y + h * 0.5; }
+
+	// The one hit test in the framework. Every component that wants to know
+	// whether the pointer is on it asks its own rectangle, so no two of them
+	// can disagree about where their edges are.
+	bool Contains(double px, double py) const
+	{
+		return px >= x && px <= x + w && py >= y && py <= y + h;
+	}
+
+	bool Empty() const { return w <= 0 || h <= 0; }
+
+	// ------------------------------------------------------------- splitting
+	//
+	// How a COMPONENT subdivides the box it was handed. PDA_Layout's six
+	// regions stay the contract for the DEVICE; this is the same rule one
+	// level down, and it exists for the same reason: the armory card is the
+	// third card in this tree to cut a content box into bands and columns,
+	// and the first two did it with inline arithmetic.
+	//
+	// Pure, and they return NEW rectangles rather than mutating - so a caller
+	// can split the same box two ways, and tools/audit_statscreen_bounds.py
+	// can resolve a card's bands without drawing a frame. That auditability
+	// is the whole reason the device's geometry is a component at all.
+	//
+	// An over-large cut CLAMPS rather than producing a negative rectangle:
+	// `SplitTop(1e6)` gives the whole box and an empty remainder, which draws
+	// as nothing. A negative width would draw inside-out or abort a Dim.
+	//
+	//     [head, body] = content.SplitTop(40 * u);
+	//     [art, text]  = body.SplitLeft(body.w * 0.4);
+
+	// The top `hh`, then what is left below it.
+	PDA_Rect, PDA_Rect SplitTop(double hh) const
+	{
+		double cut = clamp(hh, 0.0, h);
+
+		return Make(x, y, w, cut), Make(x, y + cut, w, h - cut);
+	}
+
+	// The bottom `hh`, then what is left ABOVE it. The remainder comes second
+	// in both, so `[strip, rest]` reads the same way round either way.
+	PDA_Rect, PDA_Rect SplitBottom(double hh) const
+	{
+		double cut = clamp(hh, 0.0, h);
+
+		return Make(x, y + h - cut, w, cut), Make(x, y, w, h - cut);
+	}
+
+	PDA_Rect, PDA_Rect SplitLeft(double ww) const
+	{
+		double cut = clamp(ww, 0.0, w);
+
+		return Make(x, y, cut, h), Make(x + cut, y, w - cut, h);
+	}
+
+	PDA_Rect, PDA_Rect SplitRight(double ww) const
+	{
+		double cut = clamp(ww, 0.0, w);
+
+		return Make(x + w - cut, y, cut, h), Make(x, y, w - cut, h);
+	}
+
+	// Shrunk on every side. Clamped at the middle rather than inverting, so
+	// over-insetting a small box gives a zero-size rectangle.
+	PDA_Rect Inset(double pad) const
+	{
+		double px = min(pad, w * 0.5);
+		double py = min(pad, h * 0.5);
+
+		return Make(x + px, y + py, w - px * 2, h - py * 2);
+	}
+
+	// A fresh rectangle. Not a factory for callers - it exists because the
+	// splitters have to return objects and ZScript has no struct literal.
+	static PDA_Rect Make(double nx, double ny, double nw, double nh)
+	{
+		let r = new("PDA_Rect");
+		r.Set(nx, ny, nw, nh);
+		return r;
+	}
+}
+
+class PDA_Layout ui
+{
+	// The named regions. See the header - this list IS the contract.
+	enum EPDARegion
+	{
+		REG_SCREEN,
+		REG_RAIL,
+		REG_GLASS,
+		REG_HEADER,
+		REG_CONTENT,
+		REG_FOOTER,
+
+		REG_COUNT,
+	}
+
+	// Which edge the navigation rail is pinned to.
+	enum ERailEdge
+	{
+		RAIL_LEFT,
+		RAIL_RIGHT,
+		RAIL_NONE,		// no rail at all - a single-destination device
+	}
+
+	// Which corner the footer's "leave" panel sits in.
+	enum EFootCorner
+	{
+		FOOT_BOTTOMRIGHT,
+		FOOT_BOTTOMLEFT,
+	}
+
+	// ----------------------------------------------------------- the canvas
+	//
+	// The design space, as CONSTS and as fields. The consts are the numbers'
+	// one textual home, so a build check can read them out of this file
+	// instead of carrying copies - tools/audit_statscreen_bounds.py does, and
+	// it is the reason the name scale it was auditing could drift without it
+	// noticing. The fields are what Resolve() uses, so a consumer can still
+	// hand the device a different canvas.
+	const DESIGN_W = 1920.0;
+	const DESIGN_H = 1080.0;
+	const HALF_W   =  860.0;	// content half-width, design units
+	const MARGIN_W =   40.0;	// what it keeps from the glass edge
+								// (not MARGIN: identifiers are case-insensitive, so it
+								//  would redefine the `margin` field below)
+
+	// The footer's own box. Consts for the same reason: the audit checks that
+	// the one way out of the page is on screen, and it must read the real
+	// numbers to do it.
+	const FOOT_INSET =  54.0;	// up from the bottom edge
+	const FOOT_H     =  46.0;
+	const FOOT_BAND  = 170.0;	// what content must keep clear of it
+
+	// The design space every measurement below is in. `unit` maps it onto the
+	// real screen by the LIMITING dimension - see Resolve() on why height
+	// alone is wrong in portrait.
+	double designW, designH;
+
+	// Content half-width, in design units, and the margin it keeps from the
+	// glass edge when the glass is narrower than that.
+	double halfW;
+	double margin;
+
+	// ------------------------------------------------------------- the rail
+	int railEdge;
+	double railGap;		// design units between the rail and the content
+
+	// ----------------------------------------------------------- the header
+	bool header;
+	double headerGap;	// design units below it before content starts
+
+	// ----------------------------------------------------------- the footer
+	int footCorner;
+	double footInset;	// design units up from the bottom edge
+	double footH;		// its own height, design units
+
+	// How much of the glass the footer band reserves, so content never runs
+	// under it. Design units.
+	double footBand;
+
+	// ------------------------------------------------------------ resolved
+	// One rectangle per region, allocated once and rewritten each frame.
+	// Read through Region(); never written from outside.
+	private Array<PDA_Rect> rects;
+
+	// The design-space scale for the frame just resolved.
+	double unit;
+
+	static PDA_Layout Default()
+	{
+		let l = new("PDA_Layout");
+
+		l.designW = DESIGN_W;
+		l.designH = DESIGN_H;
+
+		l.halfW  = HALF_W;
+		l.margin = MARGIN_W;
+
+		l.railEdge = RAIL_LEFT;
+		l.railGap  = 26.0;
+
+		l.header    = true;
+		l.headerGap = 26.0;
+
+		l.footCorner = FOOT_BOTTOMRIGHT;
+		l.footInset  = FOOT_INSET;
+		l.footH      = FOOT_H;
+		l.footBand   = FOOT_BAND;
+
+		for (int i = 0; i < REG_COUNT; i++) l.rects.Push(new("PDA_Rect"));
+
+		return l;
+	}
+
+	// Mirrored: rail on the right, footer bottom-left. The same components,
+	// the other way round - which is the whole point of separating this from
+	// the skin.
+	static PDA_Layout Mirrored()
+	{
+		let l = Default();
+
+		l.railEdge   = RAIL_RIGHT;
+		l.footCorner = FOOT_BOTTOMLEFT;
+
+		return l;
+	}
+
+	// A region's rectangle. Never null: an absent region is an EMPTY one, so
+	// a caller can draw into it unconditionally and get nothing.
+	PDA_Rect Region(int which) const
+	{
+		if (which < 0 || which >= rects.Size()) return null;
+
+		return rects[which];
+	}
+
+	// The design-space scale, on its own.
+	//
+	// Separated from Resolve() because the RAIL and the HEADER are asked how
+	// much room they need, and they cannot answer without knowing the scale -
+	// so the scale has to exist first. Pure: W and H in, a number out.
+	double UnitFor(double W, double H) const
+	{
+		return min(H / designH, W / designW);
+	}
+
+	// Everything the frame needs to know, worked out once.
+	//
+	//   W, H     the real screen
+	//   railW    what the rail says it needs. ASKED, not assumed - that is
+	//            what lets a replacement be a different shape.
+	//   headerH  what the header says it consumed, for the same reason.
+	//
+	// Called by the page at the top of its Drawer, before any component draws.
+	void Resolve(double W, double H, double railW, double headerH)
+	{
+		// Fit-scale, not height-scale. `H / designH` is right on every
+		// landscape screen and exactly backwards in PORTRAIT: a 1080x1920
+		// phone gives unit = 1.78, so everything would be drawn 1.78x LARGER
+		// on a screen NARROWER than 1080p. Taking the limiting dimension
+		// costs nothing in landscape and turns portrait from broken into
+		// merely small.
+		unit = UnitFor(W, H);
+
+		Region(REG_SCREEN).Set(0, 0, W, H);
+
+		if (railEdge == RAIL_NONE) railW = 0;
+
+		// The rail takes an edge; the glass is what is left. The rail sits
+		// OUTSIDE the glass - it is the device's edge, not part of its
+		// display.
+		double railX = (railEdge == RAIL_RIGHT) ? W - railW : 0;
+		double glassX = (railEdge == RAIL_LEFT) ? railW : 0;
+
+		Region(REG_RAIL).Set(railX, 0, railW, H);
+		Region(REG_GLASS).Set(glassX, 0, W - railW, H);
+
+		let glass = Region(REG_GLASS);
+
+		Region(REG_HEADER).Set(glass.x, 0, glass.w,
+							   header ? headerH : 0);
+
+		// Content: centred in the GLASS rather than on the screen, so it stays
+		// centred whichever edge the rail took. Clamped to the glass as well
+		// as scaled, because on 4:3 the design half-width exceeds half the
+		// screen and the column used to run off it.
+		double half = min(halfW * unit, glass.w * 0.5 - margin * unit);
+		double cTop = Region(REG_HEADER).Bottom() + headerGap * unit;
+		double cBot = H - footBand * unit;
+
+		Region(REG_CONTENT).Set(glass.MidX() - half, cTop, half * 2,
+								max(0, cBot - cTop));
+
+		let content = Region(REG_CONTENT);
+
+		// The footer sits against the CONTENT's edge rather than the screen's,
+		// so it moves with the rail and with the content width.
+		double fh = footH * unit;
+		double fy = H - footInset * unit - fh;
+
+		// Width is set by the caller once it knows its own label; a zero-width
+		// footer is resolved here and widened by PDA_Page.LayoutFooter.
+		double fx = (footCorner == FOOT_BOTTOMLEFT) ? content.x : content.Right();
+
+		Region(REG_FOOTER).Set(fx, fy, 0, fh);
+	}
+
+	// The footer's width is the only region a COMPONENT decides, because it
+	// depends on a string the layout cannot measure. Set here so the corner
+	// arithmetic stays in one place.
+	void SetFooterWidth(double w)
+	{
+		let r = Region(REG_FOOTER);
+		if (!r) return;
+
+		let content = Region(REG_CONTENT);
+
+		r.w = w;
+		r.x = (footCorner == FOOT_BOTTOMLEFT) ? content.x : content.Right() - w;
+	}
+}

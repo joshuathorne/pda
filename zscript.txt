@@ -15,12 +15,78 @@ version "4.12"
 // not assumed.
 
 // The primitive, then the widgets built on it.
+//
+// Nine-slice first: a skin HOLDS these, so the type has to exist before the
+// palette that declares a field of it.
+#include "zscript/nineslice.txt"
+
+// The palette, as roles. Everything that draws takes one.
+#include "zscript/skin.txt"
+#include "zscript/layout.txt"
+
 #include "zscript/textdraw.txt"
 #include "zscript/text.txt"
+
+// What key does this, drawn as the key. Reads the player's own binds, so a
+// page never states a default that a rebind has already made false, and draws
+// a pad button as the button rather than as the engine's name for it.
+#include "zscript/keycap.txt"
 #include "zscript/grid.txt"
+#include "zscript/pager.txt"
+#include "zscript/scroll.txt"
 #include "zscript/tabs.txt"
+
+// A short horizontal row of icon-and-label choices - a weapon's fire modes.
+// The bounded sibling of the horizontal RAIL that layout.txt refuses; its
+// header carries the distinction and the measurement behind it.
+#include "zscript/strip.txt"
 #include "zscript/chrome.txt"
 
-// The play-to-ui mailbox, and the one screen that belongs to no single mod.
+// A live actor preview, for any roster that wants to show what a thing does
+// rather than one still frame.
+#include "zscript/spriteview.txt"
+
+// A cropped, zoomable window onto one frame. Needed because first-person
+// weapon art is a SCREEN CANVAS - the gun fills 14-24% of it - so fitting a
+// frame to a panel wastes three quarters of the panel. Its header measures it.
+#include "zscript/viewport.txt"
+
+// The input mailbox, the play-to-ui mailbox, and the two screens that belong
+// to no single mod.
+#include "zscript/input.txt"
 #include "zscript/bridge.txt"
 #include "zscript/savepanel.txt"
+
+// The device itself: a destination, then the shell that hosts them. A consumer
+// adds a screen by DECLARING a PDA_Tab - there is no register call.
+#include "zscript/tab.txt"
+#include "zscript/page.txt"
+
+// A destination contributed by a mod that CANNOT link to this framework.
+// Subclassing PDA_Tab binds a base class at compile time, so a mod that wants
+// one screen here had to make this pk3 mandatory; a module carries its own
+// entry over the engine's own Service channel instead. After tab.txt, whose
+// PDA_SharedTab it extends.
+#include "zscript/module.txt"
+
+// The same Service channel, for the other shape a mod needs: a MODAL screen
+// that picks one of a set and commits. A module tab is read-only and lives on
+// a rail; this is opened instead of a menu and has a result.
+#include "zscript/picker.txt"
+
+// A stack of entries and the page each one opens. The reading primitive, and
+// the third thing a module can contribute over Service - after a destination
+// and a modal picker, an ENTRY in somebody else's guide.
+#include "zscript/guide.txt"
+
+// Save and load, as destinations any page gets for free.
+#include "zscript/tabsave.txt"
+
+// Settings, as a destination any page gets for free: the ENGINE'S OWN option
+// rows, borrowed out of MENUDEF rather than reimplemented, with a live search
+// over them. See its header for why the items are borrowed and not copied.
+#include "zscript/tabsettings.txt"
+
+// The end-of-level screen. A consumer names its page and its policy and adds
+// information; the intermission handshake is not its problem.
+#include "zscript/statscreen.txt"

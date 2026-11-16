@@ -81,6 +81,20 @@ class PDA_Grid ui
 	int scroll;
 	int hover;
 
+	// Which cell the pointer is being HELD DOWN on, or -1.
+	//
+	// A third question, distinct from both of the above: cursor is what is
+	// chosen, hover is what is under the pointer, and this is what is being
+	// acted on right now. It lives here rather than in each consumer because
+	// every screen that draws a cell wants to show it, and a press state
+	// reinvented per destination is how two of them come to disagree about
+	// what a press looks like.
+	//
+	// LATCHED ON THE CELL THE PRESS BEGAN ON, which is what a button does:
+	// dragging off a cell with the button down must not light up whatever the
+	// pointer wanders over, and must not silently move the press either.
+	int pressed;
+
 	static PDA_Grid Create(double cellW = CELL_W, double cellH = CELL_H,
 						   double barW = BAR_W, int colsMax = 0,
 						   bool stretch = false)
@@ -92,6 +106,7 @@ class PDA_Grid ui
 		g.colsMax = colsMax;
 		g.stretch = stretch;
 		g.hover = -1;
+		g.pressed = -1;
 		return g;
 	}
 
@@ -107,6 +122,7 @@ class PDA_Grid ui
 		cursor = 0;
 		scroll = 0;
 		hover = -1;
+		pressed = -1;
 		cells = 0;
 		cols = 1;
 		visRows = 1;
@@ -186,6 +202,58 @@ class PDA_Grid ui
 	double CellTop(int cell) const
 	{
 		return y + ((cell - FirstVisible()) / cols) * cellH;
+	}
+
+	// ------------------------------------------------------------- the press
+	//
+	// The owner hands over the button's STATE each frame and this works out
+	// the edges, which is the same bargain the rest of the widget makes:
+	// callers report what is true, not what changed, so a dropped frame costs
+	// nothing.
+	//
+	// Returns true when the press began or ended, so a caller can cue a sound
+	// without tracking the edge itself.
+	bool Press(bool down)
+	{
+		if(down)
+		{
+			// Only the FIRST frame latches. After that the press belongs to
+			// the cell it started on however far the pointer travels.
+			if(pressed < 0) { pressed = hover; return pressed >= 0; }
+
+			return false;
+		}
+
+		if(pressed < 0) return false;
+
+		pressed = -1;
+		return true;
+	}
+
+	// Whether a press that began on this cell is still down.
+	bool IsPressed(int cell) const { return pressed >= 0 && pressed == cell; }
+
+	// WHAT COLOUR A CELL'S TEXT SHOULD BE, given the three states.
+	//
+	// Here rather than in a renderer so every screen answers it the same way,
+	// and so a skin that colours the GLYPHS - Project Brutality's own PDA
+	// does, red under the pointer and cyan while held - reaches every grid in
+	// the framework without a single consumer being edited.
+	//
+	// `rest` is whatever the caller would have used, so a skin that leaves
+	// the two ink roles unset changes nothing.
+	Color InkFor(int cell, PDA_Skin sk, Color rest) const
+	{
+		if(!sk) return rest;
+
+		if(IsPressed(cell)) return sk.inkPress;
+
+		// A cell being pressed owns the highlight: the pointer is over it by
+		// definition, and a second cell lighting up under a stray hover while
+		// one is held reads as two things happening at once.
+		if(pressed < 0 && cell == hover) return sk.inkHover;
+
+		return rest;
 	}
 
 	// ---------------------------------------------------------------- input

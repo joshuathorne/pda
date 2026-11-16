@@ -1,0 +1,170 @@
+// ============================================================================
+//  PDA_Viewport - a cropped window onto one frame
+// ============================================================================
+//
+// Draws part of a texture, scaled so that part fills a box, clipped to it.
+//
+// ---------------------------------------------------------------------------
+// WHY THIS EXISTS: THE ART IS SCREEN CANVASES
+//
+// Not a convenience. Measured against the live stack's PB, 2026-11-15: a
+// first-person weapon frame is a HUD CANVAS with the weapon drawn where it
+// sits on screen - median 421x200, up to 640x426, uniform within a weapon -
+// and the weapon itself occupies 14-24% of it:
+//
+//   SH0DA0 (pump shotgun)   320x200   alpha bbox (73,70)-(179,200)   21.5%
+//   R008A0 (railgun)        427x200   alpha bbox (68,136)-(389,200)  24.1%
+//   R008D0 (railgun)        427x200   alpha bbox (134,109)-(271,200) 14.6%
+//
+// So "fit the texture to the box", which is what PDA_SpriteView does and what
+// a roster cell wants, wastes three quarters of a panel on empty canvas. The
+// arcade armory already describes the symptom for the starting fists - "a hand
+// at the bottom of a frame" - and that is every weapon once first-person art
+// is drawn, not a quirk of the fists.
+//
+// ---------------------------------------------------------------------------
+// THE CROP MUST BE PER-CHAIN, NOT PER-FRAME
+//
+// Look at the railgun rows above: its own frames bbox to (68,136,389,200) and
+// (134,109,271,200). A per-frame crop would re-centre on every frame and the
+// weapon would leap around while the chain plays. The crop handed in here is
+// the UNION of a chain's alpha bounds, which holds it still.
+//
+// A zero-size crop means "the whole texture", so a caller with no crop data
+// yet gets the plain fitted draw rather than nothing.
+//
+// ---------------------------------------------------------------------------
+// NO ZOOM AND NO PAN
+//
+// Both were built, for 3D models that cannot be drawn: the engine exposes no
+// DrawModel or RenderModel to ZScript at all, and the only route is
+// Level.SetCameraToTexture, which is play scope and needs a live actor in
+// real geometry. There is nothing to orbit in sprites either - 23,557 of PB's
+// 23,758 weapon sprites are rotation 0.
+//
+// The PER-PHASE CROP below is what made screen-canvas art usable (38.4% mean
+// subject fill against 14-24% raw) and it needs no controls. Nothing ever
+// called ZoomBy or Pan in any consumer. With them went the only state this
+// class had, so everything here is static and a caller holds no instance.
+class PDA_Viewport ui
+{
+	// ----------------------------------------------------------------- draw
+
+	// `box`    where to draw, in real pixels
+	// `tex`    the frame
+	// `crop`   the source window, in the texture's own scaled pixels. Zero
+	//          size means the whole texture.
+	// `sprScale` the sprite's own scale, which PB ships half- and double-size
+	//          actors with - ignoring it draws a Cyberdemon the size of an imp
+	//          (PDA_SpriteView's header has the same note).
+	//
+	// Returns false when there was nothing to draw, so a caller can say "no
+	// preview" rather than leaving a hole.
+	static bool Draw(PDA_Rect box, TextureID tex, PDA_Rect crop, double alpha,
+					 vector2 sprScale = (1, 1), bool flip = false)
+	{
+		if (!box || box.Empty() || alpha <= 0.01) return false;
+		if (!tex.IsValid()) return false;
+
+		vector2 sz = TexMan.GetScaledSize(tex);
+		if (sz.x <= 0 || sz.y <= 0) return false;
+
+		double sx = sprScale.x != 0 ? sprScale.x : 1.0;
+		double sy = sprScale.y != 0 ? sprScale.y : 1.0;
+
+		double texW = sz.x * sx;
+		double texH = sz.y * sy;
+
+		// ALIGN BY THE SPRITE'S OWN OFFSET, which is how Doom positions a
+		// frame and the only thing that makes two frames of a chain line up.
+		//
+		// Measured on PB's DMR: its FIRE chain carries THREE different
+		// offsets over five frames, on two different canvas sizes - so
+		// drawing every frame from its top-left corner, which is what this
+		// did, moved the weapon between frames. That is the "shift", and it
+		// is also why a crop measured on one frame did not contain another.
+		//
+		// A sprite's offset is the distance from its top-left to its anchor,
+		// so the top-left sits at -offset in anchor space. Both the crop and
+		// the draw are expressed there.
+		vector2 off = TexMan.GetScaledOffset(tex);
+
+		double ax = -off.x * sx;
+		double ay = -off.y * sy;
+
+		// The source window. A missing or degenerate crop is the whole frame.
+		double cx, cy, cw, ch;
+
+		if (crop && !crop.Empty())
+		{
+			cx = crop.x * sx;
+			cy = crop.y * sy;
+			cw = crop.w * sx;
+			ch = crop.h * sy;
+		}
+		else
+		{
+			cx = ax; cy = ay; cw = texW; ch = texH;
+		}
+
+		if (cw <= 0 || ch <= 0) return false;
+
+		double fit = min(box.w / cw, box.h / ch);
+
+		// Where the texture's top-left lands so the crop's centre sits at the
+		// box's centre.
+		double drawW = texW * fit;
+		double drawH = texH * fit;
+
+		// The texture's top-left sits at `a` in anchor space, and the crop is
+		// in that same space - so the frame moves with its own offset while
+		// the crop stays still, which is exactly the alignment Doom gives a
+		// psprite.
+		double originX = box.MidX() + (ax - cx - cw * 0.5) * fit;
+		double originY = box.MidY() + (ay - cy - ch * 0.5) * fit;
+
+		// Clip to the box, saving and RESTORING rather than clearing - the
+		// same discipline PDA_Scroll.Begin uses, and the reason a viewport
+		// nested inside a scrolled panel still works.
+		int oldX, oldY, oldW, oldH;
+		[oldX, oldY, oldW, oldH] = Screen.GetClipRect();
+
+		Screen.SetClipRect(int(box.x), int(box.y),
+						   max(1, int(box.w)), max(1, int(box.h)));
+
+		Screen.DrawTexture(tex, false, originX, originY,
+						   DTA_DestWidth, max(1, int(drawW)),
+						   DTA_DestHeight, max(1, int(drawH)),
+						   DTA_TopLeft, true,
+						   DTA_FlipX, flip,
+						   DTA_Alpha, alpha);
+
+		if (oldW > 0 && oldH > 0) Screen.SetClipRect(oldX, oldY, oldW, oldH);
+		else                      Screen.ClearClipRect();
+
+		return true;
+	}
+
+	// The animated case: pull the frame out of a view and draw it cropped.
+	// Returns false when the view has nothing, which is the "no preview"
+	// signal a card needs.
+	static bool DrawView(PDA_Rect box, PDA_SpriteView view, PDA_Rect crop,
+						 double alpha, int rotation = 0)
+	{
+		if (!view || !view.Live()) return false;
+
+		// A frame can point at a lump that no longer exists and
+		// GetSpriteTexture will NOT say so - it indexes the frame table with
+		// no bounds check. Same guard PDA_SpriteView.Draw carries.
+		State st = view.CurState();
+		if (!st || !st.ValidateSpriteFrame()) return false;
+
+		TextureID tex;
+		bool flip;
+		vector2 scale;
+
+		[tex, flip, scale] = st.GetSpriteTexture(rotation);
+
+		return Draw(box, tex, crop, alpha, scale, flip);
+	}
+}

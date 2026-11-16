@@ -1,0 +1,360 @@
+// ============================================================================
+//  PDA_Keycap - which key does this, drawn as the key
+// ============================================================================
+//
+// A manual that says "press the kick key" has told the reader nothing. The
+// binding is a fact the engine already holds, so the page reads it rather
+// than asking the writer to keep a list of defaults in prose that the first
+// rebind makes false.
+//
+// `Bindings` is a global of type `KeyBindings` (base.zs:197), declared with no
+// scope qualifier, so a ui widget may read it - which is also how the engine's
+// own control menu draws its right-hand column.
+//
+// ---------------------------------------------------------------------------
+// A CONTROLLER KEY IS DRAWN AS THE BUTTON, NOT AS ITS INTERNAL NAME
+//
+// The engine names gamepad keys `Pad_A`, `LShoulder`, `LTrigger`, `DPadUp`
+// (c_bind.cpp:147-150). None of those is printed on a controller. The pad
+// vocabulary a player actually reads is A/B/X/Y in their four colours, LB/RB,
+// LT/RT - so that is what a pad key is drawn as, in the shape the button has.
+// A keyboard or mouse key keeps the engine's OWN name, deliberately: that is
+// the string the Controls menu shows, and a manual that renamed keys would be
+// describing a different keyboard.
+//
+// Nothing here is art. The engine ships no controller glyphs - measured, one
+// hit for "pad" in uzdoom.pk3 and it is a source file - and the framework
+// ships no graphics at all, so a face button is built out of Dim bands on a
+// circle profile and wears its own colour.
+class PDA_Keycap ui
+{
+	// Design units.
+	const CAP_H   = 34.0;		// a cap's height, and a round button's width
+	const PAD     = 11.0;		// either side of the glyph on a wide cap
+	const GAP     =  7.0;		// between two caps for the same command
+	const TEXT_PX = 21.0;
+
+	// The chunky pixel every cap is built out of, in design units. 4 is where
+	// a cap still reads as a cap at CAP_H and the blocks are plainly blocks.
+	const PIXEL = 4.0;
+
+	enum EKind
+	{
+		KIND_KEY,		// keyboard or mouse - a rectangular cap
+		KIND_FACE,		// a pad's A/B/X/Y - round, and its own colour
+		KIND_PAD,		// anything else on a pad - a capsule
+	}
+
+	// ---------------------------------------------------------- the bindings
+
+	// Every key bound to a command, in the engine's own names. Empty when the
+	// command is unbound, which is a state the caller must draw rather than
+	// skip - "nothing is bound to this" is the most useful thing a manual can
+	// say about a move the reader cannot make.
+	static void NamesFor(String command, out Array<String> names)
+	{
+		names.Clear();
+
+		if(command.Length() == 0) return;
+
+		Array<int> keys;
+		Bindings.GetAllKeysForCommand(keys, command);
+
+		for(int i = 0; i < keys.Size(); i++)
+		{
+			// NameKeys with a second of 0 yields just the first key's name
+			// and no colour escapes - C_NameKeys only inserts those between
+			// TWO keys (c_bind.cpp:262-284).
+			String n = KeyBindings.NameKeys(keys[i], 0);
+
+			if(n.Length() > 0) names.Push(n);
+		}
+	}
+
+	// --------------------------------------------------------- the vocabulary
+
+	static int KindOf(String key)
+	{
+		String k = key.MakeLower();
+
+		if(k == "pad_a" || k == "pad_b" || k == "pad_x" || k == "pad_y")
+			return KIND_FACE;
+
+		if(k.IndexOf("pad_") == 0 || k.IndexOf("dpad") == 0
+		   || k.IndexOf("joy") == 0 || k.IndexOf("stick") >= 0
+		   || k == "lshoulder" || k == "rshoulder"
+		   || k == "ltrigger" || k == "rtrigger"
+		   || k == "lthumb" || k == "rthumb")
+			return KIND_PAD;
+
+		return KIND_KEY;
+	}
+
+	// What is printed on the button. A keyboard key is its own name.
+	static String GlyphOf(String key)
+	{
+		String k = key.MakeLower();
+
+		if(k == "pad_a") return "A";
+		if(k == "pad_b") return "B";
+		if(k == "pad_x") return "X";
+		if(k == "pad_y") return "Y";
+
+		if(k == "lshoulder") return "LB";
+		if(k == "rshoulder") return "RB";
+		if(k == "ltrigger")  return "LT";
+		if(k == "rtrigger")  return "RT";
+		if(k == "lthumb")    return "LS";
+		if(k == "rthumb")    return "RS";
+
+		if(k == "pad_start") return "START";
+		if(k == "pad_back")  return "BACK";
+
+		if(k == "dpadup")    return "D-UP";
+		if(k == "dpaddown")  return "D-DN";
+		if(k == "dpadleft")  return "D-LF";
+		if(k == "dpadright") return "D-RT";
+
+		return key;
+	}
+
+	// The four face colours, which are the whole reason a face button is worth
+	// drawing differently from a capsule - a player reads the colour before
+	// the letter.
+	static Color FaceColorOf(String key)
+	{
+		String k = key.MakeLower();
+
+		if(k == "pad_a") return Color(64, 160, 72);
+		if(k == "pad_b") return Color(180, 56, 50);
+		if(k == "pad_x") return Color(54, 104, 184);
+		if(k == "pad_y") return Color(198, 162, 46);
+
+		return Color(80, 80, 90);
+	}
+
+	// ------------------------------------------------------------- measuring
+	//
+	// Width and Draw share this so a row can be laid out before it is drawn -
+	// a wrap decision needs the width of the cap that has not been drawn yet.
+
+	static double WidthOf(Font f, String key, double u)
+	{
+		if(!f) return 0;
+
+		int kind = KindOf(key);
+
+		if(kind == KIND_FACE) return CAP_H * u;
+
+		double scl = Scale(f, u);
+
+		return f.StringWidth(GlyphOf(key)) * scl + PAD * u * 2;
+	}
+
+	// The whole row of caps for one command, including the gaps.
+	static double WidthForCommand(Font f, String command, double u)
+	{
+		Array<String> names;
+		NamesFor(command, names);
+
+		if(names.Size() == 0) return WidthOf(f, "UNBOUND", u);
+
+		double w;
+
+		for(int i = 0; i < names.Size(); i++)
+			w += WidthOf(f, names[i], u) + (i > 0 ? GAP * u : 0);
+
+		return w;
+	}
+
+	// ---------------------------------------------------------------- drawing
+
+	// One cap. Returns the width it took, so a caller can walk a row.
+	static double Draw(Font f, PDA_Skin sk, String key, double x, double y,
+					   double u, double alpha = 1.0)
+	{
+		if(!f || !sk) return 0;
+
+		double w = WidthOf(f, key, u);
+		double h = CAP_H * u;
+		int kind = KindOf(key);
+
+		if(kind == KIND_FACE)
+			Round(FaceColorOf(key), x, y, w, h, u, alpha);
+		else if(kind == KIND_PAD)
+			Capsule(sk, x, y, w, h, u, alpha);
+		else
+			PixelCap(sk, x, y, w, h, u, alpha);
+
+		String g = GlyphOf(key);
+		double scl = Scale(f, u);
+
+		PDA_Text.Draw(f, g, x + (w - f.StringWidth(g) * scl) * 0.5,
+					  y + (h - f.GetHeight() * scl) * 0.5,
+					  Font.CR_WHITE,
+					  scl, false, alpha);
+
+		return w;
+	}
+
+	// Every cap for one command, left to right. Returns the width taken.
+	//
+	// An unbound command draws the word rather than nothing: a blank where a
+	// key should be reads as a broken page, and "UNBOUND" is both true and
+	// actionable.
+	static double DrawCommand(Font f, PDA_Skin sk, String command, double x,
+							  double y, double u, double alpha = 1.0)
+	{
+		Array<String> names;
+		NamesFor(command, names);
+
+		if(names.Size() == 0)
+			return Draw(f, sk, "UNBOUND", x, y, u, alpha * 0.55);
+
+		double w;
+
+		for(int i = 0; i < names.Size(); i++)
+		{
+			if(i > 0) w += GAP * u;
+
+			w += Draw(f, sk, names[i], x + w, y, u, alpha);
+		}
+
+		return w;
+	}
+
+	// ------------------------------------------------------------ the shapes
+	//
+	// EVERY CAP IS DRAWN ON ONE CHUNKY PIXEL GRID, and that is the look rather
+	// than a limitation of it. The engine has no filled-shape primitive and
+	// this framework ships no art, so a shape here is rows of `Screen.Dim`
+	// either way - quantising those rows to a fat pixel turns the only
+	// technique available into deliberate pixel art, and makes a keyboard cap
+	// and a pad button obviously the same family.
+	//
+	// The grid is in SCREEN pixels, snapped with Floor so neighbouring rows
+	// cannot land a half-pixel apart and leave a seam.
+
+	private static double Pix(double u)
+	{
+		return max(2.0, floor(PIXEL * u));
+	}
+
+	private static double Snap(double v, double px)
+	{
+		return floor(v / px) * px;
+	}
+
+	// A row of the grid. Everything below is built out of these.
+	private static void Blocks(Color c, double x, double y, double w,
+							   double px, double alpha)
+	{
+		if(w < px * 0.5) return;
+
+		Screen.Dim(c, alpha, int(x), int(y), max(1, int(w)), max(1, int(px)));
+	}
+
+	// A keyboard or mouse cap: a chamfered slab with a lit top edge and a dark
+	// bottom one. Knocking one grid pixel off each corner row is what reads as
+	// a rounded keycap at this size - there is no rounding, only a missing
+	// block, which is how the look is got in a tile editor too.
+	private static void PixelCap(PDA_Skin sk, double x, double y, double w,
+								 double h, double u, double alpha)
+	{
+		double px = Pix(u);
+
+		double bx = Snap(x, px), by = Snap(y, px);
+		double bw = max(px * 3, Snap(w, px)), bh = max(px * 3, Snap(h, px));
+
+		int rows = max(3, int(bh / px));
+
+		for(int r = 0; r < rows; r++)
+		{
+			bool cap = (r == 0 || r == rows - 1);
+			double inset = cap ? px : 0;
+
+			// The body, then the bevel: the row under the top chamfer is lit,
+			// the row above the bottom one is in shadow.
+			// A MID TONE AND NOT THE CHASSIS. `chassis` is nearly black
+			// against a page that is also nearly black, so a cap drawn in it
+			// has a lit top edge and an invisible body - measured off a
+			// capture, where only the coloured pad buttons read at all. A
+			// keycap is a thing to press and has to look raised.
+			Color c = sk.accentDim;
+			double a = 0.88 * alpha;
+
+			if(r == 1)             { c = sk.rule;   a = 0.55 * alpha; }
+			else if(r == rows - 2) { c = sk.ground; a = 0.50 * alpha; }
+
+			Blocks(c, bx + inset, by + r * px, bw - inset * 2, px, a);
+		}
+	}
+
+	// A shoulder or a trigger. The same slab with a deeper chamfer, so the
+	// ends read as taken off rather than squared - enough to tell one from a
+	// keyboard key without a second shape language.
+	private static void Capsule(PDA_Skin sk, double x, double y, double w,
+								double h, double u, double alpha)
+	{
+		double px = Pix(u);
+
+		double bx = Snap(x, px), by = Snap(y, px);
+		double bw = max(px * 4, Snap(w, px)), bh = max(px * 3, Snap(h, px));
+
+		int rows = max(3, int(bh / px));
+
+		for(int r = 0; r < rows; r++)
+		{
+			// Two pixels off the end rows and one off their neighbours: a
+			// longer taper than a keycap's, which is the whole difference.
+			double inset = 0;
+			if(r == 0 || r == rows - 1)          inset = px * 2;
+			else if(r == 1 || r == rows - 2)     inset = px;
+
+			Color c = sk.accentDim;
+			double a = 0.86 * alpha;
+
+			if(r == 1) { c = sk.rule; a = 0.50 * alpha; }
+
+			Blocks(c, bx + inset, by + r * px, bw - inset * 2, px, a);
+		}
+	}
+
+	// A pad face button. A circle profile sampled onto the same grid, so it is
+	// round at a glance and blocky up close, and sits on the same pixel rows
+	// as every cap beside it.
+	private static void Round(Color c, double x, double y, double w, double h,
+							  double u, double alpha)
+	{
+		double px = Pix(u);
+
+		double bx = Snap(x, px), by = Snap(y, px);
+		double bw = max(px * 3, Snap(w, px)), bh = max(px * 3, Snap(h, px));
+
+		int rows = max(3, int(bh / px));
+		double r = bw * 0.5;
+
+		for(int i = 0; i < rows; i++)
+		{
+			// The row's CENTRE, as a signed distance from the middle in
+			// radii. Taking the centre and not an edge is what keeps the top
+			// and bottom rows from vanishing.
+			double t = ((i + 0.5) / rows - 0.5) * 2.0;
+			double half = Snap(r * sqrt(max(0.0, 1.0 - t * t)), px);
+
+			if(half < px * 0.5) continue;
+
+			Blocks(c, bx + r - half, by + i * px, half * 2, px, 0.92 * alpha);
+		}
+	}
+
+	// A design PIXEL height as a scale for this font - the same conversion
+	// every other widget here makes, and the reason a cap is the same size
+	// whichever font the consumer draws its body text in.
+	private static double Scale(Font f, double u)
+	{
+		if(!f) return TEXT_PX * u / 10.0;
+
+		return TEXT_PX * u / max(1.0, f.GetHeight());
+	}
+}

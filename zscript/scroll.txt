@@ -1,0 +1,235 @@
+// ============================================================================
+//  PDA_Scroll - content taller than the screen, and a way to reach it
+// ============================================================================
+//
+// The third member of the family, after PDA_Grid and PDA_Pager, and the one
+// that answers a different question from both:
+//
+//   PDA_Grid    here is everything, pick one          (cells, a cursor)
+//   PDA_Pager   here is ONE, there are more behind it (pages)
+//   PDA_Scroll  here is ALL OF IT, look at any part   (one tall canvas)
+//
+// ---------------------------------------------------------------------------
+// WHY THIS EXISTS
+//
+// Because the alternatives all LOSE INFORMATION, and they lose it silently.
+//
+// The results screen squeezed its figure column to make it fit - a real
+// `leftFit` scale factor that shrank the text until the last row cleared the
+// footer. The per-map card stacked a monster grid underneath itself and then
+// refused to draw it at all when the room ran out. A grid capped at the
+// visible rows showed "1-15 OF 40" and left 25 species unreachable.
+//
+// All three are the same bug wearing three hats: content that exists, that the
+// player cannot get to. A scroll region is the honest answer - draw everything
+// at full size, and let them move.
+//
+// ---------------------------------------------------------------------------
+// HOW A TAB USES ONE
+//
+//   OnAttach   scroll = PDA_Scroll.Create();
+//
+//   Draw       double top = scroll.Begin(left, y, right - left, h);
+//              ... draw the WHOLE body from `top`, however tall it is ...
+//              scroll.End(bodyBottom - top);     // what it actually came to
+//              scroll.Draw(f, Sk(), alpha);      // the bar, if one is needed
+//
+//   Wheel      scroll.Move(step * 3);
+//   Nav        scroll.Move(dy * 2);
+//
+// Begin() returns the y to START DRAWING AT, already offset by the scroll, and
+// sets a clip rectangle so nothing spills outside the viewport. End() takes
+// the height the body actually came to, which is the one number a caller knows
+// and this class cannot: a body with conditional rows is a different height
+// every frame.
+//
+// MEASURED-ON-DRAW, not measured-then-drawn. A separate measure pass is a
+// second copy of the layout that nobody notices has gone stale - the same
+// argument the card heights make. The cost is that a change in content height
+// settles one frame later, which at these sizes is invisible.
+//
+// ---------------------------------------------------------------------------
+// NESTING IS THE TRAP
+//
+// Do NOT put a scrolling PDA_Grid inside a scroll region. Two scrollbars on
+// one axis is a UI that cannot be used: the wheel means two things and the
+// player cannot tell which one they are moving. A grid inside here is drawn
+// at its FULL height - every row, no internal scroll - and this moves it.
+class PDA_Scroll ui
+{
+	// How far down the content the viewport is, in real pixels.
+	int scroll;
+
+	// Resolved by Begin/End. `extent` is what the body came to last frame.
+	private double vx, vy, vw, vh;
+	private double extent;
+
+	// What was clipped before Begin, so End can put it back rather than
+	// clearing it. A tab inside a panel inside a page is not hypothetical and
+	// a bare ClearClipRect would let the next thing draw over the chrome.
+	private int oldX, oldY, oldW, oldH;
+	private bool clipped;
+
+	static PDA_Scroll Create()
+	{
+		let s = new("PDA_Scroll");
+		s.Reset();
+
+		return s;
+	}
+
+	void Reset()
+	{
+		scroll = 0;
+		extent = 0;
+		clipped = false;
+	}
+
+	// How far it CAN go. Zero when everything already fits, which is also what
+	// makes Scrollable() false and the bar absent.
+	int MaxScroll() const
+	{
+		return max(0, int(extent - vh));
+	}
+
+	bool Scrollable() const { return MaxScroll() > 0; }
+
+	// Travel, like every other input in this framework. Returns true if it
+	// moved, so a caller can make a sound only when something happened.
+	bool Move(int px)
+	{
+		if(px == 0) return false;
+
+		int was = scroll;
+		scroll = clamp(scroll + px, 0, MaxScroll());
+
+		return scroll != was;
+	}
+
+	bool Home()
+	{
+		if(scroll == 0) return false;
+
+		scroll = 0;
+		return true;
+	}
+
+	// Make sure a band of CONTENT is on screen. For a cursor that moved: the
+	// caller knows where its selection ended up, and this is how a keyboard
+	// user stays with it.
+	//
+	// `y0`/`y1` are in CONTENT space - distances from the top of the body, not
+	// screen pixels - because that is the space a caller laid its rows out in.
+	void Reveal(double y0, double y1)
+	{
+		if(!Scrollable()) return;
+
+		if(y0 < scroll) { scroll = int(max(0, y0)); return; }
+
+		if(y1 > scroll + vh)
+			scroll = clamp(int(y1 - vh), 0, MaxScroll());
+	}
+
+	// ------------------------------------------------------------- the frame
+
+	// Start drawing. Returns the y to draw the TOP of the body at.
+	//
+	// The clip rectangle is the viewport, so a body that overruns is cut at
+	// the edge rather than painted over the header and the footer.
+	double Begin(double x, double y, double w, double h)
+	{
+		vx = x; vy = y; vw = w; vh = max(1.0, h);
+
+		// Clamp here as well as in Move: the content can SHRINK between
+		// frames - a different page, a filtered list - and a scroll left
+		// pointing past the end would show an empty viewport with no
+		// indication that there is anything above it.
+		scroll = clamp(scroll, 0, MaxScroll());
+
+		[oldX, oldY, oldW, oldH] = Screen.GetClipRect();
+		clipped = true;
+
+		Screen.SetClipRect(int(vx), int(vy), int(vw), int(vh));
+
+		return vy - scroll;
+	}
+
+	// Finish, and tell it how tall the body came to.
+	void End(double bodyHeight)
+	{
+		extent = max(0.0, bodyHeight);
+
+		if(!clipped) return;
+
+		clipped = false;
+
+		// Restore rather than clear - see the field comment.
+		if(oldW > 0 && oldH > 0) Screen.SetClipRect(oldX, oldY, oldW, oldH);
+		else                     Screen.ClearClipRect();
+	}
+
+	// ----------------------------------------------------------------- draw
+	//
+	// The bar, and only when there is something to scroll. A track that is
+	// always there and usually full tells the player nothing.
+	const BAR_W = 8.0;
+
+	void Draw(Font f, PDA_Skin skin, double u, double alpha = 1.0)
+	{
+		if(!skin || !Scrollable() || alpha <= 0.01) return;
+
+		// THE EDGES, before the bar.
+		//
+		// A clip rectangle cuts whatever is crossing it, so a scrolled body
+		// gets sliced through the middle of a row - and with nothing drawn at
+		// the cut it reads as a layout that overran rather than as content
+		// that continues. A rule at each edge that has more behind it is what
+		// turns one into the other.
+		//
+		// Only at an edge there is actually something past: a rule at the top
+		// of an unscrolled body would be claiming something that is not there.
+		double edge = max(1.0, 1.5 * u);
+
+		if(scroll > 0)
+			Screen.Dim(skin.rule, 0.45 * alpha,
+					   int(vx), int(vy), int(vw), max(1, int(edge)));
+
+		if(scroll < MaxScroll())
+			Screen.Dim(skin.rule, 0.45 * alpha,
+					   int(vx), int(vy + vh - edge), int(vw),
+					   max(1, int(edge)));
+
+		double w = max(2.0, BAR_W * u);
+		double x = vx + vw - w;
+
+		Screen.Dim(skin.inkDim, 0.20 * alpha,
+				   int(x), int(vy), max(1, int(w)), max(1, int(vh)));
+
+		// The thumb is the visible FRACTION, floored so it stays visible on a
+		// very long body.
+		double frac = clamp(vh / max(1.0, extent), 0.0, 1.0);
+		double th = max(16 * u, vh * frac);
+		double t = double(scroll) / max(1, MaxScroll());
+
+		Screen.Dim(skin.ink, 0.80 * alpha,
+				   int(x), int(vy + (vh - th) * t), max(1, int(w)),
+				   max(1, int(th)));
+
+		// How much is off screen. A bar says "there is more"; this says how
+		// much, which is the difference between scrolling hopefully and
+		// scrolling deliberately.
+		if(!f) return;
+
+		String pct = String.Format("%d%%", int(t * 100));
+
+		PDA_Text.Draw(f, pct, x - 6 * u - f.StringWidth(pct) * 0.20 * u,
+					  vy + vh - f.GetHeight() * 0.20 * u, Font.CR_DARKGRAY,
+					  0.20 * u, false, 0.7 * alpha);
+	}
+
+	// Where the viewport is, for a caller that needs to hit-test inside it.
+	double ViewTop() const    { return vy; }
+	double ViewHeight() const { return vh; }
+	double ViewLeft() const   { return vx; }
+	double ViewWidth() const  { return vw; }
+}

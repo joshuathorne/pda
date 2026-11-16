@@ -12,10 +12,10 @@
 // by the only thing that can see them.
 //
 // A StaticEventHandler purely because it OUTLIVES THE LEVEL, the same reason
-// CSH_MouseProbe is one. Every field is `ui`, because both ends are ui scope -
+// PDA_Input is one. Every field is `ui`, because both ends are ui scope -
 // a StatusScreen and a Menu - and ui code cannot write play state.
 //
-// Kept separate from CSH_MouseProbe deliberately. That one carries INPUT and is
+// Kept separate from PDA_Input deliberately. That one carries INPUT and is
 // written by the menu every frame; this one carries SCREEN DATA and is written
 // once per page by the status screen. Folding them together would make one
 // object with two unrelated lifetimes and two unrelated writers.
@@ -53,6 +53,51 @@ class PDA_Bridge : StaticEventHandler
 	// zeroes, which reads as a real result rather than as missing data.
 	ui bool valid;
 
+	// ------------------------------------------------- IS THIS AN INTERMISSION
+	//
+	// The one question a page cannot answer for itself, MEASURED 2026-11-15:
+	// at the moment a status screen opens its page, `gamestate` is 9 -
+	// GS_CUTSCENE - and NOT GS_INTERMISSION. Modern GZDoom runs the
+	// intermission as a screen job, so the only gamestate a page could test
+	// for is one a real cutscene also reports. The page read CTX_TITLE, the
+	// intermission-only destination vanished off the rail, and the footer
+	// offered CLOSE instead of CONTINUE.
+	//
+	// Guessing harder is not the fix. The STATUS SCREEN knows - it is the
+	// intermission - so it says so, through the channel it already owns. Set
+	// at Publish and cleared when the screen is done with the page, so it is
+	// true for exactly as long as there is an intermission to be at.
+	ui bool atIntermission;
+
+	// ---------------------------------------------------- opening and closing
+	// The other half of the same two-object handshake, and it lives here for
+	// the reason `skip` does: these are the page and the SCREEN agreeing, not
+	// input. They were on the consumer's input probe, which meant the screen
+	// had to name one of the consumer's classes to end its own intermission -
+	// backwards for a framework.
+	//
+	// dismiss    page -> screen: the player asked to leave. The screen cannot
+	//            see it until the menu is GONE, because an open menu holds the
+	//            engine's `paused` and the screen job's ticker does not run
+	//            while it is held (screenjob.zs:478) - which is why the page
+	//            closes itself in the same breath as setting this.
+	// menuGone   page -> screen: the page has been destroyed. The screen
+	//            cannot ask whether a menu is up from inside a ticker that
+	//            does not run while one is, so the page says so on the way out.
+	ui bool dismiss;
+	ui bool menuGone;
+
+	// ------------------------------------------------- the main-menu takeover
+	//
+	// Set by whatever opened the page AS the main menu, read by
+	// PDA_Page.Leave. It is the difference between "close one level" and
+	// "put the menu away", and without it the two bounce off each other
+	// forever: the page closes back to the main menu, which opens the page.
+	//
+	// Here rather than on the consumer because PDA_Page.Leave is framework and
+	// must not name a consumer's class to find out how it was opened.
+	ui bool mainMenuTakeover;
+
 	// StaticEventHandler.Find, NOT EventHandler.Find - two different natives
 	// over two different lists (events.cpp:1638 vs :1649), and a static
 	// handler is invisible to the first one. See
@@ -79,9 +124,13 @@ class PDA_Bridge : StaticEventHandler
 		totaltime = total;
 
 		valid = true;
+		atIntermission = true;
 
-		// A fresh page: last map's timing must not leak into this one.
+		// A fresh page: last map's timing must not leak into this one, and a
+		// dismissal nobody acted on must not dismiss the next one on sight.
 		skip = false;
 		revealDone = false;
+		dismiss = false;
+		menuGone = false;
 	}
 }

@@ -39,9 +39,22 @@ class PDA_TextDraw
 	// baking one in would make GZDoom's colour translation tint it along with
 	// the fill, turning black into dark brown on a gold string. Drawing the
 	// ring here in CR_BLACK keeps it pure at any colour.
+	// `tint` overlays an arbitrary colour on the GLYPHS only, leaving the ring
+	// black - which is the whole reason it is applied to the last draw and not
+	// the eight under it.
+	//
+	// It exists because a skin's colours are `Color`s while a font takes a
+	// `Font.CR_*` translation index, and the two cannot be converted. An
+	// overlay is the engine's own way across that gap (DTA_ColorOverlay,
+	// base.zs:426).
+	//
+	// Zero - `Color(0,0,0,0)` - means no tint, which is the same sentinel the
+	// vendored SBS library uses. A fully transparent overlay would be a no-op
+	// anyway; testing for it skips the tag entirely.
 	ui static void Outlined(Font fnt, String text, vector2 pos, vector2 canvas,
 							int color, double alpha, double scl,
-							int thickness = 2, bool center = true)
+							int thickness = 2, bool center = true,
+							Color tint = 0)
 	{
 		if(!fnt || text.Length() == 0 || scl <= 0) return;
 
@@ -51,7 +64,11 @@ class PDA_TextDraw
 		double x  = (pos.x / scl) - w;
 		double y  = (pos.y / scl);
 
-		for(int i = 0; i < 8; i++)
+		// Thickness 0 is a DELIBERATE no-ring, not a degenerate one: at 0
+		// every offset collapses to the main position and the eight passes
+		// become eight black glyphs stacked under it, which is a solid black
+		// word. See PDA_Text.Draw's ringScl.
+		for(int i = 0; i < (thickness > 0 ? 8 : 0); i++)
 		{
 			double ox = (i == 0 || i == 4 || i == 5) ? -thickness
 					  : (i == 1 || i == 2 || i == 6) ?  thickness : 0;
@@ -64,6 +81,19 @@ class PDA_TextDraw
 				DTA_KeepRatio, true,
 				DTA_Alpha, alpha
 			);
+		}
+
+		if(tint != 0)
+		{
+			Screen.DrawText(fnt, color, x, y, text,
+				DTA_VirtualWidthF, vw,
+				DTA_VirtualHeightF, vh,
+				DTA_KeepRatio, true,
+				DTA_Alpha, alpha,
+				DTA_ColorOverlay, tint
+			);
+
+			return;
 		}
 
 		Screen.DrawText(fnt, color, x, y, text,

@@ -12,6 +12,30 @@
 // UI.md.
 class PDA_Text ui
 {
+	// TEXT SIZE AS DESIGN UNITS OF HEIGHT, rather than as a multiplier of one
+	// particular face.
+	//
+	// `scl` is a raw multiplier on the font's own pixels, so a constant tuned
+	// against a tall display face renders tiny on a short one. MEASURED on
+	// this stack: CSHARCADE reports GetHeight() 65, NewConsoleFont 16,
+	// BigFont 16, ConFont 8 - so a `0.30 * u` tuned for the first comes out
+	// at a quarter the size on any of the others.
+	//
+	// Saying how tall you want the text and dividing by how tall the face is
+	// makes every call site FONT-INDEPENDENT, which is the whole thing that
+	// lets a skin carry its own face. PDA_Guide, PDA_Picker, PDA_Keycap and
+	// half of PDA_SavePanel each already kept a private copy of this; it
+	// belongs here.
+	static double Scale(Font f, double px, double u)
+	{
+		// A missing font is a caller bug, but one that should draw SOMETHING
+		// rather than divide by zero. 10 is the fallback the first private
+		// copy of this used.
+		if(!f) return px * u / 10.0;
+
+		return px * u / max(1.0, f.GetHeight());
+	}
+
 	// Ring thickness in VIRTUAL units, so it survives scaling.
 	//
 	// The outline is drawn in the shrunken virtual canvas, so a fixed
@@ -22,14 +46,29 @@ class PDA_Text ui
 		return max(2, int(2.5 / max(0.05, scl)));
 	}
 
+	// `tint` overlays a colour on the glyphs, for the states a SKIN carries as
+	// colours rather than as translations - PDA_Grid.InkFor hands one back.
+	// Zero means none, so every existing call is unchanged.
+	//
+	// A TINT MUST CARRY AN ALPHA. ZScript's three-argument Color() leaves it
+	// at 0 - the engine's own struct comment says so (base.zs:344) - and
+	// SetColorOverlay then does nothing at all. See PDA_Skin's ink roles.
+	//
+	// `ringScl` scales the black ring, and 0 removes it. The ring is there
+	// because this device draws over the intermission's own art; text on an
+	// OPAQUE plate has nothing to survive, and a black ring round dark
+	// lettering on a pale ground is just a muddier letter.
 	static void Draw(Font f, String s, double x, double y, int col,
-					 double scl, bool center, double alpha, double u)
+					 double scl, bool center, double alpha, Color tint = 0,
+					 double ringScl = 1.0)
 	{
 		if(!f || s.Length() == 0 || alpha <= 0.01) return;
 
+		int ring = (ringScl <= 0.0) ? 0 : int(Ring(scl) * ringScl);
+
 		PDA_TextDraw.Outlined(f, s, (x, y),
 							  (Screen.GetWidth(), Screen.GetHeight()),
-							  col, clamp(alpha, 0.0, 1.0), scl, Ring(scl),
-							  center);
+							  col, clamp(alpha, 0.0, 1.0), scl, ring,
+							  center, tint);
 	}
 }

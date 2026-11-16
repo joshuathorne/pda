@@ -1,0 +1,843 @@
+// ============================================================================
+//  PDA_SpriteView - a live, animated actor preview inside a menu
+// ============================================================================
+//
+// Shows what a monster actually LOOKS like doing something, rather than one
+// captured still frame: it walks the class's own state chain and cycles
+// through idle, walking and attacking.
+//
+// Generic on purpose. It is handed a `class<Actor>` and nothing else, so any
+// consumer with a roster, a bestiary, a weapon showcase or a firing range gets
+// the same preview with no code of its own.
+//
+// ---------------------------------------------------------------------------
+// WHY THIS IS LEGAL IN ui SCOPE
+//
+// It looks like it should not be. A Menu cannot touch an actor, and there are
+// no actors left at an intermission anyway. But it never touches one: it reads
+// the class's DEFAULTS and its STATES, which are static data, and
+// `State.GetSpriteTexture` resolves a frame to a texture with no instance
+// involved.
+//
+// The engine does exactly this in its own menus - ListMenuItemPlayerDisplay
+// animates the player sprite by holding a State and following NextState
+// (playerdisplay.zs:96, :211-223). This is that technique, generalised.
+//
+// `GetDefaultByType` enforces no scope at all: its resolver only type-checks
+// the argument (codegen_doom.cpp:631-670). UI.md used to say a Menu could not
+// call it; that was wrong, and it is corrected there now.
+//
+// ---------------------------------------------------------------------------
+// THE ONE HARD CONSTRAINT
+//
+// `GetDefaultByType` REFUSES a String or Name variable. Not a scope problem -
+// the compiler cannot type the result, and its own comment says so before
+// erroring: *"this is the ugly case. We do not know what we have and cannot do
+// proper type casting. For now error out"* (codegen_doom.cpp:650-655). A
+// compile-time literal works and a `class<Actor>` VARIABLE works.
+//
+// So a caller resolves the Name itself first:
+//
+//     class<Actor> cls = (class<Actor>)(storedName);   // null if absent
+//     if (cls) view.Show(cls);
+//
+// which is also the only form that keeps a foreign monster optional - a
+// literal would bind at compile time and make that mod a hard dependency.
+class PDA_SpriteView ui
+{
+	// How long each chain is shown before moving to the next, in tics. Short
+	// enough that a browse shows you the attack without waiting for it.
+	const PHASE_TICS = 60;
+
+	// A BEAT BETWEEN REPEATS of a short chain.
+	//
+	// Without it RepeatShortChains strobes: a weapon's FIRE chain runs five
+	// tics on some guns, so filling a 60-tic phase means firing twelve times
+	// a second, which reads as a glitch rather than as a demonstration.
+	// Reported from an actual run - the still frames a screenshot hands back
+	// cannot show it.
+	const REST_TICS = 16;
+
+	// How many chains one view can cycle. The monster set uses four and the
+	// weapon set four.
+	//
+	// SIXTEEN, not eight. A module that lists a roster's MOVES rather than its
+	// four engine-named states blows past eight immediately: measured, the
+	// biggest scene actor in Fuckable Monsters has 5 scenes + 2 specials + 4
+	// climaxes = 11, and Add() silently drops everything past the cap - so the
+	// last moves simply would not be there, with nothing saying so.
+	const MAX_CHAINS = 16;
+
+	private class<Actor> subject;
+
+	// The frame being shown, and how many tics are left on it. This is the
+	// whole animator: a State knows its own duration and its own successor.
+	private State cur;
+	private int frameTics;
+
+	// Tics left of the pause between two plays of the same chain. See
+	// REST_TICS. Zero means the chain is running.
+	protected int restTics;
+
+	protected int phase;
+	private int phaseTic;
+
+	// Cached off the class defaults at Show(), because reading them is the
+	// only part of this that is not free. Protected rather than private so
+	// CollectChains can be overridden in a subclass.
+	// HOW MANY VARIANTS ONE CHAIN MAY HAVE. A variant is the SAME move at a
+	// different pace - Fuckable Monsters' scene loops are the same frames at
+	// tics 4, 3 and 2 - so it is a second axis, not more entries: folding them
+	// into the list would have turned eleven moves into thirty-three.
+	const MAX_VARS = 4;
+
+	protected State chains[MAX_CHAINS];
+	protected String chainLabel[MAX_CHAINS];
+
+	// Variant 0 is `chains[i]` itself; 1.. live here, flat because ZScript has
+	// no 2D fixed arrays. Index is `i * (MAX_VARS - 1) + (v - 1)`.
+	protected State chainAlt[MAX_CHAINS * (MAX_VARS - 1)];
+	protected int chainVars[MAX_CHAINS];
+
+	// A ONE-SHOT chain plays once and hands back to whatever it interrupted,
+	// instead of looping. This is HDoom's own rule ported rather than invented:
+	// its special and climax blocks end with `goto Super::ChangeState`, which
+	// returns to the scene you were in - the climax is NOT an exit. A weapon's
+	// Fire -> Ready is the same shape.
+	protected bool chainOnce[MAX_CHAINS];
+
+	// The base actually playing, which is the chosen VARIANT of `phase` - not
+	// `chains[phase]`. Every InStateSequence test is against this: testing the
+	// variant-0 base while a variant plays says "left its block" on the first
+	// frame.
+	private State curBase;
+
+	// Which phase a one-shot returns to, and the live variant.
+	private int returnPhase;
+	private int variant;
+	protected int chainCount;
+
+	static PDA_SpriteView Create()
+	{
+		let v = new("PDA_SpriteView");
+		v.Arm();
+		return v;
+	}
+
+	// Pre-first-phase. NextPhase does `(phase + 1) % chainCount`, so -1 is
+	// what makes the first call land on chain 0. A subclass factory needs the
+	// same, so it is a method rather than a line copied into each one.
+	protected void Arm() { phase = -1; }
+
+	// ----------------------------------------------------- what to override
+	//
+	// WHICH CHAINS THIS VIEW CYCLES. The default is the MONSTER set, read
+	// straight off the actor defaults, which is what a bestiary wants.
+	//
+	// A weapon's interesting chains are not fields at all - they are state
+	// LABELS - so the weapon view overrides this and calls AddLabel. See
+	// PDA_WeaponView.
+	//
+	// Push them in the order they should be shown; a chain a class does not
+	// have is skipped by Add, so an override states the full set it would
+	// LIKE and gets whatever exists.
+	virtual void CollectChains(class<Actor> cls, readonly<Actor> def)
+	{
+		Add(def.SpawnState, "IDLE");
+		Add(def.SeeState, "MOVING");
+		Add(def.MissileState, "ATTACKING");
+		Add(def.MeleeState, "MELEE");
+	}
+
+	// Whether a chain that finishes early should REPEAT until its phase is up.
+	//
+	// Off for a monster: its walk and idle chains loop on themselves anyway,
+	// and an attack running once is what an attack looks like.
+	//
+	// A weapon is the opposite, and it is measured (E:/tmp/p0_probe, vanilla
+	// DOOM2): a Fire chain ends with `Goto Ready`, so the exit test cuts the
+	// phase the moment the burst finishes, and the FIRE dwell comes out
+	// anywhere from 60 tics down to TWO -
+	//
+	//   ID24Incinerator  2      Pistol  19     Shotgun       44
+	//   Chainsaw         9      Fist    22     SuperShotgun  60
+	//   Chaingun         9      Plasma  23     BFG9000       60
+	//
+	// Two tics is one frame of flicker with the label gone before it can be
+	// read. Repeating the chain shows the shot two or three times instead,
+	// which is both legible and a better showcase.
+	virtual bool RepeatShortChains() { return false; }
+
+	// One chain, with the name to show while it plays. A null state is
+	// DROPPED rather than stored, so chainCount is the number of chains that
+	// actually exist and the cycler needs no absence test.
+	protected void Add(State s, String label, bool once = false)
+	{
+		if (!s || chainCount >= MAX_CHAINS) return;
+
+		chains[chainCount] = s;
+		chainLabel[chainCount] = label;
+		chainOnce[chainCount] = once;
+		chainVars[chainCount] = 1;
+		chainCount++;
+	}
+
+	// Another pace for the chain just added. Dropped silently when the class
+	// does not have it, which is what lets ONE spec describe a roster where
+	// some members have three speeds and some have one.
+	protected void AddAlt(State s)
+	{
+		if (!s || chainCount <= 0) return;
+
+		int i = chainCount - 1;
+		if (chainVars[i] >= MAX_VARS) return;
+
+		chainAlt[i * (MAX_VARS - 1) + (chainVars[i] - 1)] = s;
+		chainVars[i]++;
+	}
+
+	// The base for a chain at the live variant, falling back to variant 0 for
+	// a chain that has fewer - a special with no speeds still plays while the
+	// speed control reads 3.
+	protected State BaseOf(int i) const
+	{
+		if (i < 0 || i >= chainCount) return null;
+		if (variant <= 0 || variant >= chainVars[i]) return chains[i];
+
+		return chainAlt[i * (MAX_VARS - 1) + (variant - 1)];
+	}
+
+	// How many paces the busiest chain has, so a card can hide a control that
+	// would have one setting.
+	int VariantCount() const
+	{
+		int n = 1;
+		for (int i = 0; i < chainCount; i++) n = max(n, chainVars[i]);
+		return n;
+	}
+
+	int VariantIndex() const { return variant; }
+
+	void SetVariant(int v)
+	{
+		int n = VariantCount();
+		v = clamp(v, 0, n - 1);
+		if (v == variant) return;
+
+		variant = v;
+
+		// Re-point at the same MOVE at the new pace, from its start. Carrying
+		// the frame across would be meaningless - the variants are separate
+		// state blocks and a frame index into one says nothing about another.
+		if (phase >= 0 && phase < chainCount) Repoint();
+	}
+
+	// Start the current phase's current variant from the top.
+	private void Repoint()
+	{
+		curBase = BaseOf(phase);
+		cur = Showable(curBase);
+		frameTics = cur ? cur.Tics : 0;
+	}
+
+	// A chain by STATE LABEL, which is how a weapon's are reached.
+	//
+	// `FindStateByString` takes a runtime String (actor.zs:824) where
+	// `FindState` needs a compile-time label - so a chain set can be data.
+	// GetDefaultByType is the opposite and refuses a String variable, which
+	// is why the caller still resolves the CLASS itself.
+	//
+	// exact = true: the flag concerns multi-part labels like `Fire.Plasma`,
+	// and inheritance is already flattened into each class's own state list,
+	// so exact loses nothing and stops a partial match reporting a chain that
+	// is not there.
+	protected void AddLabel(readonly<Actor> def, String stateName, String label,
+							bool once = false)
+	{
+		if (!def) return;
+
+		Add(def.FindStateByString(stateName, true), label, once);
+	}
+
+	// Point it at a class, or at nothing. Re-showing the SAME class is a no-op
+	// so a card that calls this every frame does not restart the animation.
+	void Show(class<Actor> cls)
+	{
+		if (cls == subject) return;
+
+		subject = cls;
+		cur = null;
+		frameTics = 0;
+		phase = -1;
+		phaseTic = 0;
+
+		for (int i = 0; i < MAX_CHAINS; i++)
+		{
+			chains[i] = null;
+			chainLabel[i] = "";
+		}
+
+		chainCount = 0;
+		curBase = null;
+		returnPhase = -1;
+		variant = 0;
+
+		for (int i = 0; i < MAX_CHAINS; i++)
+		{
+			chainOnce[i] = false;
+			chainVars[i] = 0;
+		}
+		for (int i = 0; i < MAX_CHAINS * (MAX_VARS - 1); i++) chainAlt[i] = null;
+
+		if (!cls) return;
+
+		// The class's own defaults. No instance exists and none is needed.
+		readonly<Actor> def = GetDefaultByType(cls);
+		if (!def) return;
+
+		CollectChains(cls, def);
+
+		NextPhase();
+	}
+
+	// Whether there is anything to draw at all, so a caller can say "no
+	// preview" rather than leaving a hole.
+	bool Live() const { return subject != null && cur != null; }
+
+	// Move to the next chain. Returns false if the class had none, which is
+	// possible - a spawner, a decoration, or a weapon whose labels all missed.
+	//
+	// Add drops a null chain, so every slot below chainCount exists and the
+	// absence test the fixed-enum version needed is gone.
+	private bool NextPhase()
+	{
+		// A phase change never inherits a rest.
+		restTics = 0;
+
+		if (chainCount <= 0)
+		{
+			cur = null;
+			return false;
+		}
+
+		phase = (phase + 1) % chainCount;
+
+		curBase = BaseOf(phase);
+		cur = Showable(curBase);
+		if (!cur) return false;
+
+		frameTics = cur.Tics;
+		phaseTic = 0;
+
+		return true;
+	}
+
+	// A ZERO-TIC STATE IS NOT A PICTURE.
+	//
+	// The engine never DISPLAYS one - it runs the action and moves on inside
+	// the same tic - but this animator advances one state per expiry, so a
+	// 0-tic state gets a whole tic of screen time. They are almost always
+	// `TNT1 A 0` control frames, so that tic is a BLANK, and a chain that
+	// opens with two of them blinks twice per loop:
+	//
+	//     SexScene_1_1:
+	//         TNT1 A 0 A_Jump(160, 2)
+	//         TNT1 A 0 A_PlaySound(...)
+	//         SXPK ABCDEF 4
+	//         loop
+	//
+	// Skipped by DURATION rather than by sprite name: `Tics == 0` is exactly
+	// what "the engine does not show this" means, and it needs no TNT1 test -
+	// a 0-tic state with real art is equally invisible in play.
+	//
+	// Bounded, because a block of nothing but 0-tic states would otherwise
+	// spin here forever. Sixteen is far past anything an author writes.
+	protected State Showable(State st)
+	{
+		for (int i = 0; i < 16; i++)
+		{
+			if (!st || st.Tics != 0) return st;
+			st = st.NextState;
+		}
+		return st;
+	}
+
+	// Driven from the owner's Ticker, which runs while the engine is paused -
+	// the whole reason a page owns a clock (screenjob.zs:478).
+	void Tick()
+	{
+		if (!cur) return;
+
+		phaseTic++;
+
+		// Long enough on this chain; show the next thing it does. Not while
+		// the caller is holding one - see SetPhase.
+		if (!manual && phaseTic >= PHASE_TICS && PhaseCount() > 1)
+		{
+			NextPhase();
+			return;
+		}
+
+		// Resting between two plays of the same chain. The frame on screen
+		// holds, which is what makes a repeat read as a repeat rather than as
+		// a stutter.
+		if (restTics > 0)
+		{
+			restTics--;
+
+			if (restTics <= 0) Repoint();
+
+			return;
+		}
+
+		// One state per expiry, exactly as the engine's own menu animator does
+		// it. A state with Tics == -1 is infinite and holds; a chain with no
+		// successor stops rather than looping on a dangling pointer.
+		if (cur.Tics != -1 && cur.NextState)
+		{
+			if (--frameTics <= 0)
+			{
+				// Through Showable for the same reason NextPhase is: the next
+				// state may be a 0-tic control frame, and giving it a tic is a
+				// blank one. The exit test below still runs against where we
+				// LANDED, which is right - a chain that skips over its own
+				// `goto` has still left its block.
+				State nxt = Showable(cur.NextState);
+				if (!nxt) { NextPhase(); return; }
+
+				// A PHASE ENDS WHERE ITS AUTHORED BLOCK ENDS.
+				//
+				// Most attack chains finish with `Goto See`, and NextState
+				// honours a goto - so following it walked out of the attack
+				// and kept animating the walk while the label still said
+				// ATTACKING. This is the exit test.
+				//
+				// InStateSequence walks from the base while each successor is
+				// MEMORY-CONTIGUOUS (`thisstate == basestate+1`,
+				// p_mobj.cpp:444-457), so it is false the moment a goto jumps
+				// elsewhere. That contiguity is why it is the wrong tool for
+				// "is this actor attacking" on a live actor whose attacks
+				// jump around - and the right one for "has this linear walk
+				// left the block it started in", which is all it measures.
+				//
+				// ONE RULE, no per-phase exception: a chain that LOOPS back on
+				// itself keeps looping, because a loop's base is in its own
+				// sequence by the first iteration of that test. So idle and
+				// walk cycle as before and only a chain that leaves is cut.
+				if (!nxt.InStateSequence(curBase))
+				{
+					// A ONE-SHOT HANDS BACK to what it interrupted. HDoom's
+					// own rule: a special or a climax ends with
+					// `goto Super::ChangeState` and you are returned to the
+					// scene you were in, at the pace you were watching it.
+					// Looping one instead - which is what PINNED below would
+					// do - makes a climax a permanent state, which it is not.
+					if (chainOnce[phase] && returnPhase >= 0
+						&& returnPhase < chainCount)
+					{
+						phase = returnPhase;
+						returnPhase = -1;
+						Repoint();
+						phaseTic = 0;
+						return;
+					}
+
+					// PINNED: a chain that walks out of its own block starts
+					// over instead of handing to the next one. Without this,
+					// picking a move and then watching it run off its end
+					// would quietly leave you on a different move.
+					if (manual)
+					{
+						Repoint();
+						return;
+					}
+
+					// A chain that ENDS before its phase is up repeats,
+					// rather than handing over early, when the subject asks
+					// for it. See RepeatShortChains - for a weapon this is
+					// the difference between seeing the shot and not.
+					if (RepeatShortChains() && phaseTic < PHASE_TICS)
+					{
+						restTics = REST_TICS;
+						return;
+					}
+
+					NextPhase();
+					return;
+				}
+
+				cur = nxt;
+				frameTics = cur.Tics;
+			}
+			return;
+		}
+
+		// A chain that simply RAN OUT - no successor at all - gets the same
+		// repeat treatment as one that jumped away.
+		if (cur.Tics != -1 && !cur.NextState && frameTics <= 0)
+		{
+			// Same three outcomes as a chain that jumped away, for one that
+			// simply stopped: hand back if it was a one-shot, else repeat if
+			// we are holding it or the subject asks, else let the phase time
+			// out below.
+			if (chainOnce[phase] && returnPhase >= 0 && returnPhase < chainCount)
+			{
+				phase = returnPhase;
+				returnPhase = -1;
+				Repoint();
+				phaseTic = 0;
+				return;
+			}
+
+			if ((RepeatShortChains() || manual) && phaseTic < PHASE_TICS)
+			{
+				restTics = REST_TICS;
+				return;
+			}
+		}
+
+		// A held frame still has to time out of its phase, or a monster whose
+		// Spawn state is a single infinite frame would never show its attack.
+		if (!manual && phaseTic >= PHASE_TICS) NextPhase();
+	}
+
+	// ------------------------------------------------- picking one by hand
+	//
+	// AUTO-CYCLING IS A BROWSE, NOT A CONTROL. It is right when a card is
+	// showing you what a thing can do and you are reading something else; it
+	// is useless when you want to SEE one particular move, because the only
+	// way to get there is to wait for it to come round.
+	//
+	// So a caller may pin the view to one chain. `manual` then suppresses the
+	// phase timer in Tick - the chain still animates and still loops, it just
+	// never hands over. Resume() puts it back to cycling without changing
+	// which chain is on screen, so letting go does not jump.
+	private bool manual;
+
+	void SetPhase(int i)
+	{
+		if (i < 0 || i >= chainCount) return;
+
+		manual = true;
+
+		// Re-selecting the chain already showing is a no-op rather than a
+		// restart: a card that calls this from a hover would otherwise stutter
+		// the animation every frame the pointer rests on the same row.
+		if (i == phase && cur) return;
+
+		// WHAT A ONE-SHOT COMES BACK TO: whatever was playing when it was
+		// picked, as long as that was not itself a one-shot. Picking SPECIAL
+		// then CLIMAX should return to the SCENE, not bounce between the two.
+		if (chainOnce[i] && phase >= 0 && phase < chainCount && !chainOnce[phase])
+		{
+			returnPhase = phase;
+		}
+		else if (!chainOnce[i])
+		{
+			returnPhase = -1;
+		}
+
+		phase = i;
+		Repoint();
+		phaseTic = 0;
+	}
+
+	void Resume() { manual = false; phaseTic = 0; }
+
+	// NOT `Manual()`: identifiers are case-insensitive, so a method of that
+	// name beside the `manual` field is "Attempt to redefine 'manual'",
+	// pointing at the FIELD with the method as the original. Name the method
+	// for what it DOES - the field keeps the short noun. That is the fifth
+	// time this trap has been hit in this tree.
+	bool Holding() const { return manual; }
+
+	// Which chain is on screen, for a caller drawing a selectable list of them.
+	int PhaseIndex() const { return phase; }
+
+	// One chain's label by index, for a caller that wants to LIST the phases
+	// rather than wait for them - a mode strip showing what a weapon can do.
+	String LabelAt(int i) const
+	{
+		if (i < 0 || i >= chainCount) return "";
+
+		return chainLabel[i];
+	}
+
+	// How many chains this subject turned out to have. Public because a card
+	// hides a phase strip that would have one entry.
+	//
+	// NOT called ChainCount: a field and a method differing only in case are a
+	// REDEFINITION error in ZScript, and `chainCount` is the field. Measured
+	// here, which is the fourth time this trap has been hit in this tree.
+	int PhaseCount() const { return chainCount; }
+
+	// The frame on show, as plain ints. Useful as a cache key - a sprite id
+	// and a frame index identify a picture without resolving a texture.
+	int CurSprite() const { return cur ? cur.sprite : -1; }
+	int CurFrame() const { return cur ? cur.Frame : -1; }
+
+	// The frame itself, for a caller that draws it differently - PDA_Viewport
+	// crops it rather than fitting it. Named CurState rather than Cur, which
+	// would collide with the `cur` field.
+	State CurState() const { return cur; }
+
+	// What this phase is, for a caller that wants to label it. Carried with
+	// the chain rather than switched on an enum, so a consumer that adds a
+	// chain names it in the one place it adds it.
+	String PhaseName() const
+	{
+		if (phase < 0 || phase >= chainCount) return "";
+
+		return chainLabel[phase];
+	}
+
+
+	// Draw the current frame, fitted inside the box and anchored centre-bottom
+	// so a tall monster and a short one stand on the same line.
+	//
+	// `rotation` 0 is front-facing, which is what a portrait wants.
+	void Draw(double x, double y, double w, double h, double alpha,
+			  int rotation = 0)
+	{
+		if (!cur || alpha <= 0.01 || w <= 0 || h <= 0) return;
+
+		// A frame can point at a lump that no longer exists, and
+		// GetSpriteTexture will NOT say so - it indexes the frame table
+		// directly with no bounds check (p_states.cpp:87). This is the guard,
+		// and it is nothing more than `Frame < numframes` (p_states.cpp:1166).
+		if (!cur.ValidateSpriteFrame()) return;
+
+		TextureID tex;
+		bool flip;
+		vector2 scale;
+
+		[tex, flip, scale] = cur.GetSpriteTexture(rotation);
+		if (!tex.IsValid()) return;
+
+		vector2 sz = TexMan.GetScaledSize(tex);
+		if (sz.x <= 0 || sz.y <= 0) return;
+
+		// The sprite's own scale matters: PB and the monster packs ship
+		// half-scale and double-scale actors, and ignoring it draws a
+		// Cyberdemon the size of an imp.
+		double sw = sz.x * (scale.x != 0 ? scale.x : 1.0);
+		double sh = sz.y * (scale.y != 0 ? scale.y : 1.0);
+
+		double s = min(w / sw, h / sh);
+
+		Screen.DrawTexture(tex, false, x + w * 0.5, y + h,
+						   DTA_DestWidth, max(1, int(sw * s)),
+						   DTA_DestHeight, max(1, int(sh * s)),
+						   DTA_CenterBottomOffset, 1,
+						   DTA_FlipX, flip,
+						   DTA_KeepRatio, true,
+						   DTA_Alpha, alpha);
+	}
+}
+
+// ============================================================================
+//  PDA_WeaponView - the same animator, pointed at a WEAPON's chains
+// ============================================================================
+//
+// A monster's chains are FIELDS on its defaults - SpawnState, SeeState,
+// MissileState, MeleeState. A weapon's are not fields at all: they are state
+// LABELS, and the only way in is FindStateByString.
+//
+// So this is a subclass rather than a flag, because the two sets have nothing
+// in common but the animator - and everything that makes the animator correct
+// carries over untouched: the InStateSequence phase-exit test against the
+// chain base, ValidateSpriteFrame before every draw, and the sprite's own
+// scale.
+//
+// ---------------------------------------------------------------------------
+// THE PHASE LIST IS MEASURED, NOT GUESSED
+//
+// E:/tmp/wlabel_run.ps1 on the player's real stack, 2026-11-15. 36 weapons -
+// 29 PB plus 7 CorruptionCards plush weapons:
+//
+//   Ready        36/36      Reload       24/36
+//   Fire         36/36      Unload       21/36
+//   AltFire      27/36      WeaponSpecial 29/36
+//
+// A STATIC PARSE OF PB'S SOURCES SAID AltFire WAS 12. It was wrong because a
+// text parse cannot follow inheritance and the engine can, which is why this
+// list came from a probe. The two PB weapons with no AltFire are PB_ChexRifle
+// and PB_SuperGL.
+//
+// Deliberately absent, all measured at 0/36 and all of which look plausible:
+//
+//   Zoom          PB's scopes are mode tokens, not the engine's zoom
+//   User1-User4   PB's KEYCONF binds these to equipment, melee, dash and
+//                 kick, so they read like weapon states. Nothing per-weapon
+//                 hangs off them.
+//   AltFlash, Melee, Kick, Pickup
+//
+// `Flash` resolves on 29/36 and is NOT here on purpose: it is a psprite
+// overlay layer, so animating it as a phase shows a muzzle flash with no gun
+// behind it.
+//
+// ---------------------------------------------------------------------------
+// WHAT IT LOOKS LIKE, AND WHY A VIEWPORT GOES WITH IT
+//
+// A weapon's frames are SCREEN CANVASES, not object-centred art: median
+// 421x200 with the weapon filling 14-24% of it, measured across PB's slots.
+// So the base class's "fit the sprite to the box" draw wastes three quarters
+// of a panel - which is the hand-at-the-bottom-of-a-frame effect the arcade
+// armory already describes for the fists, and it is every weapon, not the
+// fists. Draw one through PDA_Viewport, which crops.
+class PDA_WeaponView : PDA_SpriteView
+{
+	static PDA_WeaponView CreateWeapon()
+	{
+		let v = new("PDA_WeaponView");
+		v.Arm();
+		return v;
+	}
+
+	// A weapon's Fire chain runs once and leaves. See the base's note for the
+	// measured dwells this exists to fix.
+	override bool RepeatShortChains() { return true; }
+
+	// The idle chain, which is NOT simply "Ready".
+	//
+	// Measured 2026-11-15 by dumping the frames this view actually walks:
+	// for 11 of PB's 29 weapons - the pistol, the SMG, the SSG, the BFG, the
+	// minigun among them - the `Ready` label is a SINGLE TNT1A0 frame that
+	// `goto`s `Ready3`. The phase-exit test correctly refuses to follow a
+	// goto, so the idle phase showed one invisible frame and moved on, and
+	// those weapons had no visible rest pose at all.
+	//
+	// `Ready3` is PB's real idle loop and resolves on 29 of 36 slotted
+	// weapons - which is every PB weapon and no engine one. It is a STRING,
+	// so a stack without it simply falls through to `Ready` and nothing here
+	// depends on PB being loaded.
+	protected void AddIdle(readonly<Actor> def)
+	{
+		State s = def.FindStateByString("Ready3", true);
+
+		if (!s) s = def.FindStateByString("Ready", true);
+
+		Add(s, "READY");
+	}
+
+	override void CollectChains(class<Actor> cls, readonly<Actor> def)
+	{
+		// Rest first, then what it does, then the thing you wait for.
+		AddIdle(def);
+		AddLabel(def, "Fire", "FIRE");
+		AddLabel(def, "AltFire", "ALT-FIRE");
+		AddLabel(def, "Reload", "RELOAD");
+	}
+}
+
+// ============================================================================
+//  PDA_LabelView - a view whose chain set is DATA
+// ============================================================================
+//
+// The monster view reads four fields and the weapon view names four labels,
+// and both of those are decisions made HERE, in this archive. A module
+// contributing a destination over the Service channel cannot make a decision
+// here - it has no code in this pk3 at all - so its chain set has to arrive as
+// a string. See module.txt.
+//
+// The first case was a mod whose animation lives under `SexScene_<n>_<s>`:
+// labels of its own invention, with nothing but Spawn in the four fields, so
+// both existing views showed an intro pose and stopped.
+//
+// COMMA-separated, in the order they should play. Comma and not semicolon,
+// which is what it was for one build: the module protocol packs this list
+// INSIDE a ";"-separated record, so a ";" here is swallowed by the record
+// split and the fields after it shift up. Measured - every cell drew its first
+// two chain labels where the name and the count belong
+// (E:/tmp/fmpda/p14.png). A nested list may not share its parent's separator.
+//
+// A label the class does not have is dropped by Add, so a list may name more
+// than any one subject has and each gets what it has - which is what lets ONE
+// list describe a whole roster of classes with different scene counts.
+class PDA_LabelView : PDA_SpriteView
+{
+	private String spec;
+
+	// The labels come BEFORE the subject, because Show reads them: it calls
+	// CollectChains, and a spec set afterwards would arrive one subject late.
+	static PDA_LabelView CreateLabels(String labels)
+	{
+		let v = new("PDA_LabelView");
+		v.spec = labels;
+		v.Arm();
+		return v;
+	}
+
+	override void CollectChains(class<Actor> cls, readonly<Actor> def)
+	{
+		// AN EMPTY SPEC FALLS BACK rather than animating nothing. A module
+		// that names no chains wants the ordinary monster set, which is what
+		// the base already does - and a blank cell would look exactly like a
+		// broken one.
+		if (spec.Length() == 0)
+		{
+			Super.CollectChains(cls, def);
+			return;
+		}
+
+		// Cleared before every Split -- FString::Split appends (UI.md).
+		Array<String> parts;
+		parts.Clear();
+		spec.Split(parts, ",");
+
+		for (int i = 0; i < parts.Size(); i++)
+		{
+			if (parts[i].Length() == 0) continue;
+
+			// `CAPTION=StateLabel`, or a bare state label whose own name is
+			// the caption.
+			//
+			// The caption exists because this list is SELECTABLE now, not just
+			// cycled: the strip in the card is what a player clicks to see one
+			// particular move, and "SEXSCENE_3_SPECIAL" is a thing to decode
+			// rather than a thing to pick. A bare label still works and still
+			// reads fine for a weapon's Ready/Fire/Reload.
+			int eq = parts[i].IndexOf("=");
+
+			if (eq < 0)
+			{
+				AddLabel(def, parts[i], parts[i]);
+				continue;
+			}
+
+			String caption = parts[i].Left(eq);
+			String rhs = parts[i].Mid(eq + 1);
+
+			if (rhs.Length() == 0) continue;
+
+			// `!` PREFIX: plays once and hands back to what it interrupted.
+			bool once = rhs.Left(1) == "!";
+			if (once) rhs = rhs.Mid(1);
+
+			// `/` SEPARATES PACES of the same move. The first is the move; the
+			// rest are the same frames at other durations, offered as a second
+			// axis instead of as more entries.
+			//
+			// A FOURTH separator, and like the other three it may not be one
+			// of its parents: "|" between records, ";" between fields, ","
+			// between chains, "/" inside a chain.
+			Array<String> vs;
+			vs.Clear();
+			rhs.Split(vs, "/");
+			if (vs.Size() == 0 || vs[0].Length() == 0) continue;
+
+			AddLabel(def, vs[0], caption.Length() > 0 ? caption : vs[0], once);
+
+			// Only if the first one landed - AddAlt attaches to the chain Add
+			// just pushed, and attaching paces to somebody else's move is
+			// worse than having none.
+			if (chainCount > 0 && chains[chainCount - 1] == def.FindStateByString(vs[0], true))
+			{
+				for (int k = 1; k < vs.Size(); k++)
+				{
+					if (vs[k].Length() > 0) AddAlt(def.FindStateByString(vs[k], true));
+				}
+			}
+		}
+	}
+}

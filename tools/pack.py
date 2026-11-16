@@ -20,7 +20,7 @@ SKIP_FILES = {'AGENTS.md', 'CLAUDE.md', 'HANDOFF.md', 'PLAN.md',
 # shipped inside the build unless somebody remembered to come back here. A
 # .md is a working document unless it is named as part of the build, which
 # makes the safe case the default.
-KEEP_DOCS = {'README.md'}
+KEEP_DOCS = {'README.md', 'DEVELOPING.md'}
 
 
 def is_working_doc(name):

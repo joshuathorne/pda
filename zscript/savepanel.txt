@@ -47,7 +47,9 @@ class PDA_SavePanel ui
 	const PIC_W    = 560.0;		// 4:3 thumbnail, so the height follows
 	const PIC_MIN  = 320.0;
 	const LIST_W   = 900.0;
-	const LABEL_S  =  0.26;
+	// Design units of height - 0.26 against CSHARCADE's 65. See
+	// PDA_Text.Scale.
+	const LABEL_PX =  16.9;
 
 	SavegameManager mgr;
 	PDA_Grid list;
@@ -73,14 +75,31 @@ class PDA_SavePanel ui
 	bool entering;
 	String enterText;
 
+	// The palette, handed over by the owner before Draw - the same way
+	// `entering` is. A panel is not a page and has no skin of its own; it
+	// wears whichever device it is being drawn inside.
+	PDA_Skin skin;
+
 	// Deferred to the next tic ON PURPOSE. The stock menu's comment is worth
 	// repeating verbatim: "Do not start the save here, it would cause some
 	// serious execution ordering problems." DoSave tears down the level the
 	// menu is drawing over.
 	String pendingSave;
 
-	// What a name entry starts from: the slot's current title, or "" for the
-	// new-save row. Read by the owner when Activate() asks for ACT_NAME.
+	// WHICH slot that deferred save is for, captured when Activate() validated
+	// it rather than read back off the cursor when the save finally runs.
+	//
+	// The cursor is live the whole time the name is being typed, and
+	// FSavegameManagerBase::DoSave indexes SaveGames[Selected] with NO bounds
+	// check (savegamemanager.cpp:234-238) - index 0 is its "new file" case and
+	// everything else is a raw subscript. So a cursor that moved, or a list
+	// that shrank, would overwrite the wrong save or abort the VM. -1 is "no
+	// save pending".
+	private int pendingSlot;
+
+	// What a name entry starts from: the slot's current title, or the map
+	// for the new-save row. Read by the owner when Activate() asks for
+	// ACT_NAME.
 	String inputSeed;
 
 	// Laid out in real pixels by Layout().
@@ -93,6 +112,7 @@ class PDA_SavePanel ui
 		p.mgr = SavegameManager.GetManager();
 		p.list = PDA_Grid.CreateList(ROW_H);
 		p.shown = -1;
+		p.pendingSlot = -1;
 		return p;
 	}
 
@@ -144,6 +164,7 @@ class PDA_SavePanel ui
 		entering = false;
 		enterText = "";
 		pendingSave = "";
+		pendingSlot = -1;
 	}
 
 	private void DropNewNode()
@@ -164,9 +185,19 @@ class PDA_SavePanel ui
 		if(pendingSave.Length() == 0) return;
 
 		String name = pendingSave;
-		pendingSave = "";
+		int slot = pendingSlot;
 
-		mgr.DoSave(list.cursor, name);
+		pendingSave = "";
+		pendingSlot = -1;
+
+		// Re-checked against the list as it is NOW, because the engine will
+		// not: the list can have shrunk while the name was being typed. Slot 0
+		// is DoSave's own "write a new file" case and is always legal in save
+		// mode.
+		if(slot < 0) return;
+		if(slot > 0 && slot >= mgr.SavegameCount()) return;
+
+		mgr.DoSave(slot, name);
 	}
 
 	// ---------------------------------------------------------------- rules
@@ -193,6 +224,34 @@ class PDA_SavePanel ui
 
 		let n = mgr.GetSavegame(i);
 		return n && !n.bMissingWads && !n.bOldVersion;
+	}
+
+	// What the new-save row offers instead of an empty field.
+	//
+	// Overwriting an EXISTING save still offers the name it already had, which
+	// is what you want when you are keeping one slot up to date; only the new
+	// slot gets this.
+	//
+	// Level.MapName and Level.LevelName are readable here: LevelLocals
+	// declares them `native readonly` with no scope qualifier
+	// (doombase.zs:423-424), unlike the `native play` fields beside them, and
+	// AltHud - `class AltHud ui` - draws both at alt_hud.zs:752-759.
+	//
+	// THE TITLE COMES FROM A CVAR, BY NAME. A mapset that ships no level names
+	// inherits the IWAD's, so Level.LevelName reads "Entryway" on 9.4% of this
+	// library's maps and no engine call says so. Arcade Doom settles that and
+	// publishes the answer; FindCVar returns null without it, so the framework
+	// still loads alone and simply offers the lump name on its own rather than
+	// a name that might not be the map's.
+	static String NewSaveName()
+	{
+		String lump = Level.MapName.MakeUpper();
+
+		let c = CVar.FindCVar('csh_map_title');
+		if(!c) return lump;
+
+		String title = c.GetString();
+		return title.Length() > 0 ? (lump .. " - " .. title) : lump;
 	}
 
 	// The new-save row in save mode is index 0 and is not a file.
@@ -222,7 +281,13 @@ class PDA_SavePanel ui
 		{
 			if(!CanSaveNow()) return ACT_DENIED;
 
-			inputSeed = IsNewSlot(sel) ? "" : mgr.GetSavegame(sel).SaveTitle;
+			let n = mgr.GetSavegame(sel);
+			if(!n) return ACT_DENIED;
+
+			inputSeed = IsNewSlot(sel) ? NewSaveName() : n.SaveTitle;
+
+			// The slot is decided HERE, where it was just validated.
+			pendingSlot = sel;
 			return ACT_NAME;
 		}
 
@@ -319,6 +384,8 @@ class PDA_SavePanel ui
 
 	void Draw(Font f, Font slotFont, double alpha)
 	{
+		if(!skin) return;
+
 		DrawList(slotFont, alpha);
 		DrawPreview(f, slotFont, alpha);
 		DrawNotice(f, alpha);
@@ -330,13 +397,13 @@ class PDA_SavePanel ui
 		double scl = (22.0 * u) / max(1.0, f.GetHeight());
 		double pad = 16 * u;
 
-		PDA_Chrome.Panel(lx, ly, lw, lh, u, alpha);
+		PDA_Chrome.Panel(lx, ly, lw, lh, u, skin, alpha);
 
 		if(mgr.SavegameCount() == 0)
 		{
 			PDA_Text.Draw(f, Stringtable.Localize("$MNU_NOFILES"),
 						  lx + lw * 0.5, ly + rowH, Font.CR_GOLD, scl, true,
-						  alpha, u);
+						  alpha);
 			return;
 		}
 
@@ -350,10 +417,10 @@ class PDA_SavePanel ui
 			bool hot = (i == list.hover);
 
 			if(on)
-				Screen.Dim(Color(46, 62, 78), 0.92 * alpha,
+				Screen.Dim(skin.select, 0.92 * alpha,
 						   int(lx), int(ry), int(lw), int(rowH - 2 * u));
 			else if(hot)
-				Screen.Dim(Color(34, 44, 56), 0.70 * alpha,
+				Screen.Dim(skin.hover, 0.70 * alpha,
 						   int(lx), int(ry), int(lw), int(rowH - 2 * u));
 
 			// The two broken states get a colour before they get a word, the
@@ -378,7 +445,7 @@ class PDA_SavePanel ui
 
 			PDA_Text.Draw(f, title, lx + pad,
 						  ry + (rowH - f.GetHeight() * scl) * 0.5,
-						  col, scl, false, alpha, u);
+						  col, scl, false, alpha);
 
 			Screen.ClearClipRect();
 		}
@@ -394,7 +461,7 @@ class PDA_SavePanel ui
 		double bw = PDA_Grid.BAR_W * u;
 		double bx = lx + lw - bw * 0.5;
 
-		Screen.Dim(Color(70, 85, 100), 0.45 * alpha,
+		Screen.Dim(skin.inkDim, 0.45 * alpha,
 				   int(bx), int(ly), max(1, int(3 * u)), int(lh));
 
 		double frac = double(list.visRows) / max(1, list.visRows + list.maxScroll);
@@ -403,13 +470,13 @@ class PDA_SavePanel ui
 					? (lh - tall) * (double(list.scroll) / list.maxScroll)
 					: 0.0;
 
-		Screen.Dim(Color(170, 215, 245), 0.85 * alpha,
+		Screen.Dim(skin.accent, 0.85 * alpha,
 				   int(bx), int(ly + at), max(1, int(3 * u)), int(tall));
 	}
 
 	private void DrawPreview(Font f, Font slotFont, double alpha)
 	{
-		PDA_Chrome.Panel(px, py, pw, ph, u, alpha);
+		PDA_Chrome.Panel(px, py, pw, ph, u, skin, alpha);
 
 		// DrawSavePic reports whether there was one. A slot with no shot - a
 		// new save row, or a save written headless - gets a word rather than
@@ -421,7 +488,7 @@ class PDA_SavePanel ui
 
 		if(!got)
 			PDA_Text.Draw(f, "NO IMAGE", px + pw * 0.5, py + ph * 0.5,
-						  Font.CR_DARKGRAY, LABEL_S * u, true, alpha, u);
+						  Font.CR_DARKGRAY, PDA_Text.Scale(f, LABEL_PX, u), true, alpha);
 
 		double cy = py + ph + 18 * u;
 
@@ -430,9 +497,9 @@ class PDA_SavePanel ui
 
 		if(flaw.Length() > 0)
 		{
-			PDA_Text.Draw(f, flaw, px, cy, Font.CR_BRICK, LABEL_S * u, false,
-						  alpha, u);
-			cy += f.GetHeight() * LABEL_S * u + 10 * u;
+			PDA_Text.Draw(f, flaw, px, cy, Font.CR_BRICK, PDA_Text.Scale(f, LABEL_PX, u), false,
+						  alpha);
+			cy += f.GetHeight() * PDA_Text.Scale(f, LABEL_PX, u) + 10 * u;
 		}
 
 		// The engine's own description of the save: map, skill, play time.
@@ -445,7 +512,7 @@ class PDA_SavePanel ui
 		for(int i = 0; lines && i < lines.Count(); i++)
 		{
 			PDA_Text.Draw(slotFont, lines.StringAt(i), px, cy,
-						  Font.CR_ORANGE, scl, false, alpha, u);
+						  Font.CR_ORANGE, scl, false, alpha);
 
 			cy += slotFont.GetHeight() * scl + 2 * u;
 		}
@@ -494,6 +561,6 @@ class PDA_SavePanel ui
 		}
 
 		PDA_Text.Draw(f, msg, lx, ly + lh + 10 * u, col, 0.22 * u, false,
-					  alpha, u);
+					  alpha);
 	}
 }

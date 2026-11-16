@@ -1,0 +1,838 @@
+// ============================================================================
+//  PDA_Skin - the device's palette, as ROLES rather than colours
+// ============================================================================
+//
+// Every surface in this framework used to carry its own literals: 21 distinct
+// `Color(r, g, b)` calls across the chrome, the rail and the cell renderer,
+// the commonest three repeated three times each. That is not 21 decisions, it
+// is a dozen ROLES wearing 21 hats - and it meant the look could not be
+// changed without editing every file that draws.
+//
+// So a skin names what a colour is FOR. "accent" is where you are; "rule" is
+// structure; "well" is a ground to read against. A consumer overrides
+// PDA_Page.MakeSkin() and the whole device changes, including screens written
+// by somebody else.
+//
+// ---------------------------------------------------------------------------
+// WHY IT IS PASSED AND NOT GLOBAL
+//
+// ZScript has no mutable statics, so there is no `PDA_Skin.Current` to set at
+// startup and read from a draw call - the language will not allow it. That is
+// a better design anyway: the page owns one instance and hands it to each
+// helper, so two pages open in one session can wear different skins and
+// nothing has to be put back afterwards.
+//
+// Every helper that takes one treats null as "draw nothing" rather than
+// substituting a default. A missing skin is a caller bug, and silently
+// painting it in the default colours would hide that.
+class PDA_Skin ui
+{
+	// ------------------------------------------------------------ the device
+	// The chassis and the glass set into it.
+	Color ground;		// the whole-screen ground the device sits on
+	Color chassis;		// the title bar's own fill
+	Color glass;		// a sunken panel: a well for content
+	Color glassEdge;	// that panel's border
+	Color well;			// a darker ground, for text over busy art
+
+	// ------------------------------------------------------------- structure
+	Color rule;			// chassis rules, the frame, corner brackets, ticks
+	Color divider;		// a section break inside content
+	Color scan;			// scanlines - meant to be noticed only if looked for
+
+	// ---------------------------------------------------------------- state
+	// What says "you are here", and what says "the pointer is here".
+	Color accent;		// active marker, bright rules, a scrollbar thumb
+	Color accentDim;	// the same marker, inactive
+	Color select;		// the selected row or tab, filled
+	Color hover;		// the hovered row or tab, filled
+
+	// --------------------------------------------------------------- motion
+	Color glow;			// the opening sweep's shoulder
+	Color seek;			// the transition's seeker lines
+	Color flash;		// the full-field flash at the cut
+	Color flare;		// a brief wash where something changed
+
+	// ----------------------------------------------------------------- marks
+	// Text under the pointer and under a press. Distinct from `hover` and
+	// `select`, which are FILLS - a treatment can colour the glyphs instead
+	// of, or as well as, the ground behind them. Project Brutality's own PDA
+	// does exactly that: resting plain, RED under the pointer, CYAN while
+	// held.
+	//
+	// A TINT MUST CARRY AN ALPHA, AND ZScript's THREE-ARGUMENT Color() DOES
+	// NOT. `Color(r, g, b)` inserts a null in the alpha slot, and a null
+	// contributes NOTHING to the packed value (codegen.cpp:10616-10637), so
+	// the colour comes out with alpha 0 - while SetColorOverlay's first test
+	// is `color.a != 0`, which makes a tint written that way silently no
+	// tint at all (v_2ddrawer.cpp:400-411).
+	//
+	// It went unnoticed for as long as it did because every OTHER colour in
+	// this file is handed to Screen.Dim, which takes its alpha as a separate
+	// argument and ignores the one packed in the colour. These two and
+	// headerInk below are the only roles where the packed alpha is read, so
+	// they are the only ones written four-argument.
+	Color inkHover;
+	Color inkPress;
+
+	Color ink;			// a bright small mark - a thumb, a caret
+	Color inkDim;		// its track
+	Color cursor;		// the grid cursor. Loud on purpose.
+	Color absent;		// a slot whose art is missing
+
+	// ----------------------------------------------------------------- alpha
+	// The few opacities worth skinning rather than fixing: how heavily the
+	// device sits over what is behind it, and how present the texture is.
+	double dim;			// the whole-screen ground under the device
+	double scanAlpha;
+	double chromeAlpha;
+
+	// ------------------------------------------------------- the graticule
+	// A measuring grid over the glass, and a wash that weights one end of it.
+	// Both default OFF, so a skin that says nothing about them looks exactly
+	// as it did - the same contract scanAlpha already has.
+	//
+	// Taken from Project Brutality's own PDA, which draws a 20x20 cyan grid
+	// and a bottom-weighted cyan gradient over a half-black ground. That pair
+	// is what makes a screen read as an instrument rather than as a menu.
+	Color grid;
+	double gridAlpha;
+	int gridDiv;		// divisions across and down; 0 is the same as off
+
+	// Every Nth line, heavier. 0 is a flat grid of one weight.
+	//
+	// This is what separates DRAFTING PAPER from wallpaper. A grid of
+	// identical lines has no scale - the eye cannot count it and reads it as
+	// texture. A heavier line every four or five gives it a unit, and the
+	// field stops being a backdrop and starts being a measurement.
+	int gridMajor;
+
+	// Registration marks in the glass's corners: a cross and two short
+	// ticks, inset from the frame.
+	//
+	// Pure instrument furniture, and it earns its place by where it goes -
+	// the corners of a page like this are dead area that a panel never
+	// reaches, and dead area is what makes a screen read as unfinished
+	// rather than as sparse.
+	bool regMarks;
+
+	// Square CELLS, rather than a square number of divisions.
+	//
+	// gridDiv alone cuts the width and the height into the same count, so on
+	// 16:9 a cell comes out 1.78 times wider than it is tall - which reads as
+	// a chart's gridlines. A DRAFTING grid is square, and the squareness is
+	// most of what makes it read as paper under the instrument rather than as
+	// part of it. True sizes the cell off the height and lays as many columns
+	// across as fit.
+	bool gridSquare;
+
+	Color wash;
+	double washAlpha;	// at the HEAVY end
+	bool washFromTop;	// false weights the bottom, which is PB's way round
+
+	// ---------------------------------------------------------- line weight
+	// How heavy the device's STRUCTURE draws, in design units: the frame down
+	// each side, its corner brackets, the chassis rules and the edge round a
+	// panel. All four hardcoded 2 before this existed, so a skin that leaves
+	// it at 2 draws exactly as it did.
+	//
+	// It is as much of a look as any colour above. A 2-unit rule reads as a
+	// moulded bezel; a 1-unit one reads as a line ruled on a drafting sheet,
+	// and one palette at the two weights is two different devices.
+	//
+	// Design units rather than pixels, so it is a true hairline at 1080p and
+	// still visible at 4K - PDA_Layout's unit is 1.0 at the 1920x1080 design
+	// canvas (layout.txt:189-190).
+	double ruleWeight;
+
+	// ------------------------------------------------------- the title plate
+	// The header's lettering, as a tint. Zero leaves it as it was: UAC in
+	// CR_ORANGE with its subtitle and context in greys, which is a lit
+	// readout.
+	//
+	// Set it and the plate INVERTS - the header becomes stamped metal rather
+	// than a lit strip, which is the loudest thing a skin can do to this
+	// device without touching a layout. It carries two consequences on
+	// purpose, both in PDA_Chrome.Header:
+	//
+	//   THE RING COMES OFF. PDA_Text rings every glyph in black so text
+	//   survives over the intermission's own art. A tinted plate is opaque
+	//   chassis fill, there is nothing to survive, and a black ring round
+	//   DARK lettering on a PALE plate is just a thicker, muddier letter.
+	//   THE HIERARCHY IS KEPT. All three strings take this colour at falling
+	//   alphas, so the brand still reads before the words that explain it
+	//   instead of the three flattening into one.
+	//
+	// A Color and not a Font.CR_* index, because the skin's vocabulary is
+	// Colors and PDA_Text already carries a tint across that gap. The ALPHA
+	// is the blend amount - SetColorOverlay premultiplies by `color.a` and
+	// sets the vertex light to `255 - color.a`, so 255 replaces the glyph
+	// colour outright (v_2ddrawer.cpp:400-417). Write it FOUR-ARGUMENT; see
+	// the alpha trap above.
+	Color headerInk;
+
+	// How much of the header the PLATE covers, as a fraction. 0 is all of it.
+	//
+	// Short of 1 the plate ends in a diagonal and a darker band carries on to
+	// the right edge, which is how the concept art separates its title from
+	// its profile field - and it gives the right-aligned context string a
+	// ground of its own rather than leaving it floating on the same plate as
+	// the brand.
+	//
+	// Only meaningful with headerInk set; without a plate there is nothing
+	// for the split to divide.
+	double headerSplit;
+
+	// How heavy the black ring under the text is, as a multiple of what
+	// PDA_Text.Ring works out. 1 is what every surface drew before this.
+	//
+	// IT HAS TO BE SETTABLE BECAUSE THE RING IS SIZED FOR A STEM, NOT FOR A
+	// FACE. Ring() returns about 8 design units at the sizes this device
+	// draws at, which leaves a core on a 65-unit Impact glyph whose stems are
+	// 12 to 14 units across - and completely swallows a monospace screen face
+	// whose stems are 5. Measured: the first build of the mono skin drew body
+	// text that read as dark brown smudges, because almost every lit pixel
+	// was ring.
+	//
+	// A thinner ring is also honest about where the text sits. The ring
+	// exists so glyphs survive the intermission's own art; content on a
+	// panel with a ground does not need the full weight of it.
+	double ringScale;
+
+	// What the plate calls the device. Empty keeps "PERSONAL DATA ASSISTANT".
+	//
+	// Instrument furniture, like statusText below: the words stamped on a
+	// nameplate are part of what the thing looks like, and a terminal bolted
+	// to a bulkhead is not a personal assistant.
+	String deviceName;
+
+	// ------------------------------------------------------ the status lamp
+	// A legend stamped on the plate, with a dot before it. Empty draws
+	// neither.
+	//
+	// Instrument furniture rather than copy, which is why it is here: it is
+	// part of what the device LOOKS like, exactly as the "UAC" and "PERSONAL
+	// DATA ASSISTANT" strings already hardcoded in the header are. A skin
+	// with nothing to say about it says nothing, and the header is unchanged.
+	//
+	// TWO LEGENDS, because a status that never changes is a label. The
+	// header picks by the page's own context: CTX_LEVEL takes the live pair,
+	// everything else takes the idle one. That is the only reading the device
+	// can make honestly - it knows whether a level is running and nothing
+	// else about how it is going.
+	//
+	// THE INTERMISSION READS IDLE, deliberately. It is the one moment the
+	// device is open and a level is NOT running, which is exactly when a
+	// terminal would say it is standing by.
+	String statusText;
+	Color statusInk;
+
+	String statusLive;
+	Color statusLiveInk;
+
+	// ------------------------------------------------------------ the panels
+	// How solid a sunken panel's ground is.
+	//
+	// 0.72 is what PDA_Chrome.Panel used to hardcode. ZERO is the radical
+	// setting and it changes the whole device: with no fill every panel is an
+	// OUTLINE, the graticule runs straight through it, and the screen reads
+	// as one sheet with boxes ruled on it rather than as a stack of windows.
+	// That is a structural look rather than a palette one.
+	double panelFill;
+
+	// Scanlines INSIDE a panel, as a ground for the content on it.
+	//
+	// This is the other half of panelFill 0, and without it that setting is
+	// a readability bug rather than a look: with no fill the text sits
+	// straight on the graticule, and a pale glyph over a ruled line is a
+	// pale glyph with a line through it.
+	//
+	// It is not the full-field `scanAlpha` pass and does not want to be.
+	// That one is TEXTURE - one unit in eight, meant to be noticed only if
+	// looked for. This is a GROUND - half the panel, dark, laid only where
+	// something has to be read. A skin can carry either, both, or neither.
+	//
+	// Drawn in `well`, which is already documented as "a darker ground, for
+	// text over busy art". That is exactly this job, so it gets no colour of
+	// its own.
+	double panelScan;
+
+	// A chamfer on a panel's corners, in design units. 0 is a square box.
+	//
+	// ONLY HONOURED WHEN panelFill IS 0, and PDA_Chrome.Panel says so where
+	// it skips it. A fill is one Screen.Dim rectangle, and a rectangle has no
+	// cut corner; knocking one out needs either geometry the 2D drawer does
+	// not take or a stack of bands pretending to be a diagonal. An outline is
+	// line work, and line work chamfers for free.
+	//
+	// TWO corners, not four - top-left and bottom-right. A box cut on one
+	// diagonal reads as deliberate; cut on all four it reads as a rounded
+	// rectangle that did not finish.
+	//
+	// PDA_Chrome.Frame reads it too, and cuts the device's own corners to
+	// match - so this is one decision about the whole device rather than a
+	// setting for panels.
+	double cornerCut;
+
+	// How solid a ground the RAIL and the FOOTER STRIP get. 0 is none, which
+	// is what every skin had until now.
+	//
+	// They are one field because they are one idea: the device's two EDGES.
+	// Without them the icon column and the key hints sit on the same slate as
+	// the content, so the page has a top (the plate) and no sides or bottom -
+	// which is what makes a sparse screen read as unfinished rather than as
+	// spare. Drawn in `well`, the role already documented as a darker ground.
+	double edgeGround;
+
+	// ------------------------------------------------------------- the rail
+	// Icons with no labels, and a rail narrow enough to hold them.
+	//
+	// The two are ONE decision and so they are one field: a rail that drops
+	// its labels and keeps its width is a column of icons with a stripe of
+	// empty beside it, and PDA_Tabs.Width answers off this so the two cannot
+	// be set to disagree.
+	//
+	// What it costs is real and worth saying: the destination names stop
+	// being readable and become something to learn. It is the right trade
+	// for a device with nine fixed destinations whose icons do not change,
+	// and the wrong one for a rail built from whatever modules are loaded.
+	bool railIconsOnly;
+
+	// ------------------------------------------------------------- the type
+	// The device's TYPEFACE. Null keeps the consumer's own, which is what
+	// every skin here does.
+	//
+	// A skin that changes the whole look has to be able to change the voice,
+	// and until this existed it could not: the face was a virtual on the
+	// PAGE, so "console readout" and "arcade scoreboard" were stuck sharing
+	// one. Colour cannot fix a typeface - a terminal set in a display face
+	// reads as a display, whatever its palette.
+	//
+	// Safe only because text is sized in design units of HEIGHT now
+	// (PDA_Text.Scale). A face swap used to be a four-fold size change on
+	// every label; see that function for the measured heights.
+	Font face;
+
+	// ------------------------------------------------------------ the icons
+	// A second ICON SET, named by what a consumer appends to each stem.
+	//
+	// A skin can go a long way on colour and line weight and still be let
+	// down by art drawn for a different decade. Rather than make a consumer
+	// restate every icon path per skin - ten overrides in ten files, which is
+	// the drift this framework exists to delete - a skin names a suffix and
+	// the rail looks for `<stem><suffix>.png` FIRST, falling back to the
+	// declared path when that file is absent.
+	//
+	// So a consumer ships one set, or two, and neither side has to know which:
+	// the fallback is what makes a skin safe to select before the art for it
+	// exists.
+	String iconSuffix;
+
+	// That lookup, in one place so every icon consumer gets the fallback.
+	// Returns an INVALID TextureID when neither resolves, which every caller
+	// already tests for.
+	TextureID ResolveIcon(String path) const
+	{
+		TextureID none;
+		if (path.Length() == 0) return none;
+
+		if (iconSuffix.Length() > 0)
+		{
+			int ext = path.LastIndexOf(".");
+
+			if (ext > 0)
+			{
+				TextureID v = TexMan.CheckForTexture(
+					path.Mid(0, ext) .. iconSuffix .. path.Mid(ext),
+					TexMan.Type_Any);
+
+				if (v.IsValid()) return v;
+			}
+		}
+
+		return TexMan.CheckForTexture(path, TexMan.Type_Any);
+	}
+
+	// ------------------------------------------------------- structural ART
+	// A PNG in place of the rectangles this device draws for its two
+	// structural surfaces.
+	//
+	// Null is the default and means "draw it the way you always did", so a
+	// skin that says nothing here is unchanged and the procedural path stays
+	// the one every existing consumer gets. A path that does not resolve
+	// leaves the slot null as well - which is the degradation that matters:
+	// a skin naming art that is not loaded draws the rest of itself
+	// correctly rather than leaving holes where its panels were.
+	//
+	//   panelArt   PDA_Chrome.Panel's border. Drawn OVER the fill and the
+	//              scanline ground, so a frame-only PNG with a transparent
+	//              centre composes with them instead of having to carry a
+	//              background of its own.
+	//   plateArt   the header bar. It replaces the whole plate - fill,
+	//              emboss and diagonal end alike - because those three are
+	//              one surface and an art plate that kept a procedural
+	//              emboss would be lit twice.
+	PDA_NineSlice panelArt;
+	PDA_NineSlice plateArt;
+
+	// The insets are in the ART'S OWN pixels: where its border ends. They
+	// belong to the picture, not to the panel it is stretched across, which
+	// is why they are given here once rather than at each draw.
+	void SetPanelArt(String path, double l, double t, double r, double b)
+	{
+		panelArt = PDA_NineSlice.Make(path, l, t, r, b);
+	}
+
+	void SetPlateArt(String path, double l, double t, double r, double b)
+	{
+		plateArt = PDA_NineSlice.Make(path, l, t, r, b);
+	}
+
+	// --------------------------------------------------------- the watermark
+	// A house mark washed across the glass, under everything else on it.
+	//
+	// The framework ships no art - that would be shipping a consumer's look,
+	// the same call that keeps it silent rather than carrying an SNDINFO - so
+	// every skin here leaves this empty and a CONSUMER names its own file
+	// through SetEmblem(). An unresolvable path leaves it empty too, which is
+	// the degradation that matters: a skin naming art that is not loaded
+	// draws the rest of itself correctly instead of failing.
+	TextureID emblem;
+	double emblemAlpha;		// 0 is off, and is every skin in this file
+	double emblemFrac;		// its height, as a fraction of the glass
+	double emblemBiasX;		// where its CENTRE sits across the glass, 0..1
+
+	// Resolve a watermark once, at the moment the skin is built, so the
+	// drawing side has nothing to look up per frame.
+	//
+	// By PATH and never a bare name: a name containing '/' resolves through
+	// CheckNumForFullName and bypasses the 8-character short name the engine
+	// would otherwise truncate it to (texturemanager.cpp:244-250).
+	//
+	// IsValid is NOT "draws something" - the null texture resolves to a
+	// perfectly valid TextureID and paints nothing - so the size is checked
+	// as well, the same guard PDA_Picker.ArtFor carries.
+	void SetEmblem(String path, double alpha = 0.055, double frac = 0.64,
+				   double biasX = 0.72)
+	{
+		TextureID none;
+		emblem = none;
+		emblemAlpha = 0.0;
+
+		if (path.Length() == 0 || alpha <= 0.0) return;
+
+		TextureID t = TexMan.CheckForTexture(path, TexMan.Type_Any);
+		if (!t.IsValid()) return;
+
+		Vector2 sz = TexMan.GetScaledSize(t);
+		if (sz.x < 2 || sz.y < 2) return;
+
+		emblem      = t;
+		emblemAlpha = alpha;
+		emblemFrac  = frac;
+		emblemBiasX = biasX;
+	}
+
+	// The look this framework was designed in: a late-90s techno-futurist
+	// handheld, instrument blue on near-black.
+	static PDA_Skin Default()
+	{
+		let s = new("PDA_Skin");
+
+		s.ground    = Color(0, 0, 0);
+		s.chassis   = Color(24, 32, 42);
+		s.glass     = Color(16, 22, 30);
+		s.glassEdge = Color(120, 165, 200);
+		s.well      = Color(10, 10, 14);
+
+		s.rule      = Color(150, 200, 235);
+		s.divider   = Color(120, 120, 120);
+		s.scan      = Color(120, 170, 210);
+
+		s.accent    = Color(170, 215, 245);
+		s.accentDim = Color(90, 110, 130);
+		s.select    = Color(46, 62, 78);
+		s.hover     = Color(34, 44, 56);
+
+		s.glow      = Color(90, 150, 200);
+		s.seek      = Color(170, 225, 255);
+		s.flash     = Color(200, 240, 255);
+		s.flare     = Color(176, 224, 255);
+
+		s.ink       = Color(230, 230, 240);
+		s.inkDim    = Color(150, 150, 160);
+		s.cursor    = Color(255, 54, 54);
+		s.absent    = Color(90, 90, 100);
+
+		// Four-argument, because these two are tints and a tint with alpha 0
+		// is no tint. See the trap documented on the fields.
+		s.inkHover    = Color(255, 255, 255, 255);
+		s.inkPress    = Color(255, 170, 215, 245);
+
+		s.dim         = 0.72;
+		s.scanAlpha   = 0.045;
+		s.chromeAlpha = 1.0;
+
+		// What every rule in the chrome hardcoded before ruleWeight existed.
+		s.ruleWeight  = 2.0;
+
+		// A lit readout: the UAC plate keeps its own orange, the lettering
+		// keeps its ring, and there is no status legend.
+		s.headerInk   = 0;
+		s.headerSplit = 0.0;
+		s.ringScale   = 1.0;
+		s.deviceName  = "";
+		s.statusText  = "";
+		s.statusInk   = Color(255, 120, 230, 150);
+		s.statusLive  = "";
+		s.statusLiveInk = Color(255, 240, 160, 32);
+
+		// Panels are solid windows here, and square. Both are what
+		// PDA_Chrome.Panel hardcoded before a skin could ask.
+		s.panelFill   = 0.72;
+		s.panelScan   = 0.0;
+		s.cornerCut   = 0.0;
+
+		// The consumer's own face, and one icon set, and a rail that names
+		// its destinations.
+		s.face        = null;
+		s.iconSuffix  = "";
+		s.edgeGround  = 0.0;
+		s.railIconsOnly = false;
+
+		// The device was designed without these; they stay off here so the
+		// look it was designed in does not change.
+		s.grid        = Color(120, 170, 210);
+		s.gridAlpha   = 0.0;
+		s.gridDiv     = 20;
+		s.gridSquare  = false;
+		s.gridMajor   = 0;
+		s.regMarks    = false;
+
+		s.wash        = Color(0, 180, 200);
+		s.washAlpha   = 0.0;
+		s.washFromTop = false;
+
+		// No watermark, because the framework ships no art. A consumer names
+		// one with SetEmblem(); these two are only where it lands if it does.
+		s.emblemAlpha = 0.0;
+		s.emblemFrac  = 0.64;
+		s.emblemBiasX = 0.72;
+
+		return s;
+	}
+
+	// Project Brutality's look, taken off PB's own art and its own cvars
+	// rather than chosen: warm gunmetal structure, cyan instrumentation,
+	// bone-white text, blood red for danger and amber where something
+	// changed.
+	//
+	// Every value below has a source, measured against the live stack's PB
+	// (project_brutality-PB_Staging-11-1-26.pk3) 2026-11-15:
+	//
+	//   cyan instruments   GRAPHICS/HUD/FULLSCRN/AmmoGeneric (0,224,224) and
+	//                      Health (0,192,224) - PB's HUD reads health in cyan
+	//   warm gunmetal      VISOR/Off (80,64,48), (128,112,80) - the visor
+	//                      frame, which is this device's nearest equivalent
+	//   near-black ground  VISOR/Dark is 68.5% pure black
+	//   pale cyan glass    VISOR (on) (160,208,208) - the tinted visor pane
+	//   blood red          LOWHEALTH (144,0,0), wheel DDwheel_bg (192,64,64)
+	//   amber              Ammo3 (240,144,0), Ammo1 (208,160,32)
+	//   bone white         6.7% of all opaque HUD pixels are (252,252,252)
+	//
+	// The text roles come from PB's OWN UI widget rather than its HUD, which
+	// is the closer analogue: its gearbox wheel defaults are
+	// `gb_text_usual_color = 21 // cyan` and `gb_text_selected_color = 9 //
+	// white` (PB's CVARINFO:299-300), so cyan carries normal and white
+	// carries selected here too.
+	//
+	// It names no PB asset and tests for no PB class, so it is a palette like
+	// the other two and loads with PB absent.
+	static PDA_Skin Brutal()
+	{
+		// From Default() rather than from new(), which is what this used to
+		// do. It overrides every colour below either way, so the picture is
+		// unchanged - but a skin built from a bare new() silently gets 0 for
+		// any role added to the class after it was written, and 0 is a
+		// meaningful value for ruleWeight and for the alphas. Inheriting the
+		// defaults is what makes adding a role safe. Plain() already did it.
+		let s = Default();
+
+		s.ground    = Color(0, 0, 0);
+		s.chassis   = Color(40, 34, 28);
+		s.glass     = Color(10, 22, 28);
+		s.glassEdge = Color(140, 196, 204);
+		s.well      = Color(6, 8, 10);
+
+		s.rule      = Color(128, 112, 80);
+		s.divider   = Color(90, 78, 58);
+		s.scan      = Color(0, 208, 224);
+
+		s.accent    = Color(0, 216, 224);
+		s.accentDim = Color(0, 96, 112);
+		s.select    = Color(14, 46, 60);
+		s.hover     = Color(10, 32, 42);
+
+		s.glow      = Color(0, 120, 200);
+		s.seek      = Color(0, 224, 224);
+		s.flash     = Color(200, 250, 255);
+		s.flare     = Color(240, 160, 32);
+
+		s.ink       = Color(244, 244, 240);
+		s.inkDim    = Color(150, 144, 132);
+		s.cursor    = Color(224, 32, 32);
+		s.absent    = Color(80, 70, 58);
+
+		// Hover and press, from PB's OWN PDA rather than its wheel - and the
+		// two disagree, which is worth knowing. The dormant screen colours
+		// the GLYPHS: resting untranslated, CR_RED under the pointer,
+		// CR_CYAN while held (PBPDA.zc:365-372). The shipped wheel colours
+		// them cyan and white instead. The PDA's way round is the more
+		// distinctive of the two, so it is the one taken here.
+		s.inkHover  = Color(255, 224, 32, 32);
+		s.inkPress  = Color(255, 0, 216, 224);
+
+		// PB dims to 0.50, not 0.72 - its grid and wash supply the density
+		// that a heavier dim would otherwise have to.
+		s.dim         = 0.50;
+
+		// The visor is a physical pane the marine looks through, so its
+		// texture is meant to be seen. The default's 0.045 is a hint.
+		s.scanAlpha   = 0.07;
+		s.chromeAlpha = 1.0;
+
+		// THE SIGNATURE. A 20x20 cyan graticule and a cyan wash weighted to
+		// the bottom, over a half-black ground - this pair is what makes PB's
+		// screen read as an instrument rather than as a menu, and it is the
+		// whole of its treatment that is not just colour.
+		//
+		// PB draws the grid at 255/2 over the raw screen; against this
+		// device's already-dimmed glass that reads far too hot, so it is
+		// carried at a fraction of it.
+		s.grid        = Color(0, 208, 224);
+		s.gridAlpha   = 0.10;
+		s.gridDiv     = 20;
+
+		s.wash        = Color(0, 180, 200);
+		s.washAlpha   = 0.16;
+		s.washFromTop = false;
+
+		return s;
+	}
+
+	// UAC STATION - a terminal bolted to a bulkhead on Mars, rather than a
+	// thing carried in a hand. Taken off concept art of one: slate ground,
+	// a drafting grid over the whole field, hairline rules, and a house mark
+	// printed across it.
+	//
+	// Where the other three are LIT INSTRUMENTS, this one is PAPER UNDER
+	// GLASS, and four things carry that. Only one of them is colour:
+	//
+	//   the grid is SQUARE and dense   28 cells down and the same size
+	//                                  across. Proportional divisions give
+	//                                  16:9 cells 1.78x wider than tall,
+	//                                  which reads as a chart; square cells
+	//                                  read as drafting paper.
+	//   the rules are HAIRLINES        ruleWeight 1, not 2. This is the
+	//                                  single largest difference and it is
+	//                                  not a colour at all.
+	//   the ground is FLAT             no wash and no scanlines. The art has
+	//                                  neither; what texture it has IS the
+	//                                  grid.
+	//   almost nothing is saturated    steel and slate, one teal for where
+	//                                  you are, one green for what is live.
+	//
+	// The green is the art's only saturated colour and it is spent on a
+	// status readout - so here it goes to the one PERSISTENT "this one" mark
+	// the device has, the grid cursor, rather than to a transient flare. Red
+	// would be the louder cursor and is wrong: there is no red anywhere in
+	// the art, and a palette with one warm accent is not this palette.
+	//
+	// It names no file and tests for no class, so it loads on its own like
+	// the other three; the watermark is a consumer's to supply through
+	// SetEmblem().
+	static PDA_Skin Station()
+	{
+		let s = Default();
+
+		// Slate, not black. The ground is the drafting sheet itself, so it
+		// carries a colour rather than being the absence of one - which is
+		// also why `dim` below is nearly opaque.
+		s.ground    = Color(22, 31, 35);
+
+		// THE PLATE, and it is DARK. A pale bar was the first reading of the
+		// concept art and the wrong one: a light band across the top is the
+		// brightest thing on the device and pulls the eye away from the
+		// content under it every time. Dark, a shade above the ground, it
+		// reads as the device's own frame instead.
+		s.chassis   = Color(40, 53, 60);
+		s.glass     = Color(14, 21, 25);
+		s.glassEdge = Color(206, 226, 232);
+
+		// NEAR BLACK, and it has to be. `well` is "a darker ground" - darker
+		// than THIS skin's ground, which is slate where the other three sit
+		// on black. Derived from the slate it came out at (12,18,21) against
+		// a ground compositing to (16,22,25), and the panel scanlines then
+		// darkened their bands by ONE unit per channel: the pass ran, cost
+		// its draw calls, and was invisible. Measured off a capture at x=700.
+		s.well      = Color(2, 5, 7);
+
+		s.rule      = Color(150, 176, 183);
+		s.divider   = Color(76, 94, 99);
+		s.scan      = Color(120, 148, 155);
+
+		s.accent    = Color(96, 206, 214);
+		s.accentDim = Color(50, 80, 86);
+		s.select    = Color(30, 88, 96);
+		s.hover     = Color(22, 58, 66);
+
+		s.glow      = Color(68, 148, 158);
+		s.seek      = Color(152, 230, 238);
+		s.flash     = Color(214, 240, 245);
+		s.flare     = Color(140, 222, 230);
+
+		// Near white. It is the body text colour and it is also the lit edge
+		// of the header's emboss, and both want the extra contrast.
+		s.ink       = Color(238, 249, 251);
+		s.inkDim    = Color(140, 162, 168);
+		s.cursor    = Color(64, 214, 110);	// the ONLINE green
+		s.absent    = Color(68, 84, 89);
+
+		s.inkHover  = Color(255, 255, 255, 255);
+		s.inkPress  = Color(255, 96, 206, 214);
+
+		// A wall terminal has no room behind it, and the art shows none.
+		// A consumer that hands the player a backdrop slider overrides this,
+		// which is theirs to do - the slider is the player's answer to the
+		// same question.
+		s.dim         = 0.90;
+
+		// The art has no scanline texture at all. What it has is the grid.
+		s.scanAlpha   = 0.0;
+
+		s.ruleWeight  = 1.0;
+
+		// LIGHT lettering, because the plate is dark. This is also what kills
+		// the orange: a brass nameplate is the right call on a handheld and
+		// the wrong one here, where there is no warm colour anywhere for it
+		// to belong to.
+		s.headerInk   = Color(255, 214, 232, 238);
+
+		// The plate stops at two thirds and a darker band carries the
+		// context string the rest of the way.
+		s.headerSplit = 0.66;
+
+		// A wall terminal, not a handheld.
+		s.deviceName  = "EMPLOYEE DATA DEVICE";
+
+		// Enough ring to separate text from the graticule behind it, and no
+		// more. See ringScale for the measurement that forced this.
+		s.ringScale   = 0.38;
+
+		// The art's one saturated hit, and it is a status readout. There is
+		// no mechanism behind it and there should not be - it reads ONLINE
+		// because the terminal is on, which is a fact the device already
+		// demonstrates by being drawn.
+		// STANDING BY out of a level, CRISIS IN PROGRESS in one. The green
+		// is the art's own; the amber is where the rest of this device
+		// already puts "something changed", so the two legends do not
+		// introduce a third signal colour between them.
+		s.statusText    = "STANDING BY";
+		s.statusInk     = Color(255, 64, 214, 110);
+		s.statusLive    = "CRISIS IN PROGRESS";
+		s.statusLiveInk = Color(255, 240, 150, 40);
+
+		// NO FILL. Every panel becomes an outline with the drafting grid
+		// running through it, and the screen stops being a stack of windows.
+		// This and the hairline above are the two changes that are not
+		// colour, and between them they are most of the look.
+		s.panelFill   = 0.0;
+
+		// What gives the content back a ground once the fill is gone. At 0.55
+		// of a near-black `well` a band composites to about (8,12,14) against
+		// a (16,22,25) ground - a visible half-tone - and knocks a minor
+		// graticule line from (41,55,60) down to (18,25,27) where it crosses.
+		// That crossing is where the readability actually comes from: what
+		// interferes with a glyph is the ruled line through it, not the
+		// ground behind it.
+		s.panelScan   = 0.55;
+
+		s.cornerCut   = 14.0;
+
+		// THE FACE IS LEFT TO THE CONSUMER, like the emblem and the panel
+		// art, and for a harder reason than policy: a face has to MATCH THE
+		// HEIGHT the consumer's layout was written against. Hand this skin
+		// the engine's own NewConsoleFont and it draws correctly and lays
+		// out wrong - 16 units against the 65 a consumer measures its line
+		// advances from. See PDA_Page.FaceK.
+
+		// Both edges get a ground. See edgeGround for why they are one
+		// number: the rail and the footer strip are the same decision.
+		s.edgeGround    = 0.55;
+
+		// A 1-bit icon set, re-rasterised from the same glyphs at a coarse
+		// grid, in a rail narrow enough to be a column of them. A consumer
+		// that has not made one loses nothing: ResolveIcon falls back to the
+		// art that is there - though the labels still go, so the fallback is
+		// a column of modern icons rather than a broken rail.
+		s.iconSuffix    = "_r";
+		s.railIconsOnly = true;
+
+		s.grid        = Color(90, 120, 128);
+		s.gridAlpha   = 0.34;
+		s.gridDiv     = 28;
+		s.gridSquare  = true;
+
+		// Four. Five is the drafting convention and reads better on paper,
+		// but 28 divides by four and the major lines then land on the frame
+		// at both ends instead of stopping a cell short of it.
+		s.gridMajor   = 4;
+		s.regMarks    = true;
+
+		// Flat. A gradient is PB's signature and reading one here would make
+		// two skins out of the same idea.
+		s.washAlpha   = 0.0;
+
+		return s;
+	}
+
+	// A deliberately plain one, for a consumer that wants the device's
+	// BEHAVIOUR - the rail, the grid, the save screen - without its look.
+	// Greys, no instrument blue, no scanlines.
+	static PDA_Skin Plain()
+	{
+		let s = Default();
+
+		s.ground    = Color(0, 0, 0);
+		s.chassis   = Color(28, 28, 28);
+		s.glass     = Color(18, 18, 18);
+		s.glassEdge = Color(140, 140, 140);
+		s.well      = Color(8, 8, 8);
+
+		s.rule      = Color(170, 170, 170);
+		s.divider   = Color(110, 110, 110);
+
+		s.accent    = Color(220, 220, 220);
+		s.accentDim = Color(110, 110, 110);
+		s.select    = Color(56, 56, 56);
+		s.hover     = Color(40, 40, 40);
+
+		s.glow      = Color(120, 120, 120);
+		s.seek      = Color(210, 210, 210);
+		s.flash     = Color(240, 240, 240);
+		s.flare     = Color(230, 230, 230);
+
+		s.inkHover  = Color(255, 255, 255, 255);
+		s.inkPress  = Color(255, 200, 200, 200);
+
+		s.scanAlpha = 0.0;			// no texture at all
+
+		// Plain means plain. Default() leaves these off too; stating it here
+		// is for the reader, since this skin is the one people copy when they
+		// want the behaviour without the look.
+		s.gridAlpha = 0.0;
+		s.washAlpha = 0.0;
+
+		return s;
+	}
+}

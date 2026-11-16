@@ -28,6 +28,11 @@ class PDA_Chrome ui
 	// and the lines read as texture rather than as stripes.
 	const SCAN_GAP = 8.0;
 
+	// How many steps the gradient wash is cut into. 24 is where banding
+	// stops being visible against the scanlines over it; PB uses one band per
+	// screen row, which is 1,113 draw calls a frame for the same picture.
+	const WASH_BANDS = 24;
+
 	// How long the opening sweep takes, in tics. Short: this is punctuation,
 	// not an animation to sit through.
 	const SWEEP_TICS = 26.0;
@@ -37,6 +42,11 @@ class PDA_Chrome ui
 	// strip sits ON the header rule, and the footer rule is what the hit-zone
 	// strip clears.
 	const HEADER_BAR = 46.0;		// the UAC title bar's own height
+
+	// The header's lettering, in design units of height. 19.5 is what
+	// `0.30 * u` came to against CSHARCADE's 65-unit glyphs, so the face
+	// this was tuned on is unchanged and every other face now matches it.
+	const HEAD_PX = 19.5;
 	const HEADER_H = 250.0;
 	const FOOTER_H = 190.0;
 
@@ -51,13 +61,26 @@ class PDA_Chrome ui
 	//             off wants stillness - so they keep the look and lose the
 	//             motion rather than losing both.
 	static void Draw(double x, double y, double w, double h, double u,
-					 int tic, bool animate)
+					 int tic, bool animate, PDA_Skin sk)
 	{
+		// A null skin draws NOTHING rather than falling back to a default.
+		// A missing skin is a caller bug, and painting it anyway would hide
+		// that.
+		if(!sk) return;
+
 		double sweep = animate ? clamp(tic / SWEEP_TICS, 0.0, 1.0) : 1.0;
 
-		Scanlines(x, y, w, h, u, sweep);
-		Frame(x, y, w, h, u, sweep);
-		Chassis(x, y, w, h, u, sweep);
+		// Order matters: the wash is a ground, the watermark is printed on
+		// that ground, the graticule is ruled over the pair, and the
+		// scanlines are the finest texture of the four.
+		Wash(x, y, w, h, sweep, sk);
+		Emblem(x, y, w, h, sweep, sk);
+		Graticule(x, y, w, h, u, sweep, sk);
+		Scanlines(x, y, w, h, u, sweep, sk);
+		FooterStrip(x, y, w, h, u, sweep, sk);
+		RegMarks(x, y, w, h, u, sweep, sk);
+		Frame(x, y, w, h, u, sweep, sk);
+		Chassis(x, y, w, h, u, sweep, sk);
 
 		// The sweep itself: a bright line that crosses once and is gone. Only
 		// while it is crossing - a resting page has no moving parts.
@@ -65,23 +88,345 @@ class PDA_Chrome ui
 		{
 			double sy = y + h * sweep;
 
-			Screen.Dim(Color(150, 220, 255), 0.30 * (1.0 - sweep * 0.4),
+			Screen.Dim(sk.seek, 0.30 * (1.0 - sweep * 0.4),
 					   int(x), int(sy), int(w), max(1, int(3 * u)));
 
 			// A soft shoulder above it, so the line reads as travelling
 			// rather than as a rule that happens to be there.
-			Screen.Dim(Color(90, 150, 200), 0.10,
+			Screen.Dim(sk.glow, 0.10,
 					   int(x), int(sy - 26 * u), int(w), max(1, int(26 * u)));
+		}
+	}
+
+	// The same tint at another strength.
+	//
+	// SetColorOverlay reads the colour's PACKED alpha as the blend amount
+	// (v_2ddrawer.cpp:400-417), so this is how one skin colour carries a
+	// hierarchy: the brand at full, the words that explain it behind. A zero
+	// tint fades to zero, which is still "no tint", so a skin that sets none
+	// needs no special case anywhere.
+	static Color Fade(Color c, double f)
+	{
+		return Color(int(clamp(c.a * f, 0, 255)), c.r, c.g, c.b);
+	}
+
+	// FILLING A SHAPE WITH A SLANTED EDGE, in horizontal bands.
+	//
+	// Screen.Dim takes a rectangle and the 2D drawer takes no polygon, so a
+	// cut end has to be approximated. Bands three design units tall put the
+	// step under one pixel at 1080p, and the crisp diagonal the caller lays
+	// over the stair with DrawThickLine hides what is left.
+	//
+	//   slantTop   how far the SHORT horizontal edge is inset from the left
+	//   slantEnd   how far the SHORT horizontal edge is short of the right
+	//   leanLeft   which edge is the short one: false puts it at the top,
+	//              true at the bottom, which mirrors the whole shape
+	//
+	// One or the other gives a cut end; both together give a parallelogram.
+	// `leanLeft` is how the device keeps every diagonal running the same way
+	// - one flag rather than a sign scattered through each caller.
+	private static void SlantFill(double x, double y, double w, double h,
+								  double slantTop, double slantEnd,
+								  Color col, double a, double u,
+								  bool leanLeft = false)
+	{
+		if(w <= 0 || h <= 0 || a <= 0.0) return;
+
+		if(slantTop <= 1.0 && slantEnd <= 1.0)
+		{
+			Screen.Dim(col, a, int(x), int(y), int(w), int(h));
+			return;
+		}
+
+		// THE CORE IS ONE RECTANGLE. Only the slanted margins are banded.
+		//
+		// The first cut banded the whole shape, and since Screen.Dim BLENDS
+		// rather than writes, every row where two bands met was dimmed twice
+		// and came out lighter: measured as a (202,214,218) stripe through a
+		// (194,206,210) plate, one row in three, right across a bar that is
+		// straight for nine tenths of its length. Banding is an
+		// approximation and it belongs only where the shape actually needs
+		// one.
+		double coreX = x + slantTop;
+		double coreW = w - slantTop - slantEnd;
+
+		if(coreW >= 1.0)
+			Screen.Dim(col, a, int(coreX), int(y), int(coreW), int(h));
+
+		int bands = max(4, int(h / max(1.0, 3 * u)));
+
+		// Integer row boundaries, so the bands TILE: band i ends exactly
+		// where band i+1 begins. That is what removes the seam without the
+		// overlap that caused the stripe.
+		for(int i = 0; i < bands; i++)
+		{
+			int y0 = int(y + h * i / bands);
+			int y1 = int(y + h * (i + 1) / bands);
+			int bh = max(1, y1 - y0);
+
+			// How far down the shape this band is: 0 at the edge that keeps
+			// its full width, 1 at the edge that is cut back. Mirroring it
+			// is the whole of leanLeft.
+			double f = (i + 0.5) / bands;
+			if(leanLeft) f = 1.0 - f;
+
+			if(slantTop > 1.0)
+			{
+				double lx = x + slantTop * (1.0 - f);
+
+				if(coreX - lx >= 1.0)
+					Screen.Dim(col, a, int(lx), y0, int(coreX - lx), bh);
+			}
+
+			if(slantEnd > 1.0)
+			{
+				double rx = x + w - slantEnd * f;
+
+				if(rx - (coreX + coreW) >= 1.0)
+					Screen.Dim(col, a, int(coreX + coreW), y0,
+							   int(rx - coreX - coreW), bh);
+			}
+		}
+	}
+
+	// A DIAGONAL HAS TO BE DRAWN HEAVIER THAN THE RULE IT JOINS, or the two
+	// do not read as the same line.
+	//
+	// Screen.Dim lays an axis-aligned rectangle on whole pixels at full
+	// coverage. DrawThickLine antialiases, so a one-pixel diagonal spreads
+	// its coverage across the two pixels it straddles and each gets about
+	// half - measured on the first capture of the chamfered panels, where the
+	// cut corner came out visibly paler and thinner than the top and left
+	// rules it runs between.
+	//
+	// sqrt(2) is the geometry of it: the same ink over a path 1.41 times
+	// longer. Widening by that, rather than brightening, keeps the line
+	// SOLID - raising alpha on a half-covered pixel makes a brighter blur,
+	// not a crisper line.
+	const DIAG_WEIGHT = 1.414;
+
+	// How thick a STRUCTURAL rule draws, in real pixels: the frame, its
+	// brackets, the chassis rules and a panel's edge, which is every line
+	// this class draws that is not texture or motion.
+	//
+	// One routine because the four used to carry four copies of `max(1.0, 2 *
+	// u)`, and a skin that wants hairlines has to move all four together or
+	// move none.
+	//
+	// A skin that predates ruleWeight, or one built from a bare new(), reads
+	// 0 here - so 0 means "the weight this class always used" rather than
+	// "invisible". The floor of one real pixel is separate and is what keeps
+	// the frame on screen at small window sizes.
+	static double RuleT(PDA_Skin sk, double u)
+	{
+		double wgt = (!sk || sk.ruleWeight <= 0.0) ? 2.0 : sk.ruleWeight;
+
+		return max(1.0, wgt * u);
+	}
+
+	// THE WATERMARK - a consumer's house mark printed across the glass.
+	//
+	// UNDER the graticule on purpose. Ruling the grid over the mark is what
+	// keeps it reading as something printed on the panel rather than as a
+	// window onto something behind it - and drawn last it would be the one
+	// pass in this class able to wash out the texture beneath it.
+	//
+	// Off unless a skin resolved one through PDA_Skin.SetEmblem, so it costs
+	// a branch for every skin that has none: the contract the graticule and
+	// the scanlines already have.
+	private static void Emblem(double x, double y, double w, double h,
+							   double sweep, PDA_Skin sk)
+	{
+		if(sk.emblemAlpha <= 0.0 || !sk.emblem.IsValid()) return;
+		if(w <= 0 || h <= 0) return;
+
+		Vector2 sz = TexMan.GetScaledSize(sk.emblem);
+		if(sz.y < 2) return;
+
+		double dh = h * clamp(sk.emblemFrac, 0.05, 2.0);
+		double dw = dh * (sz.x / sz.y);
+
+		// Anchored by its CENTRE and allowed to run off the edge, which is
+		// how the art sits it. A mark wholly on screen reads as a logo
+		// somebody placed; a cropped one reads as a surface that happens to
+		// be bigger than the window, which is the whole effect.
+		double ex = x + w * clamp(sk.emblemBiasX, 0.0, 1.0) - dw * 0.5;
+		double ey = y + (h - dh) * 0.5;
+
+		// Clipped to the chrome, saving and RESTORING rather than clearing -
+		// the discipline PDA_Viewport and PDA_Scroll keep, so a page drawn
+		// inside somebody else's clip is not widened by this one.
+		//
+		// Clipped to the SWEPT height as well, so the mark is revealed
+		// top-down with the texture over it instead of snapping on whole.
+		int oldX, oldY, oldW, oldH;
+		[oldX, oldY, oldW, oldH] = Screen.GetClipRect();
+
+		Screen.SetClipRect(int(x), int(y), max(1, int(w)),
+						   max(1, int(h * sweep)));
+
+		Screen.DrawTexture(sk.emblem, false, ex, ey,
+						   DTA_DestWidthF, dw,
+						   DTA_DestHeightF, dh,
+						   DTA_TopLeft, true,
+						   DTA_Alpha, sk.emblemAlpha);
+
+		if(oldW > 0 && oldH > 0) Screen.SetClipRect(oldX, oldY, oldW, oldH);
+		else                     Screen.ClearClipRect();
+	}
+
+	// A MEASURING GRID across the glass - the signature of Project
+	// Brutality's own PDA, which draws one at 20 divisions each way.
+	//
+	// Off unless a skin asks for it, so the device's own look is unchanged
+	// and the pass costs nothing - the same contract Scanlines has.
+	//
+	// Divisions rather than a fixed pixel gap, which is PB's way and the
+	// right one: a grid that keeps its SHAPE at every resolution reads as
+	// part of the instrument, where a fixed gap turns into a dense hatch on a
+	// tall screen and a sparse one on a short.
+	private static void Graticule(double x, double y, double w, double h,
+								  double u, double sweep, PDA_Skin sk)
+	{
+		if(sk.gridAlpha <= 0.0 || sk.gridDiv <= 0) return;
+		if(w <= 0 || h <= 0) return;
+
+		double t = max(1.0, u);
+		double limit = y + h * sweep;
+
+		// The cell. A SQUARE one takes its width from the height's step and
+		// lays as many columns across as fit, so the grid keeps its shape at
+		// any aspect; without it both axes are cut into gridDiv parts and a
+		// 16:9 cell comes out 1.78 times wider than it is tall.
+		double stepY = h / sk.gridDiv;
+		double stepX = sk.gridSquare ? stepY : w / sk.gridDiv;
+
+		// MAJOR lines, counted from the top-left corner so both axes agree
+		// about where a unit begins. Twice the alpha and twice the weight -
+		// enough to count by, not enough to read as a border.
+		// 1.7, not 2.1. Measured off a capture: at 2.1 the major line
+		// composited to (69,92,98) over a (16,22,25) ground - brighter than
+		// the skin's own divider role, which made the grid read as a set of
+		// borders rather than as paper under the content. The job of a major
+		// line is to be COUNTABLE, not to be seen.
+		int major = max(0, sk.gridMajor);
+		double mt = max(1.0, t * 2.0);
+		double ma = min(1.0, sk.gridAlpha * 1.7);
+
+		// Horizontals, revealed top-down by the sweep like the scanlines, so
+		// the whole texture arrives together rather than in two stages.
+		double step = stepY;
+		int n = 0;
+
+		if(step >= 1.0)
+			for(double ly = y; ly <= y + h + 0.5; ly += step, n++)
+			{
+				if(ly > limit) break;
+
+				bool big = major > 0 && !(n % major);
+
+				Screen.Dim(sk.grid, big ? ma : sk.gridAlpha,
+						   int(x), int(ly), int(w), max(1, int(big ? mt : t)));
+			}
+
+		// Verticals are clipped to the swept height rather than skipped, so
+		// the grid grows DOWN with the sweep instead of appearing column by
+		// column.
+		double vh = clamp(limit - y, 0.0, h);
+		if(vh < 1.0) return;
+
+		step = stepX;
+		if(step < 1.0) return;
+
+		n = 0;
+
+		for(double lx = x; lx <= x + w + 0.5; lx += step, n++)
+		{
+			bool big = major > 0 && !(n % major);
+
+			Screen.Dim(sk.grid, big ? ma : sk.gridAlpha,
+					   int(lx), int(y), max(1, int(big ? mt : t)), int(vh));
+		}
+	}
+
+	// REGISTRATION MARKS - a cross and two ticks in each corner of the glass.
+	//
+	// The corners of a page like this are dead area: no panel reaches them,
+	// the grid runs through them unremarked, and dead area is what makes a
+	// sparse screen read as unfinished rather than as deliberate. A pair of
+	// marks says the empty space was measured.
+	//
+	// Inset from the frame rather than on it. On the frame they would read as
+	// decoration ON the border; held off it they read as marks printed on the
+	// sheet the border happens to surround, which is the whole difference.
+	private static void RegMarks(double x, double y, double w, double h,
+								 double u, double sweep, PDA_Skin sk)
+	{
+		if(!sk.regMarks || sweep < 0.92) return;
+		if(w <= 0 || h <= 0) return;
+
+		double inset = 34 * u;
+		double arm = 11 * u;
+		double t = RuleT(sk, u);
+		double a = 0.42;
+
+		if(w < inset * 3 || h < inset * 3) return;
+
+		for(int i = 0; i < 4; i++)
+		{
+			double cx = (i & 1) ? x + w - inset : x + inset;
+			double cy = (i & 2) ? y + h - inset : y + inset;
+
+			Screen.Dim(sk.rule, a, int(cx - arm), int(cy), int(arm * 2),
+					   max(1, int(t)));
+			Screen.Dim(sk.rule, a, int(cx), int(cy - arm), max(1, int(t)),
+					   int(arm * 2));
+		}
+	}
+
+	// A gradient wash weighted to one end of the glass.
+	//
+	// BANDED, not per row. PB draws one DrawLine per SCREEN ROW - 1,113 of
+	// them at 1080p, every frame - and at this band count the result is
+	// indistinguishable for a fiftieth of the cost. The bands are the only
+	// place this translation deliberately departs from what PB does.
+	private static void Wash(double x, double y, double w, double h,
+							 double sweep, PDA_Skin sk)
+	{
+		if(sk.washAlpha <= 0.0 || w <= 0 || h <= 0) return;
+
+		double band = h / WASH_BANDS;
+		if(band < 1.0) return;
+
+		double limit = y + h * sweep;
+
+		for(int i = 0; i < WASH_BANDS; i++)
+		{
+			double by = y + i * band;
+			if(by > limit) break;
+
+			// 0 at the light end, 1 at the heavy one. The +1 is so the last
+			// band reaches the full alpha rather than stopping just short.
+			double f = double(i + 1) / WASH_BANDS;
+			if(sk.washFromTop) f = 1.0 - double(i) / WASH_BANDS;
+
+			Screen.Dim(sk.wash, sk.washAlpha * f,
+					   int(x), int(by), int(w),
+					   max(1, int(min(band, limit - by) + 1)));
 		}
 	}
 
 	// Horizontal lines at SCAN_GAP, revealed top-down by the sweep so the
 	// texture arrives with it rather than snapping on.
 	private static void Scanlines(double x, double y, double w, double h,
-								  double u, double sweep)
+								  double u, double sweep, PDA_Skin sk)
 	{
 		double gap = SCAN_GAP * u;
 		if(gap < 1.0) return;
+
+		// A skin may switch the texture off entirely, which is what Plain()
+		// does - and then this whole pass costs nothing.
+		if(sk.scanAlpha <= 0.0) return;
 
 		double limit = y + h * sweep;
 
@@ -89,9 +434,39 @@ class PDA_Chrome ui
 		{
 			if(ly > limit) break;
 
-			Screen.Dim(Color(120, 170, 210), 0.045,
+			Screen.Dim(sk.scan, sk.scanAlpha,
 					   int(x), int(ly), int(w), max(1, int(u)));
 		}
+	}
+
+	// THE FOOTER STRIP - a ground along the bottom edge of the glass.
+	//
+	// The device had a top and no bottom: the plate anchored the header while
+	// the key hints floated on bare graticule, which is most of why a sparse
+	// page read as unfinished rather than as spare. One band closes it.
+	//
+	// Height is fixed rather than measured, because what it has to clear is
+	// one line of hint text and the constant that sets THAT is a consumer's.
+	// A band that followed the text would change height between destinations,
+	// and an edge that moves is not an edge.
+	const FOOT_BAND = 56.0;
+
+	private static void FooterStrip(double x, double y, double w, double h,
+									double u, double sweep, PDA_Skin sk)
+	{
+		if(sk.edgeGround <= 0.0 || sweep < 0.92) return;
+		if(w <= 0 || h <= 0) return;
+
+		double bh = FOOT_BAND * u;
+		if(bh >= h) return;
+
+		Screen.Dim(sk.well, sk.edgeGround, int(x), int(y + h - bh), int(w),
+				   int(bh));
+
+		// A hairline along its top, so it reads as a sill rather than as the
+		// ground getting darker.
+		Screen.Dim(sk.rule, 0.30, int(x), int(y + h - bh), int(w),
+				   max(1, int(RuleT(sk, u))));
 	}
 
 	// The permanent part: a rule under the header band and another above the
@@ -101,12 +476,12 @@ class PDA_Chrome ui
 	// These do NOT fade with the sweep once it has passed - that is what
 	// "permanent chrome" means. The sweep only decides when they arrive.
 	private static void Chassis(double x, double y, double w, double h,
-								double u, double sweep)
+								double u, double sweep, PDA_Skin sk)
 	{
 		if(sweep < 0.5) return;
 
-		double t = max(1.0, 2 * u);
-		Color rule = Color(150, 200, 235);
+		double t = RuleT(sk, u);
+		Color rule = sk.rule;
 
 		// Header band: under the score block, where the tab strip sits.
 		double hy = y + HEADER_H * u;
@@ -128,33 +503,43 @@ class PDA_Chrome ui
 	// A rule down each side and a bracket at each corner. The brackets are
 	// what make it read as an instrument rather than as a web page.
 	private static void Frame(double x, double y, double w, double h, double u,
-							  double sweep)
+							  double sweep, PDA_Skin sk)
 	{
-		double t = max(1.0, 2 * u);		// rule thickness
+		double t = RuleT(sk, u);		// rule thickness
 		double arm = 46 * u;			// bracket arm length
 		double a = 0.55 * sweep;
 
-		Color edge = Color(150, 200, 235);
+		Color edge = sk.rule;
 
 		// Verticals, grown from the top with the sweep.
+		//
+		// At 0.85 of the bracket alpha rather than 0.5. The left one is the
+		// seam between the rail and the glass - the device's own edge - and
+		// at half it was invisible against a slate ground, which left the
+		// icon column floating rather than bounded.
 		double vh = h * sweep;
-		Screen.Dim(edge, a * 0.5, int(x), int(y), int(t), max(1, int(vh)));
-		Screen.Dim(edge, a * 0.5, int(x + w - t), int(y), int(t),
+		Screen.Dim(edge, a * 0.85, int(x), int(y), int(t), max(1, int(vh)));
+		Screen.Dim(edge, a * 0.85, int(x + w - t), int(y), int(t),
 				   max(1, int(vh)));
 
+		// A skin that cuts its panel corners cuts the FRAME'S corners too,
+		// off the same field. One decision, so the device cannot end up with
+		// chamfered boxes inside a square-bracketed frame - and the diagonal
+		// stops being a flourish on one widget and becomes the thing the look
+		// is built from.
+		bool diag = sk.cornerCut > 0.0 && sk.panelFill <= 0.0;
+
 		// Brackets, which arrive only once the sweep has reached them.
-		if(sweep > 0.08) Bracket(x, y, arm, t, edge, a, 1, 1);
-		if(sweep > 0.08) Bracket(x + w, y, arm, t, edge, a, -1, 1);
+		if(sweep > 0.08) Corner(x, y, arm, t, edge, a, 1, 1, diag);
+		if(sweep > 0.08) Corner(x + w, y, arm, t, edge, a, -1, 1, diag);
 
 		if(sweep > 0.92)
 		{
-			Bracket(x, y + h, arm, t, edge, a, 1, -1);
-			Bracket(x + w, y + h, arm, t, edge, a, -1, -1);
+			Corner(x, y + h, arm, t, edge, a, 1, -1, diag);
+			Corner(x + w, y + h, arm, t, edge, a, -1, -1, diag);
 		}
 	}
 
-	// One corner. sx/sy are -1 or 1 and say which way the arms run, so one
-	// routine serves all four and they cannot drift apart.
 	// A sunken panel: a readable well for content that is not the page itself.
 	//
 	// Shared because the first two that wanted one - the save list and its
@@ -163,16 +548,110 @@ class PDA_Chrome ui
 	// glass AND carry an edge, or it reads as a gap rather than as a box with
 	// something in it.
 	static void Panel(double x, double y, double w, double h, double u,
-					  double alpha = 1.0)
+					  PDA_Skin sk, double alpha = 1.0)
 	{
-		if(w <= 0 || h <= 0 || alpha <= 0.01) return;
+		if(!sk || w <= 0 || h <= 0 || alpha <= 0.01) return;
 
-		double t = max(1.0, 2 * u);
-		Color edge = Color(120, 165, 200);
+		double t = RuleT(sk, u);
+		Color edge = sk.glassEdge;
 
-		Screen.Dim(Color(16, 22, 30), 0.72 * alpha,
-				   int(x), int(y), int(w), int(h));
+		// The ground. A skin may ask for NONE, and then the panel is an
+		// outline with whatever the chrome drew showing through it - the
+		// graticule especially, which is what turns a stack of windows into
+		// one ruled sheet.
+		double fill = (sk.panelFill < 0.0) ? 0.72 : sk.panelFill;
 
+		if(fill > 0.0)
+			Screen.Dim(sk.glass, fill * alpha,
+					   int(x), int(y), int(w), int(h));
+
+		PanelScan(x, y, w, h, u, sk, alpha);
+
+		// ART, if a skin brought any. Over the fill and the scanline ground
+		// so a frame-only PNG composes with them, and INSTEAD of the edges
+		// and the chamfer below - the border is the picture's job now.
+		if(sk.panelArt)
+		{
+			sk.panelArt.Draw(x, y, w, h, u, alpha);
+			return;
+		}
+
+		// The chamfer, and why it is conditional. A fill is one Screen.Dim
+		// RECTANGLE; there is no primitive that takes a cut corner and no
+		// way to subtract one, so a chamfered edge over a square fill would
+		// leave the fill poking out past its own border. Rather than
+		// approximate it with a stack of bands, a cut is honoured only where
+		// there is no fill to contradict it.
+		double cut = (fill > 0.0) ? 0.0 : max(0.0, sk.cornerCut) * u;
+		cut = min(cut, min(w, h) * 0.4);
+
+		if(cut <= 0.0)
+		{
+			Edges(x, y, w, h, t, edge, alpha);
+			return;
+		}
+
+		// Top-left and bottom-right, so the box is cut on ONE diagonal.
+		// Four cut corners read as a rounded rectangle that gave up; two
+		// read as a decision.
+		Screen.Dim(edge, 0.40 * alpha, int(x + cut), int(y),
+				   int(w - cut), max(1, int(t)));
+		Screen.Dim(edge, 0.40 * alpha, int(x), int(y + h - t),
+				   int(w - cut), max(1, int(t)));
+		Screen.Dim(edge, 0.28 * alpha, int(x), int(y + cut), max(1, int(t)),
+				   int(h - cut));
+		Screen.Dim(edge, 0.28 * alpha, int(x + w - t), int(y), max(1, int(t)),
+				   int(h - cut));
+
+		// The diagonals themselves. DrawThickLine rather than a ladder of
+		// rectangles, and its alpha is 0-255 rather than 0-1 like every
+		// Screen.Dim above it (base.zs:564). At the TOP rule's alpha and
+		// DIAG_WEIGHT's thickness, so the cut reads as the same line as the
+		// two sides it joins.
+		int la = int(clamp(0.40 * alpha, 0.0, 1.0) * 255);
+		double dt = t * DIAG_WEIGHT;
+
+		Screen.DrawThickLine(x, y + cut, x + cut, y, dt, edge, la);
+		Screen.DrawThickLine(x + w - cut, y + h, x + w, y + h - cut, dt, edge,
+							 la);
+	}
+
+	// A HALF-TONE GROUND inside a panel, so content has something to read
+	// against when the panel has no fill.
+	//
+	// Bands half the gap thick, which is a 50% ground - deliberately unlike
+	// the full-field Scanlines pass, where a one-unit line in an eight-unit
+	// gap is 12% and is texture rather than ground. The two are different
+	// jobs and a skin sets them separately.
+	//
+	// Every band is its own Screen.Dim rectangle, so the last one is clamped
+	// to the panel rather than clipped: a rect that overhangs would darken
+	// the edge rule drawn after it.
+	private static void PanelScan(double x, double y, double w, double h,
+								  double u, PDA_Skin sk, double alpha)
+	{
+		if(sk.panelScan <= 0.0 || w <= 0 || h <= 0) return;
+
+		double gap = SCAN_GAP * u;
+		if(gap < 2.0) return;
+
+		double band = gap * 0.5;
+		double a = sk.panelScan * alpha;
+
+		for(double ly = y; ly < y + h; ly += gap)
+		{
+			double bh = min(band, y + h - ly);
+			if(bh < 1.0) break;
+
+			Screen.Dim(sk.well, a, int(x), int(ly), int(w), max(1, int(bh)));
+		}
+	}
+
+	// The four sides of a square box. Split out of Panel so the plain case
+	// and the chamfered one cannot drift in weight or in alpha.
+	private static void Edges(double x, double y, double w, double h,
+							  double t, Color edge, double alpha)
+	{
 		Screen.Dim(edge, 0.40 * alpha, int(x), int(y), int(w), max(1, int(t)));
 		Screen.Dim(edge, 0.40 * alpha, int(x), int(y + h - t), int(w),
 				   max(1, int(t)));
@@ -181,6 +660,73 @@ class PDA_Chrome ui
 				   int(h));
 	}
 
+	// A filled proportion bar: "17 of 27", drawn.
+	//
+	// In the framework for the same reason PDA_Pager is - every screen that
+	// shows a completion eventually wants one, and the three decisions that
+	// make it readable are the same every time: the TRACK is always full
+	// width so an empty meter still says how much there was to fill, the fill
+	// is clamped so bad data cannot paint outside the box, and both colours
+	// are skin ROLES so a meter drawn by the framework wears the consumer's
+	// palette.
+	//
+	// `fill` is passed rather than taken from the skin because the colour is
+	// MEANING here - complete against incomplete, under par against over -
+	// and that is the caller's to decide.
+	static void Meter(double x, double y, double w, double h, PDA_Skin sk,
+					  double frac, Color fill, double alpha = 1.0)
+	{
+		if(!sk || w <= 0 || h <= 0 || alpha <= 0.01) return;
+
+		int ih = max(1, int(h));
+
+		Screen.Dim(sk.inkDim, 0.20 * alpha, int(x), int(y), int(w), ih);
+
+		double f = clamp(frac, 0.0, 1.0);
+		if(f <= 0.0) return;
+
+		Screen.Dim(fill, 0.80 * alpha, int(x), int(y), max(1, int(w * f)), ih);
+	}
+
+	// One corner, in either treatment. sx/sy are -1 or 1 and say which way
+	// the arms run, so one routine serves all four and they cannot drift
+	// apart.
+	//
+	// The DIAGONAL is not a shorter bracket - it is a cut. The two arms stop
+	// short and a line runs between where they stopped, so the corner reads
+	// as a bevelled plate rather than as a bracket that lost its elbow.
+	private static void Corner(double cx, double cy, double arm, double t,
+							   Color col, double a, int sx, int sy, bool diag)
+	{
+		if(!diag)
+		{
+			Bracket(cx, cy, arm, t, col, a, sx, sy);
+			return;
+		}
+
+		double cut = arm * 0.62;
+
+		// The arms, inset by the cut.
+		double ax = cx + sx * cut;
+		double ay = cy + sy * cut;
+
+		Screen.Dim(col, a, int(min(ax, ax + sx * (arm - cut))),
+				   int(sy > 0 ? cy : cy - t),
+				   max(1, int(arm - cut)), max(1, int(t)));
+
+		Screen.Dim(col, a, int(sx > 0 ? cx : cx - t),
+				   int(min(ay, ay + sy * (arm - cut))),
+				   max(1, int(t)), max(1, int(arm - cut)));
+
+		// The cut, running between where the two arms stopped. DrawThickLine
+		// takes its alpha 0-255 where Screen.Dim takes 0-1 (base.zs:564), and
+		// DIAG_WEIGHT is what makes it the same weight as the arms.
+		Screen.DrawThickLine(cx, ay, ax, cy, t * DIAG_WEIGHT, col,
+							 int(clamp(a, 0.0, 1.0) * 255));
+	}
+
+	// The original L. Still here because three of the four skins draw it, and
+	// because a cut corner is a CHOICE rather than a replacement.
 	private static void Bracket(double cx, double cy, double arm, double t,
 								Color col, double a, int sx, int sy)
 	{
@@ -205,46 +751,232 @@ class PDA_Chrome ui
 	// Flat caps and a hard rule rather than anything rounded. This is a
 	// late-90s military handheld, and the whole look rests on it reading as
 	// stamped metal instead of as a web page.
+	// `textScl` overrides the 0.30 below when the caller's font is a different
+	// size from the one these constants were tuned against - a consumer face
+	// at 72pt against a stock engine font about a sixth of that. 0 keeps the
+	// constant and changes nothing for every existing caller.
+	// `ctxFlags` is PDA_Page's own CTX_* value, and the status lamp is the
+	// only thing that reads it: CTX_LEVEL picks the skin's live legend, and
+	// everything else - the title screen, the intermission - picks its idle
+	// one. Defaulted, so a caller with nothing to say leaves the header as it
+	// was.
 	static double Header(Font f, double x, double y, double w, double u,
-						 String context, double alpha = 1.0)
+						 String context, PDA_Skin sk, double alpha = 1.0,
+						 double textScl = 0, int ctxFlags = 0)
 	{
-		double h = HEADER_BAR * u;
+		if(!sk) return 0;
 
-		Screen.Dim(Color(24, 32, 42), 0.86 * alpha,
-				   int(x), int(y), int(w), int(h));
+		double h = HEADER_BAR * u;
+		double rt = RuleT(sk, u);
+
+		// A PLATE or a LIT STRIP, and the skin decides which. With an ink set
+		// the lettering is stamped into an opaque pale chassis, so it takes
+		// the skin's colour and loses the black ring that exists only to
+		// survive busy art. With none, every line below behaves exactly as
+		// it always did.
+		bool plate = sk.headerInk.a > 0;
+		double ring = plate ? 0.0 : 1.0;
+
+		// THE SPLIT. A skin may end the plate short of the right edge, on a
+		// diagonal, and let a darker band carry on to it - which is how the
+		// concept art splits its title bar from its profile field. 0 is one
+		// plate across the whole width, which is what every other skin draws.
+		double split = clamp(sk.headerSplit, 0.0, 1.0);
+		double plateW = (split > 0.0) ? w * split : w;
+		double slant = (plateW < w - 1) ? 22 * u : 0;
+
+		// The darker band first and FULL WIDTH, so the plate's diagonal has
+		// something to be cut against rather than showing the glass.
+		if(plateW < w)
+			Screen.Dim(sk.glass, 0.92 * alpha, int(x), int(y), int(w),
+					   int(h));
+
+		// ART REPLACES THE WHOLE PLATE, not just its fill: the banded slant
+		// and the emboss below are both descriptions of the same surface,
+		// and a drawn plate that kept them would be cut twice and lit twice.
+		bool plateDrawn = false;
+
+		if(sk.plateArt)
+		{
+			sk.plateArt.Draw(x, y, plateW, h, u, alpha);
+			plateDrawn = true;
+		}
+		else
+			SlantFill(x, y, plateW, h, 0, slant, sk.chassis,
+					  (plate ? 0.96 : 0.86) * alpha, u, true);
+
+		// THE EMBOSS: a lit rule along the top edge and a shadowed one along
+		// the bottom. That is all relief is - the eye reads one edge catching
+		// light and the opposite one in shadow as a raised plate, and two
+		// rectangles buy it. Plate skins only; on a lit strip there is no
+		// surface to be raised.
+		if(plate && !plateDrawn)
+		{
+			// Two units each, and the lit edge needs the heavier hand: `ink`
+			// is only about twenty levels above the chassis it sits on, so
+			// at half alpha the highlight measured +15 against a shadow of
+			// -75 and the relief read as a line under the bar rather than as
+			// a raised plate. Relief is a RATIO of the two edges.
+			double et = max(1.0, rt * 2);
+
+			// `well` for the shadow, not `headerInk`. The ink is the
+			// LETTERING, and on a dark plate that is a light colour - using
+			// it here lit the bottom edge instead of shading it.
+			Screen.Dim(sk.ink, 0.85 * alpha, int(x), int(y), int(plateW),
+					   int(et));
+			Screen.Dim(sk.well, 0.55 * alpha, int(x),
+					   int(y + h - et), int(plateW), int(et));
+		}
+
+		// The crisp cut over the banded one. Top-left to bottom-right: the
+		// bar's LONG edge is its bottom.
+		if(slant > 1.0 && !plateDrawn)
+			Screen.DrawThickLine(x + plateW - slant, y, x + plateW, y + h,
+								 rt * DIAG_WEIGHT, plate ? sk.headerInk
+														 : sk.rule,
+								 int(clamp(0.75 * alpha, 0.0, 1.0) * 255));
 
 		// The hard rule under it, brighter than the chassis rules: this is the
 		// top of the device, and every other line on screen hangs off it.
-		Screen.Dim(Color(170, 215, 245), 0.85 * alpha,
-				   int(x), int(y + h), int(w), max(1, int(3 * u)));
+		//
+		// Half again the structural weight rather than a flat 3 units, so a
+		// hairline skin thins this with the rest of its structure instead of
+		// keeping one heavy line the frame no longer matches.
+		// Floored at two pixels. This is the line every other line on screen
+		// hangs off, and on a hairline skin rt * 1.5 truncates to one.
+		Screen.Dim(sk.accent, 0.85 * alpha,
+				   int(x), int(y + h), int(w), max(2, int(rt * 2)));
 
 		double pad = 20 * u;
-		double ts = 0.30 * u;
+		double ts = textScl > 0 ? textScl : PDA_Text.Scale(f, HEAD_PX, u);
 		double cy = y + (h - f.GetHeight() * ts) * 0.5;
 
 		// UAC first and loudest - it is a brand plate, so it reads before the
-		// words that explain it.
+		// words that explain it. The three strings share one colour at
+		// falling strengths rather than three colours, which is what keeps
+		// the hierarchy when a skin flattens them all to its own ink.
 		PDA_Text.Draw(f, "UAC", x + pad, cy, Font.CR_ORANGE, ts, false,
-					  alpha, u);
+					  alpha, sk.headerInk, ring);
 
 		double after = x + pad + f.StringWidth("UAC") * ts + 14 * u;
 
-		Screen.Dim(Color(150, 200, 235), 0.5 * alpha,
-				   int(after), int(y + 12 * u), max(1, int(2 * u)),
+		// On a pale plate the structural rule colour is invisible, so the
+		// separator is drawn in the ink that the plate is legible against.
+		Screen.Dim(plate ? sk.headerInk : sk.rule, 0.5 * alpha,
+				   int(after), int(y + 12 * u), max(1, int(rt)),
 				   int(h - 24 * u));
 
-		PDA_Text.Draw(f, "PERSONAL DATA ASSISTANT", after + 14 * u, cy,
-					  Font.CR_GRAY, ts * 0.8, false, alpha * 0.9, u);
+		String name = sk.deviceName.Length() > 0 ? sk.deviceName
+												 : "PERSONAL DATA ASSISTANT";
+
+		PDA_Text.Draw(f, name, after + 14 * u, cy,
+					  Font.CR_GRAY, ts * 0.8, false, alpha * 0.9,
+					  Fade(sk.headerInk, 0.80), ring);
 
 		// Right-ALIGNED, never drawn from the margin: a string drawn from the
 		// right edge runs off it, which is how the old dismissal hint shipped
 		// clipped on every aspect ratio there is.
+		double rightEdge = x + w - pad;
+
 		if(context.Length() > 0)
-			PDA_Text.Draw(f, context,
-						  x + w - pad - f.StringWidth(context) * ts * 0.8, cy,
-						  Font.CR_DARKGRAY, ts * 0.8, false, alpha * 0.9, u);
+		{
+			rightEdge -= f.StringWidth(context) * ts * 0.8;
+
+			PDA_Text.Draw(f, context, rightEdge, cy, Font.CR_DARKGRAY,
+						  ts * 0.8, false, alpha * 0.9,
+						  Fade(sk.headerInk, 0.62), ring);
+		}
+
+		bool live = ctxFlags == PDA_Page.CTX_LEVEL;
+		String legend = live ? sk.statusLive : sk.statusText;
+		Color lampInk = live ? sk.statusLiveInk : sk.statusInk;
+
+		// Falls back to the idle legend rather than drawing nothing, so a
+		// skin that names only one still has a lamp in a level.
+		if(legend.Length() == 0)
+		{
+			legend = sk.statusText;
+			lampInk = sk.statusInk;
+		}
+
+		StatusTab(f, after + 14 * u + f.StringWidth(name) * ts * 0.8 + 30 * u,
+				  y, h, u, rightEdge - 30 * u, ts, cy, sk, alpha, ring,
+				  legend, lampInk);
 
 		return h + 3 * u;
+	}
+
+	// A legend in a SLANTED tab, which is the one place this device draws a
+	// diagonal that is not a corner.
+	//
+	// The shape is the point. A rectangle on a title bar reads as another
+	// box; a parallelogram reads as a plate riveted on at an angle, and it is
+	// the shape that carries the period far more than the colour does. It is
+	// cut on the SAME diagonal as PDA_Chrome.Panel's chamfer - top-left low,
+	// bottom-right high - so every diagonal on screen runs the same way and
+	// the set reads as one decision rather than as several.
+	//
+	// It draws nothing unless a skin named a legend, so the header is
+	// unchanged for every skin that has not.
+	private static void StatusTab(Font f, double x, double y, double h,
+								  double u, double limit, double ts,
+								  double cy, PDA_Skin sk, double alpha,
+								  double ring, String legend, Color ink)
+	{
+		if(!f || legend.Length() == 0) return;
+
+		double lamp = 8 * u;
+		double gap = 9 * u;
+		double textW = f.StringWidth(legend) * ts * 0.8;
+		double slant = 13 * u;
+
+		// THE CONTENT STARTS HALF A SLANT IN, not a whole one and not none.
+		//
+		// The tab leans, so its left boundary is at x at the top edge and at
+		// x + slant at the bottom. At the VERTICAL CENTRE - which is where
+		// the lamp and the legend sit - the boundary is halfway between. The
+		// first cut used the full slant and then, when the lean was
+		// mirrored, none at all; the second put the lamp outside its own
+		// button.
+		double inset = slant * 0.5 + 8 * u;
+		double w = inset + lamp + gap + textW + inset;
+
+		// It is furniture, so it YIELDS. On a narrow window the context
+		// string and the plate's own title own the bar, and a legend that
+		// overlapped either would be the clipped-hint bug again.
+		if(x + w > limit) return;
+
+		double t = RuleT(sk, u);
+		int la = int(clamp(0.70 * alpha, 0.0, 1.0) * 255);
+
+		double top = y + 9 * u;
+		double bot = y + h - 9 * u;
+
+		// A PARALLELOGRAM, cut on BOTH ends and both on the house diagonal.
+		// The first cut slanted only the left end and squared the right,
+		// which reads as a flag rather than as a plate riveted on at an
+		// angle - and half a motif is worse than none.
+		SlantFill(x, top, w, bot - top, slant, slant, ink, 0.14 * alpha, u,
+				  true);
+
+		// BOTTOM edge inset by the slant, TOP edge short by it - the mirror
+		// of what this drew first, so it leans with the plate above it.
+		Screen.Dim(ink, 0.70 * alpha, int(x), int(top),
+				   int(w - slant), max(1, int(t)));
+		Screen.Dim(ink, 0.70 * alpha, int(x + slant), int(bot - t),
+				   int(w - slant), max(1, int(t)));
+
+		Screen.DrawThickLine(x, top, x + slant, bot, t * DIAG_WEIGHT, ink, la);
+		Screen.DrawThickLine(x + w - slant, top, x + w, bot,
+							 t * DIAG_WEIGHT, ink, la);
+
+		// The lamp itself, and it is the only solid mark on the plate.
+		Screen.Dim(ink, 0.95 * alpha, int(x + inset),
+				   int((top + bot) * 0.5 - lamp * 0.5),
+				   max(1, int(lamp)), max(1, int(lamp)));
+
+		PDA_Text.Draw(f, legend, x + inset + lamp + gap, cy,
+					  Font.CR_GREEN, ts * 0.8, false, alpha, ink, ring);
 	}
 
 	// -------------------------------------------------------- the transition
@@ -279,9 +1011,9 @@ class PDA_Chrome ui
 
 	// The seeker lines themselves, drawn OVER the content.
 	static void Transition(double x, double y, double w, double h, double u,
-						   int age)
+						   int age, PDA_Skin sk)
 	{
-		if(age < 0 || age >= TRANS_TICS) return;
+		if(!sk || age < 0 || age >= TRANS_TICS) return;
 
 		double t = age / TRANS_TICS;
 		double tt = max(1.0, 2 * u);
@@ -296,7 +1028,7 @@ class PDA_Chrome ui
 		double hx = x + w * seek;
 		double hy = y + h * seek;
 
-		Color line = Color(170, 225, 255);
+		Color line = sk.seek;
 
 		// The vertical hunter, sweeping across.
 		Screen.Dim(line, 0.55, int(hx), int(y), max(1, int(tt)), int(h));
@@ -315,7 +1047,7 @@ class PDA_Chrome ui
 		if(t > 0.32 && t < 0.50)
 		{
 			double f = 1.0 - abs(t - 0.41) / 0.09;
-			Screen.Dim(Color(200, 240, 255), 0.22 * clamp(f, 0.0, 1.0),
+			Screen.Dim(sk.flash, 0.22 * clamp(f, 0.0, 1.0),
 					   int(x), int(y), int(w), int(h));
 		}
 	}
@@ -331,9 +1063,11 @@ class PDA_Chrome ui
 	//         so a caller can hand it a stale number and get stillness rather
 	//         than having to test first.
 	static void Flare(double x, double y, double w, double h, double u,
-					  int age, int life = 12, Color col = 0xFFB0E0FF)
+					  int age, PDA_Skin sk, int life = 12)
 	{
-		if(age < 0 || age >= life) return;
+		if(!sk || age < 0 || age >= life) return;
+
+		Color col = sk.flare;
 
 		double p = 1.0 - double(age) / life;
 
