@@ -94,6 +94,16 @@ class PDA_Page : GenericMenu
 	// Tabs reach it as `page.skin`.
 	PDA_Skin skin;
 
+	// What SkinKey() answered when `skin` was built. Not `skinKey`:
+	// ZScript identifiers are case-insensitive, so a field and a method
+	// differing only in case are a redefinition error.
+	private int skinStamp;
+
+	// What PDA_SkinService.Chosen() answered when `skin` was built. A
+	// contributed theme is picked by NAME in a cvar, so the consumer's own
+	// SkinKey cannot see that one change.
+	private String chosen;
+
 	// Where the regions sit. The skin's sibling - one says what things look
 	// like, this says where they are. Tabs reach it as `page.lay`.
 	PDA_Layout lay;
@@ -134,6 +144,41 @@ class PDA_Page : GenericMenu
 	// same roles. PDA_Skin.Plain() is a greyscale one for a consumer that
 	// wants the behaviour without the look.
 	virtual PDA_Skin MakeSkin() { return PDA_Skin.Default(); }
+
+	// A number that CHANGES when MakeSkin would answer differently.
+	//
+	// The palette is built once - rebuilding it every frame would allocate
+	// every frame - and that made the theme look broken: the one place a
+	// player changes it is this device's own settings destination, with the
+	// page already open, so the change did not show until the PDA was closed
+	// and reopened. A consumer returns its own cvar here and the page
+	// notices. 0 never changes, which is right for a consumer with no choice
+	// to offer.
+	virtual int SkinKey() { return 0; }
+
+	// Build the palette. ONE PATH, because there are two callers - Init and
+	// the live rebuild below - and a second copy would drift: the first
+	// version of the rebuild called MakeSkin() alone, which threw away a
+	// contributed skin and lost the console tuning the moment the player
+	// changed theme.
+	private void BuildSkin()
+	{
+		// A SKIN A MOD CONTRIBUTED WINS, because choosing one is the player
+		// saying what they want the device to look like, and a consumer's
+		// MakeSkin is only its preference. Empty cvar and nothing changes,
+		// which is every stack that has not asked for a theme.
+		chosen = PDA_SkinService.Chosen();
+		skin = PDA_SkinService.Named(chosen);
+
+		if(!skin) skin = MakeSkin();
+		if(!skin) skin = PDA_Skin.Default();
+
+		skinStamp = SkinKey();
+
+		// Last, so console tuning beats everything above it - including a
+		// contributed skin, which is what makes tuning one possible.
+		PDA_SkinService.ApplyConsole(skin);
+	}
 
 	// Art for a destination THIS PAGE DID NOT WRITE.
 	//
@@ -229,6 +274,9 @@ class PDA_Page : GenericMenu
 			// Not available here.
 			if((t.Contexts() & context) == 0) continue;
 
+			// Nothing behind it to come to.
+			if(!t.Listed()) continue;
+
 			// The page's last word.
 			if(!Accepts(t)) continue;
 
@@ -257,7 +305,8 @@ class PDA_Page : GenericMenu
 		{
 			let m = PDA_ModuleTab(tabs[i]);
 			if(!m) continue;
-			if((m.Contexts() & context) != 0 && Accepts(m)) continue;
+			if((m.Contexts() & context) != 0 && m.Listed() && Accepts(m))
+				continue;
 			tabs.Delete(i);
 		}
 
@@ -312,18 +361,7 @@ class PDA_Page : GenericMenu
 
 		context = ResolveContext();
 
-		// A SKIN A MOD CONTRIBUTED WINS, because choosing one is the player
-		// saying what they want the device to look like, and a consumer's
-		// MakeSkin is only its preference. Empty cvar and nothing changes,
-		// which is every stack that has not asked for a theme.
-		skin = PDA_SkinService.Named(PDA_SkinService.Chosen());
-
-		if(!skin) skin = MakeSkin();
-		if(!skin) skin = PDA_Skin.Default();
-
-		// Last, so console tuning beats everything above it - including a
-		// contributed skin, which is what makes tuning one possible.
-		PDA_SkinService.ApplyConsole(skin);
+		BuildSkin();
 
 		lay = MakeLayout();
 		if(!lay) lay = PDA_Layout.Default();
@@ -417,6 +455,14 @@ class PDA_Page : GenericMenu
 		Super.Ticker();
 
 		pageTic++;
+
+		// The theme, if the consumer offers one and it just changed. One int
+		// compare a tic; the allocation only happens on an actual change.
+		// Either route to a new palette: the consumer's own setting, or a
+		// contributed theme chosen by name. Two cheap compares a tic; the
+		// rebuild only happens on an actual change.
+		if(SkinKey() != skinStamp || PDA_SkinService.Chosen() != chosen)
+			BuildSkin();
 
 		let br = PDA_Bridge.Get();
 

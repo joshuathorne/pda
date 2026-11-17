@@ -59,10 +59,19 @@ class PDAExample_Service : Service
 		if (request == "pda.tab")
 			return TAB_LABEL .. ";500";
 
-		// The heading over the grid. `s` is the PATH, which is "" at the top
-		// level; a module with a tree gets its own path back here.
+		// WHICH SHAPE. "PANEL" is the catalogue shape the rest of this rail
+		// uses - the subject large on the left, the facts beside it, the
+		// shelf on the right - and it is what a roster of THINGS wants.
+		// "LIST" is one line per row; anything else is a grid with a card.
+		if (request == "pda.layout")
+			return "PANEL";
+
+		// The heading. "FIGURE|SUBLINE" draws as the house heading - a count
+		// in gold over what it counts; one plain line still draws as one.
+		// `s` is the PATH, which is "" at the top level; a module with a tree
+		// gets its own path back here.
 		if (request == "pda.head")
-			return "AN EXAMPLE ROSTER";
+			return "" .. ROWS.Size() .. "|AN EXAMPLE ROSTER";
 
 		// "CLASS;NAME;SUB;CHAINS". CLASS is an actor animated live in the
 		// cell. With no class the cell draws its first `pda.art` texture
@@ -70,8 +79,9 @@ class PDAExample_Service : Service
 		if (request == "pda.row")
 			return (i >= 0 && i < ROWS.Size()) ? ROWS[i] : "";
 
-		// The card under the grid, for whichever cell is selected. Lines
-		// joined by "|".
+		// What is known about whichever row is selected. Lines joined by "|",
+		// and the FIRST is the title - which the panel draws over both of
+		// its columns.
 		if (request == "pda.card")
 		{
 			if (i < 0 || i >= ROWS.Size()) return "";
@@ -79,9 +89,9 @@ class PDAExample_Service : Service
 			Array<String> p;
 			ROWS[i].Split(p, ";");
 
-			return "This card is whatever you want to say about row "
+			return p[1] .. "|"
+				   .. "This card is whatever you want to say about row "
 				   .. i .. ".|"
-				   .. "|"
 				   .. "The class is " .. p[0] .. ".";
 		}
 

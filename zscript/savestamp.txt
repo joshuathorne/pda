@@ -221,8 +221,22 @@ class PDA_SaveStampHandler : StaticEventHandler
 	// and only it knows a save was asked for - and INSTANCE fields, because
 	// ZScript has no static fields at all ("Invalid qualifiers... static not
 	// allowed"). Reached through the singleton, the way PDA_Input is.
-	ui Array<String> before;
-	ui int wantTics;
+	//
+	// TRANSIENT, ALL OF THEM. A watch is armed on the tic BEFORE the engine
+	// writes, so these fields hold a live countdown at the moment the save is
+	// serialized, and `ui` does not imply transient - the serializer only
+	// skips VARF_Transient (symbols.cpp:398). Without it, every load of that
+	// file comes back with the countdown still running and reports on a save
+	// that finished long ago.
+	transient ui Array<String> before;
+	transient ui int wantTics;
+
+	// What the watch is waiting for. `target` is the file an overwrite aimed
+	// at and is empty for a new save; `wasComment` is that file's comment as
+	// it read before the write.
+	transient ui String title;
+	transient ui String target;
+	transient ui String wasComment;
 
 	// StaticEventHandler.Find, NOT EventHandler.Find: this handler lives in
 	// the static list and the other native returns null for it forever. Same
@@ -250,15 +264,26 @@ class PDA_SaveStampHandler : StaticEventHandler
 		stamp = now;
 	}
 
-	// The index write for a NEW save, which is the only case where the
-	// filename is not already known: DoSave defers to the next gametic
-	// (gameaction = ga_savegame) and tears the menu down before the file
-	// exists. So the list hands over the filenames that existed BEFORE, and
-	// whatever is here afterwards and was not there before is the new one.
+	// WHETHER THE SAVE HAPPENED, which is the one question about it that
+	// cannot be asked in advance.
 	//
-	// NOT "the first node with that title". InsertSaveNode sorts
-	// ALPHABETICALLY by SaveTitle (savegamemanager.cpp:139), so with two
-	// saves sharing a name the first match is arbitrary.
+	// DoSave only raises gameaction and clears the menus
+	// (savegamemanager.cpp:234-258); the write runs in the next G_Ticker, and
+	// if WriteZip fails or the file will not re-open afterwards the engine
+	// prints TXT_SAVEFAILED and nothing else happens - no node, no exception,
+	// no event (g_game.cpp:2115-2140). So the answer is taken from the list a
+	// few tics later, and the stamp index is written only once there is a
+	// file to key it to.
+	//
+	// A NEW SAVE is whatever filename was not there before. NOT "the first
+	// node with that title": InsertSaveNode sorts ALPHABETICALLY by SaveTitle
+	// (savegamemanager.cpp:139), so with two saves sharing a name the first
+	// match is arbitrary.
+	//
+	// AN OVERWRITE keeps its filename, so the list says nothing. Its comment
+	// does: ExtractSaveData re-reads the file, and the comment carries the
+	// save's Creation Time and the elapsed level time (g_game.cpp:2170-2185),
+	// both of which move when the file is rewritten.
 	override void UiTick()
 	{
 		if(wantTics <= 0) return;
@@ -267,10 +292,16 @@ class PDA_SaveStampHandler : StaticEventHandler
 		if(wantTics > 0) return;
 
 		let mgr = SavegameManager.GetManager();
-		if(!mgr) { before.Clear(); return; }
+		if(!mgr) { Disarm(); return; }
 
-		mgr.ReadSaveStrings();
+		if(target.Length() > 0) CheckOverwrite(mgr);
+		else                    CheckNewFile(mgr);
 
+		Disarm();
+	}
+
+	private ui void CheckNewFile(SavegameManager mgr)
+	{
 		for(int i = 0; i < mgr.SavegameCount(); i++)
 		{
 			let n = mgr.GetSavegame(i);
@@ -279,29 +310,78 @@ class PDA_SaveStampHandler : StaticEventHandler
 			if(before.Find(n.Filename) != before.Size()) continue;
 
 			PDA_SaveStamp.Record(n.Filename, PDA_SaveStamp.Current());
-			break;
-		}
-
-		before.Clear();
-	}
-
-	// Called by the save list when it asks the engine to write.
-	//
-	// `filename` is the slot being overwritten, or "" for a new save. An
-	// overwrite KEEPS its filename, so it is recorded here and needs no
-	// search at all; only a new save has to be found afterwards.
-	ui static void Expect(String filename, Array<String> existing)
-	{
-		if(filename.Length() > 0)
-		{
-			PDA_SaveStamp.Record(filename, PDA_SaveStamp.Current());
 			return;
 		}
 
+		Failed();
+	}
+
+	private ui void CheckOverwrite(SavegameManager mgr)
+	{
+		int at = -1;
+
+		for(int i = 0; i < mgr.SavegameCount(); i++)
+		{
+			let n = mgr.GetSavegame(i);
+			if(n && n.Filename == target) { at = i; break; }
+		}
+
+		if(at < 0) { Failed(); return; }
+
+		// With no earlier reading to compare against, the write is taken on
+		// trust: a save the list could not read before it was written has
+		// nothing to say about whether it moved.
+		if(wasComment.Length() > 0)
+		{
+			mgr.ExtractSaveData(at);
+
+			if(mgr.SaveCommentString == wasComment) { Failed(); return; }
+		}
+
+		PDA_SaveStamp.Record(target, PDA_SaveStamp.Current());
+	}
+
+	// SAID ON THE SCREEN AND NOT ONLY IN THE CONSOLE. The menus are already
+	// down by now - DoSave closed them - so there is no panel left to put a
+	// notice on, and a player who asked for a save and was given silence has
+	// every reason to believe they have one. C_MidPrint needs no menu and
+	// echoes to the console on its way past (hudmessages.cpp:884-903).
+	private ui void Failed()
+	{
+		Console.MidPrint(null, String.Format("SAVE FAILED\n%s", title), true);
+
+		Console.Printf("\cg[PDA] The engine did not write the save \"%s\".\c-",
+					   title);
+		Console.Printf("  Check free space and whether the save folder is "
+					   "writable: `opensaves` opens it.");
+	}
+
+	private ui void Disarm()
+	{
+		before.Clear();
+		title = "";
+		target = "";
+		wasComment = "";
+		wantTics = 0;
+	}
+
+	// Called by the save list on the tic it asks the engine to write.
+	//
+	//   name        what the player called it, for the message
+	//   filename    the slot being overwritten, or "" for a new save
+	//   comment     that slot's comment as it read BEFORE the write
+	//   existing    every filename the list holds now
+	ui static void Expect(String name, String filename, String comment,
+						  Array<String> existing)
+	{
 		let h = Get();
 		if(!h) return;
 
-		h.before.Clear();
+		h.Disarm();
+
+		h.title = name;
+		h.target = filename;
+		h.wasComment = comment;
 
 		for(int i = 0; i < existing.Size(); i++)
 			h.before.Push(existing[i]);

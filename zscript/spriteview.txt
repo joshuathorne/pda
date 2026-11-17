@@ -58,6 +58,9 @@ class PDA_SpriteView ui
 	// cannot show it.
 	const REST_TICS = 16;
 
+	// The shortest a play-and-wait cycle may be. See RestFor.
+	const CYCLE_MIN = 45;
+
 	// How many chains one view can cycle. The monster set uses four and the
 	// weapon set four.
 	//
@@ -81,6 +84,11 @@ class PDA_SpriteView ui
 
 	protected int phase;
 	private int phaseTic;
+
+	// Tics THIS play of the chain has run, reset every time it restarts.
+	// phaseTic cannot answer that - it counts the whole phase, repeats
+	// included - and the rest below is a function of how brief one play was.
+	private int playTic;
 
 	// Cached off the class defaults at Show(), because reading them is the
 	// only part of this that is not free. Protected rather than private so
@@ -238,6 +246,25 @@ class PDA_SpriteView ui
 		curBase = BaseOf(phase);
 		cur = Showable(curBase);
 		frameTics = cur ? cur.Tics : 0;
+		playTic = 0;
+	}
+
+	// How long to wait before playing a chain again.
+	//
+	// A FLOOR ON THE WHOLE CYCLE, not a fixed gap, and that is the difference
+	// between a demonstration and a twitch. Measured over Project Brutality's
+	// 37 alt-fire chains: 25 run six tics or fewer and twelve run ZERO,
+	// jumping straight to `ready2` or `reload`. A flat 16-tic beat replays a
+	// 5-tic chain every 21 tics - twice a second, which is what the alt-fire
+	// phase looked like.
+	//
+	// A chain with no duration of its own is not repeated at all: there is
+	// nothing in it to see, so it holds and lets the phase time out.
+	private int RestFor(int ran)
+	{
+		if (ran <= 1) return 0;
+
+		return max(REST_TICS, CYCLE_MIN - ran);
 	}
 
 	// A chain by STATE LABEL, which is how a weapon's are reached.
@@ -369,6 +396,7 @@ class PDA_SpriteView ui
 		if (!cur) return;
 
 		phaseTic++;
+		playTic++;
 
 		// Long enough on this chain; show the next thing it does. Not while
 		// the caller is holding one - see SetPhase.
@@ -446,9 +474,17 @@ class PDA_SpriteView ui
 					// over instead of handing to the next one. Without this,
 					// picking a move and then watching it run off its end
 					// would quietly leave you on a different move.
+					//
+					// THROUGH THE SAME REST, which it used to skip entirely -
+					// a pinned chain restarted the tic it ended. That is what
+					// the armory's ALT-FIRE page looked like: PB's is five
+					// tics on the rifle, replayed seven times a second.
 					if (manual)
 					{
-						Repoint();
+						restTics = RestFor(playTic);
+
+						if (restTics <= 0) Repoint();
+
 						return;
 					}
 
@@ -458,8 +494,9 @@ class PDA_SpriteView ui
 					// the difference between seeing the shot and not.
 					if (RepeatShortChains() && phaseTic < PHASE_TICS)
 					{
-						restTics = REST_TICS;
-						return;
+						restTics = RestFor(playTic);
+
+						if (restTics > 0) return;
 					}
 
 					NextPhase();
@@ -491,8 +528,9 @@ class PDA_SpriteView ui
 
 			if ((RepeatShortChains() || manual) && phaseTic < PHASE_TICS)
 			{
-				restTics = REST_TICS;
-				return;
+				restTics = RestFor(playTic);
+
+				if (restTics > 0) return;
 			}
 		}
 

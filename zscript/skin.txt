@@ -487,7 +487,7 @@ class PDA_Skin ui
 		s.markInk     = Color(255, 0, 191, 255);
 
 		s.dim         = 0.72;
-		s.scanAlpha   = 0.045;
+		s.scanAlpha   = 0.16;
 		s.chromeAlpha = 1.0;
 
 		// What every rule in the chrome hardcoded before ruleWeight existed.
@@ -520,10 +520,10 @@ class PDA_Skin ui
 		// The device was designed without these; they stay off here so the
 		// look it was designed in does not change.
 		s.grid        = Color(120, 170, 210);
-		s.gridAlpha   = 0.0;
+		s.gridAlpha   = 0.16;
 		s.gridDiv     = 20;
 		s.gridSquare  = false;
-		s.gridMajor   = 0;
+		s.gridMajor   = 5;
 		s.regMarks    = false;
 
 		s.wash        = Color(0, 180, 200);
@@ -536,7 +536,14 @@ class PDA_Skin ui
 		s.emblemFrac  = 0.64;
 		s.emblemBiasX = 0.72;
 
+		// A GRATICULE AND SCANLINES, because this one is called CONSOLE and
+		// drew neither. At gridAlpha 0 and scanAlpha 0.045 it differed from
+		// PLAIN only in the hue of a few thin rules, which on a dark screen
+		// is no difference at all - reported as the themes looking identical.
+		// The texture is the identity.
+
 		return s;
+
 	}
 
 	// Project Brutality's look, taken off PB's own art and its own cvars
@@ -615,7 +622,7 @@ class PDA_Skin ui
 
 		// The visor is a physical pane the marine looks through, so its
 		// texture is meant to be seen. The default's 0.045 is a hint.
-		s.scanAlpha   = 0.07;
+		s.scanAlpha   = 0.13;
 		s.chromeAlpha = 1.0;
 
 		// THE SIGNATURE. A 20x20 cyan graticule and a cyan wash weighted to
@@ -627,14 +634,24 @@ class PDA_Skin ui
 		// device's already-dimmed glass that reads far too hot, so it is
 		// carried at a fraction of it.
 		s.grid        = Color(0, 208, 224);
-		s.gridAlpha   = 0.10;
+		s.gridAlpha   = 0.0;
 		s.gridDiv     = 20;
 
 		s.wash        = Color(0, 180, 200);
 		s.washAlpha   = 0.16;
 		s.washFromTop = false;
 
+		// STRUCTURE, not only a warmer palette. A ruled graticule is the
+		// console's language and the station's; this one is a gun-metal slab
+		// - thick rules, square corners, solid panels - and it keeps the
+		// lowest dim of the four so the fight behind it stays visible.
+		s.ruleWeight = 3.0;
+		s.cornerCut  = 0.0;
+		s.panelFill  = 0.92;
+		s.edgeGround = 0.0;
+
 		return s;
+
 	}
 
 	// UAC STATION - a terminal bolted to a bulkhead on Mars, rather than a
@@ -850,6 +867,16 @@ class PDA_Skin ui
 		s.gridAlpha = 0.0;
 		s.washAlpha = 0.0;
 
+		// NOTHING ON, AND THIN. Plain is only a look once the others have
+		// texture: against a console that rules a graticule and a slab that
+		// does not, flat panels and a hairline read as a choice rather than
+		// as the same screen again.
+		s.ruleWeight = 1.0;
+		s.panelFill  = 0.55;
+		s.cornerCut  = 0.0;
+		s.dim        = 0.85;
+
 		return s;
+
 	}
 }

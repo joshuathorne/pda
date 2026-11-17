@@ -91,7 +91,8 @@ to make this pk3 mandatory to get one, nor ship a second pk3 nobody remembers
 to load.
 
 So a module declares a `Service` — an **engine** class, in
-`engine/service.zs`, present in every GZDoom — and answers six string requests.
+`engine/service.zs`, present in every GZDoom — and answers a handful of string
+requests.
 It binds to nothing of ours. With no PDA loaded nobody calls it and it costs
 one allocation at startup; with a PDA loaded, every page finds it and builds a
 destination from what it says.
@@ -105,11 +106,12 @@ class MyMod_PDAEntry : Service
         Name r = request;                  // switch wants a Name, not a String
         switch (r)
         {
-            case 'pda.tab':  return "MY TAB;70;7";      // LABEL;ORDER;CONTEXTS
-            case 'pda.head': return "WHAT THIS LIST IS";
-            case 'pda.row':  return "SomeActor;;NAME;SUBTITLE";
-            case 'pda.card': return "TITLE|a line|another line";
-            case 'pda.art':  return "";                 // "path|path|..."
+            case 'pda.tab':    return "MY TAB;70;7";    // LABEL;ORDER;CONTEXTS
+            case 'pda.head':   return "15|WHAT THIS LIST IS";  // FIGURE|SUBLINE
+            case 'pda.row':    return "SomeActor;;NAME;SUBTITLE";
+            case 'pda.card':   return "TITLE|a line|another line";
+            case 'pda.art':    return "";               // "path|path|..."
+            case 'pda.layout': return "PANEL";          // see below
         }
         return "";
     }
@@ -124,18 +126,58 @@ class MyMod_PDAEntry : Service
 ```
 
 The module never draws, never holds a cursor and never learns what a grid is.
-`PDA_ModuleTab` owns all of that — the grid, the card, a **preview pane** that
-plays the selected row at a size you can actually watch, and a **move strip**
-that lists its chains and lets you pick one.
+`PDA_ModuleTab` owns all of that — the shelf, the card or panel, the **preview**
+that plays the selected row at a size you can actually watch, and the **move
+list** that names its chains and lets you pick one.
 
-The strip is the tab's only direct control, and it exists because a preview
-that cycles on a timer is unusable when you want to see one particular thing.
-Hover a row to play it, click or Enter to play it, `1`-`9` to pick by number,
-left/right to step once one is held, `-`/`=` for the pace, `0` to hand it back
-to the cycle. Those
+### Three shapes, and `pda.layout` picks one
+
+| answer | shape |
+|---|---|
+| *(anything else)* | **GRID** — cells above, a card under them. Right for a shelf of pictures whose rows have little to say. |
+| `LIST` | one line per row, full width. For a thousand maps. |
+| `PANEL` | the **catalogue shape**: `SUBJECT │ FACTS │ SHELF`. |
+
+`PANEL` is the arrangement this family of screens already uses — the consuming
+mod's own BESTIARY, ARMORY and EQUIPMENT are all built on it — so a module that
+asks for it lands on that rail looking like one of them rather than like a
+guest. Ask for it when a row is a **thing**: a creature, a weapon, a person.
+
+It is not only a look. In the grid shape the picture lives in a band under the
+cells whose height follows **the card's line count**, so the row with the most
+to say gets the biggest preview and every other row gets a thumbnail. The
+panel is the same size for all of them, which is the point of a shelf.
+
+`pda.head` may answer `FIGURE|SUBLINE` — a count in gold over what it counts,
+which is the heading the neighbours draw. A module that answers one plain line
+gets exactly what it always got.
+
+### Hover lights, the click commits
+
+Across every shape: **hover highlights what the pointer is on, and a click
+takes it.** A click on a cell that is not the selection takes that cell; a
+click on the one that is does whatever `pda.open` says — so the rule reads as
+"click to pick, click again to act" and `pda.open` stays reachable.
+
+That is a fix as much as a convention. `Activate` used to act on the CURSOR,
+and the cursor only ever followed a pointer that was *moving* — so a player who
+opened the device with the mouse already resting on a cell, or who moved to one
+and stopped a frame too early, clicked one cell and acted on another. The cure
+was to jiggle the mouse and click again, which is what *"you have to click
+several times"* looks like from the other side.
+
+The move list is the tab's other direct control, and it exists because a
+preview that cycles on a timer is unusable when you want to see one particular
+thing. Click a row to play it, `1`-`9` to pick by number, left/right to step
+once one is held, `-`/`=` for the pace, `0` to hand it back to the cycle. Those
 are the page's own keys, so they cannot reach a game binding and cannot close
 anything — which matters, because a mod's own action keys are registered with
 `addmenukey` and *do* fire while a menu is open.
+
+Hovering a move used to play it outright. In the card shape the strip sat in a
+corner and nothing crossed it; the catalogue shape puts the moves **between**
+the picture and the shelf, so every trip to the shelf dragged the pointer over
+them and restarted whatever it passed.
 
 A chain spec is `CAPTION=StateLabel`, with two modifiers:
 
@@ -783,10 +825,40 @@ native `ui` struct that the stock menu has no privileged access to. It honours
 `bMissingWads`, `bOldVersion`, `bNoDelete`, netgame blocking and a delete
 confirmation, because the failure mode there is lost player data.
 
-**It cannot write a save outside a level.** `G_SaveGame` requires
-`gamestate == GS_LEVEL` and otherwise writes nothing, printing to a console
-nobody reads. The panel asks the same question the engine does and says so on
-screen; the list, the thumbnails and the comments still work.
+**Every refusal the engine makes is a console line and nothing else**, and both
+halves are deferred — `DoSave` and `LoadSavegame` clear the menus themselves and
+the work happens on the next tic, so the screen that asked is gone before the
+answer exists. The PDA closed the same way whether a save was written or
+refused. So the panel asks every one of the engine's own questions before it
+offers the action, and puts the answer on the notice line under the list:
+
+| asked | refused when |
+| --- | --- |
+| `SaveBlocker` | a save is already being written, a demo is playing, `gamestate` is not `GS_LEVEL`, or the player is dead in single play — `G_SaveGame`'s own four |
+| `LoadBlocker` | a netgame (`$LOADNET`), or a load already in flight |
+| `SlotFault` | the slot was written by another engine version, needs files that are not loaded, or **the file cannot be read** |
+
+That last one is the engine's `TXT_COULDNOTREAD` family, caught in advance:
+`ExtractSaveData` leaves `SaveCommentString` empty when it cannot open the save,
+find `info.json` in it and parse it — the same three tests `G_DoLoadGame` makes.
+It matters because **the save list is read once per session**: `ReadSaveStrings`
+returns immediately unless the list is empty and nothing rescans the directory,
+so a save deleted or truncated outside the game stays a row for the rest of the
+run.
+
+**A save made under a different mod stack asks before it loads.** A class the
+save names and the stack no longer has is `I_Error("Failed to load savegame")`,
+which runs `D_ErrorCleanup` — the session you were playing is wiped and you land
+on a fullscreen console. The orange row and the two named stacks under the
+thumbnail were already there; now there is a step between them and that.
+
+**A write that fails is reported where you are looking.** Nothing can ask the
+disk in advance, so `PDA_SaveStampHandler` watches for the file a few tics later
+— a new filename in the list, or a changed comment for an overwrite, the comment
+carrying the save's creation and elapsed time. No file, and it says so on screen
+rather than leaving you believing you have a save you do not.
+
+A click on a row the cursor is not on selects it; acting takes a second one.
 
 ## Credits
 

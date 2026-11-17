@@ -23,23 +23,30 @@
 // the question and brings back the answer.
 //
 // ---------------------------------------------------------------------------
-// What the engine will not let this screen do
+// EVERY REFUSAL THE ENGINE MAKES IS A CONSOLE LINE AND NOTHING ELSE
 //
-// SAVING REQUIRES gamestate == GS_LEVEL. G_SaveGame refuses outright
-// otherwise, printing TXT_NOTINLEVEL and writing nothing (g_game.cpp:2203),
-// and the stock menu never gets that far because M_SetMenu blocks the whole
-// save menu with SAVEDEAD first (doommenu.cpp:247). The PDA opens at the
-// INTERMISSION, where gamestate is GS_INTERMISSION, so the SAVE tab cannot
-// write there - and the failure is silent, a console line nobody reads.
+// G_SaveGame has four of them (g_game.cpp:2193-2217): a save already in
+// flight, no user game, gamestate other than GS_LEVEL, and a dead player in
+// single play. Each prints one line and writes nothing. G_DoLoadGame has eight
+// more (g_game.cpp:2029-2123) for a file it cannot open, cannot find info.json
+// in, cannot parse, or that names no map.
 //
-// So this panel checks the same condition the engine does and SAYS so. The
-// list, the thumbnails and the comments still work; only the write is refused,
-// and the moment the PDA opens inside a level it starts working with no
-// change here.
+// AND BOTH ARE DEFERRED, so the screen that asked is gone before the answer
+// exists. DoSave and LoadSavegame call M_ClearMenus themselves
+// (savegamemanager.cpp:218, 258) and the work happens in the next G_Ticker.
+// The PDA closes the same way whether the save was written or refused.
 //
-// Loading has no such restriction: LoadSavegame sets gameaction and calls
-// M_ClearMenus itself (savegamemanager.cpp:209-218), so it works from the
-// intermission and takes the PDA down with it.
+// So this panel asks every one of those questions itself, before it offers the
+// action, and says the answer on screen. SaveBlocker and LoadBlocker are the
+// screen-wide ones; SlotFault is the file's own. What cannot be asked in
+// advance is the write itself - WriteZip failing on a full or read-only disk
+// prints TXT_SAVEFAILED and the list never hears - so PDA_SaveStampHandler
+// watches for the file afterwards and reports a save that did not happen.
+//
+// Saving needs a level; loading does not. The PDA opens at the intermission,
+// where gamestate reads GS_CUTSCENE, so the SAVE tab refuses there while the
+// list, the thumbnails and the comments all still work. Loading from there
+// works and takes the PDA down with it.
 class PDA_SavePanel ui
 {
 	// Design units.
@@ -105,6 +112,15 @@ class PDA_SavePanel ui
 	// ACT_NAME.
 	String inputSeed;
 
+	// Why the last action was refused, drawn on the notice line until
+	// something else is tried. Set by Activate and by the deferred save, so a
+	// refusal that arrives a tic after the key does still has somewhere to
+	// land.
+	String notice;
+
+	// The question ACT_ASK wants put. Read by the owner, which is the Menu.
+	String askText;
+
 	// Laid out in real pixels by Layout().
 	private double lx, ly, lw, lh, u;
 	private double px, py, pw, ph;
@@ -168,6 +184,8 @@ class PDA_SavePanel ui
 		enterText = "";
 		pendingSave = "";
 		pendingSlot = -1;
+		notice = "";
+		askText = "";
 	}
 
 	private void DropNewNode()
@@ -200,10 +218,22 @@ class PDA_SavePanel ui
 		if(slot < 0) return;
 		if(slot > 0 && slot >= mgr.SavegameCount()) return;
 
-		// The index is keyed by FILENAME. An OVERWRITE already has one - the
-		// node is right there - so it is recorded now. A NEW save has none
-		// until the engine writes, so the handler takes the filenames that
-		// exist now and claims whatever is new afterwards.
+		// Asked again here, because this is the tic the write is requested on
+		// and the answer at the tic the name was ASKED for is a different
+		// answer. A refusal leaves the panel open, so the reason goes on the
+		// notice line where the player is already looking.
+		notice = SaveBlocker();
+
+		if(notice.Length() > 0)
+		{
+			Menu.MenuSound("menu/invalid");
+			return;
+		}
+
+		// The index is keyed by FILENAME. An OVERWRITE has one already - the
+		// node is right there - and a NEW save has none until the engine
+		// writes, so the handler takes the filenames that exist now and
+		// claims whatever is new afterwards.
 		String over = "";
 		Array<String> existing;
 
@@ -217,35 +247,130 @@ class PDA_SavePanel ui
 			if(i == slot && !IsNewSlot(i)) over = n.Filename;
 		}
 
-		PDA_SaveStampHandler.Expect(over, existing);
+		// The slot's comment, which carries its Creation Time and its elapsed
+		// time (g_game.cpp:2170-2185), is what tells an OVERWRITE afterwards
+		// that the file moved. Refresh has it loaded for the cursor already.
+		String was = (over.Length() > 0 && slot == shown)
+				   ? mgr.SaveCommentString : "";
+
+		PDA_SaveStampHandler.Expect(name, over, was, existing);
 
 		mgr.DoSave(slot, name);
 	}
 
 	// ---------------------------------------------------------------- rules
 
-	// The engine's own test, asked before offering the action rather than
-	// after it fails. See the header.
+	// What stops the engine writing a save right now, in words a player can
+	// read. "" means it will write.
+	//
+	// The four conditions are G_SaveGame's own, in its order
+	// (g_game.cpp:2193-2217). `usergame` is the one of the four that ZScript
+	// cannot read - g_game.cpp:3171-3191 exports players, gamestate,
+	// gameaction, demoplayback, multiplayer and netgame, and not that - and
+	// both things that clear it are reachable another way: a title level is
+	// GS_TITLELEVEL, which the gamestate test already covers, and a demo says
+	// so directly.
+	//
+	// `sendsave` is unexported too, which leaves the one tic between
+	// G_SaveGame accepting a request and the net command raising ga_savegame.
+	// A second ENTER inside that tic is caught by pendingSave instead.
+	static String SaveBlocker()
+	{
+		if(gameaction == ga_savegame || gameaction == ga_autosave)
+			return "A SAVE IS ALREADY BEING WRITTEN";
+
+		if(demoplayback)
+			return "CANNOT SAVE DURING A DEMO";
+
+		if(gamestate != GS_LEVEL)
+			return "CANNOT SAVE BETWEEN MAPS - THE ENGINE ONLY WRITES INSIDE A LEVEL";
+
+		// The engine reads the player struct's own copy of health, which
+		// P_PlayerThink keeps in step with the pawn's.
+		if(!multiplayer && players[consoleplayer].health <= 0)
+			return "CANNOT SAVE WHILE DEAD";
+
+		return "";
+	}
+
 	static bool CanSaveNow()
 	{
-		return gamestate == GS_LEVEL;
+		return SaveBlocker().Length() == 0;
 	}
 
-	// Loading during a netgame is what $LOADNET exists to refuse. The stock
-	// load menu gets that block from its MENUDEF NetgameMessage, which only
-	// applies to a ListMenu - a GenericMenu has to ask.
+	// The same question for the load half, which is shorter because loading
+	// needs no level.
+	//
+	// $LOADNET is what the stock menu refuses a netgame load with, and it
+	// gets that from its MENUDEF NetgameMessage, which only applies to a
+	// ListMenu - a GenericMenu has to ask.
+	static String LoadBlocker()
+	{
+		if(netgame) return Stringtable.Localize("$LOADNET");
+
+		if(gameaction == ga_loadgame || gameaction == ga_loadgamehidecon
+		   || gameaction == ga_autoloadgame)
+			return "A SAVE IS ALREADY BEING LOADED";
+
+		return "";
+	}
+
 	static bool CanLoadNow()
 	{
-		return !netgame;
+		return LoadBlocker().Length() == 0;
 	}
 
-	// Is this particular slot safe to load?
-	bool SlotLoadable(int i) const
+	// What makes the slot ON DISPLAY unloadable, in words. "" means it loads.
+	//
+	// Asked of `shown` rather than of an index, because the third condition
+	// can only be answered for the slot whose data is loaded, and Activate
+	// calls Refresh first so that is always the slot under the cursor.
+	//
+	// THE THIRD CONDITION IS THE FILE ITSELF, which no SaveGameNode field
+	// reports. ExtractSaveData clears SaveCommentString, then opens the save
+	// as a resource file, finds info.json and parses it, and only a run
+	// through all three sets the comment (savegamemanager.cpp:292-315). So an
+	// empty comment means the engine cannot read that file either - the same
+	// three refusals G_DoLoadGame makes before it will load one. Every save
+	// the engine writes has a comment: PutSaveComment always stamps a
+	// Creation Time (g_game.cpp:2178).
+	//
+	// bOldVersion short-circuits it because ExtractSaveData skips the read
+	// entirely for one of those, so the empty comment there says nothing
+	// about the file.
+	//
+	// THE LIST IS READ ONCE PER SESSION. ReadSaveStrings returns immediately
+	// unless the list is empty (loadsavemenu.cpp:63) and nothing else rescans
+	// the directory, so a save deleted, moved or truncated outside the game
+	// stays a row here for the rest of the run - and this is the only thing
+	// that notices.
+	String SlotFault() const
 	{
-		if(i < 0 || i >= mgr.SavegameCount()) return false;
+		if(shown < 0 || shown >= mgr.SavegameCount()) return "";
+		if(IsNewSlot(shown)) return "";
 
-		let n = mgr.GetSavegame(i);
-		return n && !n.bMissingWads && !n.bOldVersion;
+		let n = mgr.GetSavegame(shown);
+		if(!n) return "";
+
+		if(n.bOldVersion)  return "SAVED BY A DIFFERENT ENGINE VERSION";
+		if(n.bMissingWads) return "REQUIRES FILES THAT ARE NOT LOADED";
+
+		if(mgr.SaveCommentString.Length() == 0)
+			return "THIS FILE CANNOT BE READ - IT IS MISSING OR DAMAGED";
+
+		return "";
+	}
+
+	// Was the slot on display made under a different gameplay stack? The
+	// engine checks the IWAD and the map's wad and nothing else, so this is
+	// the only warning a changed stack ever gets. See PDA_SaveStamp.
+	bool ShownIsForeign() const
+	{
+		if(shown < 0 || shown >= mgr.SavegameCount()) return false;
+		if(IsNewSlot(shown)) return false;
+
+		let n = mgr.GetSavegame(shown);
+		return n && !PDA_SaveStamp.Matches(n.Filename);
 	}
 
 	// What the new-save row offers instead of an empty field.
@@ -289,19 +414,47 @@ class PDA_SavePanel ui
 	enum EAction
 	{
 		ACT_NONE,
-		ACT_DENIED,		// refused; the owner makes the noise
+		ACT_DENIED,		// refused; `notice` says why
 		ACT_NAME,		// open the text entry, seeded with inputSeed
+		ACT_ASK,		// put askText as a yes/no and come back through Load
 		ACT_LOADED,		// the engine is tearing the menus down already
+	}
+
+	// A click lands on a row the cursor is not on, and the first thing it does
+	// is move the cursor there. The second click acts.
+	//
+	// This is the same fix PDA_Module's grid carries and for the same reason:
+	// Enter acts on the CURSOR, and the cursor only ever followed a pointer
+	// that was MOVING, so a player who stopped on a row before the frame that
+	// would have taken it was clicking one slot and acting on another. On a
+	// list of savegames that means loading or overwriting the wrong one.
+	//
+	// Hover is -1 for the keyboard, so Enter is unaffected.
+	bool ClickSelect()
+	{
+		if(list.hover < 0 || list.hover == list.cursor) return false;
+
+		list.cursor = list.hover;
+		list.FollowCursor();
+		Refresh();
+
+		Menu.MenuSound("intermission/tick");
+		return true;
 	}
 
 	int Activate()
 	{
+		// The slot's own data, made current first, because every refusal
+		// below is a question about the file and this is what reads it.
+		Refresh();
+
 		int sel = list.cursor;
-		if(sel < 0 || sel >= mgr.SavegameCount()) return ACT_DENIED;
+		if(sel < 0 || sel >= mgr.SavegameCount()) { notice = ""; return ACT_DENIED; }
 
 		if(saveMode)
 		{
-			if(!CanSaveNow()) return ACT_DENIED;
+			notice = SaveBlocker();
+			if(notice.Length() > 0) return ACT_DENIED;
 
 			let n = mgr.GetSavegame(sel);
 			if(!n) return ACT_DENIED;
@@ -313,7 +466,39 @@ class PDA_SavePanel ui
 			return ACT_NAME;
 		}
 
-		if(!CanLoadNow() || !SlotLoadable(sel)) return ACT_DENIED;
+		notice = LoadBlocker();
+		if(notice.Length() == 0) notice = SlotFault();
+
+		if(notice.Length() > 0) return ACT_DENIED;
+
+		// A FOREIGN SAVE IS ASKED ABOUT BEFORE IT IS LOADED, because this is
+		// the one failure that takes the running game with it. A class the
+		// save names and the stack no longer has is I_Error("Failed to load
+		// savegame") (p_saveg.cpp:955), and that runs D_ErrorCleanup:
+		// G_NewInit wipes the session and gameaction becomes ga_fullconsole
+		// (d_main.cpp). The row is already orange and the two stacks are
+		// already named under the picture; this is the step that makes it a
+		// decision.
+		if(ShownIsForeign())
+		{
+			askText = String.Format("%s\n%s%s%s\n\n%s",
+									"THIS SAVE WAS MADE WITH A DIFFERENT MOD STACK.",
+									TEXTCOLOR_WHITE,
+									"LOADING IT CAN END THE GAME YOU ARE PLAYING.",
+									TEXTCOLOR_NORMAL,
+									Stringtable.Localize("$PRESSYN"));
+			return ACT_ASK;
+		}
+
+		return Load();
+	}
+
+	// The load itself, reached directly or through the question above.
+	int Load()
+	{
+		int sel = list.cursor;
+
+		if(sel < 0 || sel >= mgr.SavegameCount()) return ACT_DENIED;
 
 		mgr.LoadSavegame(sel);
 		return ACT_LOADED;
@@ -338,7 +523,8 @@ class PDA_SavePanel ui
 
 		if(sel < 0 || sel >= mgr.SavegameCount()) return "";
 
-		return mgr.GetSavegame(sel).SaveTitle;
+		let n = mgr.GetSavegame(sel);
+		return n ? n.SaveTitle : "";
 	}
 
 	// The answer to the confirmation.
@@ -361,6 +547,12 @@ class PDA_SavePanel ui
 		if(sel == shown) return;
 
 		shown = sel;
+
+		// A refusal belongs to the slot it was about, so moving off that slot
+		// retires it and the standing state of the screen shows through
+		// again.
+		notice = "";
+
 		mgr.UnloadSaveData();
 
 		if(sel >= 0 && sel < mgr.SavegameCount())
@@ -551,7 +743,7 @@ class PDA_SavePanel ui
 		double cy = py + ph + 18 * u;
 
 		// Whatever is wrong with this slot, said in words under the picture.
-		String flaw = SlotFlaw();
+		String flaw = SlotFault();
 
 		if(flaw.Length() > 0)
 		{
@@ -598,51 +790,32 @@ class PDA_SavePanel ui
 		}
 	}
 
-	private String SlotFlaw() const
-	{
-		if(shown < 0 || shown >= mgr.SavegameCount()) return "";
-		if(IsNewSlot(shown)) return "";
-
-		let n = mgr.GetSavegame(shown);
-		if(!n) return "";
-
-		if(n.bOldVersion)  return "SAVED BY A DIFFERENT ENGINE VERSION";
-		if(n.bMissingWads) return "REQUIRES FILES THAT ARE NOT LOADED";
-
-		// The engine checks the IWAD and the map's wad and nothing else, so
-		// this is the only warning a changed gameplay stack ever gets.
-		if(!PDA_SaveStamp.Matches(n.Filename))
-			return "MADE WITH A DIFFERENT MOD STACK";
-
-		return "";
-	}
-
 	// The one line that says what this tab can and cannot do right now.
 	//
 	// Drawn in the list's own foot rather than over the rows, because it is a
 	// statement about the screen and not about a slot.
+	//
+	// Three things can be true of this screen, in order of what the player
+	// needs: a refusal that just happened, a standing block on the whole
+	// screen, and otherwise what the keys do. A refusal outranks the block it
+	// came from because the block is already on screen when the key is
+	// pressed, and seeing it unchanged is indistinguishable from the key
+	// having done nothing.
 	private void DrawNotice(Font f, double alpha)
 	{
-		String msg;
-		int col = Font.CR_DARKGRAY;
+		String msg = notice;
+		int col = Font.CR_BRICK;
 
-		if(saveMode && !CanSaveNow())
+		if(msg.Length() == 0)
 		{
-			msg = "CANNOT SAVE BETWEEN MAPS - THE ENGINE ONLY WRITES INSIDE A LEVEL";
-			col = Font.CR_BRICK;
+			msg = saveMode ? SaveBlocker() : LoadBlocker();
 		}
-		else if(!saveMode && !CanLoadNow())
+
+		if(msg.Length() == 0)
 		{
-			msg = Stringtable.Localize("$LOADNET");
-			col = Font.CR_BRICK;
-		}
-		else if(saveMode)
-		{
-			msg = "ENTER NAMES THE SLOT   DEL DELETES";
-		}
-		else
-		{
-			msg = "ENTER LOADS   DEL DELETES";
+			col = Font.CR_DARKGRAY;
+			msg = saveMode ? "ENTER NAMES THE SLOT   DEL DELETES"
+						   : "ENTER LOADS   DEL DELETES";
 		}
 
 		PDA_Text.Draw(f, msg, lx, ly + lh + 10 * u, col, 0.22 * u, false,

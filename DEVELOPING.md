@@ -23,7 +23,7 @@ loaded nobody calls it and it costs one allocation at startup.
 ## 1. A tab, without depending on us
 
 Declare a `Service` and answer string requests. `PDA_ModuleTab` builds the
-destination — grid, cursor, card, preview pane — from what you say.
+destination — shelf, cursor, card or panel, preview — from what you say.
 
 ```zscript
 class MyMod_PDAEntry : Service
@@ -36,11 +36,11 @@ class MyMod_PDAEntry : Service
         switch (r)
         {
             case 'pda.tab':    return "RELICS;70;7";  // LABEL;ORDER;CONTEXTS
-            case 'pda.head':   return "WHAT YOU HAVE FOUND";
+            case 'pda.head':   return "12|WHAT YOU HAVE FOUND";  // FIGURE|SUB
             case 'pda.row':    return RowFor(row);
-            case 'pda.card':   return "a line|another";
+            case 'pda.card':   return "TITLE|a line|another";
             case 'pda.art':    return "";             // "path|path|..."
-            case 'pda.layout': return "";             // "LIST", else a grid
+            case 'pda.layout': return "PANEL";        // or "LIST", else a grid
         }
         return "";
     }
@@ -66,6 +66,13 @@ class MyMod_PDAEntry : Service
 
 `ORDER` sorts the rail (ours use 5–60; 900+ is the framework's own).
 `CONTEXTS` is a bitmask — `7` is everywhere. See `PDA_Page.CTX_*`.
+
+**`pda.layout` picks the shape.** `PANEL` is the catalogue shape every other
+destination on this rail uses — the subject large on the left, the facts beside
+it, the shelf on the right — and it is what a roster of *things* wants: the
+picture is then the same size for every row instead of following how many lines
+that row's card happened to have. `LIST` is one line per row for a long
+catalogue; anything else is the plain grid with a card under it.
 
 **Every request carries a `path`,** and the module invents it: the tab hands
 back whatever string you last gave it. A module with one flat roster ignores

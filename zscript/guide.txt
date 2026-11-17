@@ -19,10 +19,6 @@
 // `KEY` is the module's own name and travels back untouched, so a module never
 // learns what index it landed on.
 //
-// "guide" is the DEFAULT channel. `Discover(host, "lesson")` asks the same
-// three questions with another prefix, so a consumer wanting this shape for
-// something that is not a manual gets the whole widget. See `chan`.
-//
 // ---------------------------------------------------------------------------
 // ONE LEVEL OF NESTING
 //
@@ -40,9 +36,9 @@
 // group may answer `guide.page` for its own key - an overview is right while
 // it is selected - and if it answers nothing the pane says to pick an entry.
 //
-// A CHILD INHERITS ITS GROUP'S MEDIA when it declares none, so a section's
-// clip stays beside every page of it and the two-column layout holds from row
-// to row. See InheritMedia.
+// EVERY PAGE BRINGS ITS OWN MEDIA. A child drawing its group's clip is one
+// clip repeated under different prose, which shows the section rather than the
+// page. A page with nothing of its own gets the whole width for its text.
 //
 // The stack is the point: five mods contributing four pages each is a list
 // nobody reads. Collapsed, it is five rows.
@@ -587,22 +583,6 @@ class PDA_Guide ui
 
 			if(doc.Length() > 0) doc.Split(blocks, "|");
 
-			// A CHILD WITH NO MEDIA OF ITS OWN SHOWS ITS PARENT'S.
-			//
-			// The pages under a group are one section of one manual, and the
-			// clip at the top of it demonstrates the whole section. Without
-			// this the group opened in two columns and every page beneath it
-			// fell back to one wide column of prose, so the layout changed on
-			// every row of the same section and the demonstration vanished the
-			// moment you opened the page explaining it. Reported from play as
-			// the sub-skills losing the video.
-			//
-			// A child that brings its OWN picture or clip keeps it and
-			// inherits nothing - one media column, and the page's own content
-			// wins. One level only, which is all the tree has.
-			if(parents[e] >= 0 && !HasMedia())
-				InheritMedia(parents[e], hostPage);
-
 			if(body) body.Home();
 
 			// A new page means a new clip, or none.
@@ -733,30 +713,6 @@ class PDA_Guide ui
 
 		body.End(textY - start);
 		body.Draw(f, sk, u);
-	}
-
-	// Take the parent's pictures and clips onto the page being read.
-	//
-	// Appended rather than woven in: the media column draws these in block
-	// order and the prose loop ignores the kinds entirely, so where they sit
-	// in the list cannot move a paragraph. Only reached when the child has
-	// none of its own, so there is nothing to order them against anyway.
-	private void InheritMedia(int par, String hostPage)
-	{
-		if(par < 0 || par >= keys.Size()) return;
-
-		String doc = owners[par] ? owners[par].GetStringUI("guide.page",
-														   keys[par])
-								 : hostPage;
-
-		if(doc.Length() == 0) return;
-
-		Array<String> pb;
-		doc.Split(pb, "|");
-
-		for(int i = 0; i < pb.Size(); i++)
-			if(pb[i].IndexOf("IMAGE;") == 0 || pb[i].IndexOf("VIDEO;") == 0)
-				blocks.Push(pb[i]);
 	}
 
 	// Whether the page being read has anything for the second column. Asked

@@ -69,6 +69,17 @@ class PDA_Tab ui
 	// draws the placeholder and never calls Draw.
 	virtual bool Built() { return true; }
 
+	// Whether this destination belongs on the rail AT ALL.
+	//
+	// Different from Built(), which keeps the row and draws a placeholder in
+	// it - that is right for a destination the player should know exists and
+	// will fill. This is for one whose subject does not exist yet: a campaign
+	// screen with no campaign is not a promise, it is a dead end.
+	//
+	// Asked at discovery, so a tab that becomes relevant later appears the
+	// next time a page is built rather than needing a restart.
+	virtual bool Listed() { return true; }
+
 	// ------------------------------------------------------------ lifecycle
 
 	// Once, when the page adopts this tab. Build widgets here, not in Draw.

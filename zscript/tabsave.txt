@@ -115,19 +115,32 @@ class PDA_TabSaveBase : PDA_SharedTab
 		if(panel) panel.Hover(mx, my);
 	}
 
-	// Enter, or a click on the selected row. The panel REPORTS what it wants
-	// rather than doing it, because every one of these needs something only a
-	// Menu has - and the page is the Menu.
+	// Enter, or a click on a row. The panel REPORTS what it wants rather than
+	// doing it, because every one of these needs something only a Menu has -
+	// and the page is the Menu.
 	override void Activate()
 	{
 		if(!panel || !page) return;
 
+		// A click on a row the cursor is not on selects it. Acting takes a
+		// second one, which on a list of savegames is the point.
+		if(panel.ClickSelect()) return;
+
 		int act = panel.Activate();
 
 		if(act == PDA_SavePanel.ACT_NAME)
+		{
 			page.OpenEntry(panel.inputSeed);
+		}
+		else if(act == PDA_SavePanel.ACT_ASK)
+		{
+			asked = ASK_LOAD;
+			page.Confirm(panel.askText);
+		}
 		else if(act == PDA_SavePanel.ACT_DENIED)
+		{
 			Menu.MenuSound("menu/invalid");
+		}
 	}
 
 	// The name entry closed with a name.
@@ -136,11 +149,25 @@ class PDA_TabSaveBase : PDA_SharedTab
 		if(panel) panel.pendingSave = text;
 	}
 
+	// WHICH QUESTION IS UP. A page routes MKEY_MBYes to one Confirmed() and
+	// this screen puts two questions, so the answer needs the question to
+	// mean anything.
+	enum EAsk
+	{
+		ASK_NONE,
+		ASK_DELETE,
+		ASK_LOAD,
+	}
+
+	protected int asked;
+
 	// DEL, and a controller's MKEY_Clear. The confirmation is worded like the
 	// engine's own so a player who has seen it before recognises it.
 	override void Remove()
 	{
 		if(!panel || !page || !panel.CanDelete()) return;
+
+		asked = ASK_DELETE;
 
 		page.Confirm(String.Format("%s\n%s%s%s?\n\n%s",
 								   Stringtable.Localize("$MNU_DELETESG"),
@@ -151,7 +178,13 @@ class PDA_TabSaveBase : PDA_SharedTab
 
 	override void Confirmed()
 	{
-		if(panel) panel.ConfirmDelete();
+		if(!panel) return;
+
+		int was = asked;
+		asked = ASK_NONE;
+
+		if(was == ASK_DELETE)    panel.ConfirmDelete();
+		else if(was == ASK_LOAD) panel.Load();
 	}
 }
 
