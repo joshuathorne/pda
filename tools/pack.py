@@ -9,17 +9,13 @@ out = sys.argv[2]
 # part of it; README.md and credits.txt are, and credits.txt has to ship for
 # the Font Awesome attribution.
 SKIP_DIRS = {'.git', 'tools', '__pycache__'}
-SKIP_FILES = {'AGENTS.md', 'CLAUDE.md', 'HANDOFF.md', 'PLAN.md',
-              '.gitignore', '.gitattributes'}
+SKIP_FILES = {'.gitignore', '.gitattributes'}
 
 
 
-# Working documents are skipped BY RULE, not by name.
-#
-# The list below used to carry every doc individually, so a newly written one
-# shipped inside the build unless somebody remembered to come back here. A
-# .md is a working document unless it is named as part of the build, which
-# makes the safe case the default.
+# Working documents are skipped BY RULE, so a newly written one cannot ship
+# inside the build by being forgotten here: a .md is a working document
+# unless it is named as part of the build.
 KEEP_DOCS = {'README.md', 'DEVELOPING.md'}
 
 

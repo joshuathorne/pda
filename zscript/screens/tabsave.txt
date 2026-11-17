@@ -91,11 +91,10 @@ class PDA_TabSaveBase : PDA_SharedTab
 
 		panel.Refresh();
 
-		// Save titles are whatever the player typed, so they are drawn in the
-		// console font rather than the page's face - an arcade face with no
-		// lowercase would come back shouting. The panel's own labels stay in
-		// the page font.
-		panel.Draw(f, NewConsoleFont, a);
+		// THE DEVICE'S OWN FACE, with the reading face behind it for a title
+		// that face cannot draw. The panel picks per string - see
+		// PDA_SavePanel.FaceFor.
+		panel.Draw(f, PDA_Page.ReadFace(f), a);
 	}
 
 	// ---------------------------------------------------------------- input

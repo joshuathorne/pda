@@ -30,6 +30,7 @@ because every one of these words appears legitimately in prose - this file's
 own docstring would fail three of the four checks.
 """
 import os
+import pathlib
 import re
 import sys
 
@@ -54,9 +55,12 @@ COLOUR_OK = {"keycap.txt", "skinservice.txt"}
 #   picker.txt    the same, for the modal screen
 #   guide.txt     ReadFace() - body prose needs real lowercase, and Doom's
 #                 SmallFont maps every lowercase glyph to its capital
-#   tabsave.txt   a save title is whatever the PLAYER typed, so it cannot go
-#                 through an uppercase-only arcade face
-FONT_OK = {"skin.txt", "page.txt", "picker.txt", "guide.txt", "tabsave.txt"}
+#
+# tabsave.txt WAS on this list, for "a save title is whatever the player typed".
+# It no longer names a face at all - it asks PDA_Page.ReadFace, which is the
+# one place that decision lives. A dead exemption is a hole waiting for the
+# next edit, so it comes off rather than being left as a courtesy.
+FONT_OK = {"skin.txt", "page.txt", "picker.txt", "guide.txt"}
 
 # The canvas lives here and the clip helper lives here.
 CANVAS_OK = {"layout.txt"}
@@ -74,37 +78,53 @@ def strip(src):
 
 
 def files():
-    for n in sorted(os.listdir(ZS)):
-        if n.endswith((".txt", ".zs")):
-            yield n, strip(open(os.path.join(ZS, n), encoding="utf-8").read())
+    """Every source under zscript/, AT ANY DEPTH.
+
+    A flat os.listdir here meant that the day zscript/integrations/ appeared,
+    all four rules quietly stopped applying inside it - the audit still passed
+    and still printed a file count, which is the failure mode this tree cares
+    about most. The exemption sets below are basenames, so they are unaffected
+    by the depth.
+    """
+    root = pathlib.Path(ZS)
+
+    for f in sorted(root.rglob("*")):
+        if f.suffix in (".txt", ".zs") and f.is_file():
+            rel = f.relative_to(root).as_posix()
+
+            yield rel, strip(f.read_text(encoding="utf-8"))
 
 
 def main(argv):
     fails = []
 
-    for name, src in files():
+    for path, src in files():
+        # The rule lists are basenames: a file's exemption belongs to the
+        # file, not to where it sits.
+        name = os.path.basename(path)
+
         # ---------------------------------------------------------- COLOUR
         if name not in COLOUR_OK and name != "skin.txt":
             for m in re.finditer(r"Color\s*\(\s*\d+", src):
-                fails.append((name, "COLOUR", m.group(0).strip(),
+                fails.append((path, "COLOUR", m.group(0).strip(),
                               "a literal colour. Add a role to PDA_Skin and "
                               "take it from the skin."))
             for m in re.finditer(r"0x[0-9A-Fa-f]{6,8}\b", src):
-                fails.append((name, "COLOUR", m.group(0),
+                fails.append((path, "COLOUR", m.group(0),
                               "a packed colour literal. Same answer: name it "
                               "in PDA_Skin."))
 
         # ------------------------------------------------------------ FONT
         if name not in FONT_OK:
             for m in re.finditer(FONTS, src, re.I):
-                fails.append((name, "FONT", m.group(0),
+                fails.append((path, "FONT", m.group(0),
                               "a named face. Take the Font the page threaded "
                               "in; PDA_Page resolves it once."))
 
         # ---------------------------------------------------------- CANVAS
         if name not in CANVAS_OK:
             for m in re.finditer(r"const\s+DESIGN_[WH]\b", src):
-                fails.append((name, "CANVAS", m.group(0),
+                fails.append((path, "CANVAS", m.group(0),
                               "a second copy of the canvas. Call "
                               "PDA_Layout.Scale(W, H)."))
 
@@ -112,7 +132,7 @@ def main(argv):
         if name not in CLIP_OK:
             for m in re.finditer(r"Screen\s*\.\s*(SetClipRect|ClearClipRect|"
                                  r"GetClipRect)\b", src):
-                fails.append((name, "CLIP", m.group(0),
+                fails.append((path, "CLIP", m.group(0),
                               "a raw clip call. PDA_Clip.Push/Pop restores "
                               "what was there instead of clearing it."))
 

@@ -87,3 +87,44 @@ nosave string pda_skin = "";
 // console and seen on the next frame. What you end up with is already the
 // string to paste into skin.roles.
 nosave string pda_skin_roles = "";
+
+// ============================================================================
+//  The Corruption Cards bridge's own cache
+// ============================================================================
+//
+// WRITTEN BY ACS, READ BY ZSCRIPT, and that is the whole reason they exist:
+// Corruption Cards keeps its deck in play objects with no Service, and ACS is
+// the only caller that can reach a ZScript static BY NAME. `SetCVarString`
+// writes MOD-created cvars only (p_acs.cpp:5043-5050), which is what these
+// are.
+//
+// `nosave noarchive`, because this is a snapshot of a running game and not a
+// setting. It has to be kept out of THREE places, and the two keywords do
+// different halves of that:
+//
+//   THE INI        `noarchive` clears CVAR_ARCHIVE (d_main.cpp:1665-1667),
+//                  and every ini filter requires that bit.
+//
+//   THE SAVEGAME   `noarchive` does NOT cover this. A savegame stores every
+//                  CVAR_SERVERINFO cvar (g_game.cpp:1980), so `server` put
+//                  the deck in the file - and loading restored a deck from
+//                  whenever the save was written. `nosave` is the fix:
+//                  CVAR_CONFIG_ONLY is "do not save var to savegame and do
+//                  not send it across network" (c_cvars.h:75), and it also
+//                  strips SERVERINFO so the cvar is not a candidate at all
+//                  (d_main.cpp:1698-1701).
+//
+//   THE WIRE       the snapshot is written by a CLIENTSIDE script about the
+//                  console player's own view. A SERVERINFO cvar is synced,
+//                  which is the wrong direction for a per-client cache.
+//
+// ACS CAN STILL WRITE IT: SetCVar wants CVAR_MOD and refuses IGNORE/NOSET,
+// and asks nothing about SERVERINFO (p_acs.cpp:5043-5049).
+nosave noarchive string pda_cc_deck  = "";	// tier;class|tier;class|...
+nosave noarchive string pda_cc_state = "";	// size|mode|deck|progress|perma|loaded
+
+// THE OFF SWITCH. The ZScript gate covers the CLASS being absent; it cannot
+// cover a future Corruption Cards renaming one of the accessors, and
+// ScriptCall to a missing FUNCTION is fatal the same way. One console command
+// to survive that, rather than an edit.
+server bool pda_cc_bridge = true;

@@ -103,6 +103,17 @@ class PDA_Scroll ui
 		return true;
 	}
 
+	// Put the view back where a caller remembers it being.
+	//
+	// Clamped here as well as in Begin, because a caller that remembered an
+	// offset against TALLER content would otherwise hand back a position
+	// past the end - and the symptom of that is an empty viewport with no
+	// sign there is anything above it.
+	void Restore(int at)
+	{
+		scroll = clamp(at, 0, MaxScroll());
+	}
+
 	// Make sure a band of CONTENT is on screen. For a cursor that moved: the
 	// caller knows where its selection ended up, and this is how a keyboard
 	// user stays with it.

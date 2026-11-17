@@ -205,7 +205,10 @@ class PDA_SavePanel ui
 	{
 		if(pendingSave.Length() == 0) return;
 
-		String name = pendingSave;
+		// NOT `name`: a ZScript type used as a variable compiles while it is
+		// only declared and read, and dies on the first assignment - see
+		// CLAUDE.md. This one is the save's title anyway.
+		String title = pendingSave;
 		int slot = pendingSlot;
 
 		pendingSave = "";
@@ -253,9 +256,9 @@ class PDA_SavePanel ui
 		String was = (over.Length() > 0 && slot == shown)
 				   ? mgr.SaveCommentString : "";
 
-		PDA_SaveStampHandler.Expect(name, over, was, existing);
+		PDA_SaveStampHandler.Expect(title, over, was, existing);
 
-		mgr.DoSave(slot, name);
+		mgr.DoSave(slot, title);
 	}
 
 	// ---------------------------------------------------------------- rules
@@ -598,16 +601,45 @@ class PDA_SavePanel ui
 		list.hover = list.CellAt(mx, my);
 	}
 
-	void Draw(Font f, Font slotFont, double alpha)
+	// `f` is the device's own face, which is what this screen is drawn in.
+	// `bodyFace` is the fallback for a string that face cannot draw - see
+	// FaceFor, and PDA_Page.ReadFace for where the fallback comes from.
+	void Draw(Font f, Font bodyFace, double alpha)
 	{
 		if(!skin) return;
 
-		DrawList(slotFont, alpha);
-		DrawPreview(f, slotFont, alpha);
+		DrawList(f, bodyFace, alpha);
+		DrawPreview(f, bodyFace, alpha);
 		DrawNotice(f, alpha);
 	}
 
-	private void DrawList(Font f, double alpha)
+	// WHICH FACE DRAWS THIS PARTICULAR STRING.
+	//
+	// The device's own, unless it has no glyph for something in there - a save
+	// title is whatever the player typed and may be anything at all.
+	//
+	// `CanPrint` is the right question HERE and the wrong one elsewhere: it
+	// upper-cases its argument first for an allcaps face (font.cpp:907), so it
+	// cannot say whether a title will come back shouting, and it can say
+	// whether the LETTERS will come back at all. Shouting is fine on this
+	// screen - every label on the device is uppercase - and a missing letter
+	// is not.
+	//
+	// ITS GUARANTEE COVERS LETTERS ONLY. The check is gated on
+	// `myiswalpha(chr)` (font.cpp:928), so a face with no glyph for a mark
+	// still answers yes and the mark simply draws as nothing - the engine's
+	// "<New Save Game>" comes out as "NEW SAVE GAME" on the arcade face.
+	// Acceptable here, because what is lost is punctuation around a label that
+	// still reads; a screen that needs a mark to survive cannot use this test.
+	//
+	// Measured on the arcade face: "Autosave 2026-11-15 19:25:03",
+	// "<New Save Game>" and "MAP01 - Entryway" all print their letters.
+	private Font FaceFor(Font f, Font bodyFace, String s) const
+	{
+		return (f && f.CanPrint(s)) ? f : bodyFace;
+	}
+
+	private void DrawList(Font f, Font bodyFace, double alpha)
 	{
 		double rowH = ROW_H * u;
 		double scl = (22.0 * u) / max(1.0, f.GetHeight());
@@ -617,7 +649,9 @@ class PDA_SavePanel ui
 
 		if(mgr.SavegameCount() == 0)
 		{
-			PDA_Text.Draw(f, Stringtable.Localize("$MNU_NOFILES"),
+			String none = Stringtable.Localize("$MNU_NOFILES");
+
+			PDA_Text.Draw(FaceFor(f, bodyFace, none), none,
 						  lx + lw * 0.5, ly + rowH, Font.CR_GOLD, scl, true,
 						  alpha);
 			return;
@@ -670,8 +704,10 @@ class PDA_SavePanel ui
 			int rx0, ry0, rw0, rh0;
 			[rx0, ry0, rw0, rh0] = PDA_Clip.Push(lx, ry, lw, rowH - 2 * u);
 
-			PDA_Text.Draw(f, title, lx + pad,
-						  ry + (rowH - f.GetHeight() * scl) * 0.5,
+			Font face = FaceFor(f, bodyFace, title);
+
+			PDA_Text.Draw(face, title, lx + pad,
+						  ry + (rowH - face.GetHeight() * scl) * 0.5,
 						  col, scl, false, alpha);
 
 			PDA_Clip.Pop(rx0, ry0, rw0, rh0);
@@ -724,7 +760,7 @@ class PDA_SavePanel ui
 				   int(bx), int(ly + at), max(1, int(3 * u)), int(tall));
 	}
 
-	private void DrawPreview(Font f, Font slotFont, double alpha)
+	private void DrawPreview(Font f, Font bodyFace, double alpha)
 	{
 		PDA_Chrome.Panel(px, py, pw, ph, u, skin, alpha);
 
@@ -778,15 +814,17 @@ class PDA_SavePanel ui
 		String comment = mgr.SaveCommentString;
 		if(comment.Length() == 0) return;
 
-		double scl = (20.0 * u) / max(1.0, slotFont.GetHeight());
-		let lines = slotFont.BreakLines(comment, int(pw / scl));
+		Font cf = FaceFor(f, bodyFace, comment);
+
+		double scl = (20.0 * u) / max(1.0, cf.GetHeight());
+		let lines = cf.BreakLines(comment, int(pw / scl));
 
 		for(int i = 0; lines && i < lines.Count(); i++)
 		{
-			PDA_Text.Draw(slotFont, lines.StringAt(i), px, cy,
+			PDA_Text.Draw(cf, lines.StringAt(i), px, cy,
 						  Font.CR_ORANGE, scl, false, alpha);
 
-			cy += slotFont.GetHeight() * scl + 2 * u;
+			cy += cf.GetHeight() * scl + 2 * u;
 		}
 	}
 

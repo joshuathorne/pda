@@ -65,6 +65,13 @@ class PDA_Tab ui
 	// Where this tab makes sense - any mix of PDA_Page.CTX_*.
 	virtual int Contexts() { return PDA_Page.CTX_ALL; }
 
+	// WHAT THE TITLE BAR SAYS WHILE THIS DESTINATION IS OPEN. "" leaves the
+	// page's own line there, which is what every destination that is about
+	// the run in progress wants. A destination that is about something ELSE -
+	// the map it would start, rather than the one being played - has the
+	// better claim on the one string up there while it is the one on screen.
+	virtual String HeaderText() { return ""; }
+
 	// False means "a real destination with nothing behind it yet"; the shell
 	// draws the placeholder and never calls Draw.
 	virtual bool Built() { return true; }
@@ -210,6 +217,21 @@ class PDA_Tab ui
 	virtual void TextEntered(String text) {}
 	virtual void TextAborted() {}
 	virtual void Confirmed() {}
+
+	// A MENU THE TAB DID NOT OPEN HAS ANSWERED.
+	//
+	// The three above are the page's own conversations. This is the fourth
+	// case: a tab that hands a borrowed engine item an Activate() can get a
+	// helper Menu it never asked for, and those answer with the same
+	// MKEY_Input the page uses for its text entry - `EnterKey` for a key
+	// binding (optionmenuitems.zs:472), `OptionMenuItemTextField` for a
+	// string cvar (:1091).
+	//
+	// The page offers it here whenever the answer arrives with no entry of its
+	// own open, which is the one state that says the answer belongs to
+	// somebody else. Return true to consume; false lets the page treat it as
+	// the engine normally would.
+	virtual bool Answered(int mkey, bool fromcontroller) { return false; }
 }
 
 // ============================================================================

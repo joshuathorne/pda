@@ -1,0 +1,111 @@
+// ============================================================================
+//  PDA_CCBridge - the gate in front of the Corruption Cards ACS snapshot
+// ============================================================================
+//
+// THE ONE THING THIS CLASS IS FOR. `ScriptCall` to a class that is not loaded
+// is I_Error - fatal, not a zero return (p_acs.cpp:5211-5215) - so the ACS in
+// acs_source/pda_ccb.acs must never run without Corruption Cards. This is what
+// makes sure it does not.
+//
+// The test is a class looked up BY NAME THROUGH A VARIABLE, which is a runtime
+// lookup returning null when the class is absent. A Name literal in the same
+// cast would resolve at compile time: it returns null when the class exists
+// and fails the whole archive when it does not, which is the opposite of what
+// an optional integration needs. Measured, and written up in CLAUDE.md.
+//
+// ---------------------------------------------------------------------------
+// WHY A HANDLER AND NOT THE TAB
+//
+// Running ACS needs an Actor, which is play scope; a tab is ui. And the PDA
+// opens as a MENU, which pauses the world - so a snapshot taken on demand
+// while the tab is open would never run. It is taken on a slow tick during
+// play instead, so the cvars are already current when the device opens.
+class PDA_CCBridge : StaticEventHandler
+{
+	// Their accessor class. A STRING, resolved below through a variable.
+	const CC = "CCards_Functions";
+
+	// The script in our own library. A STRING, because a const holds an int,
+	// a float, a bool or a string and nothing else - `const X = 'name'` fails
+	// the load with "Bad type for constant definiton".
+	const SNAP = "PDA_CC_Snapshot";
+
+	// How often to refresh, in tics. A deck changes once a level, so this is
+	// about being current when the device opens rather than about tracking
+	// anything - and it is one ACS call a second at worst.
+	const EVERY = 35;
+
+	private bool present;
+	private int next;
+
+	// What the last diagnostic reported, so the line is printed when the
+	// snapshot CHANGES rather than once per tick.
+	private String lastSeen;
+	private bool opened;
+
+	override void OnRegister()
+	{
+		// Asked ONCE. AllClasses does not change inside a session, and the
+		// answer gates every call below.
+		String n = CC;
+		class<Object> c = n;
+
+		present = (c != null);
+	}
+
+	override void WorldTick()
+	{
+		if(!present) return;
+
+		let c = CVar.FindCVar('pda_cc_bridge');
+		if(!c || !c.GetBool()) return;
+
+		if(level.maptime < next) return;
+		next = level.maptime + EVERY;
+
+		// ACS needs an actor to run from, and the console player is the one
+		// whose deck this is.
+		let pm = players[consoleplayer].mo;
+		if(!pm) return;
+
+		Name snap = SNAP;
+		int ran = pm.ACS_NamedExecuteAlways(snap, 0);
+
+		// WHICH OF THE WAYS THIS CAN DO NOTHING. The script can be absent
+		// (the library did not load), or present and refuse because their
+		// game has not started - and an empty cvar looks identical either
+		// way.
+		// Console.Printf and not PDA_Report: that class is `ui` and this is
+		// play, and a ui call from here fails the load with "Can't call ui
+		// function on from play context".
+		let dev = CVar.FindCVar('pda_dev');
+
+		// ON CHANGE, not once. The first tick of a map is before Corruption
+		// Cards has started its own game, so a single early reading says
+		// "empty" for a run that fills in a second later.
+		let dc = CVar.FindCVar('pda_cc_deck');
+		String now = dc ? dc.GetString() : "";
+
+		// The first reading AND every change after it: a snapshot that is
+		// empty the whole run is a result, and a diagnostic that only fires
+		// on change reports it as silence.
+		if(dev && dev.GetBool() && (!opened || now != lastSeen))
+		{
+			opened = true;
+			lastSeen = now;
+
+			Console.Printf("\ccPDA\c-  CCBRIDGE t=%d: class=%s  ACS=%d  "
+						   "deck=\"%s\"",
+						   level.maptime, present ? "found" : "ABSENT", ran,
+						   now);
+		}
+	}
+
+	// A level change invalidates nothing by itself - the deck persists - but
+	// the first tick of a new map is when a new card has just been added, so
+	// the next snapshot is taken immediately rather than up to a second late.
+	override void WorldLoaded(WorldEvent e)
+	{
+		next = 0;
+	}
+}

@@ -18,98 +18,118 @@ version "4.12"
 //
 // Nine-slice first: a skin HOLDS these, so the type has to exist before the
 // palette that declares a field of it.
-#include "zscript/nineslice.txt"
+#include "zscript/widgets/nineslice.txt"
 
 // The turning UAC badge, drawn off Project Brutality's own frames. Before the
 // palette, which names the colour it takes.
-#include "zscript/mark.txt"
+#include "zscript/widgets/mark.txt"
 
 // Why a contribution did not appear. Early, because every protocol below
 // reports through it.
-#include "zscript/report.txt"
+#include "zscript/shell/report.txt"
 
 // The palette, as roles. Everything that draws takes one.
-#include "zscript/skin.txt"
+#include "zscript/shell/skin.txt"
 
 // How a mod contributes one of those over Service, and how one is tuned live.
 // After skin.txt, whose fields it sets.
-#include "zscript/skinservice.txt"
-#include "zscript/layout.txt"
+#include "zscript/shell/skinservice.txt"
+#include "zscript/widgets/layout.txt"
 
-#include "zscript/textdraw.txt"
-#include "zscript/text.txt"
+#include "zscript/widgets/textdraw.txt"
+#include "zscript/widgets/text.txt"
 
 // What key does this, drawn as the key. Reads the player's own binds, so a
 // page never states a default that a rebind has already made false, and draws
 // a pad button as the button rather than as the engine's name for it.
-#include "zscript/keycap.txt"
-#include "zscript/grid.txt"
-#include "zscript/pager.txt"
-#include "zscript/scroll.txt"
-#include "zscript/tabs.txt"
+#include "zscript/widgets/keycap.txt"
+#include "zscript/widgets/grid.txt"
+#include "zscript/widgets/pager.txt"
+#include "zscript/widgets/scroll.txt"
+#include "zscript/widgets/tabs.txt"
 
 // A short horizontal row of icon-and-label choices - a weapon's fire modes.
 // The bounded sibling of the horizontal RAIL that layout.txt refuses; its
 // header carries the distinction and the measurement behind it.
-#include "zscript/strip.txt"
-#include "zscript/chrome.txt"
+#include "zscript/widgets/strip.txt"
+#include "zscript/widgets/chrome.txt"
 
 // A live actor preview, for any roster that wants to show what a thing does
 // rather than one still frame.
-#include "zscript/spriteview.txt"
+#include "zscript/widgets/spriteview.txt"
 
 // A cropped, zoomable window onto one frame. Needed because first-person
 // weapon art is a SCREEN CANVAS - the gun fills 14-24% of it - so fitting a
 // frame to a panel wastes three quarters of the panel. Its header measures it.
-#include "zscript/viewport.txt"
+#include "zscript/widgets/viewport.txt"
 
 // The input mailbox, the play-to-ui mailbox, and the two screens that belong
 // to no single mod.
-#include "zscript/input.txt"
-#include "zscript/bridge.txt"
+#include "zscript/shell/input.txt"
+#include "zscript/shell/bridge.txt"
 // What was loaded when a save was made. Before savepanel, which reads it.
-#include "zscript/savestamp.txt"
+#include "zscript/screens/savestamp.txt"
 
-#include "zscript/savepanel.txt"
+#include "zscript/screens/savepanel.txt"
 
 // The device itself: a destination, then the shell that hosts them. A consumer
 // adds a screen by DECLARING a PDA_Tab - there is no register call.
-#include "zscript/tab.txt"
-#include "zscript/page.txt"
+#include "zscript/shell/tab.txt"
+#include "zscript/shell/page.txt"
 
 // A destination contributed by a mod that CANNOT link to this framework.
 // Subclassing PDA_Tab binds a base class at compile time, so a mod that wants
 // one screen here had to make this pk3 mandatory; a module carries its own
 // entry over the engine's own Service channel instead. After tab.txt, whose
 // PDA_SharedTab it extends.
-#include "zscript/module.txt"
+#include "zscript/screens/module.txt"
 
 // The same Service channel, for the other shape a mod needs: a MODAL screen
 // that picks one of a set and commits. A module tab is read-only and lives on
 // a rail; this is opened instead of a menu and has a result.
-#include "zscript/picker.txt"
+#include "zscript/screens/picker.txt"
 
 // A stack of entries and the page each one opens. The reading primitive, and
 // the third thing a module can contribute over Service - after a destination
 // and a modal picker, an ENTRY in somebody else's guide.
-#include "zscript/guide.txt"
+#include "zscript/screens/guide.txt"
 
 // Save and load, as destinations any page gets for free.
-#include "zscript/tabsave.txt"
+#include "zscript/screens/tabsave.txt"
 
 // Settings, as a destination any page gets for free: the ENGINE'S OWN option
 // rows, borrowed out of MENUDEF rather than reimplemented, with a live search
 // over them. See its header for why the items are borrowed and not copied.
-#include "zscript/tabsettings.txt"
+//
+// The two Menu subclasses first: they are engine menus the tab borrows so a
+// key binding and a command row can finish inside the device, and they are
+// not screens.
+#include "zscript/screens/borrowedmenus.txt"
+#include "zscript/screens/tabsettings.txt"
 
 // The end-of-level screen. A consumer names its page and its policy and adds
 // information; the intermission handshake is not its problem.
-#include "zscript/statscreen.txt"
+#include "zscript/shell/statscreen.txt"
+
+// ============================================================================
+//  INTEGRATIONS - destinations about a mod that is not this one
+// ============================================================================
+//
+// Kept in their own folder and named after the mod they read, because that is
+// what they are: not framework, and not a screen of the device's own.
+//
+// EVERY ONE OF THEM NAMES NO CLASS OF THE MOD IT READS. A base class or a
+// literal cast resolves at compile time, so one named class would stop this
+// archive loading for everybody who does not have that mod. They read cvars by
+// name, open menus by name, and answer PDA_Tab.Listed() with whether the mod
+// is there at all - so with it absent there is simply no destination.
+#include "zscript/integrations/ccbridge.txt"
+#include "zscript/integrations/corruptioncards.txt"
 
 // The training range. The room is the framework's (see mapinfo.txt);
 // these are what runs in it - the setup runner, the sparring roster, and the
 // picker that offers it.
-#include "zscript/range.zs"
-#include "zscript/rangemenu.zs"
-#include "zscript/rangepicker.zs"
-#include "zscript/rangeservice.zs"
+#include "zscript/range/range.zs"
+#include "zscript/range/rangemenu.zs"
+#include "zscript/range/rangepicker.zs"
+#include "zscript/range/rangeservice.zs"

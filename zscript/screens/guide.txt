@@ -731,22 +731,22 @@ class PDA_Guide ui
 		return false;
 	}
 
-	// The READING face, which is deliberately not the device's.
+	// The READING face, for body prose rather than for a label.
 	//
 	// SmallFont is the Doom face - bold, italic, condensed, and uppercase
 	// only, because every lowercase glyph maps to its capital. Four words of
 	// it is a label; four paragraphs of it is shouting, and a reader has to
-	// parse each word rather than scan the line. NewSmallFont is upright and
-	// has real lowercase, and it is always present: the engine builds it from
-	// `newconsolefont.hex` at startup and fatals without that lump
-	// (v_font.cpp:876-879), so this needs no fallback art and cannot be
-	// overridden out from under the page by a mod.
+	// parse each word rather than scan the line.
+	//
+	// The ANSWER lives on PDA_Page, which is what resolves faces, and it is
+	// shared with the save screen - which needs the same thing for a title
+	// the player typed. A copy here would be the same decision in two places.
 	//
 	// Headings keep the device's face - a heading is short, and it is the one
 	// place the chrome should be audible.
 	private static Font ReadFace(Font f)
 	{
-		return NewSmallFont ? NewSmallFont : f;
+		return PDA_Page.ReadFace(f);
 	}
 
 	// A KEYS block: "LABEL=command,LABEL=command". One row per move, with

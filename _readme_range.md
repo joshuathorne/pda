@@ -41,7 +41,7 @@ sky instead of ending in a wall.
 pointed at `Addons/CUSTOM/parry/maps/` — a directory that does not exist, so it
 had been dead for some time without anything noticing. One builder now.
 
-**The coordinate contract is checked.** `zscript/range.zs` hardcodes the player
+**The coordinate contract is checked.** `zscript/range/range.zs` hardcodes the player
 start, the pen's 35 slots, the plinth and the pedestal hook, and the generator
 builds the room that has to contain them — the same numbers in two places.
 `make_range.py` now verifies every one of them against the room it just built

@@ -11,20 +11,31 @@
 // because ZScript cannot see which projectile a state fires.
 class ParryRange_Menu : OptionMenu
 {
-	private bool built;
+	// What a roster row's action starts with, which is also how one is
+	// recognised again. See Init.
+	const PICK = "set parryrange_partner";
 
 	override void Init(Menu parent, OptionMenuDescriptor desc)
 	{
 		Super.Init(parent, desc);
 
-		if (built)
-			return;
-		built = true;
+		// THE ROSTER IS REMOVED BEFORE IT IS REBUILT, recognised by its own
+		// action rather than by a count.
+		//
+		// M_SetMenu makes a FRESH instance on every open (menu.cpp:532), so an
+		// instance flag cannot guard this and the roster stacks another copy
+		// onto a descriptor the settings tab also borrows. Measured
+		// idempotent: 16 rows -> 163 -> 163 -> 163.
+		for (int i = desc.mItems.Size() - 1; i >= 0; i--)
+		{
+			let it = desc.mItems[i];
+			if (!it) continue;
 
-		// MENUDEF supplies the fixed rows above; everything below is the
-		// roster. Rebuilding on every open would stack duplicates, so the
-		// descriptor is cleared of anything this class added last time.
-		int keep = desc.mItems.Size();
+			String act = it.GetAction();
+
+			if (act.IndexOf(PICK) == 0)
+				desc.mItems.Delete(i);
+		}
 
 		int lump = Wads.CheckNumForFullName("rangemon.txt");
 		if (lump < 0)
@@ -67,8 +78,7 @@ class ParryRange_Menu : OptionMenu
 			// index instead would go stale the moment the list is
 			// regenerated or a different pack is loaded.
 			String cmd = String.Format(
-				"set parryrange_partner \"%s\"; netevent parryrange_respawn",
-				bits[0]);
+				"%s \"%s\"; netevent parryrange_respawn", PICK, bits[0]);
 
 			desc.mItems.Push(new("OptionMenuItemCommand").Init(
 				label, cmd, false, true));

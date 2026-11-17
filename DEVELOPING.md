@@ -119,6 +119,9 @@ Add input by overriding `NavGrid()`, `Activate()`, `Back()`, `TypedChar()` —
 see **How a tab takes input** in `README.md`, and `csh_classes/tabs/` in
 Arcade Doom for worked ones.
 
+Override `HeaderText()` to put your own line in the device's title bar while
+your destination is open; `""` (the default) leaves the page's there.
+
 **Three traps, all of which compile clean:**
 
 - Your art must be referenced by **full path with extension**
@@ -214,7 +217,7 @@ override PDA_Skin MakeSkin() { return MyMod_Skin.Amber(); }
 ```
 
 `PDA_Skin.Default()`, `.Brutal()`, `.Station()` and `.Plain()` are worked
-examples in `zscript/skin.txt` — `Station()` is the one to read, because it
+examples in `zscript/shell/skin.txt` — `Station()` is the one to read, because it
 documents *why* each value is what it is.
 
 ### Art slots
@@ -373,6 +376,11 @@ design and is worth checking once in your own tree:
 
 ## 5. The widget library
 
+Everything below lives in `zscript/widgets/`. The other four folders are
+`shell/` (the device itself), `screens/` (destinations), `range/` (the training
+map) and `integrations/` (a destination about another mod). Where a file goes
+is a claim about what it depends on — see **The five folders** in `README.md`.
+
 Everything a tab draws with. **Reach for these before writing a draw loop** —
 each one already handles the thing that bites: scrolling that follows a cursor,
 text that survives a busy background, a clip that gets put back.
@@ -393,6 +401,8 @@ picking one. Nothing here reads a cvar.
 | One frame, cropped to a box | `PDA_Viewport` |
 | "Press [E]" in the player's own binds | `PDA_Keycap` |
 | Panels, meters, the header | `PDA_Chrome` |
+| Toggles, radios, segmented groups | `PDA_Chrome.Toggle` / `.Radio` / `.Segments` |
+| A chevron, or a value that is one of several | `PDA_Chrome.Chevron` / `.ValueWell` |
 | Rectangles and splits | `PDA_Rect` |
 | The design scale with no layout | `PDA_Layout.Scale` |
 | Narrowing the clip | `PDA_Clip` |
@@ -452,6 +462,10 @@ scroll.End(contentHeight);               // tells it how far it may travel
 unclipped coordinates starting at the returned `y` — the widget has already
 offset it.
 
+`scroll.Restore(at)` puts the view back where a caller remembers it being,
+clamped — for a tab that borrows one scroll for two screens and has to come
+back to where the player was.
+
 ### Keycaps
 
 ```zscript
@@ -473,6 +487,33 @@ double barH = PDA_Chrome.Header(f, x, y, w, u, context, sk);
 
 `PDA_Chrome.Draw` is the page's job, not a tab's — a tab draws *into* the glass
 the chrome has already laid down.
+
+### Form controls
+
+```zscript
+PDA_Chrome.Toggle(x, y, w, h, sk, on, grey);          // two states, no names
+PDA_Chrome.Radio(x, y, d, sk, on, grey);              // one mark, for rows
+PDA_Chrome.Segments(f, x, y, w, h, sk, labels, active, grey, scl);
+PDA_Chrome.ValueWell(f, x, y, w, h, sk, value, grey, scl);
+PDA_Chrome.Chevron(x, y, h, col, alpha, u, back);
+
+int seg = PDA_Chrome.SegmentAt(x, w, n, mx);          // -1 when outside
+```
+
+**Pick the shape from the number of choices.** Two states that read as an
+on/off pair are a `Toggle`; a handful of *named* ones are `Segments`, which is
+a radio group on one row; a long list is a `ValueWell`, which keeps the word
+and only adds the affordance. `PDA_TabSettings.ShapeOf` is the worked version
+of exactly that rule.
+
+**`Segments` and `SegmentAt` share their arithmetic**, so a click cannot land
+on a segment the player cannot see — the same bargain the slider's meter makes
+with its grab. Pass the pointer's absolute x.
+
+**All geometry, no glyphs.** A framework does not own the font, so a mark that
+is a letter is a mark that can render as nothing — which is how every submenu
+in the settings tab once looked like a setting with no value. The two that take
+a `Font` take it for the *consumer's own labels*, never for a mark.
 
 ### Geometry
 

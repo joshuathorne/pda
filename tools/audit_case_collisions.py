@@ -8,7 +8,7 @@ differ only in case are a hard "Attempt to redefine 'x'" error. It compiles
 nothing and the message names the identifier without saying the two spellings
 are the same thing.
 
-PDA-HANDOFF-2026-11-15 already records three of these costing real time
+Three of these cost real time before this audit existed
 (`context`/`Context()`, `grid`/`Grid()`, `unit`/`Unit()`). Three MORE were hit
 in one sitting building the armory widgets - `chainCount`/`ChainCount()`,
 `zoom`/`Zoom()`, `overflowed`/`Overflowed()` - which is the point at which a

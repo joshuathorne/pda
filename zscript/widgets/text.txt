@@ -12,6 +12,37 @@
 // UI.md.
 class PDA_Text ui
 {
+
+	// A STRING WITHOUT ITS COLOUR ESCAPES.
+	//
+	// An engine OptionValues entry may carry them - the Yes/No pair is drawn
+	// green and red - so anything COMPARING such a string has to strip them
+	// first or it never matches. The forms are \c<letter> and \c[Name].
+	static String Plain(String s)
+	{
+		// NOT `out`: that is the parameter qualifier, and a local of that
+		// name fails at its own declaration - the same trap `in` sets.
+		String plain;
+
+		for(int i = 0; i < int(s.Length()); i++)
+		{
+			int c = s.ByteAt(i);
+
+			if(c != 28)			// TEXTCOLOR_ESCAPE
+			{
+				plain = plain .. String.Format("%c", c);
+				continue;
+			}
+
+			// Skip the escape and what it names: one letter, or [...].
+			i++;
+
+			if(i < int(s.Length()) && s.ByteAt(i) == 91)	// '['
+				while(i < int(s.Length()) && s.ByteAt(i) != 93) i++;
+		}
+
+		return plain;
+	}
 	// TEXT SIZE AS DESIGN UNITS OF HEIGHT, rather than as a multiplier of one
 	// particular face.
 	//

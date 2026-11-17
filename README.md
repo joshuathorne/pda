@@ -27,8 +27,12 @@ one thing this framework used to be bad at.
 | `DEVELOPING.md` | The task guide. Read this first |
 | `README.md` | This — the reference |
 | `example_service.txt` | A complete worked `Service` to copy. Not compiled |
-| `zscript.txt` | The include list, in dependency order, with the reason for each |
-| `zscript/` | The framework. One class per concern, each with its own header |
+| `zscript.txt` | The include list, in dependency order, with the reason for each. **The order is load-bearing** — ZScript resolves a base class only against what is already loaded, so a folder may move a file but never reorder it |
+| `zscript/widgets/` | What a tab draws **with**. Each takes the skin or the font and picks neither, and none of them knows what a page is |
+| `zscript/shell/` | The device **itself** — the palette, the two mailboxes, the destination base, the page that hosts them, the end screen that opens one, and the diagnostic they all report through |
+| `zscript/screens/` | **Destinations** and modal screens, plus whatever each needs to do its job |
+| `zscript/range/` | The training range — a PLACE the device links to, not part of the device. See `mapinfo.txt` for why it lives here at all |
+| `zscript/integrations/` | Destinations about **a mod that is not this one**, named after the mod they read. Neither framework nor a screen of the device's own |
 | `cvarinfo.txt` | The device's four, documented below, plus the range's own |
 | `tools/` | The audits, and `pack.py` |
 | `mapinfo.txt`, `TEXTURES.txt`, `rangemon.txt`, `KEYCONF.txt` | The training range's own — a PLACE the device links to, not part of the device. See `mapinfo.txt` for why it lives here |
@@ -298,6 +302,32 @@ skin or the font rather than picking one.
 | `PDA_Clip` | `Push`/`Pop` the clip rectangle. **Never `ClearClipRect` to finish** - that discards whatever clipped *you* |
 | `PDA_Input` | The one mailbox a page reads travel out of |
 
+### A destination can speak for the title bar
+
+`PDA_Tab.HeaderText()` returns `""` by default, and the page's own
+`HeaderText()` is what the bar shows. Return something and it wins while that
+destination is open.
+
+For a destination that is about something **other than the run in progress** —
+Arcade Doom's NEW GAME is about the map it would start, not the one being
+played — the title bar is the right place for that identity, and the page's
+line has nothing to say there anyway.
+
+### The footer is the one way FORWARD
+
+`FooterLabel()` names the button in the bottom corner and `FooterAct()` says
+what it does — `true` is "handled", and the default `false` falls through to
+leaving the device. Everywhere the PDA is a guest, leaving is the only thing
+that button can usefully be; a page that IS the menu has somewhere to send
+the player instead, which is what Arcade Doom's does with `NEW GAME` at the
+title.
+
+**`FooterLabel()` returning `""` is no footer at all** — no plate, no click
+target — the same way an empty `pda.tab` descriptor is no destination. It is
+for the one case the label cannot express: the footer leads somewhere and the
+player is already there. A second control claiming the same job, which would
+also do nothing when pressed, is worse than an empty corner.
+
 ### Contributed over `Service` - no dependency either way
 
 | Class | What it owns |
@@ -315,6 +345,8 @@ skin or the font rather than picking one.
 | `PDA_SavePanel` | Save and load, on `SavegameManager` |
 | `PDA_TabSave` / `PDA_TabLoad` / `PDA_TabSaveBase` | Those two as destinations any page gets for free |
 | `PDA_TabSettings` | The engine's own option rows, borrowed out of MENUDEF, with a live search |
+| `PDA_KeyGrab` / `PDA_CmdRunner` | The two engine menus the settings tab borrows so a key binding and a command row work inside the device |
+| `PDA_TabCorruptionCards` | Corruption Cards - progress, the run's rules, records, and a door to their own compendium. Not on the rail when that mod is absent |
 | `PDA_StatusScreen` | **The end-of-level screen itself** - the intermission state machine |
 | `PDA_Bridge` | The engine figures a menu cannot reach, the page-to-screen handshake, and where the device was last open |
 | `PDA_SaveStamp` / `PDA_StampSource` / `PDA_SaveStampHandler` | What was loaded when a save was made, so the load list can warn before you load it |
@@ -561,7 +593,7 @@ Two things in that snippet are load-bearing and both have bitten:
 The picker finds the module by asking every `Service` which opener it serves —
 `GetStringUI("pick.for")` against the parent's class name — so neither side
 ever names a class belonging to the other. The rest of the protocol is in
-`zscript/picker.txt`'s header.
+`zscript/screens/picker.txt`'s header.
 
 **Text in a picker is sized in design PIXELS**, not in scale factors, and
 `PDA_Strip.Draw` and `PDA_Chrome.Header` both take an optional override for the
@@ -645,14 +677,319 @@ out — the mouse has no Esc, so without that a pointer-only player could walk i
 and never leave. Esc unwinds the search field first, then one room, and only
 then reaches the page.
 
-Two things it will not walk into, and both hand the row back to the engine:
-a **command** (`OptionMenuItemCommand` is a submenu by inheritance but is a
-verb), and a descriptor with **no items of its own** — the option search, the
-reverb editors and the joystick config are a `Class` and a `Title` and nothing
-else, and build their rows in that class's `Init`. The test is the items and
-not the class: `GameplayMenu` and `CompatibilityMenu` both declare a class
-*and* carry a full body, so a class test would have refused the two menus most
-worth having here.
+A **command** is not a door — `OptionMenuItemCommand` is a submenu by
+inheritance but is a verb, and is run rather than walked into (below). What the
+tab will not walk into is a descriptor with **no items of its own**: the option
+search, the reverb selector and the MIDI device list are a `Class` and a
+`Title` and nothing else, and build their rows in that class's `Init`. The test
+is the items and not the class: `GameplayMenu` and `CompatibilityMenu` both
+declare a class *and* carry a full body, so a class test would have refused the
+two menus most worth having here.
+
+Those rows are **labelled `ENGINE SCREEN`** rather than silently handing you
+out. `CanHost()` answers the same question for the row's drawing and for the
+press, so the chevron cannot promise something the press will not do. Measured
+on the full stack (PB staging, the GloryKills pack, Arcade Doom, Corruption
+Cards, Target Spy and the rest): **five** of 156 doors, named by the readout
+below — two reverb selectors, Corruption Cards' compendium, Target Spy's
+crosshair reference and parry's `ListMenu` partner picker. The engine's own
+option search was the sixth and is now dropped outright (below). Pressing one
+still opens the engine's screen, which is the honest fallback; Esc comes
+straight back to the device.
+
+### Five kinds of row answer through the current menu, and that is not us
+
+Every row is a real `OptionMenuItem`, and five of their classes ask
+`Menu.GetCurrentMenu()` a question a `GenericMenu` cannot answer. **Measured on
+the full stack: 368 of 3167 reachable rows** did something other than what was
+asked, and every one is now hosted.
+
+| Rows | Was | Why | Now |
+|---|---|---|---|
+| 179 | the row stuck on `PRESS A KEY` for the rest of the session and never bound | `EnterKey` answers `MKEY_Input` to its parent, and the page spent that on a text entry it never opened (`optionmenuitems.zs:463-473`) | `PDA_KeyGrab`, and `PDA_Tab.Answered()` |
+| 34 | the string was typed and then dropped | `OptionMenuItemTextField` answers with the same `MKEY_Input`, one class along (`:1077-1098`) | `BeginField`, through the same `foreign` field |
+| 63 | `ColorpickerMenu` drew the engine's own screen over the device (`optionmenuitems.zs:933-959`) | a colour row is not a door, so no `Descend` test caught it | the paint editor |
+| 63 | the row did nothing at all | `OptionMenu(Menu.GetCurrentMenu())` is null, so `Activate` returns false (`optionmenuitems.zs:186-192`) | `PDA_CmdRunner` |
+| 29 | it asked its question and then did nothing | `SafeCommand`'s `MKEY_MBYes` arrives at the page, which routes it to the tab | `Confirmed()` forwards it to the item |
+
+**A key binding is taken with the device still on screen.** `EnterKey` is the
+only thing that can read a raw scan code — it sets `menuactive = WaitKey`,
+which turns GUI capture off (`d_main.cpp:2694-2712`), so `M_Responder` falls
+past its keyboard branch to `CallResponder` and the key arrives carrying
+`KeyScan`. What it does not do is *draw*: its `Drawer` is `Menu`'s, which
+paints the back button and nothing else, so the PDA simply vanished for as long
+as the capture was up. `PDA_KeyGrab` is `EnterKey` plus the one line
+`TextEnterMenu` already has. **Measured in-engine**, from a Drawer — the same
+raised `InMenu` state the real path runs in: `+attack` went `"Mouse1,
+RTrigger"` → `"F12, Mouse1, RTrigger"` with `mWaiting` cleared, and back.
+
+**A command row needs an `OptionMenu` to be current.** The guard is
+`OptionMenu(Menu.GetCurrentMenu())` *and* `m.GetItem(mAction) != self`, and it
+cannot be gone round: the ccmd native is `private native static` on that one
+class, commented *"very intentionally limited to this menu item to prevent
+abuse"*, and fatals outside menu code besides (`vmnatives.cpp:1131-1145`). So
+`PDA_CmdRunner` is an `OptionMenu` over a one-item descriptor, current for the
+length of one `Activate()` call and then closed. **Measured**: on a plain
+`Menu` the cast is `NULL`; with the stand-in the cast succeeds *and*
+`GetItem(action) == item`. It also absorbs `closeonselect`, which closes
+`GetCurrentMenu()` itself — the runner, not the page.
+
+**A colour is hosted rather than handed over.** The engine's picker cannot be
+borrowed the way a slider can: its three channels are `OptionMenuSliderVar`,
+whose `GetSliderValue` casts `GetCurrentMenu()` to `ColorpickerMenu`
+(`colorpickermenu.zs:54-62`). The cvar is public, though, and that is the whole
+of what a colour is — so the tab draws a swatch, three channel meters at the
+engine's own step of 15, and the item's own `CPF_RESET`. **Measured**:
+`am_backcolor` read `108/84/64`, took `18/200/77` and read it back exactly, and
+`CPF_RESET` restored `108/84/64`.
+
+### A row that is not selectable and not grayed is a heading
+
+The old test was `item is "OptionMenuItemStaticText"`, which is one class out of
+however many a stack declares. `Selectable()` is the engine's own answer: the
+base returns true for a real row, `StaticText` and `StaticTextSwitchable`
+return false — and so does PB's `pb_tiermarker`. `IsGrayed` is the other half,
+because a **disabled** slider is also not selectable and is still a row.
+
+Measured on the full stack: 1206 `StaticText` and **205 of something else**,
+which before this drew as settings with no value.
+
+### The search groups results under the menu they came from
+
+A flat list in walk order is a dozen rows called "Scale" from eight different
+screens with nothing to tell them apart — the search reading as broken rather
+than as a search. Each group gets a heading, which is the menu's own `mTitle`,
+pushed before the scan and taken back if nothing lands under it. The `MATCHES`
+count is the real rows and not the list's size, because the headings are in the
+list and are not matches.
+
+**A row also matches its screen's name.** Three haystacks: the label, the cvar
+name behind it (half of what anybody searches for is the cvar they read in a
+guide — `csh_tally` finds two rows that no label mentions), and the **menu
+title**. Without the third, `mouse` found 11 rows and none of them was the
+sensitivity: that row is called "Sensitivity" and its cvar is
+`m_sensitivity_x`, and the word *mouse* appears only on the screen's own title.
+Measured: `mouse` 11 → 20, `mouse sens` 2 → 4, and `scale` 45 either way, so
+the useful case is not diluted.
+
+### One line under the list says what this row does
+
+A borrowed row carries no affordance of its own. A meter looks like a meter
+whether or not Enter types into it, nothing on a key row says DEL unbinds, and
+a door that leads out of the device looks exactly like one that does not. The
+engine's own option menu needs none of this, because every row there does the
+one thing the whole screen does — this one has eleven kinds of row and three
+ways to reach each.
+
+So `DrawHint` puts the same kind of line `PDA_SavePanel.DrawNotice` does, keyed
+off **`KindOf`** — the same classifier the readout counts with, so a hint can
+never describe a row the census thinks is something else, and a row kind gained
+later gets a hint and a tally in one edit. A refusal that just happened outranks
+it, because the hint is already on screen when the key is pressed and seeing it
+unchanged is indistinguishable from the key having done nothing.
+
+Measured: **1731 of 1731 landable rows (100%)** can state what they do. An
+unclaimed row that still has a label says `NO CONTROL ON THIS ROW`, which is
+the truth about it; there are currently none.
+
+**A landable row with no label, no value and no action is left out entirely.**
+Corruption Cards attaches its hover text to its menus *as items* -
+`OptionMenuItemCCTooltip` and two friends, **24 of them** across its two
+option screens - and they are `Selectable()` with an empty label, because its
+own menu class reads them instead of drawing them. Borrowed into this list they
+were 24 invisible stops the cursor landed on. The test is narrow on purpose:
+unclaimed *and* unlabelled. A control with no label is still claimed by its
+kind, and an unclaimed row *with* a label is the case that wants a new
+`DrawValue` arm, so that one stays counted.
+
+**A press on a grayed row is a press on that row.** `Hover` refuses to move the
+cursor onto a disabled setting, so a click on one used to act on whichever row
+the cursor had been left on — a *different* setting from the one under the
+pointer. It now refuses and says so. Only a grayed row, which is a control: a
+heading is furniture, and a pointer resting on a spacer must not stop the
+keyboard.
+
+### The engine's own option search is dropped from the list
+
+`os_Menu` was the **first row** of the engine's `OptionsMenu`
+(`menudef.txt:359`) and a door to a search *screen* — inside a device whose own
+search field is drawn directly above it. Two searches, one of which leaves, and
+the one that leaves was the first thing under the cursor.
+
+`SearchMenu()` names it and `Dropped()` skips it in both the list and the walk.
+A name, because there is no computable test for "a door to a thing this screen
+already is"; `virtual`, for the same reason `RootMenu` is — a consumer pointing
+this tab at its own tree has no such row and returns `""`. Measured: doors 157 →
+156, engine screens **6 → 5**.
+
+### A text field is the other row that answers through MKEY_Input
+
+`OptionMenuItemTextField.MenuEvent(MKEY_Enter)` opens its own `TextEnterMenu`
+with the page as parent and writes `mEnter.GetText()` on the way back
+(`optionmenuitems.zs:1077-1098`) — the same hazard as a key binding, one class
+along, so the string was typed and then dropped. `BeginField` claims it through
+the same `foreign` field `Answered()` reads. **34 rows** on this stack,
+including PB's fifteen monster spawn overrides and its multiplayer callsign.
+
+Only the *text* half. A `NumberField` shares the base but steps on
+`MKEY_Left`/`Right`/`Enter` with no helper menu, so the fall-through at the end
+of `Activate` was already right for it — 2 rows.
+
+**Measured**, and measured in the way that distinguishes a real write from a
+no-op: seed the entry from the cvar (`"2560"`), move the cvar underneath it to
+`"probe-overwritten"`, then send `MKEY_Input`. The cvar came back `"2560"`, so
+the write carried the *entry's* text and not the cvar's own value, and `mEnter`
+cleared.
+
+### A setting's shape follows how many choices it has
+
+The engine's row is a **word** - "On", "Low", "Fullscreen" - which says what
+the setting is and nothing about what else it could be, and gives a pointer
+nothing to aim at. It has no choice: `DrawOptionText` hardcodes its font and
+its scale (`menu.zs:361-365`). A front end does.
+
+`ShapeOf` is the whole rule, and it is the only thing the engine tells us about
+a list - `mValues` and a count:
+
+| Choices | Shape | Why |
+|---|---|---|
+| 2, reading as on/off | `Toggle` | a switch needs no words |
+| 2-4, named | `Segments` | a radio group on one row: says what else it could be, and a click picks one |
+| 5+ | `ValueWell` | a group of twenty is twenty slivers, so the word stays and only the affordance is added |
+
+Measured on the full stack: of 878 option rows, **377 become switches, 384
+become radio groups and 117 stay as wells** - 87% get a real control.
+
+**Two states are not always a boolean.** A toggle drawn for "Windowed /
+Fullscreen" throws both words away, so `IsBoolPair` tests the two *texts*
+against the engine's own `$OPTVAL_ON`/`OFF`/`YES`/`NO`. Testing `mValues` for
+the name `'OnOff'` would have been shorter and would have missed every mod that
+declares its own two-value list. `BoolOn` then asks which of the two reads as
+the positive word, so a list declared `OffOn` is not drawn backwards.
+
+One classifier, three callers - the drawing, the pointer and the hint - so a
+row cannot be drawn as one thing and operated as another.
+
+### The five folders, and the question each one answers
+
+A flat list of thirty-five files answers nothing. Each folder is a different
+*kind* of thing, and the test for where a file goes is what it knows about:
+
+| Folder | Knows about | Does not know about |
+|---|---|---|
+| `widgets/` | a skin, a font, a rectangle | pages, tabs, cvars |
+| `shell/` | pages, tabs, the engine's menu system | any particular destination |
+| `screens/` | the shell, the widgets, its own subject | another screen |
+| `range/` | the map it runs in | the device |
+| `integrations/` | one other mod, **by name only** | that mod's classes |
+
+Moving a file between folders is therefore a claim about its dependencies, not
+filing. `tabs.txt` is a widget because the rail takes a skin and draws cells;
+`page.txt` is shell because it hosts destinations; `savepanel.txt` is a screen
+because it is about savegames and nothing else is.
+
+**The include order is not the folder order.** `zscript.txt` stays in
+dependency order with a reason on each line, because ZScript resolves a base
+class only against archives already loaded. The reorganisation moved every
+path and reordered nothing — verified by extracting the include sequence before
+and after and comparing it.
+
+### Integrations live in their own folder and name no class of their subject
+
+`zscript/integrations/<mod>.txt`, one file per mod, class named after it. The
+folder is not decoration: a screen *about* another mod is a different kind of
+thing from a widget or a screen of the device's own, and mixing the two into a
+flat file list is how `tabcards.txt` briefly became a framework file with a
+generic name.
+
+**The rule that makes the folder safe to have.** Every file in it names no
+class of the mod it reads. A base class or a literal cast resolves at compile
+time, so one named class would stop this archive loading for everybody without
+that mod. They read cvars by name, open menus by name, and answer
+`PDA_Tab.Listed()` with whether the mod is there at all — so with it absent
+there is no destination rather than a broken one.
+
+### Corruption Cards, without depending on Corruption Cards
+
+`PDA_TabCorruptionCards` is a `PDA_SharedTab` that **is not listed** unless that mod is
+loaded, and the test is one of its cvars found by name:
+`CVar.FindCVar('ccards_log')`. It names no class of theirs, so the framework
+compiles and runs without them and simply has no such destination. Measured
+both ways in a live engine: `Listed=yes` with the mod and `Listed=no` without,
+no script error and no VM abort either way.
+
+**Their state splits in two, and only half of it is reachable.** Measured by
+reading their source:
+
+- **In cvars, so readable by name** - the compendium's unlocked list
+  (`ccards_log`, a lowercase `|`-separated list, `cardlog.zscript:3-9`), every
+  rule the run is being played under, and every record.
+- **In play objects, so not reachable** - the cards *active* right now and the
+  *permanent* ones, which live on `CCards_Global : Thinker` as `collection`,
+  `history`, `chosendeck` and `permacount` with no cvar mirror and no
+  `Service`. Reading a field needs the type at compile time, and ZScript has no
+  reflection for it.
+
+So the tab states progress (measured live: **33 of 288 unlocked**, the 288
+counted off `CCard_*` in `AllClasses`), the run's tiers, hand size, cards per
+level, permanent cadence, wildcards, mystery and seed, the per-mode records,
+and what the cards have put **on the player** - an `Inventory` item is an
+engine type, so its class name and amount are readable where their card
+objects are not. The one thing it cannot show it **says** it cannot show,
+rather than leaving a gap to interpret.
+
+**The compendium stays theirs.** It is a ZForms menu that draws itself as the
+current menu, so it cannot be drawn into a tab's rectangle the way option rows
+can. The tab opens it by name, and `M_SetMenu` passes `CurrentMenu` as its
+parent (`menu.cpp:532`), so Esc comes straight back to the device.
+
+### The reading face, and why `CanPrint` is not the test
+
+Text the device did not write may contain lowercase — a save title the player
+typed, the engine's own save comment, a guide paragraph — and a consumer's face
+may have no lowercase at all. `PDA_Page.ReadFace(f)` answers it once: the
+device's own face where that face has real lowercase, `NewSmallFont` where it
+has not. One place, shared by the guide and the save screen.
+
+**The capability test is glyph identity, not `CanPrint`.** A face that folds
+case returns the *same glyph* for `a` and `A`, because `GetCharCode` maps
+lowercase onto the capital for an allcaps font (`font.cpp:747-790`). Measured
+across five faces:
+
+| Face | `a == A` | `CanPrint("my game")` |
+|---|---|---|
+| `SmallFont` | **yes** — folds | yes |
+| `BigFont` | **yes** — folds | yes |
+| `CSHARCADE` (arcade's) | **yes** — folds | yes |
+| `NewSmallFont` | no | yes |
+| `NewConsoleFont` | no | yes |
+
+`Font.CanPrint` looks exactly like this test and is not one: for an allcaps face
+it **upper-cases its argument before checking** (`font.cpp:907`), so it answers
+yes on every face there is. `MixedCase`, the field that actually knows, is not
+exported to ZScript. Measured, so nobody has to find this out twice.
+
+What the save screen is handed, measured on the full stack:
+
+```
+PICK CSHARCADE        -> NewSmallFont           lowercase=yes
+PICK SmallFont        -> NewSmallFont           lowercase=yes
+PICK NewSmallFont     -> the device's own face   lowercase=yes
+PICK NewConsoleFont   -> the device's own face   lowercase=yes
+```
+
+`tabsave.txt` consequently names no face at all and came **off** the font
+audit's exemption list — the audit still passes with the exemption gone, which
+is the proof that it was the last thing needing it.
+
+### `pda_dev 1` says what this screen is actually looking at
+
+The whole content of this tab is other people's data — the engine's MENUDEF
+plus every mod's — so there is no way to know what it is hosting except to ask.
+Entering the destination with the gate on prints the tally and **names** every
+door it had to hand back, which is the one line a player reporting "it threw me
+out to the options menu" can be asked for. Typing in the field prints what the
+filter produced, for the developer whose cvar does not turn up in it.
 
 **A framework must not require a glyph.** The chevron that marked a door was
 `PText(">")`, and the consumer's face has no angle brackets — so the one mark
@@ -743,6 +1080,19 @@ anything.
 | `Activate()` | Enter, or a click — which is the button going DOWN |
 | `TypedChar(ch)` / `TypedKey(k)` | raw keystrokes, before the page acts on them |
 | `Back()` | Esc. Return true to consume it and unwind one step of your own |
+| `Remove()` | DEL, and a controller's `MKEY_Clear` |
+| `TextEntered(s)` / `TextAborted()` / `Confirmed()` | the page's own `TextEnterMenu` and `StartMessage` answering |
+| `Answered(mkey, fromcontroller)` | a Menu the TAB opened answering, which the page did not open |
+
+**`Answered` is the fourth conversation and the one that is easy to miss.** The
+three above it are the page's own. But a tab that hands a borrowed engine item
+an `Activate()` can get back a helper Menu it never asked for, and those answer
+with the same `MKEY_Input` the page uses for its text entry — `EnterKey` for a
+key binding (`optionmenuitems.zs:472`), `OptionMenuItemTextField` for a string
+cvar (`:1091`). The page offers the mkey here whenever it arrives with no entry
+of its own open, which is the one state that says the answer belongs to
+somebody else. Spending it on a text entry that was never opened is how 179
+binding rows in the settings tab stuck on `PRESS A KEY` and never bound.
 
 Two things about `Drag` that are engine behaviour rather than choices:
 

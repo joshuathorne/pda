@@ -1,0 +1,61 @@
+// ============================================================================
+//  Engine menus the device borrows
+// ============================================================================
+//
+// Two `Menu` subclasses that let a BORROWED engine row finish its job inside
+// the device. Neither is a screen: one is the engine's key capture with a
+// Drawer, the other is current for the length of one call. Used only by
+// PDA_TabSettings.
+//
+// ============================================================================
+//  PDA_KeyGrab - the engine's key capture, with the device still on screen
+// ============================================================================
+//
+// `EnterKey` is the only thing that can read a RAW scan code, and a key
+// binding needs one: it sets `menuactive = WaitKey`, which turns GUI capture
+// off (d_main.cpp:2694-2712), so M_Responder falls past its keyboard branch
+// (menu.cpp:682) to CallResponder (:767) and the key arrives as an InputEvent
+// carrying KeyScan. Nothing a mod writes can reproduce that.
+//
+// What `EnterKey` does not do is DRAW. Its Drawer is Menu's, which paints the
+// back button and nothing else (menu.zs:276-298), so for as long as the
+// capture was up the PDA was simply gone from the screen. This is the one line
+// `TextEnterMenu` already has for the same reason (textentermenu.zs:315).
+class PDA_KeyGrab : EnterKey
+{
+	override void Drawer()
+	{
+		if(mParentMenu) mParentMenu.Drawer();
+	}
+}
+
+// ============================================================================
+//  PDA_CmdRunner - an OptionMenu for the length of one call
+// ============================================================================
+//
+// `OptionMenuItemCommand.Activate` refuses to run unless the CURRENT menu is
+// an OptionMenu that holds this very item - `OptionMenu(Menu.GetCurrentMenu())`
+// and `m.GetItem(mAction) != self` (optionmenuitems.zs:186-192). A PDA page is
+// a GenericMenu, so every Command row in the settings tab returned false and
+// did nothing at all.
+//
+// The guard cannot be gone round. The ccmd native behind it is declared
+// `private native static` on that one class, with the comment "very
+// intentionally limited to this menu item to prevent abuse", and it fatals
+// outside menu code besides (vmnatives.cpp:1131-1145). So the only way to run
+// a Command row is to satisfy the test.
+//
+// This is current for the length of one Activate() call and then closed. It is
+// never presented - there is no frame between the two - but it forwards its
+// Drawer anyway, because a command that defers would otherwise blank the page.
+//
+// MEASURED on a real Command row: with a plain Menu current the OptionMenu
+// cast is NULL, so Activate returns false; with this current the cast
+// succeeds AND GetItem(action) == the item. Both halves of the guard.
+class PDA_CmdRunner : OptionMenu
+{
+	override void Drawer()
+	{
+		if(mParentMenu) mParentMenu.Drawer();
+	}
+}

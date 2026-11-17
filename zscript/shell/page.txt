@@ -648,6 +648,56 @@ class PDA_Page : GenericMenu
 					  skin ? skin.ringScale : 1.0);
 	}
 
+	// THE READING FACE: the one to draw text in that may contain lowercase.
+	//
+	// The device's own face when that face can actually render prose, because
+	// a consumer whose face has real lowercase should see THEIR face here and
+	// not the engine's. Otherwise NewSmallFont, which is upright, has real
+	// lowercase, and is always present - the engine builds it at startup and
+	// fatals without the lump (v_font.cpp:876-879), so this needs no fallback
+	// art and cannot be overridden out from under a page by a mod.
+	//
+	// Resolved HERE because the page is what resolves faces - see PageFont and
+	// FaceK. It was a private static in guide.txt, and a save screen that
+	// needed the same answer reached for the console's monospace face instead,
+	// which is the only reason that screen looked like the engine's own.
+	//
+	// Static and taking the face, so a caller with no page instance - the
+	// guide's block loop - can ask too.
+	static Font ReadFace(Font f)
+	{
+		if(HasLowercase(f)) return f;
+
+		return NewSmallFont ? NewSmallFont : f;
+	}
+
+	// DOES THIS FACE HAVE REAL LOWERCASE?
+	//
+	// A face that folds case returns THE SAME GLYPH for 'a' and 'A':
+	// GetCharCode maps lowercase onto the capital for an allcaps font
+	// (font.cpp:747-790). MEASURED across five faces - SmallFont, BigFont and
+	// arcade's CSHARCADE fold; NewSmallFont and NewConsoleFont do not.
+	//
+	// NOT `Font.CanPrint`, which looks exactly like this test and is not: for
+	// an allcaps face it upper-cases its argument before checking
+	// (font.cpp:907), so it answers YES to "my game" on every face there is.
+	// Measured, on all five.
+	//
+	// NOT `MixedCase` either - the field that actually knows is not exported
+	// to ZScript.
+	clearscope static bool HasLowercase(Font f)
+	{
+		if(!f) return false;
+
+		TextureID lo, up;
+		int unused;
+
+		[lo, unused] = f.GetChar(0x61);		// a
+		[up, unused] = f.GetChar(0x41);		// A
+
+		return lo != up;
+	}
+
 	// What a RAW scale has to be multiplied by for the face actually in use.
 	// 1.0 whenever the skin has not swapped one, so a consumer that never
 	// meets a skinned face is bit-identical.
@@ -910,21 +960,34 @@ class PDA_Page : GenericMenu
 			// closed with a name, a text entry abandoned, and a confirmation
 			// answered yes.
 			case MKEY_Input:
-			{
-				String txt = EntryText();
-				entry = null;
-
-				let t = ActiveTab();
-				if(t) t.TextEntered(txt);
-				return true;
-			}
-
 			case MKEY_Abort:
 			{
+				let t = ActiveTab();
+
+				// NOT OURS WHEN NO ENTRY IS OPEN, and that is the only test
+				// there is: both mkeys name a Menu that has finished, and the
+				// page is the parent of every Menu anything on it opened.
+				//
+				// A tab that borrows an engine row gets helper menus it did
+				// not ask for and which answer with these - EnterKey for a
+				// key binding (optionmenuitems.zs:463-473). Spending those on
+				// a text entry that was never opened is how every binding row
+				// in the settings tab stuck on PRESS A KEY and never bound.
+				if(!entry)
+				{
+					if(t && t.Answered(mkey, fromcontroller)) return true;
+
+					break;
+				}
+
+				String txt = mkey == MKEY_Input ? EntryText() : "";
 				entry = null;
 
-				let t = ActiveTab();
-				if(t) t.TextAborted();
+				if(!t) return true;
+
+				if(mkey == MKEY_Input) t.TextEntered(txt);
+				else                   t.TextAborted();
+
 				return true;
 			}
 
@@ -1145,9 +1208,20 @@ class PDA_Page : GenericMenu
 		// The footer's width is the one thing the layout cannot measure - it
 		// depends on a string - so the component hands it back and the layout
 		// keeps the corner arithmetic.
-		lay.SetFooterWidth(f.StringWidth(FooterLabel()) * PDA_Text.Scale(f, 19.5, u) + 56 * u);
+		//
+		// AN EMPTY LABEL IS NO FOOTER, the same way an empty `pda.tab`
+		// descriptor is no destination. A zero width makes the region Empty(),
+		// which DrawFooter already declines to draw - and footHot has to go
+		// with it, or the corner keeps taking clicks for a button that is not
+		// there.
+		String foot = FooterLabel();
 
-		footHot = pageFull && p && p.live
+		lay.SetFooterWidth(foot.Length() > 0
+						   ? f.StringWidth(foot) * PDA_Text.Scale(f, 19.5, u)
+							 + 56 * u
+						   : 0);
+
+		footHot = foot.Length() > 0 && pageFull && p && p.live
 				  && lay.Region(PDA_Layout.REG_FOOTER).Contains(p.curX, p.curY);
 
 		DrainInput();
@@ -1235,8 +1309,14 @@ class PDA_Page : GenericMenu
 		let r = lay.Region(PDA_Layout.REG_HEADER);
 		if(r.Empty()) return;
 
-		PDA_Chrome.Header(f, r.x, r.y, r.w, u, HeaderText(), skin, alpha, 0,
-						  context);
+		// The open destination speaks first, and the page's own line is what
+		// it falls back to - see PDA_Tab.HeaderText.
+		let t = ActiveTab();
+		String head = t ? t.HeaderText() : "";
+
+		if(head.Length() == 0) head = HeaderText();
+
+		PDA_Chrome.Header(f, r.x, r.y, r.w, u, head, skin, alpha, 0, context);
 	}
 
 	// An honest placeholder. A destination on the rail with nothing behind it
@@ -1262,6 +1342,8 @@ class PDA_Page : GenericMenu
 	// affordance - and with a rail that is actively unsafe, because Esc is
 	// what every other menu uses for "back". Backing out of a destination
 	// should not eject you from the device.
+	// "" IS NO FOOTER AT ALL - no plate, no click target. For a page whose
+	// footer leads somewhere and whose player is already there.
 	protected virtual String FooterLabel()
 	{
 		return (context == CTX_INTERMISSION) ? "CONTINUE" : "CLOSE";

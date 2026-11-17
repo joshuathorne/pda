@@ -1,0 +1,96 @@
+// ============================================================================
+//  PDA_CC_Snapshot - Corruption Cards' active deck, where ZScript can read it
+// ============================================================================
+//
+// WHY THIS IS ACS AND NOT ZSCRIPT.
+//
+// Corruption Cards keeps its deck in play-scope objects with no Service and no
+// cvar mirror, and ZScript has no reflection - reading a field needs the type
+// at compile time, and naming a class that is not loaded fails the whole
+// archive. ACS has what ZScript does not: `ScriptCall` takes the class and the
+// function as STRINGS and resolves them at call time, which is a runtime
+// binding and therefore an optional one.
+//
+// So this walks their own published accessors and writes the result into two
+// cvars the PDA declares. ZScript reads cvars, and nothing in this archive
+// ever names a class of theirs.
+//
+// ---------------------------------------------------------------------------
+// THIS SCRIPT MUST NOT RUN WITHOUT CORRUPTION CARDS LOADED.
+//
+// `ScriptCall` to a missing class is I_Error - a FATAL error, not a zero
+// return (p_acs.cpp:5211-5215). The gate is in ZScript, which can ask for a
+// class by name at runtime and get null: see PDA_CCBridge. Loading this
+// library with them absent is harmless on its own, because ScriptCall resolves
+// its strings when it is CALLED and not when the lump is read.
+//
+// ---------------------------------------------------------------------------
+// THE PAYLOAD, which PDA_TabCorruptionCards parses:
+//
+//     tier;CCard_Name;background;image;description|...
+//
+// MEASURED: 13,600 characters survive the trip through one cvar intact, which
+// is three times what a full deck with descriptions comes to - so the art
+// names and the text travel with the rest rather than needing a second pass.
+//
+// THE DESCRIPTION IS LAST ON PURPOSE. It is their text and may contain a
+// semicolon; the reader takes the first four fields and rejoins the rest.
+//
+// `SetCVarString` only writes MOD-created cvars (p_acs.cpp:5043-5050), which
+// is what the PDA's CVARINFO declares these as.
+
+#library "PDACCB"
+#include "zcommon.acs"
+
+// Belt and braces against a pathological deck: a string this long is already
+// far past anything the game produces, and an unbounded loop here would be
+// writing a cvar nobody can read.
+#define PDA_CC_MAX 64
+
+script "PDA_CC_Snapshot" (void) CLIENTSIDE
+{
+    // Their own guard, asked first: with no game started the accessors have
+    // nothing to answer about.
+    if (!ScriptCall("CCards_Functions", "GameStarted"))
+    {
+        SetCVarString("pda_cc_deck", "");
+        SetCVarString("pda_cc_state", "");
+        terminate;
+    }
+
+    int size = ScriptCall("CCards_Functions", "GetDeckSize");
+    str payload = "";
+
+    for (int i = 0; i < size && i < PDA_CC_MAX; i++)
+    {
+        str cls  = ScriptCall("CCards_Functions", "GetDeckCardClassName", i);
+        int tier = ScriptCall("CCards_Functions", "GetDeckCardTier", i);
+        str img  = ScriptCall("CCards_Functions", "GetDeckCardImage", i);
+        str bg   = ScriptCall("CCards_Functions", "GetDeckCardBackground", i);
+        str desc = ScriptCall("CCards_Functions", "GetDeckCardDescription", i);
+
+        str sep = "|";
+        if (i == 0) { sep = ""; }
+
+        // BACKGROUND BEFORE IMAGE, because that is the order they stack: a
+        // card face is the background with the icon composited onto it, which
+        // is what DrawCollectionCard does in three passes.
+        payload = StrParam(s:payload, s:sep, i:tier, s:";", s:cls, s:";",
+                           s:bg, s:";", s:img, s:";", s:desc);
+    }
+
+    SetCVarString("pda_cc_deck", payload);
+
+    // The scalars their accessors publish and no cvar of theirs does.
+    // Same separator, read positionally by the tab.
+    str state = StrParam(
+        i:size, s:"|",
+        s:ScriptCall("CCards_Functions", "GetGamemodeName"), s:"|",
+        s:ScriptCall("CCards_Functions", "GetDeckInfo",
+                     ScriptCall("CCards_Functions", "GetChosenDeck"), 0), s:"|",
+        i:ScriptCall("CCards_Functions", "GetProgress"), s:"|",
+        i:ScriptCall("CCards_Functions", "IsPermanentChoice"), s:"|",
+        i:ScriptCall("CCards_Functions", "HasLoadedGame"));
+
+    SetCVarString("pda_cc_state", state);
+}

@@ -29,6 +29,7 @@ more arguments than the declaration accepts. Fewer is fine, since trailing
 parameters are usually defaulted.
 """
 import os
+import pathlib
 import re
 import sys
 
@@ -41,10 +42,16 @@ DOCS = ["DEVELOPING.md", "README.md", "example_service.txt"]
 
 
 def sources():
+    """Every source under zscript/, AT ANY DEPTH - see audit_discipline.files
+    for why the flat listdir this replaced was a hole rather than a shortcut.
+    """
+    root = pathlib.Path(ZS)
     out = {}
-    for n in sorted(os.listdir(ZS)):
-        if n.endswith((".txt", ".zs")):
-            out[n] = open(os.path.join(ZS, n), encoding="utf-8").read()
+
+    for f in sorted(root.rglob("*")):
+        if f.suffix in (".txt", ".zs") and f.is_file():
+            out[f.relative_to(root).as_posix()] = f.read_text(encoding="utf-8")
+
     return out
 
 

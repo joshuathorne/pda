@@ -692,6 +692,197 @@ class PDA_Chrome ui
 		Screen.Dim(fill, 0.80 * alpha, int(x), int(y), max(1, int(w * f)), ih);
 	}
 
+	// ========================================================================
+	//  FORM CONTROLS
+	// ========================================================================
+	//
+	// A value drawn as a word says what a setting IS and nothing about what
+	// else it could be, and gives a pointer nothing to aim at.
+	//
+	// ALL GEOMETRY, NO GLYPHS: a framework does not own the font, so a mark
+	// that is a letter can render as nothing. The two that take a Font take it
+	// for the consumer's own labels, never for a mark.
+
+	// A TOGGLE, for two states that need no naming. The knob's POSITION
+	// carries the state and the fill reinforces it.
+	static void Toggle(double x, double y, double w, double h, PDA_Skin sk,
+					   bool on, bool grey, double alpha = 1.0)
+	{
+		if(!sk || w <= 0 || h <= 0 || alpha <= 0.01) return;
+
+		double pad = max(1.0, h * 0.16);
+		double kw  = w * 0.5 - pad;
+
+		Screen.Dim(sk.inkDim, 0.30 * alpha,
+				   int(x), int(y), max(1, int(w)), max(1, int(h)));
+
+		if(on && !grey)
+			Screen.Dim(sk.accent, 0.35 * alpha,
+					   int(x), int(y), max(1, int(w)), max(1, int(h)));
+
+		double kx = on ? x + w - kw - pad : x + pad;
+
+		Screen.Dim(grey ? sk.rule : (on ? sk.accent : sk.inkDim),
+				   0.95 * alpha, int(kx), int(y + pad),
+				   max(1, int(kw)), max(1, int(h - pad * 2)));
+	}
+
+	// ONE RADIO MARK, for a group laid out as ROWS. A group on one row is
+	// Segments below, which is what a settings list wants.
+	static void Radio(double x, double y, double d, PDA_Skin sk, bool on,
+					  bool grey, double alpha = 1.0)
+	{
+		if(!sk || d <= 0 || alpha <= 0.01) return;
+
+		double t = max(1.0, d * 0.12);
+		Color edge = grey ? sk.rule : (on ? sk.accent : sk.inkDim);
+
+		// The box, as four rules rather than a frame call: this is small
+		// enough that a frame's corner treatment would be mud.
+		Screen.Dim(edge, 0.9 * alpha, int(x), int(y), int(d), max(1, int(t)));
+		Screen.Dim(edge, 0.9 * alpha, int(x), int(y + d - t), int(d),
+				   max(1, int(t)));
+		Screen.Dim(edge, 0.9 * alpha, int(x), int(y), max(1, int(t)), int(d));
+		Screen.Dim(edge, 0.9 * alpha, int(x + d - t), int(y), max(1, int(t)),
+				   int(d));
+
+		if(!on) return;
+
+		// NOT `in`: that is the parameter qualifier, and a local of that name
+		// fails at its own declaration with "Unexpected 'in'".
+		double core = d * 0.3;
+
+		Screen.Dim(grey ? sk.rule : sk.accent, 0.95 * alpha,
+				   int(x + core), int(y + core),
+				   max(1, int(d - core * 2)), max(1, int(d - core * 2)));
+	}
+
+	// A RADIO GROUP ON ONE ROW. The segment arithmetic lives in SegmentAt and
+	// nowhere else, so a click cannot land on a segment nobody can see.
+	static void Segments(Font f, double x, double y, double w, double h,
+						 PDA_Skin sk, Array<String> labels, int active,
+						 bool grey, double scl, double u, double alpha = 1.0)
+	{
+		if(!sk || !f || w <= 0 || h <= 0 || alpha <= 0.01) return;
+
+		int n = labels.Size();
+		if(n <= 0) return;
+
+		Screen.Dim(sk.inkDim, 0.25 * alpha,
+				   int(x), int(y), max(1, int(w)), max(1, int(h)));
+
+		double sw = w / n;
+
+		for(int i = 0; i < n; i++)
+		{
+			double sx = x + sw * i;
+			bool on = (i == active);
+
+			if(on)
+				Screen.Dim(grey ? sk.rule : sk.accent, 0.55 * alpha,
+						   int(sx), int(y), max(1, int(sw)), max(1, int(h)));
+
+			// The divider between segments, so a group of three reads as
+			// three choices rather than one bar with a bright patch.
+			if(i > 0)
+				Screen.Dim(sk.rule, 0.5 * alpha, int(sx), int(y + h * 0.2),
+						   max(1, int(1 * u)), max(1, int(h * 0.6)));
+
+			// Clipped to its cell: a label wider than its share prints over
+			// its neighbours. SegmentsFit is the gate; this is the backstop.
+			int ox, oy, ow, oh;
+			[ox, oy, ow, oh] = PDA_Clip.Push(sx, y, sw, h);
+
+			PDA_Text.Draw(f, labels[i], sx + sw * 0.5,
+						  y + (h - f.GetHeight() * scl) * 0.5,
+						  grey ? Font.CR_DARKGRAY
+							   : (on ? Font.CR_WHITE : Font.CR_GRAY),
+						  scl, true, alpha);
+
+			PDA_Clip.Pop(ox, oy, ow, oh);
+		}
+	}
+
+	// WILL THESE LABELS READ AS A GROUP AT THIS WIDTH? A group beats a word
+	// only when every choice can be read.
+	static bool SegmentsFit(Font f, double w, in Array<String> labels,
+							double scl)
+	{
+		int n = labels.Size();
+		if(!f || n <= 0 || w <= 0) return false;
+
+		double share = w / n;
+
+		for(int i = 0; i < n; i++)
+			if(f.StringWidth(labels[i]) * scl > share - 10) return false;
+
+		return true;
+	}
+
+	// Which segment the pointer is over, or -1. Pure arithmetic from the same
+	// rectangle Segments drew into.
+	static int SegmentAt(double x, double w, int n, double mx)
+	{
+		if(n <= 0 || w <= 0 || mx < x || mx >= x + w) return -1;
+
+		int at = int((mx - x) / (w / n));
+
+		return clamp(at, 0, n - 1);
+	}
+
+	// A VALUE WELL - the current choice in a sunken box with a mark saying
+	// there are others. What a list too long to segment gets: the value stays
+	// a word and only the affordance is added.
+	static void ValueWell(Font f, double x, double y, double w, double h,
+						  PDA_Skin sk, String value, bool grey, double scl,
+						  double u, double alpha = 1.0)
+	{
+		if(!sk || !f || w <= 0 || h <= 0 || alpha <= 0.01) return;
+
+		Screen.Dim(sk.inkDim, 0.25 * alpha,
+				   int(x), int(y), max(1, int(w)), max(1, int(h)));
+
+		double mark = h * 0.5;
+
+		// Clipped: a long value belongs inside its well.
+		int ox, oy, ow, oh;
+		[ox, oy, ow, oh] = PDA_Clip.Push(x, y, w - mark * 1.6, h);
+
+		// LEFT: a value too long for its well is clipped at both ends when
+		// centred, and the start of a word is the half that identifies it.
+		PDA_Text.Draw(f, value, x + 8,
+					  y + (h - f.GetHeight() * scl) * 0.5,
+					  grey ? Font.CR_DARKGRAY : Font.CR_GOLD, scl, false,
+					  alpha);
+
+		PDA_Clip.Pop(ox, oy, ow, oh);
+
+		// `u`, NOT a scale: Chevron derives its stroke from it, and a scale
+		// here makes a ~30px blob.
+		Chevron(x + w - mark * 1.2, y + (h - mark) * 0.5, mark,
+				grey ? sk.rule : sk.accent, grey ? 0.5 : 0.9, u, false);
+	}
+
+	// A CHEVRON, DRAWN RATHER THAN TYPED. A consumer's face may carry no
+	// angle bracket - CSHARCADE has digits, letters and eight punctuation
+	// marks (joshs_arcade_doom/fontdefs.txt) - so a door's mark is geometry.
+	static void Chevron(double x, double y, double h, Color col, double alpha,
+						double u, bool back)
+	{
+		double w = h * 0.5;
+		double t = max(1.0, 2.0 * u);
+		int a = int(clamp(alpha, 0.0, 1.0) * 255);
+
+		// The point, and the two arms running back from it.
+		double px = back ? x : x + w;
+		double bx = back ? x + w : x;
+
+		Screen.DrawThickLine(int(px), int(y + h * 0.5), int(bx), int(y),
+							 t, col, a);
+		Screen.DrawThickLine(int(px), int(y + h * 0.5), int(bx), int(y + h),
+							 t, col, a);
+	}
+
 	// One corner, in either treatment. sx/sy are -1 or 1 and say which way
 	// the arms run, so one routine serves all four and they cannot drift
 	// apart.
@@ -884,10 +1075,13 @@ class PDA_Chrome ui
 				   int(after), int(y + 12 * u), max(1, int(rt)),
 				   int(h - 24 * u));
 
-		String name = sk.deviceName.Length() > 0 ? sk.deviceName
-												 : "PERSONAL DATA ASSISTANT";
+		// NOT `name`: that is a ZScript type, and a type name survives being
+		// declared and read while dying on assignment - so a clean compile
+		// here says nothing about the next edit to this function.
+		String caption = sk.deviceName.Length() > 0 ? sk.deviceName
+													: "PERSONAL DATA ASSISTANT";
 
-		PDA_Text.Draw(f, name, after + 14 * u, cy,
+		PDA_Text.Draw(f, caption, after + 14 * u, cy,
 					  Font.CR_GRAY, ts * 0.8, false, alpha * 0.9,
 					  Fade(sk.headerInk, 0.80), ring);
 
@@ -917,7 +1111,7 @@ class PDA_Chrome ui
 			lampInk = sk.statusInk;
 		}
 
-		StatusTab(f, after + 14 * u + f.StringWidth(name) * ts * 0.8 + 30 * u,
+		StatusTab(f, after + 14 * u + f.StringWidth(caption) * ts * 0.8 + 30 * u,
 				  y, h, u, rightEdge - 30 * u, ts, cy, sk, alpha, ring,
 				  legend, lampInk);
 

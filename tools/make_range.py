@@ -42,7 +42,7 @@ tools/build_plinth.py, which patched the finished wad - and which pointed at
 for some time and nothing noticed, because the plinth it adds was already in
 the committed wad. One builder now.
 
-THE COORDINATE CONTRACT. zscript/range.zs hardcodes the player start, the
+THE COORDINATE CONTRACT. zscript/range/range.zs hardcodes the player start, the
 pen's 35 slots, the plinth and the pedestal hook, and this file builds the room
 that has to contain them. Those are the same numbers written in two places,
 which is a defect waiting for whoever changes one of them - so main() CHECKS
@@ -342,7 +342,7 @@ def write_wad(path, lumps):
 
 # ------------------------------------------------- the contract with range.zs
 #
-# Every one of these is hardcoded in zscript/range.zs and has to land on deck
+# Every one of these is hardcoded in zscript/range/range.zs and has to land on deck
 # this file built. Kept here as a literal copy ON PURPOSE: the point is to
 # catch the two drifting apart, and a copy that is derived from the same
 # source as the thing it checks cannot.
