@@ -1039,6 +1039,25 @@ class PDA_Page : GenericMenu
 	//
 	// Called from the Drawer AFTER layout, because the rail and the footer
 	// hit tests need this frame's rectangles.
+	// A click arrived this frame and has not been acted on yet. See
+	// DispatchClick.
+	private bool clickPending;
+
+	// WHETHER THE ACTIVATION A TAB IS HANDLING CAME FROM THE POINTER.
+	//
+	// `Activate()` is called for both a click and MKEY_Enter and carries no
+	// coordinates, so a tab that wants to act on the row under the pointer has
+	// had to infer it from its own hover state. That inference fails at
+	// `m_use_mouse 2`, where the engine sends no MOUSE_Move at all
+	// (menu.zs:242-247) and hover therefore never tracks anything: a click
+	// then acted on whatever row the KEYBOARD was left on. Reported from play
+	// as settings being applied to the highlighted line rather than the
+	// clicked one.
+	//
+	// True only for the duration of a pointer-driven Activate. A tab that
+	// does not read it is unaffected.
+	bool actByPointer;
+
 	private void DrainInput()
 	{
 		let p = PDA_Input.Get();
@@ -1112,7 +1131,31 @@ class PDA_Page : GenericMenu
 		}
 		else dragging = false;
 
-		if(clicks <= 0 || !p.live) return;
+		// THE CLICK IS NOT ACTED ON HERE. It is latched, and DispatchClick
+		// runs it at the END of the frame - see that method for why.
+		clickPending = clicks > 0 && p.live;
+	}
+
+	// A CLICK IS DISPATCHED AFTER THE PAGE HAS DRAWN, because a control's hit
+	// rectangle does not exist until the thing is laid out, and layout happens
+	// in Draw. Dispatched from DrainInput - which runs BEFORE the active tab
+	// draws - it tested last frame's rectangle and last frame's `hot` flag.
+	//
+	// At `m_use_mouse 2` the engine delivers NO MouseEvent until a button goes
+	// down (menu.zs:242-247), so the device learns the pointer position FROM
+	// the click: every rect was then positioned against a stale pointer, the
+	// first click only taught the device where the mouse was, and a second was
+	// needed to act. Reported as "I have to click buttons twice"; measured as
+	// one click starting a game here and no click starting one before.
+	private void DispatchClick()
+	{
+		if(!clickPending) return;
+		clickPending = false;
+
+		let p = PDA_Input.Get();
+		if(!p) return;
+
+		let t = ActiveTab();
 
 		// Ownership of a click, in order: the rail, the footer, then the tab.
 		// Decided in ONE place so two of them can never both act on it.
@@ -1121,10 +1164,14 @@ class PDA_Page : GenericMenu
 		// An ACTION entry takes the click itself rather than being opened -
 		// see PDA_Tab.IsAction. Focus does not move, so the player is left
 		// where they were if whatever it does declines to happen.
+		// Every Activate below is the POINTER's. See the field.
+		actByPointer = true;
+
 		if(railHit >= 0 && railHit < tabs.Size()
 		   && tabs[railHit] && tabs[railHit].IsAction())
 		{
 			tabs[railHit].Activate();
+			actByPointer = false;
 			return;
 		}
 
@@ -1132,6 +1179,8 @@ class PDA_Page : GenericMenu
 		else if(footHot)        { if(!FooterAct()) Leave(); }
 		else if(!pageFull)      MarkFull();
 		else if(t)              t.Activate();
+
+		actByPointer = false;
 	}
 
 	// ----------------------------------------------------------------- draw
@@ -1244,6 +1293,10 @@ class PDA_Page : GenericMenu
 								  pageTic - viewFlareTic, skin);
 
 		if(pageFull) DrawFooter(f);
+
+		// LAST, so every hit rectangle on screen was computed from this
+		// frame's pointer - see DispatchClick.
+		DispatchClick();
 
 		// How long the whole reveal takes. Worked out here rather than up
 		// front because it depends on how much the active body had to show.

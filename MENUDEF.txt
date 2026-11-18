@@ -1,10 +1,40 @@
 // ============================================================================
+//  The device's own settings
+// ============================================================================
+//
+// The framework's own two switches, in a room of their own so they are
+// browsable: PDA_TabSettings walks OptionsMenu and draws what it finds, and a
+// cvar in no menu is reachable only by searching for its name.
+//
+// Short because the framework keeps almost nothing of its own - policy is a
+// method a consumer overrides (README, "No cvars"), so the device's look and
+// reach are the consumer's rows in the consumer's menu.
+//
+// `pda_skin` stays out. It names a CONTRIBUTED skin, and the names are known
+// only once the services are read: OptionValues exports four getters and no
+// mutator (menu.zs:49-55), so an option row's list cannot be built at run
+// time. Set it from the console, like `pda_skin_roles` beside it.
+AddOptionMenu "OptionsMenu"
+{
+	Submenu "$PDA_SETTINGS", "PDA_Options"
+}
+
+OptionMenu "PDA_Options"
+{
+	Title "$PDA_TITLE"
+
+	Option     "$PDA_CC_BRIDGE",	"pda_cc_bridge",	"OnOff"
+	StaticText "$PDA_CC_NOTE", "gray"
+	StaticText " "
+	Option     "$PDA_DEV",			"pda_dev",			"OnOff"
+	StaticText "$PDA_DEV_NOTE", "gray"
+}
+
+// ============================================================================
 //  The training range's menus
 // ============================================================================
 //
-// The only MENUDEF the framework ships, and it is here for the same reason the
-// map is: the range is a PLACE, not part of the device's look. Nothing else in
-// this mod puts a row in anybody's menu.
+// Here for the same reason the map is: the range is a PLACE.
 //
 // REACHED FROM THE GAME'S OWN OPTIONS, because the range no longer hangs off
 // the parry mod's menu and would otherwise be a screen with no door. That also

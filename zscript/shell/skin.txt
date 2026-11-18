@@ -735,11 +735,19 @@ class PDA_Skin ui
 		s.inkHover  = Color(255, 255, 255, 255);
 		s.inkPress  = Color(255, 96, 206, 214);
 
-		// A wall terminal has no room behind it, and the art shows none.
-		// A consumer that hands the player a backdrop slider overrides this,
-		// which is theirs to do - the slider is the player's answer to the
-		// same question.
-		s.dim         = 0.90;
+		// A wall terminal has no room behind it, and the art shows none, so
+		// this ground is nearly the whole backplate. Measured against the
+		// slate above (page.txt:1236 blends it straight over the world,
+		// v_draw.cpp:1716-1727): a bright pixel behind the sheet composites
+		// to (87,94,97) at 0.72 and (57,65,68) here, 46% less bleed through
+		// the grid.
+		//
+		// A consumer handing the player a backdrop slider replaces this, and
+		// the slate has to be paid for when it does: the ground's own
+		// luminance is added back as the world is taken away. See
+		// CSH_ResultsPage.SkinFor for the compensation that keeps a slider
+		// setting meaning the same thing on all four skins.
+		s.dim         = 0.85;
 
 		// The art has no scanline texture at all. What it has is the grid.
 		s.scanAlpha   = 0.0;

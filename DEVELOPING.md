@@ -35,7 +35,11 @@ class MyMod_PDAEntry : Service
         Name r = request;              // switch wants a Name, not a String
         switch (r)
         {
-            case 'pda.tab':    return "RELICS;70;7";  // LABEL;ORDER;CONTEXTS
+            // LABEL;ORDER;CONTEXTS;ICON - the icon is optional, and a
+            // PATH with its extension so it cannot collide with another
+            // mod's art at 8 characters.
+            case 'pda.tab':
+                return "RELICS;70;7;graphics/mymod_relics.png";
             case 'pda.head':   return "12|WHAT YOU HAVE FOUND";  // FIGURE|SUB
             case 'pda.row':    return RowFor(row);
             case 'pda.card':   return "TITLE|a line|another";
@@ -66,6 +70,9 @@ class MyMod_PDAEntry : Service
 
 `ORDER` sorts the rail (ours use 5–60; 900+ is the framework's own).
 `CONTEXTS` is a bitmask — `7` is everywhere. See `PDA_Page.CTX_*`.
+`ICON` is a texture path shipped in **your** pk3; leave it off and your
+destination is a label-only row. A consumer's `IconFor()` still outranks it,
+because the look of its own rail is the consumer's call.
 
 **`pda.layout` picks the shape.** `PANEL` is the catalogue shape every other
 destination on this rail uses — the subject large on the left, the facts beside

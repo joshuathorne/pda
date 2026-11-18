@@ -22,7 +22,7 @@
 // nothing else: it never draws, never holds a cursor, never learns what a grid
 // is.
 //
-//   GetStringUI("pda.tab")              "LABEL;ORDER;CONTEXTS" -- "" opts out
+//   GetStringUI("pda.tab")              "LABEL;ORDER;CONTEXTS;ICON" -- "" opts out
 //   GetStringUI("pda.head",   path)     the heading, or "FIGURE|SUBLINE"
 //   GetIntUI   ("pda.rows",   path)     how many cells
 //   GetStringUI("pda.row",    path, n)  "CLASS;NAME;SUB;CHAINS"
@@ -94,6 +94,7 @@ class PDA_ModuleTab : PDA_SharedTab
 	private String modLabel;
 	private int modOrder;
 	private int modContexts;
+	private String modIcon;
 
 	// One animator per row, so scrolling away and back does not restart
 	// somebody mid-animation.
@@ -300,6 +301,21 @@ class PDA_ModuleTab : PDA_SharedTab
 			t.modContexts = p.Size() > 2 ? p[2].ToInt() : PDA_Page.CTX_ALL;
 			if (t.modContexts == 0) t.modContexts = PDA_Page.CTX_ALL;
 
+			// THE RAIL ICON, and the mod's own: a contributed destination
+			// used to be the one kind that could not carry art, so a
+			// consumer either matched it by LABEL - the only handle a module
+			// tab has - or left it as a label-only row beside a rail of
+			// pictures. Optional, so every descriptor written before this
+			// field existed is unchanged.
+			//
+			// A PATH with its extension, never a bare lump name: the engine
+			// stores an 8-character shortName per entry and names textures
+			// from it, so "pda_tab_cards" and "pda_tab_catalogue" would be
+			// the same texture. A name containing "/" is resolved through
+			// CheckNumForFullName instead and bypasses truncation entirely
+			// (texturemanager.cpp:244-250).
+			t.modIcon = p.Size() > 3 ? p[3] : "";
+
 			t.page = page;
 			into.Push(t);
 			adopted++;
@@ -311,6 +327,7 @@ class PDA_ModuleTab : PDA_SharedTab
 	override String Label() { return modLabel; }
 	override int Order() { return modOrder; }
 	override int Contexts() { return modContexts; }
+	override String Icon() { return modIcon; }
 
 	// ------------------------------------------------------------- lifecycle
 

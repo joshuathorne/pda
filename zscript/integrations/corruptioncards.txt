@@ -47,6 +47,17 @@
 class PDA_TabCorruptionCards : PDA_SharedTab
 {
 	override String Label() { return "CARDS"; }
+
+	// THE FRAMEWORK'S ONE PIECE OF RAIL ART, and the exception that proves
+	// the rule next to it: no SKIN art ships here, because a look is the
+	// consumer's to choose - but this destination is the framework's own, so
+	// a consumer that has never heard of Corruption Cards should not have to
+	// draw its icon.
+	//
+	// A PATH with its extension, never a bare name: the engine keeps an
+	// 8-character shortName per entry and names textures from it
+	// (texturemanager.cpp:244-250).
+	override String Icon() { return "graphics/pda_tab_cards.png"; }
 	override int Order() { return 850; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 

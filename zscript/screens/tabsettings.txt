@@ -90,6 +90,9 @@
 // with nothing to tell them apart, which is the search reading as broken
 // rather than as a search. The heading over each group is the menu's own
 // `mTitle`.
+//
+// AND FROM THE WHOLE TREE, wherever the walk is: the field REACHES a setting
+// rather than filtering the room you stand in. See Rebuild().
 class PDA_TabSettings : PDA_SharedTab
 {
 	override String Label() { return "SETTINGS"; }
@@ -447,21 +450,27 @@ class PDA_TabSettings : PDA_SharedTab
 			terms.Clear();
 			query.MakeUpper().Split(terms, " ", TOK_SKIPEMPTY);
 
-			// FROM WHERE YOU ARE, not from the root. The field filters the
-			// list in front of you and everything under it; searching the
-			// whole tree from inside a submenu would answer with rows that
-			// are not in the screen the player is looking at.
+			// FROM THE ROOT, always, whatever room the player walked into.
+			//
+			// It used to search from `Here()`, on the argument that the field
+			// filters the list in front of you. In play that reads as broken:
+			// walk into one submenu, type, and the search answers out of that
+			// one room while the breadcrumb above it quietly explains why -
+			// which nobody reads as a scope, they read it as a search that
+			// has stopped working. A search field is a way to REACH a
+			// setting, not a filter on the screen you happen to be standing
+			// in, and it is fast enough to do the whole tree on every
+			// keystroke.
 			Array<String> seen;
-			Collect(Here(), seen, 0);
+			Collect(RootMenu(), seen, 0);
 
 			// WHAT THE FILTER PRODUCED, for the developer whose cvar does not
 			// turn up in it. Both numbers: matches alone cannot say whether a
-			// result landed in the room the player is looking at or six
-			// menus under it.
+			// result landed in one menu or across six.
 			if(PDA_Report.On())
 				PDA_Report.Note(String.Format(
 					"SETTINGS filter \"%s\" from %s: %d matches in %d groups",
-					query, Here(), hits,
+					query, RootMenu(), hits,
 					int(work.mItems.Size()) - hits));
 		}
 
@@ -1213,6 +1222,17 @@ class PDA_TabSettings : PDA_SharedTab
 		return -1;
 	}
 
+	// Is the pointer on the list horizontally? The vertical half is RowAt's.
+	//
+	// This used to be inline in Hover and tested `my` alone, so the selection
+	// tracked the pointer out over the rail and the footer at whatever height
+	// it was - which reads from play as the cursor moving by itself.
+	private bool OnList(double mx) const
+	{
+		return scroll && mx >= scroll.ViewLeft()
+			&& mx < scroll.ViewLeft() + scroll.ViewWidth();
+	}
+
 	override void Hover(double mx, double my, bool moved)
 	{
 		// Every frame. See the field.
@@ -1229,12 +1249,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(!work || !moved || !scroll) return;
 
-		// The pointer has to be ON the list horizontally too. This tested `my`
-		// alone, so the selection tracked the pointer out over the rail and
-		// the footer at whatever height it was - which reads from play as the
-		// cursor moving by itself.
-		if(mx < scroll.ViewLeft()
-		   || mx >= scroll.ViewLeft() + scroll.ViewWidth()) return;
+		if(!OnList(mx)) return;
 
 		int at = RowAt(my);
 		if(at < 0) return;
@@ -1267,6 +1282,29 @@ class PDA_TabSettings : PDA_SharedTab
 		// out. Tested before the rows because it is not one of them.
 		if(crumbHot) { Ascend(); return; }
 
+		int over = RowAt(ptrY);
+
+		// A CLICK ACTS ON THE ROW UNDER THE POINTER, always.
+		//
+		// Hover moves the cursor only when the pointer MOVED, which is right
+		// while the keyboard is driving - but at `m_use_mouse 2` the engine
+		// sends no MOUSE_Move at all (menu.zs:242-247), so `moved` is never
+		// true, the cursor never follows the pointer, and every click landed
+		// on whatever row the keyboard was left on. Reported from play as the
+		// change being applied to the highlighted line, and as a search
+		// scoped to one row - that second one because the hijacked click had
+		// walked into a submenu nobody asked for.
+		//
+		// `page.actByPointer` is what separates this from MKEY_Enter, which
+		// must keep acting on the keyboard's row however the mouse is resting.
+		if(page && page.actByPointer && over >= 0 && over != cursor
+		   && work.mItems[over] && work.mItems[over].Selectable()
+		   && OnList(ptrX))
+		{
+			cursor = over;
+			TellRow();
+		}
+
 		// A PRESS ON A GRAYED ROW IS A PRESS ON THAT ROW.
 		//
 		// Hover refuses to move the cursor onto one, so without this a click
@@ -1275,8 +1313,6 @@ class PDA_TabSettings : PDA_SharedTab
 		//
 		// Only a grayed row, which is a control. A heading is furniture, and
 		// a pointer resting on a spacer must not stop the keyboard.
-		int over = RowAt(ptrY);
-
 		if(over >= 0 && over != cursor && work.mItems[over]
 		   && work.mItems[over].IsGrayed())
 		{
@@ -2121,8 +2157,15 @@ class PDA_TabSettings : PDA_SharedTab
 		// Where the walk is, and the way back out of it. A CONTROL: the mouse
 		// has no Esc, so without this a pointer-only player could walk into a
 		// submenu and never leave it.
+		//
+		// HIDDEN WHILE A QUERY IS LIVE. The search walks from the root, so
+		// the rows on screen are no longer the room the walk is standing in -
+		// and a path over them would be describing somewhere the results did
+		// not come from. The walk is kept, not cleared: emptying the field
+		// puts the player back where they were.
 		y = DrawCrumb(f, left, right, y,
-					  trail.Size() > 0 ? PathText() : "", u);
+					  (trail.Size() > 0 && query.Length() == 0)
+					  ? PathText() : "", u);
 
 		// ---------------------------------------------------------- the rows
 		//
