@@ -53,6 +53,10 @@ class PDA_SaveStamp
 	// tables - see the consumer's bestiary and armoury.
 	const INDEX_CVAR = "pda_savestamps";
 
+	// The published channel: what a save was FOR, written by whatever mod
+	// caused it. See cvarinfo.txt for the contract.
+	const NOTE_CVAR = "pda_save_notes";
+
 	// RECORD SEPARATORS. `>` cannot appear in a Windows filename and `|`
 	// cannot appear in a path either, so neither can be produced by the key.
 	const REC_SEP = "|";
@@ -127,6 +131,57 @@ class PDA_SaveStamp
 		return "";
 	}
 
+	// WHAT A SAVE WAS FOR, from whoever caused it. "" when nobody said.
+	//
+	// THE KEY IS A TAIL MATCH, where StampFor above matches the whole path,
+	// and the asymmetry is deliberate. A stamp is written by this device,
+	// which has the full filename the engine handed it. A note is written by
+	// a mod that knows only which autosave SLOT the engine took - it has no
+	// way to learn the save directory - so the key it can produce is
+	// "auto01.zds" and nothing more.
+	//
+	// Comparing tails rather than splitting on a separator means this never
+	// has to know which slash the platform uses, and the contract a writer
+	// reads is one sentence: give the file's own name.
+	//
+	// It cannot collide in practice: the engine keeps one save directory per
+	// IWAD, so two files whose names end the same way are the same save.
+	clearscope static String NoteFor(String filename)
+	{
+		if(filename.Length() == 0) return "";
+
+		let c = CVar.FindCVar(NOTE_CVAR);
+		if(!c) return "";
+
+		String hay = filename;
+		hay = hay.MakeLower();
+
+		String raw = c.GetString();
+
+		Array<String> recs;
+		raw.Split(recs, REC_SEP, TOK_SKIPEMPTY);
+
+		for(int i = 0; i < recs.Size(); i++)
+		{
+			Array<String> kv;
+			recs[i].Split(kv, KEY_SEP);
+
+			if(kv.Size() < 2) continue;
+
+			String key = kv[0];
+			key = key.MakeLower();
+			if(key.Length() == 0) continue;
+
+			int at = hay.RightIndexOf(key);
+			if(at < 0) continue;
+			if(at + key.Length() != hay.Length()) continue;
+
+			return kv[1];
+		}
+
+		return "";
+	}
+
 	// Record one, replacing any entry this file already had.
 	//
 	// ui-callable: the save list is a menu, and a cvar write from ui is what
@@ -181,6 +236,58 @@ class PDA_SaveStamp
 			if(kv.Size() < 2) { dropped++; continue; }
 
 			if(alive.Find(kv[0]) == alive.Size()) { dropped++; continue; }
+
+			if(s.Length() > 0) s = s .. REC_SEP;
+			s = s .. recs[i];
+		}
+
+		if(dropped > 0) c.SetString(s);
+
+		PruneNotes(alive);
+	}
+
+	// THE NOTE INDEX GETS THE SAME SWEEP, and did not when it was added.
+	// Being capped is not being cleaned: the keys are slot names, so a
+	// repeat save to the same slot replaces its record and the index stays
+	// bounded - but lower `autosavecount` from 20 to 4 and the records for
+	// the slots that no longer exist sit there for the life of the profile,
+	// as does a note for any save deleted by hand.
+	//
+	// Keys are matched as TAILS, the way NoteFor does, because a writer only
+	// ever knows the file's own name and not the directory.
+	private ui static void PruneNotes(Array<String> alive)
+	{
+		let c = CVar.FindCVar(NOTE_CVAR);
+		if(!c) return;
+
+		Array<String> recs;
+		String raw = c.GetString();
+		raw.Split(recs, REC_SEP, TOK_SKIPEMPTY);
+
+		String s = "";
+		int dropped = 0;
+
+		for(int i = 0; i < recs.Size(); i++)
+		{
+			Array<String> kv;
+			recs[i].Split(kv, KEY_SEP);
+
+			if(kv.Size() < 2) { dropped++; continue; }
+
+			String key = kv[0];
+			key = key.MakeLower();
+
+			bool live = false;
+			for(int k = 0; k < alive.Size() && !live; k++)
+			{
+				String hay = alive[k];
+				hay = hay.MakeLower();
+
+				int at = hay.RightIndexOf(key);
+				live = (at >= 0 && at + key.Length() == hay.Length());
+			}
+
+			if(!live) { dropped++; continue; }
 
 			if(s.Length() > 0) s = s .. REC_SEP;
 			s = s .. recs[i];

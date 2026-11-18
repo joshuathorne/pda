@@ -133,6 +133,14 @@ class PDA_Tab ui
 	// says which is live.
 	virtual PDA_Grid NavGrid() { return grid; }
 
+	// ARRIVING WITH A SUBJECT. A module's `tab:CLASS,ARG` verb focuses a
+	// destination and then hands it ARG, so a catalogue row can open NEW GAME
+	// already pointed at the map that was clicked rather than at whatever was
+	// last chosen. The string is the sender's invention and this class never
+	// parses one - a destination that ignores it behaves exactly as it does
+	// when reached from the rail, which is why the default is empty.
+	virtual void Handoff(String arg) {}
+
 	// TRAVEL, not events, like every widget in this framework: the page
 	// accumulates and hands over a delta, so a dropped frame costs a step
 	// rather than desynchronising anything.

@@ -97,8 +97,10 @@ class PDAExample_Service : Service
 
 		// ===================================================== 2. a SKILLS page
 		//
-		// "" answers EVERY host, which is what a mod with one page wants. Name
-		// a host only when you have pages for more than one.
+		// "" answers EVERY host, which is what a mod with one page wants.
+		// Otherwise name a ROLE - "skills" is the only one in use - and never
+		// the collecting tab's class, which would make this file depend on
+		// knowing which mod owns the screen.
 		if (request == "guide.for")
 			return "";
 

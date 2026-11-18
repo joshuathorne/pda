@@ -237,6 +237,45 @@ class PDA_TabNewGame : PDA_SharedTab
 		ResetGrid();
 	}
 
+	// ARRIVING ALREADY POINTED AT A MAP, from a catalogue's `tab:` verb.
+	//
+	// AFTER OnEnter, NOT INSTEAD OF IT. The module focuses the destination
+	// and then hands over, so the reset below has already run and this is
+	// what overrides it - which is the right order: everything except the
+	// map is still the fresh choice OnEnter wants it to be.
+	//
+	// An unknown lump is left alone rather than guessed at. A catalogue can
+	// name a map this stack cannot see, and landing on the MAP pane with the
+	// cursor somewhere arbitrary is worse than landing where the rail would
+	// have put you.
+	override void Handoff(String arg)
+	{
+		if(arg.Length() == 0) return;
+
+		// The scan ShowPane defers until the pane is opened. Paid here for
+		// the same reason - the lump has to be found before it can be
+		// pointed at.
+		BuildMaps();
+
+		String up = arg.MakeUpper();
+
+		for(int i = 0; i < mapLump.Size(); i++)
+		{
+			if(mapLump[i].MakeUpper() != up) continue;
+
+			startMap = i;
+			tgtEp = -1;				// the header names the start map
+
+			// ShowPane takes a PANE index, not a step.
+			ShowPane(STEP_MAP - PANE_FIRST);
+
+			// Row 0 is the episode's own start, so the mapset's maps sit one
+			// behind - the same offset Activate applies in reverse.
+			if(grid) grid.cursor = i + 1;
+			return;
+		}
+	}
+
 	override void OnEnter()
 	{
 		Super.OnEnter();

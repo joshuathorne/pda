@@ -25,7 +25,6 @@ class ParryRange_Handler : EventHandler
 	private Actor shot;            // the one in flight, if any
 	private int   nextTic;         // when the next one goes out
 	private int   fired, caught, streak, best;
-	private bool  partnerDone;
 
 	// The roster: monsters that actually throw something parryable, read from
 	// rangemon.txt. ZScript cannot see which projectile a state fires, so the
@@ -129,7 +128,6 @@ class ParryRange_Handler : EventHandler
 
 		fired = 0; caught = 0; streak = 0; best = 0;
 		shot = null;
-		partnerDone = false;
 		saidSuppressed = false;
 		nextTic = level.maptime + 70;
 
@@ -677,22 +675,28 @@ class ParryRange_Handler : EventHandler
 	// about to land a hit; this just says so out loud, with the countdown, so
 	// the window can be learned by watching a number as well as a flare.
 	//
-	// Reads the tracker by NAME, so the range needs no dependency on Arcade
-	// Doom: without it there is simply nothing to report.
+	// Reads the tracker by NAME, so the range needs no dependency on the mod
+	// that owns it: without it there is simply nothing to report.
 	private void ReportCancelWindow()
 	{
 		if (!parryrange_cancel || !partner || partner.health <= 0)
 			return;
 
-		// Read through the published cvar, never by naming the class: the
-		// parry mod has to load with Arcade Doom absent, and a literal type
-		// reference would make that impossible. Null cvar = not loaded.
+		// THE CVAR IS THE CHANNEL, DELIBERATELY, and it belongs to the PARRY
+		// AND CANCEL mod - not to Arcade Doom, which this used to name in
+		// all three places below. That mod's CVARINFO publishes it as its
+		// cross-mod interface in as many words: "Read it with CVar.FindCVar
+		// from any mod - it is null without this one, so it costs no
+		// dependency either way." A null cvar already means "not loaded", so
+		// a Service wrapper around this would add a class and a lookup to
+		// buy decoupling the cvar has already bought.
 		let pub = CVar.FindCVar('csh_intent_tics');
 		if (!pub)
 		{
 			if (level.maptime % 350 == 0)
-				Console.Printf("\cgparry range\c-: cancel mode needs Arcade "
-				               "Doom loaded for the intent chain");
+				Console.Printf("\cgparry range\c-: cancel mode needs the "
+				               "parry and cancel mod loaded for the intent "
+				               "chain");
 			return;
 		}
 

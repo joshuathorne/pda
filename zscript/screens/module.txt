@@ -56,15 +56,15 @@
 // `path` is the module's own invention: the tab hands back whatever string the
 // module last gave it, so the shape is the module's and this class never
 // parses one. "" is wherever a tab opens. Answers stay PURE - a function of
-// (path, row) - because where the player IS belongs to the tab, which is `ui`
-// and can hold it.
+// (path, row) - because where the player IS belongs to the tab, which is `ui`.
 //
-// `pda.open` takes four answers, so the verb is the module's choice:
+// `pda.open` takes five answers, so the verb is the module's choice:
 //
 //   ""                  ENTER pages the row's pictures
 //   ">SUBPATH"          go there. Esc comes back, cursor where it was
 //   "map:LUMP"          start that level, after a yes/no
 //   "event:NAME,a,b,c"  SendNetworkEvent, for a module's own play side
+//   "tab:CLASS,ARG"     focus that destination and hand it ARG
 //
 // ---------------------------------------------------------------------------
 // TWO THINGS THAT COMPILE CLEAN AND ARE WRONG
@@ -613,6 +613,36 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		if (verb == "map")   { AskLaunch(arg); return; }
 		if (verb == "event") { SendEvent(arg); return; }
+		if (verb == "tab")   { GoTab(arg); return; }
+	}
+
+	// "CLASS,ARG" - focus that destination and hand it ARG.
+	//
+	// A UI VERB, NOT AN EVENT, because focusing a tab is a ui action: the
+	// rail, the cursor and the page's own focus all live here, and
+	// `event:` crosses to play where none of them are reachable.
+	//
+	// THE CLASS COMES THROUGH AS A STRING and is compared with `is`, so this
+	// file names no destination and a module may send to one that does not
+	// exist - nothing is focused and nothing breaks, which is the same
+	// outcome as a stack without whatever ships it.
+	private void GoTab(String spec)
+	{
+		int comma = spec.IndexOf(",");
+		String cls = comma < 0 ? spec : spec.Left(comma);
+		String arg = comma < 0 ? "" : spec.Mid(comma + 1);
+
+		if (!page || cls.Length() == 0) return;
+
+		for (int i = 0; i < page.tabs.Size(); i++)
+		{
+			if (!(page.tabs[i] is cls)) continue;
+
+			page.Focus(i);
+			page.tabs[i].Handoff(arg);
+			Menu.MenuSound("intermission/tick");
+			return;
+		}
 	}
 
 	// Deeper into the module's tree, remembering the way back.

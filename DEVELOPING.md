@@ -154,7 +154,8 @@ class MyMod_GuideEntry : Service
         switch (Name(request))
         {
             case 'guide.for':
-                return "CSH_TabSkills";     // "" offers it to every host
+                return "skills";            // the ROLE, never a class name
+                                            // "" offers it to every host
 
             case 'guide.entries':
                 // TITLE;KEY  or  TITLE;KEY;PARENT - PARENT nests it under

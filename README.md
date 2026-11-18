@@ -612,7 +612,7 @@ Entries come from the host **and from any mod that answers**, over the same
 subclassing an ENGINE class and keeping every line of it in its own repo:
 
 ```
-GetStringUI("guide.for")        the host, e.g. "CSH_TabSkills" — "" answers all
+GetStringUI("guide.for")        the ROLE, e.g. "skills" — "" answers all
 GetStringUI("guide.entries")    "TITLE;KEY|TITLE;KEY;PARENT|..."
 GetStringUI("guide.page", KEY)  "HEAD;..|TEXT;..|KEYS;..|IMAGE;..|VIDEO;..|RULE;"
 ```

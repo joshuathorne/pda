@@ -12,7 +12,7 @@
 // Same channel as PDA_ModuleTab and PDA_Picker - a `Service` subclass, bound
 // to nothing of ours.
 //
-//   GetStringUI("guide.for")              which host - "" answers every one
+//   GetStringUI("guide.for")              which ROLE - "" answers every one
 //   GetStringUI("guide.entries")          "TITLE;KEY|TITLE;KEY;PARENT|..."
 //   GetStringUI("guide.page", KEY)        the document for that entry
 //
@@ -170,6 +170,13 @@ class PDA_Guide ui
 	//
 	// The empty string matches every service: ServiceIterator compares with
 	// IndexOf, so "" is in every name (service.zs:139-141).
+	// `host` IS A ROLE, NOT A CLASS NAME. It is a bare string compared for
+	// equality, and spelling it as the collecting tab's class made every
+	// contributor name a class from a mod it does not depend on - six guide
+	// services all answered "CSH_TabSkills", which is Arcade Doom's. A role
+	// says what the page is FOR, so the collector can change or move without
+	// touching anybody's guide. The roles in use are "skills" and nothing
+	// else; a new one needs no registration, only agreement.
 	void Discover(String host)
 	{
 		ServiceIterator it = ServiceIterator.Find("");

@@ -22,6 +22,27 @@
 //           a dynamic TArray (configfile.cpp:622).
 nosave string pda_savestamps = "";
 
+// WHAT A SAVE WAS FOR, published for anyone to fill in.
+//
+// The device writes none of this. A mod that causes saves - an autosave
+// system deciding a moment is worth keeping - knows something the engine's
+// own "Autosave <ctime>" cannot say: what the player had just achieved. This
+// cvar is where it says so, and the load list shows it beside the save.
+//
+// FORMAT, same shape as pda_savestamps above: "KEY>NOTE|KEY>NOTE". The key
+// is the save's BASE NAME with no directory - "auto01.zds" - because a
+// writer knows which slot the engine took (G_DoAutoSave sets `autosavenum`
+// to the slot it is about to write, g_game.cpp:2262-2265) and does NOT know
+// the save directory. The device strips the path before matching.
+//
+// Keep a note short: it is drawn under the engine's own comment in a column,
+// and "|" and ">" are structural so a note may contain neither.
+//
+// `nosave` for the same reason as the index above, and the reason is in the
+// block above it: `user` is fatal on a path-shaped key and `server` would
+// serialize the whole index into every savegame.
+nosave string pda_save_notes = "";
+
 // ============================================================================
 //  The training range
 // ============================================================================

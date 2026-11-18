@@ -57,8 +57,14 @@ class PDA_MapOverlay : EventHandler
 	// '.'" - while a bare `if(!chart)` on the line above it compiles
 	// fine, which is what makes it hard to spot. Same family as
 	// States/Class/Const/Replaces.
-	private ui PDA_TabMap chart;
-	private ui PDA_Skin skin;
+	// TRANSIENT. This class is a non-static EventHandler, so the save file
+	// arcs it (p_saveg.cpp:1030) and `ui` buys no exemption - WriteFields
+	// skips a field for transient/meta/static alone (symbols.cpp:398). An
+	// object pointer serializes the OBJECT (types.cpp:1591), so without this
+	// a whole PDA_TabMap and its skin ride into every save and come back as
+	// screen state nobody asked for. EnsureMap rebuilds both from null.
+	private ui transient PDA_TabMap chart;
+	private ui transient PDA_Skin skin;
 
 	// Which palette `skin` was built from. -1 is "never built".
 	private ui int skinWas;

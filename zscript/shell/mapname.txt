@@ -335,7 +335,7 @@ class PDA_MapName
 
 		// `cut` and not `dot`: `dot` is the vector operator, and a local of
 		// that name dies with "Unexpected 'dot'" at its own declaration.
-		int cut = f.LastIndexOf(".");
+		int cut = f.RightIndexOf(".");
 		if(cut > 0) f = f.Left(cut);
 
 		f.Replace("_", " ");
