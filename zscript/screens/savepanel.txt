@@ -364,16 +364,25 @@ class PDA_SavePanel ui
 		return "";
 	}
 
-	// Was the slot on display made under a different gameplay stack? The
-	// engine checks the IWAD and the map's wad and nothing else, so this is
-	// the only warning a changed stack ever gets. See PDA_SaveStamp.
-	bool ShownIsForeign() const
+	// WHY LOADING THE SHOWN SLOT IS A QUESTION, in words, or "" when it is
+	// not. The engine checks the IWAD and the map's wad and nothing else, so
+	// this is the only warning a changed stack ever gets - see
+	// PDA_SaveStamp. Activate says why an unrecorded save asks too.
+	String ShownRisk() const
 	{
-		if(shown < 0 || shown >= mgr.SavegameCount()) return false;
-		if(IsNewSlot(shown)) return false;
+		if(shown < 0 || shown >= mgr.SavegameCount()) return "";
+		if(IsNewSlot(shown)) return "";
 
 		let n = mgr.GetSavegame(shown);
-		return n && !PDA_SaveStamp.Matches(n.Filename);
+		if(!n) return "";
+
+		if(!PDA_SaveStamp.Matches(n.Filename))
+			return "THIS SAVE WAS MADE WITH A DIFFERENT MOD STACK.";
+
+		if(!PDA_SaveStamp.Known(n.Filename))
+			return "THERE IS NO RECORD OF THE MODS THIS SAVE WAS MADE WITH.";
+
+		return "";
 	}
 
 	// What the new-save row offers instead of an empty field.
@@ -482,10 +491,18 @@ class PDA_SavePanel ui
 		// (d_main.cpp). The row is already orange and the two stacks are
 		// already named under the picture; this is the step that makes it a
 		// decision.
-		if(ShownIsForeign())
+		// TWO REASONS TO ASK, and the second is why this still bit. Matches()
+		// answers true for a save with NO record - right for the colour,
+		// wrong for the question, because an unknown stack can name a
+		// missing class exactly as easily as a known-wrong one. Every save
+		// made before the index existed fell through here and loaded
+		// straight into the I_Error.
+		String risk = ShownRisk();
+
+		if(risk.Length() > 0)
 		{
 			askText = String.Format("%s\n%s%s%s\n\n%s",
-									"THIS SAVE WAS MADE WITH A DIFFERENT MOD STACK.",
+									risk,
 									TEXTCOLOR_WHITE,
 									"LOADING IT CAN END THE GAME YOU ARE PLAYING.",
 									TEXTCOLOR_NORMAL,
@@ -685,6 +702,19 @@ class PDA_SavePanel ui
 			// PDA_SaveStamp.
 			bool foreign = !PDA_SaveStamp.Matches(n.Filename);
 
+			// INACTIVE, not merely coloured. These two are the engine's own
+			// refusals - G_DoLoadGame will not open the file at all - so the
+			// row is something you cannot use rather than something to be
+			// careful with, and it is drawn at a fraction of the alpha to
+			// say so. The cursor still reaches it, because the reason is
+			// worth reading and Activate prints it.
+			//
+			// FOREIGN IS NOT DIMMED. That one is a guess about the stack,
+			// the save may well load, and greying a file the player can
+			// still use would be the screen lying about what it knows.
+			bool dead = n.bOldVersion || n.bMissingWads;
+			double rowA = dead ? alpha * 0.45 : alpha;
+
 			if(n.bOldVersion)       col = Font.CR_RED;
 			else if(n.bMissingWads) col = Font.CR_YELLOW;
 			else if(foreign)        col = Font.CR_ORANGE;
@@ -708,7 +738,7 @@ class PDA_SavePanel ui
 
 			PDA_Text.Draw(face, title, lx + pad,
 						  ry + (rowH - face.GetHeight() * scl) * 0.5,
-						  col, scl, false, alpha);
+						  col, scl, false, rowA);
 
 			PDA_Clip.Pop(rx0, ry0, rw0, rh0);
 		}

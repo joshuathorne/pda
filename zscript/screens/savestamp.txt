@@ -200,6 +200,21 @@ class PDA_SaveStamp
 
 		return was.Length() == 0 || was == Current();
 	}
+
+	// IS THERE A RECORD AT ALL? Matches() answers true for a save with none,
+	// which is right for COLOURING it - a save that predates the index, or
+	// came from another machine, is not known to be wrong and painting it
+	// orange would cry wolf on every old file.
+	//
+	// It is NOT right for deciding whether to ask. An unknown stack is
+	// exactly as likely to name a class this one no longer has, and that is
+	// I_Error("Failed to load savegame") - the running session gone and a
+	// fullscreen console. So the caller separates the two: Matches decides
+	// the colour, Known decides whether loading is a question.
+	clearscope static bool Known(String filename)
+	{
+		return StampFor(filename).Length() > 0;
+	}
 }
 
 // ============================================================================

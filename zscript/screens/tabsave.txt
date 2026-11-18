@@ -29,10 +29,8 @@ class PDA_TabSaveBase : PDA_SharedTab
 
 	override int Contexts()
 	{
-		// The LIST, the thumbnails and the comments work anywhere. Only the
-		// WRITE needs a level, and the panel says so on screen rather than
-		// failing into a console nobody reads - see its header on
-		// G_SaveGame's gamestate check.
+		// The LIST, the thumbnails and the comments work anywhere, which is
+		// what LOAD wants. SAVE narrows this - see PDA_TabSave.
 		return PDA_Page.CTX_ALL;
 	}
 
@@ -193,6 +191,16 @@ class PDA_TabSave : PDA_TabSaveBase
 	override String Icon() { return ""; }
 	override int Order() { return 900; }
 	override bool SaveMode() { return true; }
+
+	// A LEVEL, because that is the only place G_SaveGame will write one:
+	// it refuses on `gamestate != GS_LEVEL` outright (g_game.cpp:2193-2217),
+	// so the title screen and an intermission can offer the screen but never
+	// the act. The panel used to say so on arrival; a destination whose only
+	// content is the reason it cannot be used is better not on the rail.
+	//
+	// LOAD keeps CTX_ALL - loading from the title screen is the normal way
+	// to pick up a game.
+	override int Contexts() { return PDA_Page.CTX_LEVEL; }
 }
 
 class PDA_TabLoad : PDA_TabSaveBase
