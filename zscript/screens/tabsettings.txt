@@ -134,10 +134,27 @@ class PDA_TabSettings : PDA_SharedTab
 	virtual String SearchMenu() { return "os_Menu"; }
 
 	// Row metrics, design units.
-	const ROW_H   = 34.0;
+	// HOW WIDE THE COLUMN IS, and it is a column rather than the room: see
+	// Draw. Clamped against the content region, so a narrow device keeps
+	// what it has.
+	const LANE_W  = 920.0;
+
+	// ROW HEIGHT, and generous on purpose, because the row IS the click
+	// target. At 34 the page font left six pixels over and under a
+	// 22-pixel line: a band that size reads as a list of text rather than a
+	// row of controls, and you aim at it wondering whether you are about to
+	// hit the one above. 56 puts the band well past the ~44 a pointer wants
+	// and draws the switch at 26 rather than 15. The list scrolls anyway,
+	// so height costs nothing a wheel does not already solve.
+	const ROW_H   = 56.0;
 	const FIELD_H = 46.0;	// the search field
 	const HINT_H  = 26.0;	// the line under the list, as a FLOOR
 	const SLIDER_W = 190.0;	// the meter a slider draws as
+
+	// A MARGIN INSIDE THE LANE, left and right. Without it the label
+	// starts on the lane's own edge and the chevron all but touches the
+	// scrollbar. See RowLeft and ValueRight.
+	const ROW_PAD = 14.0;
 	const TOGGLE_W = 64.0;	// the switch a two-state option draws as
 
 	// Past this many choices a radio group is slivers, so the value stays a
@@ -1177,19 +1194,29 @@ class PDA_TabSettings : PDA_SharedTab
 		return rx - SLIDER_W * u - 70 * u;
 	}
 
-	// WHERE THE VALUE COLUMN ENDS.
+	// WHERE A ROW'S CONTENT STARTS AND ENDS.
 	//
-	// NOT the content's right edge: PDA_Scroll draws its bar inside the
-	// viewport at `vx + vw - BAR_W * u`, so a value drawn to `right` is drawn
-	// UNDER the bar - measured, the video menu's values ran past the panel and
-	// under the track. One place, so the drawing and the hit tests cannot
-	// disagree about where a control is.
+	// The right edge is NOT the content's: PDA_Scroll draws its bar inside
+	// the viewport at `vx + vw - BAR_W * u`, so a value drawn to `right`
+	// lands under the track - measured on the video menu. Both edges then
+	// carry ROW_PAD, or the label sits on the lane's own edge and the
+	// chevron all but touches the bar.
+	//
+	// IN THE HELPERS, never at the draw site: the pointer tests for a meter,
+	// a segmented group and a switch all come back through ValueRight, so
+	// padding applied anywhere else makes the thing you click stop being the
+	// thing you see.
+	private double RowLeft(double u) const
+	{
+		return scroll ? scroll.ViewLeft() + ROW_PAD * u : 0;
+	}
+
 	private double ValueRight(double u) const
 	{
 		if(!scroll) return 0;
 
 		return scroll.ViewLeft() + scroll.ViewWidth()
-			   - PDA_Scroll.BAR_W * u - 8 * u;
+			   - PDA_Scroll.BAR_W * u - 8 * u - ROW_PAD * u;
 	}
 
 	// A SEGMENTED GROUP TAKES THE WHOLE LANE, because it prints no number
@@ -2121,6 +2148,25 @@ class PDA_TabSettings : PDA_SharedTab
 		double cx = page.cx;
 		double y = top;
 
+		// A COLUMN, not the whole room.
+		//
+		// The content region is the full width of the device, and a settings
+		// row filling it puts the label and the thing it controls at opposite
+		// ends of the screen: measured on a 2032-wide capture, MOUSE OPTIONS
+		// sat 1700 pixels from its own chevron and the SIMPLE OPTIONS switch
+		// was a chip against the far edge. Reading a row meant crossing the
+		// screen twice, and the middle was empty.
+		//
+		// Narrowed HERE rather than per draw call, because scroll.Begin takes
+		// these and ValueRight reads back out of the viewport - so the field,
+		// the breadcrumb, the rows, the value column, the hint and every
+		// pointer test follow from this one clamp.
+		double lane = min(right - left, LANE_W * u);
+		double mid = (left + right) * 0.5;
+
+		left = mid - lane * 0.5;
+		right = mid + lane * 0.5;
+
 		// ----------------------------------------------------------- heading
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 
@@ -2178,8 +2224,17 @@ class PDA_TabSettings : PDA_SharedTab
 
 		DrawHint(f, left, hintY, u, HintFor(f, u, Cur()));
 
+		// A WHOLE NUMBER OF ROWS, so none of them straddles the bottom edge.
+		//
+		// Partly for the look - a list ending on a half-drawn row reads as
+		// broken rather than as scrollable - and partly because a straddling
+		// row is the one case the cull below cannot help: it IS visible, so
+		// it draws, and its meter then runs past the edge the way the rows
+		// under it used to.
+		double avail = max(60 * u, hintY - y);
+
 		double vTop = scroll.Begin(left, y, right - left,
-								   max(60 * u, hintY - y));
+								   max(1.0, floor(avail / rowH)) * rowH);
 		double cy = vTop;
 
 		rowY.Clear();
@@ -2203,12 +2258,27 @@ class PDA_TabSettings : PDA_SharedTab
 			return;
 		}
 
+		// CULL WHAT CANNOT BE SEEN, rather than trusting the clip to hide it.
+		//
+		// A scrolled list draws every row and lets the viewport cut the ones
+		// past its edge, which holds for labels and values - and does NOT
+		// hold for the chrome beside them: measured, a slider's meter and a
+		// switch drew over the HUD a hundred pixels below the list while
+		// their own labels were correctly cut. Skipping the row outright is
+		// both the fix and the cheaper thing to do.
+		//
+		// `rowY` is still pushed for every row, visible or not: it is what
+		// RowAt and the cursor index read, and a hole in it would renumber
+		// the list under the pointer.
+		double vBot = scroll.ViewTop() + scroll.ViewHeight();
+
 		for(int i = 0; i < n; i++)
 		{
 			rowY.Push(cy - vTop);
 
-			DrawRow(f, work.mItems[i], left, ValueRight(u), cy, u,
-					i == cursor, i);
+			if(cy + rowH > scroll.ViewTop() && cy < vBot)
+				DrawRow(f, work.mItems[i], RowLeft(u), ValueRight(u), cy, u,
+						i == cursor, i);
 
 			cy += rowH;
 		}

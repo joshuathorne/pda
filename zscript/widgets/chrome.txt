@@ -856,21 +856,52 @@ class PDA_Chrome ui
 
 		PDA_Clip.Pop(ox, oy, ow, oh);
 
+		// DOWN, because a well is a list that opens where it stands rather
+		// than a door to somewhere else.
+		//
 		// `u`, NOT a scale: Chevron derives its stroke from it, and a scale
 		// here makes a ~30px blob.
 		Chevron(x + w - mark * 1.2, y + (h - mark) * 0.5, mark,
-				grey ? sk.rule : sk.accent, grey ? 0.5 : 0.9, u, false);
+				grey ? sk.rule : sk.accent, grey ? 0.5 : 0.9, u, false, true);
 	}
 
 	// A CHEVRON, DRAWN RATHER THAN TYPED. A consumer's face may carry no
 	// angle bracket - an arcade face measured here had digits, letters and
 	// eight punctuation marks - so a door's mark is geometry.
+	// WHICH WAY IT POINTS IS WHAT IT MEANS. Sideways is travel - a door you
+	// walk through, a breadcrumb you come back along. DOWN is a list that
+	// opens where it stands, which is what a value with choices behind it
+	// does, and pointing that one sideways promises a screen that never
+	// arrives.
 	static void Chevron(double x, double y, double h, Color col, double alpha,
-						double u, bool back)
+						double u, bool back, bool down = false)
 	{
 		double w = h * 0.5;
+
+		// Down is WIDER THAN TALL, which is what makes it read as down
+		// rather than as a sideways one that fell over. Centred on the same
+		// footprint so a caller swapping direction moves nothing else.
+		double dw = down ? h * 0.8 : w;
+		double dh = down ? dw * 0.5 : h;
+		double ox = x + w * 0.5 - dw * 0.5;
+		double oy = y + h * 0.5 - dh * 0.5;
+
+		// A line ignores the clip rect, so a chevron inside a scrolled list
+		// has to refuse the draw itself. See PDA_Clip.Visible.
+		if(!PDA_Clip.Visible(ox, oy, dw, dh)) return;
+
 		double t = max(1.0, 2.0 * u);
 		int a = int(clamp(alpha, 0.0, 1.0) * 255);
+
+		if(down)
+		{
+			// The point at the bottom, the two arms running up from it.
+			Screen.DrawThickLine(int(ox + dw * 0.5), int(oy + dh),
+								 int(ox), int(oy), t, col, a);
+			Screen.DrawThickLine(int(ox + dw * 0.5), int(oy + dh),
+								 int(ox + dw), int(oy), t, col, a);
+			return;
+		}
 
 		// The point, and the two arms running back from it.
 		double px = back ? x : x + w;

@@ -448,9 +448,36 @@ class PDA_Clip ui
 		return ox, oy, ow, oh;
 	}
 
+	// INTERSECT, never replace.
+	//
+	// `Screen.SetClipRect` takes a rectangle outright, so a nested push
+	// WIDENS the clip back out instead of narrowing it further. Measured in
+	// the settings list: a row near the bottom whose value is a well or a
+	// segmented group pushes its own rect, that rect reaches past the scroll
+	// viewport, and the value drew over the HUD while the label beside it
+	// was correctly cut.
+	//
+	// A FLOOR OF ONE PIXEL rather than zero, because Pop reads w <= 0 as
+	// "there was no clip" and would clear it entirely - a fully-outside box
+	// would turn the clip OFF for everything drawn after it.
 	static void Narrow(double x, double y, double w, double h)
 	{
-		Screen.SetClipRect(int(x), int(y), max(1, int(w)), max(1, int(h)));
+		int cx, cy, cw, ch;
+		[cx, cy, cw, ch] = Save();
+
+		double x2 = x + w;
+		double y2 = y + h;
+
+		if(cw > 0 && ch > 0)
+		{
+			x = max(x, double(cx));
+			y = max(y, double(cy));
+			x2 = min(x2, double(cx + cw));
+			y2 = min(y2, double(cy + ch));
+		}
+
+		Screen.SetClipRect(int(x), int(y),
+						   max(1, int(x2 - x)), max(1, int(y2 - y)));
 	}
 
 	// Put back exactly what Push handed over.
@@ -458,5 +485,31 @@ class PDA_Clip ui
 	{
 		if(w > 0 && h > 0) Screen.SetClipRect(x, y, w, h);
 		else               Screen.ClearClipRect();
+	}
+
+	// WOULD THIS BOX BE VISIBLE, asked by a caller the clip cannot help.
+	//
+	// A LINE IGNORES THE CLIP RECT. Every texture and text path sets
+	// `dg.mScissor` from `parms.lclip/uclip/rclip/dclip`, and
+	// `F2DDrawer::AddThickLine` sets none at all - `AddLine` takes an
+	// `IntRect* clip` where AddThickLine has no such parameter
+	// (v_2ddrawer.cpp:1047, :1082). So anything drawn with
+	// Screen.DrawThickLine inside a scrolled list draws straight through the
+	// viewport: the settings rows clipped their labels and their chevrons
+	// carried on down over the HUD.
+	//
+	// A BOX TEST, so a row half out of the viewport keeps its affordance -
+	// it bleeds a few pixels at the edge, where demanding the box be wholly
+	// inside would take the chevron off a row you can still see.
+	static bool Visible(double x, double y, double w, double h)
+	{
+		int cx, cy, cw, ch;
+		[cx, cy, cw, ch] = Save();
+
+		// Nothing is clipped, so everything is visible.
+		if(cw <= 0 || ch <= 0) return true;
+
+		return x + w > cx && x < cx + cw
+			&& y + h > cy && y < cy + ch;
 	}
 }
