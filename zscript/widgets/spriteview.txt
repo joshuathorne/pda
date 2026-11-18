@@ -24,8 +24,7 @@
 // (playerdisplay.zs:96, :211-223). This is that technique, generalised.
 //
 // `GetDefaultByType` enforces no scope at all: its resolver only type-checks
-// the argument (codegen_doom.cpp:631-670). UI.md used to say a Menu could not
-// call it; that was wrong, and it is corrected there now.
+// the argument (codegen_doom.cpp:631-670), so a Menu may call it.
 //
 // ---------------------------------------------------------------------------
 // THE ONE HARD CONSTRAINT
@@ -475,7 +474,7 @@ class PDA_SpriteView ui
 					// picking a move and then watching it run off its end
 					// would quietly leave you on a different move.
 					//
-					// THROUGH THE SAME REST, which it used to skip entirely -
+					// THROUGH THE SAME REST, rather than skipping it -
 					// a pinned chain restarted the tic it ended. That is what
 					// the armory's ALT-FIRE page looked like: PB's is five
 					// tics on the rifle, replayed seven times a second.
@@ -717,7 +716,7 @@ class PDA_SpriteView ui
 // ---------------------------------------------------------------------------
 // THE PHASE LIST IS MEASURED, NOT GUESSED
 //
-// E:/tmp/wlabel_run.ps1 on the player's real stack, 2026-11-15. 36 weapons -
+// E:/tmp/wlabel_run.ps1 on the player's real stack. 36 weapons -
 // 29 PB plus 7 CorruptionCards plush weapons:
 //
 //   Ready        36/36      Reload       24/36
@@ -765,7 +764,7 @@ class PDA_WeaponView : PDA_SpriteView
 
 	// The idle chain, which is NOT simply "Ready".
 	//
-	// Measured 2026-11-15 by dumping the frames this view actually walks:
+	// Measured by dumping the frames this view actually walks:
 	// for 11 of PB's 29 weapons - the pistol, the SMG, the SSG, the BFG, the
 	// minigun among them - the `Ready` label is a SINGLE TNT1A0 frame that
 	// `goto`s `Ready3`. The phase-exit test correctly refuses to follow a

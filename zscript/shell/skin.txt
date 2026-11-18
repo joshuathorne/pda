@@ -2,10 +2,10 @@
 //  PDA_Skin - the device's palette, as ROLES rather than colours
 // ============================================================================
 //
-// Every surface in this framework used to carry its own literals: 21 distinct
-// `Color(r, g, b)` calls across the chrome, the rail and the cell renderer,
-// the commonest three repeated three times each. That is not 21 decisions, it
-// is a dozen ROLES wearing 21 hats - and it meant the look could not be
+// A colour literal in a drawing file is a role wearing a hat. Measured over
+// this framework's surfaces: 21 distinct `Color(r, g, b)` calls across the
+// chrome, the rail and the cell renderer, the commonest three repeated three
+// times each - a dozen roles, not 21 decisions, and a look that cannot be
 // changed without editing every file that draws.
 //
 // So a skin names what a colour is FOR. "accent" is where you are; "rule" is
@@ -133,8 +133,7 @@ class PDA_Skin ui
 	// ---------------------------------------------------------- line weight
 	// How heavy the device's STRUCTURE draws, in design units: the frame down
 	// each side, its corner brackets, the chassis rules and the edge round a
-	// panel. All four hardcoded 2 before this existed, so a skin that leaves
-	// it at 2 draws exactly as it did.
+	// panel - all four take it, so they cannot disagree.
 	//
 	// It is as much of a look as any colour above. A 2-unit rule reads as a
 	// moulded bezel; a 1-unit one reads as a line ruled on a drafting sheet,
@@ -146,9 +145,8 @@ class PDA_Skin ui
 	double ruleWeight;
 
 	// ------------------------------------------------------- the title plate
-	// The header's lettering, as a tint. Zero leaves it as it was: UAC in
-	// CR_ORANGE with its subtitle and context in greys, which is a lit
-	// readout.
+	// The header's lettering, as a tint. ZERO is a lit readout: UAC in
+	// CR_ORANGE with its subtitle and context in greys.
 	//
 	// Set it and the plate INVERTS - the header becomes stamped metal rather
 	// than a lit strip, which is the loudest thing a skin can do to this
@@ -193,7 +191,7 @@ class PDA_Skin ui
 	Color markInk;
 
 	// How heavy the black ring under the text is, as a multiple of what
-	// PDA_Text.Ring works out. 1 is what every surface drew before this.
+	// PDA_Text.Ring works out. 1 is the computed ring, unmodified.
 	//
 	// IT HAS TO BE SETTABLE BECAUSE THE RING IS SIZED FOR A STEM, NOT FOR A
 	// FACE. Ring() returns about 8 design units at the sizes this device
@@ -242,8 +240,8 @@ class PDA_Skin ui
 	// ------------------------------------------------------------ the panels
 	// How solid a sunken panel's ground is.
 	//
-	// 0.72 is what PDA_Chrome.Panel used to hardcode. ZERO is the radical
-	// setting and it changes the whole device: with no fill every panel is an
+	// 0.72 is a solid well. ZERO is the radical setting and it changes the
+	// whole device: with no fill every panel is an
 	// OUTLINE, the graticule runs straight through it, and the screen reads
 	// as one sheet with boxes ruled on it rather than as a stack of windows.
 	// That is a structural look rather than a palette one.
@@ -318,7 +316,7 @@ class PDA_Skin ui
 	// reads as a display, whatever its palette.
 	//
 	// Safe only because text is sized in design units of HEIGHT now
-	// (PDA_Text.Scale). A face swap used to be a four-fold size change on
+	// (PDA_Text.Scale). Without it a face swap is a four-fold size change on
 	// every label; see that function for the measured heights.
 	Font face;
 
@@ -552,7 +550,7 @@ class PDA_Skin ui
 	// changed.
 	//
 	// Every value below has a source, measured against the live stack's PB
-	// (project_brutality-PB_Staging-11-1-26.pk3) 2026-11-15:
+	// (project_brutality-PB_Staging-11-1-26.pk3):
 	//
 	//   cyan instruments   GRAPHICS/HUD/FULLSCRN/AmmoGeneric (0,224,224) and
 	//                      Health (0,192,224) - PB's HUD reads health in cyan
@@ -574,7 +572,7 @@ class PDA_Skin ui
 	// the other two and loads with PB absent.
 	static PDA_Skin Brutal()
 	{
-		// From Default() rather than from new(), which is what this used to
+		// From Default() rather than from new(), because new()
 		// do. It overrides every colour below either way, so the picture is
 		// unchanged - but a skin built from a bare new() silently gets 0 for
 		// any role added to the class after it was written, and 0 is a
@@ -685,20 +683,52 @@ class PDA_Skin ui
 	// It names no file and tests for no class, so it loads on its own like
 	// the other three; the watermark is a consumer's to supply through
 	// SetEmblem().
+	// THE FOUR, BY NUMBER, with the backdrop applied over whichever is picked.
+	//
+	// One place, so the device and a consumer's pages cannot disagree about
+	// which palette is which or about what the backdrop slider means.
+	//
+	// The STATION GAIN is here rather than in the slider because the slider
+	// is the player's one control and this is a fact about one palette - see
+	// pda_station_dim_gain.
+	static PDA_Skin ByIndex(int which)
+	{
+		PDA_Skin s;
+
+		switch(which)
+		{
+			case 1:  s = Brutal();  break;
+			case 2:  s = Plain();   break;
+			case 3:  s = Station(); break;
+			default: s = Default(); break;
+		}
+
+		double gain = (which == 3) ? max(0.0, pda_station_dim_gain) : 1.0;
+
+		s.dim = clamp(pda_dim * gain, 0.0, 1.0);
+
+		return s;
+	}
+
 	static PDA_Skin Station()
 	{
 		let s = Default();
 
-		// Slate, not black. The ground is the drafting sheet itself, so it
+		// Slate, and dark. The ground is the drafting sheet itself, so it
 		// carries a colour rather than being the absence of one - which is
 		// also why `dim` below is nearly opaque.
-		s.ground    = Color(22, 31, 35);
+		//
+		// Once the ground is nearly opaque it IS most of what the backplate
+		// reads as, so its own luminance is the floor the device can reach:
+		// 29 at the (22,31,35) this was, 19 here. The grid gains from that -
+		// it is its own colour at `gridAlpha`, so a darker sheet under it is
+		// more contrast and not less.
+		s.ground    = Color(14, 20, 23);
 
-		// THE PLATE, and it is DARK. A pale bar was the first reading of the
-		// concept art and the wrong one: a light band across the top is the
-		// brightest thing on the device and pulls the eye away from the
-		// content under it every time. Dark, a shade above the ground, it
-		// reads as the device's own frame instead.
+		// THE PLATE, and it is DARK - a shade above the ground, so it reads
+		// as the device's own frame. A pale bar is the brightest thing on
+		// the device and pulls the eye off the content under it every
+		// time.
 		s.chassis   = Color(40, 53, 60);
 		s.glass     = Color(14, 21, 25);
 		s.glassEdge = Color(206, 226, 232);
@@ -736,18 +766,14 @@ class PDA_Skin ui
 		s.inkPress  = Color(255, 96, 206, 214);
 
 		// A wall terminal has no room behind it, and the art shows none, so
-		// this ground is nearly the whole backplate. Measured against the
-		// slate above (page.txt:1236 blends it straight over the world,
-		// v_draw.cpp:1716-1727): a bright pixel behind the sheet composites
-		// to (87,94,97) at 0.72 and (57,65,68) here, 46% less bleed through
-		// the grid.
+		// the ground is nearly the whole backplate - page.txt:1236 blends it
+		// straight over the world (v_draw.cpp:1716-1727). Measured over a 255
+		// highlight behind the device: 93 at 0.72, 31 at this.
 		//
-		// A consumer handing the player a backdrop slider replaces this, and
-		// the slate has to be paid for when it does: the ground's own
-		// luminance is added back as the world is taken away. See
-		// CSH_ResultsPage.SkinFor for the compensation that keeps a slider
-		// setting meaning the same thing on all four skins.
-		s.dim         = 0.85;
+		// PDA_Skin.ByIndex applies the player's backdrop over this, and gives
+		// this palette more of the slider than the lit three get - see
+		// pda_station_dim_gain.
+		s.dim         = 0.95;
 
 		// The art has no scanline texture at all. What it has is the grid.
 		s.scanAlpha   = 0.0;

@@ -36,7 +36,7 @@ class PDA_Tabs ui
 	const TAB_H   =  62.0;
 	const ICON    =  30.0;
 	const ICON_SM =  22.0;		// in an icon-only rail, which stacks tighter
-	// In design units of HEIGHT - 0.19 against CSHARCADE's 65 - so the rail
+	// In design units of HEIGHT - 0.19 against a 65-unit face - so the rail
 	// reads the same whatever face a skin brings. See PDA_Text.Scale.
 	const LABEL_PX = 12.35;
 
@@ -143,7 +143,7 @@ class PDA_Tabs ui
 	// PDA_Page.Focus did, because Focus is what sends OnLeave to the tab being
 	// left and OnEnter to the one arriving. A caller that moved the rail
 	// directly would light a different entry while the page kept drawing and
-	// feeding the old destination, which is a desync by construction rather
+	// feeding the previous destination, which is a desync by construction rather
 	// than a bug anybody could make once and then avoid.
 	//
 	// So the rail has no opinion about what is selected: the page assigns

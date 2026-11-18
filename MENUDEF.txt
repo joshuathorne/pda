@@ -19,10 +19,36 @@ AddOptionMenu "OptionsMenu"
 	Submenu "$PDA_SETTINGS", "PDA_Options"
 }
 
+OptionValue "PDA_MapView"
+{
+	0, "$PDA_MAP_VIEW_FLAT"
+	1, "$PDA_MAP_VIEW_3D"
+	2, "$PDA_MAP_VIEW_LAST"
+}
+
+OptionValue "PDA_Palette"
+{
+	0, "$PDA_PAL_CONSOLE"
+	1, "$PDA_PAL_BRUTAL"
+	2, "$PDA_PAL_PLAIN"
+	3, "$PDA_PAL_STATION"
+}
+
 OptionMenu "PDA_Options"
 {
 	Title "$PDA_TITLE"
 
+	Option     "$PDA_PALETTE",		"pda_palette",		"PDA_Palette"
+	Option     "$PDA_CHROME",		"pda_chrome_on",	"OnOff"
+	Slider     "$PDA_DIM",			"pda_dim",	0.0, 1.0, 0.02, 2
+	StaticText "$PDA_DIM_NOTE", "gray"
+	StaticText " "
+	Option     "$PDA_MAINMENU",		"pda_mainmenu",		"OnOff"
+	StaticText " "
+	Option     "$PDA_MAP_OVERLAY",		"pda_map_overlay",	"OnOff"
+	Option     "$PDA_MAP_OVERLAY_VIEW",	"pda_map_overlay_view",	"PDA_MapView"
+	Option     "$PDA_REVEAL",		"pda_reveal",		"OnOff"
+	StaticText " "
 	Option     "$PDA_CC_BRIDGE",	"pda_cc_bridge",	"OnOff"
 	StaticText "$PDA_CC_NOTE", "gray"
 	StaticText " "
@@ -36,8 +62,8 @@ OptionMenu "PDA_Options"
 //
 // Here for the same reason the map is: the range is a PLACE.
 //
-// REACHED FROM THE GAME'S OWN OPTIONS, because the range no longer hangs off
-// the parry mod's menu and would otherwise be a screen with no door. That also
+// REACHED FROM THE GAME'S OWN OPTIONS, or it is a screen with no door. That
+// also
 // puts it in the device's own SETTINGS destination for free - that tab walks
 // OptionsMenu and draws whatever it finds.
 AddOptionMenu "OptionsMenu"

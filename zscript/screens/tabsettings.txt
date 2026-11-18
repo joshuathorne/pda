@@ -41,8 +41,8 @@
 //
 // MEASURED in a running engine on the player's full stack - ReportTree's own
 // numbers, not a reading of MENUDEF: 3167 rows reachable across 149 menus,
-// and before this screen hosted them itself, 368 of them did something other
-// than what the player asked.
+// of which 368 need this screen to host them or they do something other than
+// what the player asked.
 //
 //   179  a key binding stuck on PRESS A KEY for the rest of the session. See
 //        PDA_KeyGrab and Answered().
@@ -452,8 +452,8 @@ class PDA_TabSettings : PDA_SharedTab
 
 			// FROM THE ROOT, always, whatever room the player walked into.
 			//
-			// It used to search from `Here()`, on the argument that the field
-			// filters the list in front of you. In play that reads as broken:
+			// NOT from `Here()`, on the argument that the field filters the
+			// list in front of you. In play that reads as broken:
 			// walk into one submenu, type, and the search answers out of that
 			// one room while the breadcrumb above it quietly explains why -
 			// which nobody reads as a scope, they read it as a search that
@@ -906,8 +906,8 @@ class PDA_TabSettings : PDA_SharedTab
 	// row (optionmenuitems.zs:83) and StaticText and StaticTextSwitchable
 	// return false (:614, :684) - and so does PB's own `pb_tiermarker`
 	// (MenuStuff.zsc:113-116). Measured on the full stack: 1206 rows are the
-	// engine's StaticText and 205 are something else, and those 205 drew as
-	// settings with no value before this.
+	// engine's StaticText and 205 are something else - and a name test draws
+	// those 205 as settings with no value.
 	//
 	// IsGrayed is the other half, because a DISABLED slider is also not
 	// selectable (:724-727) and is still a row.
@@ -967,8 +967,8 @@ class PDA_TabSettings : PDA_SharedTab
 	//
 	//   the LABEL         what they can see
 	//   the CVAR NAME     half of what anybody searches for is the cvar they
-	//                     read in a guide - "csh_tally" finds the two
-	//                     results-screen rows that no label mentions
+	//                     read in a guide - a cvar prefix finds every row
+	//                     of a feature that no label mentions
 	//   the MENU TITLE    the name of the SCREEN a setting lives on. Without
 	//                     it, "mouse" found 11 rows and none of them was the
 	//                     sensitivity, because that row is called
@@ -1224,9 +1224,9 @@ class PDA_TabSettings : PDA_SharedTab
 
 	// Is the pointer on the list horizontally? The vertical half is RowAt's.
 	//
-	// This used to be inline in Hover and tested `my` alone, so the selection
-	// tracked the pointer out over the rail and the footer at whatever height
-	// it was - which reads from play as the cursor moving by itself.
+	// BOTH AXES. Testing `my` alone lets the selection track the pointer out
+	// over the rail and the footer at whatever height it is, which reads from
+	// play as the cursor moving by itself.
 	private bool OnList(double mx) const
 	{
 		return scroll && mx >= scroll.ViewLeft()
@@ -2546,8 +2546,8 @@ class PDA_TabSettings : PDA_SharedTab
 	// the last row is a place you cannot tell apart from another.
 	//
 	// A SLASH, and not the ">" this was. A path separator is TYPED, so it has
-	// to be a mark the consumer's face actually carries - CSHARCADE has "/"
-	// and has no angle brackets at all, and the version with ">" came out as
+	// to be a mark the consumer's face actually carries - an arcade face
+	// measured here has "/" and no angle brackets at all, and ">" came out as
 	// two labels with a gap between them and no relationship stated. The arrow
 	// beside it is geometry for the same reason.
 	private String PathText() const

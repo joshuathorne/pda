@@ -79,7 +79,7 @@ server bool  parryrange_solo        = true;
 nosave bool pda_dev = false;
 
 // THE SKIN A MOD CONTRIBUTED, by the name it answers to skin.name. Empty means
-// the page's own choice stands, which is what every consumer had before this.
+// the page's own choice stands.
 nosave string pda_skin = "";
 
 // LIVE TUNING, in the same "role=value|role=value" format a contributed skin
@@ -128,3 +128,133 @@ nosave noarchive string pda_cc_state = "";	// size|mode|deck|progress|perma|load
 // ScriptCall to a missing FUNCTION is fatal the same way. One console command
 // to survive that, rather than an edit.
 server bool pda_cc_bridge = true;
+
+// ============================================================================
+//  Map identity
+// ============================================================================
+//
+// All published by PDA_MapIdent on WorldLoaded, because every reader of them
+// draws at frame rate and resolving any one costs a lump read. `nosave
+// noarchive`: this is a snapshot of what is loaded, not a setting.
+nosave noarchive string pda_map_pack  = "";	// "DOOM 2: BACK TO SATURN X"
+nosave noarchive string pda_map_title = "";	// the map's OWN name, or ""
+nosave noarchive int    pda_setkey    = 0;	// a fingerprint of the mapset
+nosave noarchive int    pda_mapcount  = 0;	// how many maps it holds
+// Where a map catalogue's data lump is, or -1 for none. Finding it is a full
+// lump-directory pass, so it happens once and every later reader takes it
+// from here. -2 is "not looked for yet": -1 and 0 are both real answers.
+nosave noarchive int    pda_cat_lump  = -2;
+
+// ============================================================================
+//  The device itself
+// ============================================================================
+//
+// Every one of these changes how the device looks or behaves on every page,
+// including pages a consumer did not write.
+//
+// `server`, so they are ARCHIVED: these are the player's and they persist.
+
+// WHICH OF THE FOUR BUILT-IN PALETTES. A contributed skin - pda_skin, above -
+// outranks this when a mod offers one and the player picks it.
+server int  pda_palette  = 0;	// 0 console, 1 brutal, 2 plain, 3 UAC station
+
+// The chrome: the frame, the graticule, the header plate. Off is the content
+// alone, for somebody who wants the data and not the furniture.
+// `_on` because `pda_chrome` IS `PDA_Chrome`: ZScript identifiers are
+// case-insensitive, so a cvar named for a class is that class and the
+// compiler answers "Invalid global identifier".
+server bool pda_chrome_on   = true;
+
+// Does the device stand in front of the stock main menu?
+server bool pda_mainmenu = false;
+
+// HOW DARK THE GROUND UNDER THE DEVICE IS. 0 leaves what is behind it alone;
+// 1 is a flat card. See PDA_Page.Dim.
+server float pda_dim     = 0.72;
+
+// What the wall terminal adds to that.
+//
+// Three of the four palettes are lit instruments with a room behind them, and
+// how much of the fight shows through is the player's call. The UAC Station
+// skin is a drafting sheet - its ground IS the backplate, and the grid printed
+// on it stops reading the moment the fight comes through.
+//
+// Measured over a 255 highlight behind the device at pda_dim's 0.72: 93 with
+// no gain, 63 at 1.18, 31 at this with the sheet's own slate brought down to
+// match. 1.0 turns it off. Above 1/this the slider's top end is flat black.
+server noarchive float pda_station_dim_gain = 1.32;
+
+// THE REVEAL - the count-up a page does when it opens. Pacing, not content.
+server bool  pda_reveal       = true;
+server noarchive float pda_reveal_speed = 1.0;
+// Tics a finished page ignores input for, so the keypress that SKIPPED the
+// count cannot also carry off the screen it just revealed.
+server noarchive int   pda_reveal_hold  = 25;
+
+// ============================================================================
+//  The automap the device draws
+// ============================================================================
+//
+// An automap reads the engine's own geometry and nothing of anybody's
+// scoring.
+
+// Whether the MAP destination opens in its 3D view. Runtime data like the
+// layer mask above, and with no menu entry for the same reason: the button
+// under the map is its control surface, and the controls line beside it says
+// which key does the same thing.
+//
+// TRUE, because the flat view is the one a player can reconstruct from the
+// engine's own automap and the standing one is the reason this screen exists.
+// The view is remembered from here on, so this is only what it opens as once.
+nosave bool		pda_map_3d				= true;
+// What the MAP destination actually reads: the extent it fitted, the camera,
+// and how many live actors the overlay found. The one part of that screen that
+// depends on another mod's data is the actor sweep - `bIsMonster || bCountkill`
+// over the live thinker list - and a ui-scope iterator returning nothing looks
+// exactly like a layer that is switched off.
+server noarchive bool	pda_map_debug = false;
+// Which layers the map draws IN PLAY, as its own mask - see pda_map_layers
+// for the bits. Separate from the intermission's because the two want
+// different answers: at the end of a level, showing what you left behind is
+// the point; in play the same overlay is a monster radar, so it starts as
+// geometry and secrets only and the player turns on what they want.
+nosave int		pda_map_layers_play		= 15;
+// Which palette the device wears. 0 console (the look the PDA was designed
+// in), 1 Project Brutality (warm gunmetal and cyan, taken off PB's own art),
+// 2 plain greys. A look, so it is the player's.
+// Which layers the MAP destination draws, as a bitmask: 1 walls, 2 inner
+// edges, 4 secrets you found, 8 secrets you missed, 16 what you left alive,
+// 32 what you left behind. Runtime data and not a player setting - the chips
+// under the map ARE its control surface, and a second copy of them in the
+// options tree is the menu growing back by accident. `nosave` so it follows
+// the player's config and stays out of savegames and off the wire.
+nosave int		pda_map_layers			= 63;
+// How big a monster, item or key mark is drawn on the map, as a multiple of
+// 9 design pixels across. `max(2.0, 3.0 * u)` squares are
+// which is TWO PIXELS at 1600x900 and the same shape for all three - measured
+// off a capture, and reported from play as unreadable. They are shapes now;
+// this is the size of them. Clamped to 0.4..3.0 where it is read, because a
+// console can set anything.
+server noarchive float	pda_map_markscale = 1.0;
+// Which view the map opens in when you press TAB: 0 flat, 1 standing up,
+// 2 whichever you were last looking at.
+//
+// Its own setting rather than the device's `pda_map_3d`, because the two are
+// different questions. The PDA's MAP destination is a thing you sit and turn
+// over; the overlay is a thing you open mid-fight, and what you want there on
+// the FIRST frame is not necessarily where you left the other one.
+//
+// 2 is the setting for anybody who disagrees with that and wants one view.
+server int		pda_map_overlay_view	= 1;
+// Does the device's map draw over the engine's automap when you press TAB?
+//
+// A player setting - whether a feature runs - and the only one of this
+// screen's switches that is, which is why it is the only one in the menu.
+server bool		pda_map_overlay			= true;
+
+// WHAT THE NEW GAME SCREEN ASKED FOR, as PDA_NewGameGrants' bits. A cvar
+// because the two halves are in different scopes and different moments: a
+// menu in ui sets it, and the handler that acts on it runs at WorldLoaded in
+// play, after the level the menu started has loaded. The handler clears it,
+// so a grant lands on the game it was asked for and no other.
+nosave noarchive int	pda_newgame_grants = 0;

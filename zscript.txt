@@ -28,6 +28,25 @@ version "4.12"
 // reports through it.
 #include "zscript/shell/report.txt"
 
+// Which map is loaded, which set it belongs to, and whether its name is
+// its own. The device says what is loaded; a consumer reads it.
+// A scrolling board and the row a ranked one draws. A widget, not a
+// destination: what goes on it is a consumer's decision.
+#include "zscript/widgets/board.txt"
+
+#include "zscript/shell/mapname.txt"
+
+// The automap the device draws, and the same renderer laid over the
+// engine's own automap. After mapname.txt, whose lump name it asks for.
+#include "zscript/screens/tabmap.txt"
+
+// Starting a game: the map to start on, the difficulty, and what to
+// start it with. After mapname.txt, which names the map it would
+// launch.
+#include "zscript/shell/newgamegrants.txt"
+#include "zscript/screens/tabnewgame.txt"
+#include "zscript/shell/mapoverlay.txt"
+
 // The palette, as roles. Everything that draws takes one.
 #include "zscript/shell/skin.txt"
 

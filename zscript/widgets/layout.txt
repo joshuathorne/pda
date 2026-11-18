@@ -363,12 +363,12 @@ class PDA_Layout ui
 		// Content: centred in the GLASS rather than on the screen, so it stays
 		// centred whichever edge the rail took. Clamped to the glass as well
 		// as scaled, because on 4:3 the design half-width exceeds half the
-		// screen and the column used to run off it.
+		// screen and the column runs off it.
 		double half = min(halfW * unit, glass.w * 0.5 - margin * unit);
 
 		// THE CHASSIS RULES, and the content INSIDE them.
 		//
-		// PDA_Chrome used to place these itself, 250 and 190 design units in
+		// PDA_Chrome placing these itself - 250 and 190 design units in
 		// from the frame - figures from the layout where the tab strip was
 		// horizontal and sat on the top one. With a vertical rail neither
 		// marked anything, and the first destination big enough to reach them

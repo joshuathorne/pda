@@ -48,7 +48,7 @@ class PDA_Text ui
 	//
 	// `scl` is a raw multiplier on the font's own pixels, so a constant tuned
 	// against a tall display face renders tiny on a short one. MEASURED on
-	// this stack: CSHARCADE reports GetHeight() 65, NewConsoleFont 16,
+	// this stack: a display face reports GetHeight() 65, NewConsoleFont 16,
 	// BigFont 16, ConFont 8 - so a `0.30 * u` tuned for the first comes out
 	// at a quarter the size on any of the others.
 	//
@@ -76,7 +76,7 @@ class PDA_Text ui
 	// CAPPED AT A TENTH OF THE GLYPH, and that cap is why small text stopped
 	// looking soft. A constant ring in SCREEN pixels is a ring that grows as
 	// a FRACTION of the letter as the letter shrinks: measured against
-	// CSHARCADE's 65-unit glyphs it was 7.7% of the height on a heading and
+	// 65-unit glyphs it was 7.7% of the height on a heading and
 	// 20% on a rail label, so a 12px label carried 2.5px of black on every
 	// side - thicker than its own strokes. That fills the cancels and leaves
 	// a grey smear, which reads as blur rather than as an outline.

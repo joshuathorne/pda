@@ -3,3 +3,20 @@
 alias parryrange_next     "netevent parryrange_next"
 alias parryrange_prev     "netevent parryrange_prev"
 alias parryrange_respawn  "netevent parryrange_respawn"
+
+// The device's map. A keypress cannot reach play scope, so each bind
+// is an alias onto a netevent that PDA_MapOverlay hands across to ui.
+addmenukey "$PDA_KEY_MAP_KEYS"      pda_mapkeys
+addmenukey "$PDA_KEY_MAP_MONSTERS"  pda_mapmonsters
+addmenukey "$PDA_KEY_MAP_ITEMS"     pda_mapitems
+addmenukey "$PDA_KEY_MAP_VIEW"      pda_mapview
+addmenukey "$PDA_KEY_MAP_ZOOMIN"    pda_mapzoomin
+addmenukey "$PDA_KEY_MAP_ZOOMOUT"   pda_mapzoomout
+addmenukey "$PDA_KEY_MAP_FIT"       pda_mapfit
+alias pda_mapkeys     "netevent pda_map_keys"
+alias pda_mapmonsters "netevent pda_map_monsters"
+alias pda_mapitems    "netevent pda_map_items"
+alias pda_mapview     "netevent pda_map_view"
+alias pda_mapzoomin   "netevent pda_map_zoomin"
+alias pda_mapzoomout  "netevent pda_map_zoomout"
+alias pda_mapfit      "netevent pda_map_fit"

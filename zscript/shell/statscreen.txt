@@ -84,7 +84,7 @@ class PDA_StatusScreen : DoomStatusScreen
 	// menu.zs:376. So a page held as a `Menu` and sent `Init` runs the base
 	// and never the page's own - which compiles clean, opens an uninitialised
 	// page, and aborts on the first frame with "tried to write to address
-	// zero". Measured exactly that way before this was typed correctly.
+	// zero". Measured exactly that way.
 	virtual Name PageClassName() { return 'None'; }
 
 	// 0 off, 1 instead of the tally, 2 after it, 3 before it.

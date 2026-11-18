@@ -3,9 +3,9 @@
 // ============================================================================
 //
 // Two `Menu` subclasses that let a BORROWED engine row finish its job inside
-// the device. Neither is a screen: one is the engine's key capture with a
-// Drawer, the other is current for the length of one call. Used only by
-// PDA_TabSettings.
+// the device, and the helper that runs a command through one. Neither menu is
+// a screen: one is the engine's key capture with a Drawer, the other is
+// current for the length of one call.
 //
 // ============================================================================
 //  PDA_KeyGrab - the engine's key capture, with the device still on screen
@@ -57,5 +57,48 @@ class PDA_CmdRunner : OptionMenu
 	override void Drawer()
 	{
 		if(mParentMenu) mParentMenu.Drawer();
+	}
+}
+
+// ============================================================================
+//  PDA_Command - a console command, from a page
+// ============================================================================
+//
+// The same guard PDA_CmdRunner exists for, packaged for a consumer that wants
+// to RUN something rather than host somebody else's row: a command row built
+// here, run once, thrown away.
+//
+// `AddCommandString` takes a whole line, so several commands separated by `;`
+// arrive in order. An UnsafeExecutionScope is in force, which refuses the
+// handful declared UNSAFE_CCMD (c_dispatch.cpp:488-495).
+//
+// SCOPED ui: GetCurrentMenu and ActivateMenu are ui functions, and a class
+// with no scope is data.
+class PDA_Command ui
+{
+	static void Run(Menu parent, String cmd)
+	{
+		if(cmd.Length() == 0) return;
+
+		let item = OptionMenuItemCommand(new("OptionMenuItemCommand"));
+		if(!item) return;
+
+		item.Init("", cmd);
+
+		// ITS OWN DESCRIPTOR, holding only this row: GetItem scans mItems for
+		// the action (optionmenu.zs:149-157) and the guard wants to find it.
+		let d = OptionMenuDescriptor(new("OptionMenuDescriptor"));
+		d.mItems.Push(item);
+
+		let r = new("PDA_CmdRunner");
+		r.Init(parent, d);
+		r.ActivateMenu();
+
+		item.Activate();
+
+		// ONLY IF IT IS STILL ON TOP. Close asserts CurrentMenu == this
+		// (menu.cpp:351), and a command is free to take every menu down -
+		// `closemenu` does exactly that.
+		if(Menu.GetCurrentMenu() == r) r.Close();
 	}
 }

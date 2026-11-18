@@ -613,7 +613,7 @@ class PDA_Guide ui
 
 		// THE MEDIA PANE DOES NOT SCROLL, AND IS NOT INSIDE THE ONE THAT DOES.
 		//
-		// It used to share the prose's viewport, which meant the scroll's clip
+		// NOT the prose's viewport: sharing it means the scroll's clip
 		// sliced the clip image in half at the viewport edge, the scroll's own
 		// "there is more below" rule drew a line across it, and the scrollbar
 		// ran down the top of it - three borders through a picture, and a
@@ -631,7 +631,7 @@ class PDA_Guide ui
 		//
 		// Restored rather than cleared: the page draws more after this, and a
 		// bare ClearClipRect would let it over the chrome. Same reason
-		// PDA_Scroll keeps the old rect (scroll.txt:69).
+		// PDA_Scroll keeps the rect it was given (scroll.txt:69).
 		int oldX, oldY, oldW, oldH;
 		[oldX, oldY, oldW, oldH] = PDA_Clip.Save();
 

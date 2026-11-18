@@ -40,7 +40,7 @@ class PDA_Chrome ui
 	const HEADER_BAR = 46.0;		// the UAC title bar's own height
 
 	// The header's lettering, in design units of height. 19.5 is what
-	// `0.30 * u` came to against CSHARCADE's 65-unit glyphs, so the face
+	// `0.30 * u` came to against 65-unit glyphs, so the face
 	// this was tuned on is unchanged and every other face now matches it.
 	const HEAD_PX = 19.5;
 
@@ -56,7 +56,7 @@ class PDA_Chrome ui
 	//
 	//   tic       the page's own clock. It owns one precisely so this can
 	//             animate while the engine is paused behind a menu.
-	//   animate   false draws the settled state immediately. csh_tally_animate
+	//   animate   false draws the settled state immediately. `pda_reveal`
 	//             means "count the figures up", and someone who turned that
 	//             off wants stillness - so they keep the look and lose the
 	//             motion rather than losing both.
@@ -141,11 +141,11 @@ class PDA_Chrome ui
 
 		// THE CORE IS ONE RECTANGLE. Only the slanted margins are banded.
 		//
-		// The first cut banded the whole shape, and since Screen.Dim BLENDS
-		// rather than writes, every row where two bands met was dimmed twice
-		// and came out lighter: measured as a (202,214,218) stripe through a
-		// (194,206,210) plate, one row in three, right across a bar that is
-		// straight for nine tenths of its length. Banding is an
+		// Banding the whole shape blends twice wherever two bands meet -
+		// Screen.Dim BLENDS rather than writes - and comes out lighter:
+		// measured as a (202,214,218) stripe through a (194,206,210) plate,
+		// one row in three, right across a bar that is straight for nine
+		// tenths of its length. Banding is an
 		// approximation and it belongs only where the shape actually needs
 		// one.
 		double coreX = x + slantTop;
@@ -210,9 +210,8 @@ class PDA_Chrome ui
 	// brackets, the chassis rules and a panel's edge, which is every line
 	// this class draws that is not texture or motion.
 	//
-	// One routine because the four used to carry four copies of `max(1.0, 2 *
-	// u)`, and a skin that wants hairlines has to move all four together or
-	// move none.
+	// One routine, because four copies of `max(1.0, 2 * u)` is four things a
+	// skin that wants hairlines has to move together or not at all.
 	//
 	// A skin that predates ruleWeight, or one built from a bare new(), reads
 	// 0 here - so 0 means "the weight this class always used" rather than
@@ -470,10 +469,10 @@ class PDA_Chrome ui
 	// the page reads as a chassis with regions rather than as text floating on
 	// a backdrop.
 	//
-	// THE CALLER SAYS WHERE THEY GO. They used to be two constants - 250 and
-	// 190 design units in from the frame's edges - carried over from the
-	// layout where the tab strip was HORIZONTAL and sat on the top one. With a
-	// vertical rail neither of them marks anything, and the first destination
+	// THE CALLER SAYS WHERE THEY GO, rather than two constants 250 and 190
+	// design units in from the frame's edges. Those mark the ends of a
+	// HORIZONTAL tab strip on the top rule; with a vertical rail neither
+	// marks anything, and the first destination
 	// big enough to reach them simply had both rules drawn across it: measured
 	// at 2032x1113, the map's panel ran 138..960 and the rules fell at 258 and
 	// 947. A rule through the middle of a map is not a chassis.
@@ -864,8 +863,8 @@ class PDA_Chrome ui
 	}
 
 	// A CHEVRON, DRAWN RATHER THAN TYPED. A consumer's face may carry no
-	// angle bracket - CSHARCADE has digits, letters and eight punctuation
-	// marks (joshs_arcade_doom/fontdefs.txt) - so a door's mark is geometry.
+	// angle bracket - an arcade face measured here had digits, letters and
+	// eight punctuation marks - so a door's mark is geometry.
 	static void Chevron(double x, double y, double h, Color col, double alpha,
 						double u, bool back)
 	{
@@ -1036,7 +1035,7 @@ class PDA_Chrome ui
 		//
 		// Half again the structural weight rather than a flat 3 units, so a
 		// hairline skin thins this with the rest of its structure instead of
-		// keeping one heavy line the frame no longer matches.
+		// keeping one heavy line the frame does not match.
 		// Floored at two pixels. This is the line every other line on screen
 		// hangs off, and on a hairline skin rt * 1.5 truncates to one.
 		Screen.Dim(sk.accent, 0.85 * alpha,
@@ -1085,20 +1084,6 @@ class PDA_Chrome ui
 					  Font.CR_GRAY, ts * 0.8, false, alpha * 0.9,
 					  Fade(sk.headerInk, 0.80), ring);
 
-		// Right-ALIGNED, never drawn from the margin: a string drawn from the
-		// right edge runs off it, which is how the old dismissal hint shipped
-		// clipped on every aspect ratio there is.
-		double rightEdge = x + w - pad;
-
-		if(context.Length() > 0)
-		{
-			rightEdge -= f.StringWidth(context) * ts * 0.8;
-
-			PDA_Text.Draw(f, context, rightEdge, cy, Font.CR_DARKGRAY,
-						  ts * 0.8, false, alpha * 0.9,
-						  Fade(sk.headerInk, 0.62), ring);
-		}
-
 		bool live = ctxFlags == PDA_Page.CTX_LEVEL;
 		String legend = live ? sk.statusLive : sk.statusText;
 		Color lampInk = live ? sk.statusLiveInk : sk.statusInk;
@@ -1111,11 +1096,65 @@ class PDA_Chrome ui
 			lampInk = sk.statusInk;
 		}
 
-		StatusTab(f, after + 14 * u + f.StringWidth(caption) * ts * 0.8 + 30 * u,
-				  y, h, u, rightEdge - 30 * u, ts, cy, sk, alpha, ring,
-				  legend, lampInk);
+		// THE LAMP IS THE RIGHTMOST THING ON THE BAR and what is loaded sits
+		// in front of it, the way a panel labels a lamp. It hands back its
+		// own left edge, so the line in front stops where the plate starts.
+		double floorX = after + 14 * u + f.StringWidth(caption) * ts * 0.8
+					  + 30 * u;
+
+		double rightEdge = StatusTab(f, x + w - pad, y, h, u, floorX, ts, cy,
+									 sk, alpha, ring, legend, lampInk);
+
+		// Right-ALIGNED, never drawn from the margin: a string drawn from the
+		// right edge runs off it, on every aspect ratio there is.
+		if(context.Length() > 0)
+		{
+			rightEdge -= f.StringWidth(context) * ts * 0.8;
+
+			PDA_Text.Draw(f, context, rightEdge, cy, Font.CR_DARKGRAY,
+						  ts * 0.8, false, alpha * 0.9,
+						  Fade(sk.headerInk, 0.62), ring);
+		}
 
 		return h + 3 * u;
+	}
+
+	// A PRESSABLE PLATE: a filled box, a border, and a word in the middle.
+	//
+	// The one control on this device with a consequence, so it looks the same
+	// wherever it is drawn - LAUNCH on the new game screen, a map layer
+	// toggle, a consumer's own button. `hot` is the pointer over it or the
+	// keyboard on it; the caller decides which, because only the caller knows
+	// where its cursor is.
+	//
+	// The text scale is a RATIO of the plate's height, so a caller that wants
+	// a taller plate gets proportionally larger lettering without passing a
+	// second number that could disagree with the first.
+	static void Plate(Font f, PDA_Page page, String label, double x, double y,
+					  double w, double h, double u, bool hot, double textFrac)
+	{
+		let sk = page ? page.skin : null;
+		if(!f || !sk || w <= 0 || h <= 0) return;
+
+		Screen.Dim(hot ? sk.select : sk.glass, hot ? 0.95 : 0.75,
+				   int(x), int(y), max(1, int(w)), max(1, int(h)));
+
+		double t = max(1.0, RuleT(sk, u));
+		Color edge = hot ? sk.accent : sk.glassEdge;
+
+		Screen.Dim(edge, hot ? 0.95 : 0.45, int(x), int(y),
+				   max(1, int(w)), max(1, int(t)));
+		Screen.Dim(edge, hot ? 0.95 : 0.45, int(x), int(y + h - t),
+				   max(1, int(w)), max(1, int(t)));
+		Screen.Dim(edge, hot ? 0.75 : 0.35, int(x), int(y),
+				   max(1, int(t)), max(1, int(h)));
+		Screen.Dim(edge, hot ? 0.75 : 0.35, int(x + w - t), int(y),
+				   max(1, int(t)), max(1, int(h)));
+
+		double scl = textFrac * h;
+
+		page.PText(f, label, x + w * 0.5, y + (h - f.GetHeight() * scl) * 0.5,
+				   hot ? Font.CR_WHITE : Font.CR_GRAY, scl, true, 1.0);
 	}
 
 	// A legend in a SLANTED tab, which is the one place this device draws a
@@ -1128,14 +1167,16 @@ class PDA_Chrome ui
 	// bottom-right high - so every diagonal on screen runs the same way and
 	// the set reads as one decision rather than as several.
 	//
-	// It draws nothing unless a skin named a legend, so the header is
-	// unchanged for every skin that has not.
-	private static void StatusTab(Font f, double x, double y, double h,
-								  double u, double limit, double ts,
-								  double cy, PDA_Skin sk, double alpha,
-								  double ring, String legend, Color ink)
+	// It draws nothing unless a skin named a legend, and it is ANCHORED BY
+	// ITS RIGHT EDGE: `right` is where the plate ends, the return value is
+	// where it begins, and `floorX` is the caption's end - below that there
+	// is no room and the tab yields.
+	private static double StatusTab(Font f, double right, double y, double h,
+									double u, double floorX, double ts,
+									double cy, PDA_Skin sk, double alpha,
+									double ring, String legend, Color ink)
 	{
-		if(!f || legend.Length() == 0) return;
+		if(!f || legend.Length() == 0) return right;
 
 		double lamp = 8 * u;
 		double gap = 9 * u;
@@ -1153,10 +1194,12 @@ class PDA_Chrome ui
 		double inset = slant * 0.5 + 8 * u;
 		double w = inset + lamp + gap + textW + inset;
 
-		// It is furniture, so it YIELDS. On a narrow window the context
-		// string and the plate's own title own the bar, and a legend that
-		// overlapped either would be the clipped-hint bug again.
-		if(x + w > limit) return;
+		double x = right - w;
+
+		// It is furniture, so it YIELDS. On a narrow window the plate's own
+		// title owns the bar, and a legend that overlapped it would be the
+		// clipped-hint bug again.
+		if(x < floorX) return right;
 
 		double t = RuleT(sk, u);
 		int la = int(clamp(0.70 * alpha, 0.0, 1.0) * 255);
@@ -1165,9 +1208,9 @@ class PDA_Chrome ui
 		double bot = y + h - 9 * u;
 
 		// A PARALLELOGRAM, cut on BOTH ends and both on the house diagonal.
-		// The first cut slanted only the left end and squared the right,
-		// which reads as a flag rather than as a plate riveted on at an
-		// angle - and half a motif is worse than none.
+		// One slanted end and one square reads as a flag rather than as a
+		// plate riveted on at an angle, and half a motif is worse than
+		// none.
 		SlantFill(x, top, w, bot - top, slant, slant, ink, 0.14 * alpha, u,
 				  true);
 
@@ -1189,6 +1232,10 @@ class PDA_Chrome ui
 
 		PDA_Text.Draw(f, legend, x + inset + lamp + gap, cy,
 					  Font.CR_GREEN, ts * 0.8, false, alpha, ink, ring);
+
+		// A slant's worth of air in front, so the line before it clears the
+		// cut corner rather than touching it.
+		return x - slant;
 	}
 
 	// -------------------------------------------------------- the transition

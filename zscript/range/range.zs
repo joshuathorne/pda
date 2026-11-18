@@ -37,7 +37,7 @@ class ParryRange_Handler : EventHandler
 
 	// The pedestal that opens the picker, and where it stands.
 	//
-	// It used to be at (-512, 112) - level with the player start at (-512, 0)
+	// NOT at (-512, 112) - level with the player start at (-512, 0)
 	// and 112 units to the side. The start faces +x down the lane, so that is
 	// exactly 90 degrees off-axis and OUTSIDE a 45-degree half-FOV: the
 	// pedestal was there, correctly placed and working, and simply could not
@@ -51,7 +51,7 @@ class ParryRange_Handler : EventHandler
 	// The plinth itself is MAP GEOMETRY now, not a decoration sprite: a 56x56
 	// block raised to 40 with a switch on its west face, built into
 	// PARRYRNG.wad by tools/make_range.py. ParryRange_Pedestal is what is
-	// left of the old actor - an invisible use-hook standing in FRONT of that
+	// left of it - an invisible use-hook standing in FRONT of that
 	// face, because the plinth's own lines are blocking and the use trace
 	// stops at them.
 	const PLINTH_X = -384.0;	// centre of the block
@@ -419,7 +419,7 @@ class ParryRange_Handler : EventHandler
 			partner = null;
 		}
 
-		// One on one means one. The map used to place melee monsters of its
+		// One on one means one, and the map places melee monsters of its
 		// own, and with those still standing the countdown being reported was
 		// often some other monster's - 664 units from the partner it named.
 		if (parryrange_solo)

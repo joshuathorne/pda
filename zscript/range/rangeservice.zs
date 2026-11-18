@@ -10,7 +10,7 @@
 // ---------------------------------------------------------------------------
 // WHY A `Service` AND NOT A DIRECT CALL
 //
-// This file and the range moved here out of the parry mod, and the channel
+// The range reaches the device over the same channel a stranger would use,
 // came with them unchanged, because the reason for it did not move: the mod
 // that draws the roster best is not this one. Arcade Doom's bestiary owns an
 // animated monster grid, and ZScript binds a class at COMPILE time, so
@@ -100,7 +100,7 @@ class ParryRange_Service : Service
 	// who has set nothing gets the look everything else here has.
 	private ui String SkinName()
 	{
-		let c = CVar.FindCVar('csh_pda_skin');
+		let c = CVar.FindCVar('pda_palette');
 		if (!c) return "";
 
 		switch (c.GetInt())
@@ -168,7 +168,7 @@ class ParryRange_Service : Service
 			// The card says how this partner comes at you, which is the
 			// fact you pick one on. A row with no projectile is a MELEE
 			// ONLY one - the roster carries those now, and "THROWS " with
-			// nothing after it is what the old card printed for them.
+			// nothing after it is what a bare card prints for them.
 			String what = bits[1].Length() > 0
 						? "THROWS " .. Spaced(bits[1])
 						  .. "    SPEED " .. bits[2]
@@ -348,7 +348,8 @@ class ParryRange_Service : Service
 	//
 	// THE MODE IS SET FIRST and that is not cosmetic: `parryrange_cancel`
 	// decides where PlacePartner stands the monster, so setting it after the
-	// respawn would place this one by the OLD mode and only take effect on the
+	// respawn would place this one by the PREVIOUS mode and only take effect
+	// on the
 	// next one.
 	private ui String Choose(int row, int mode)
 	{

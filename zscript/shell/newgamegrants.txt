@@ -1,0 +1,338 @@
+// ============================================================================
+//  PDA_NewGameGrants - what the NEW GAME screen asked for, applied once
+// ============================================================================
+//
+// The screen offers things to start a game WITH, and cannot apply them where
+// they are chosen: a menu runs in ui at the title, and the player it would
+// hand them to does not exist until the level has loaded. So the choice
+// travels as bits on `pda_newgame_grants` and this takes them at WorldLoaded
+// and clears it - a grant is about the game being started, and must not reach
+// the next map or a later save.
+//
+// `god` and `give` are CHEATS, and every skill on this stack declares
+// DisableCheats. That gates the CCMD path and nothing else, so writing
+// `player.cheats` and calling GiveInventoryType are unaffected.
+
+class PDA_NewGameGrants : EventHandler
+{
+	// The bits, which the NEW GAME screen's OPTIONS list is built from. One
+	// place, so a row and its effect cannot drift apart.
+	const G_GOD      = 1;
+	const G_GUNS     = 2;
+	const G_UPGRADES = 4;
+	const G_KEYS     = 8;
+	const G_BUDDHA   = 16;
+	const G_PACK     = 32;
+	const G_ARMOR    = 64;
+
+	const G_COUNT    = 7;
+
+	// THE RULES, which are not grants and are listed after them.
+	//
+	// A grant is given to a player that exists. These are dmflags
+	// (d_main.cpp:467-468), they have to be true BEFORE the level builds
+	// because that is when monsters are spawned, and they STAY until they
+	// are turned off. So the row writes the cvar as you click it and reads
+	// the cvar back - it is the setting, shown where a game is started.
+	const R_COUNT    = 2;
+	const ROW_COUNT  = G_COUNT + R_COUNT;
+
+	// PB's base class for a weapon upgrade pickup; everything that is one
+	// derives from it, so the family is the whole answer and no list of names
+	// has to be kept current. Found by NAME at run time, so nothing here is a
+	// compile-time reference and arcade still loads without PB.
+	//
+	// A String const, not a Name: ZScript takes int, float and string for a
+	// const and answers "Bad type for constant definiton" to anything else.
+	const UPGRADE_BASE = "PB_UpgradeItem";
+
+	// --------------------------------------------------------- the rows
+	//
+	// Name and description for one bit, for the screen that offers it. Here
+	// rather than in the tab because what a grant DOES is this file's fact.
+	//
+	// clearscope, all three: an EventHandler is a play class, so a plain
+	// static on it is a play function and the ui menu that builds the list
+	// cannot call one. These answer from a switch and touch nothing.
+	clearscope static String GrantName(int i)
+	{
+		switch(i)
+		{
+			case 0: return "GOD MODE";
+			case 1: return "ALL WEAPONS";
+			case 2: return "PB WEAPON UPGRADES";
+			case 3: return "ALL KEYS";
+			case 4: return "BUDDHA";
+			case 5: return "BACKPACK";
+			case 6: return "FULL ARMOR";
+			case 7: return "NO MONSTERS";
+			case 8: return "INFINITE AMMO";
+		}
+
+		return "";
+	}
+
+	clearscope static int GrantBit(int i)
+	{
+		switch(i)
+		{
+			case 0: return G_GOD;
+			case 1: return G_GUNS;
+			case 2: return G_UPGRADES;
+			case 3: return G_KEYS;
+			case 4: return G_BUDDHA;
+			case 5: return G_PACK;
+			case 6: return G_ARMOR;
+		}
+
+		return 0;		// a rule row; see RuleCvar
+	}
+
+	// The cvar a RULE row is, or 'None' for a grant row.
+	clearscope static Name RuleCvar(int i)
+	{
+		switch(i)
+		{
+			case 7: return 'sv_nomonsters';
+			case 8: return 'sv_infiniteammo';
+		}
+
+		return 'None';
+	}
+
+	// Is this row on? A grant reads the bits the screen is holding; a rule
+	// reads the cvar it is.
+	clearscope static bool RowOn(int i, int bits)
+	{
+		int bit = GrantBit(i);
+		if(bit != 0) return (bits & bit) != 0;
+
+		let c = CVar.FindCVar(RuleCvar(i));
+		return c && c.GetBool();
+	}
+
+	clearscope static void SetRule(int i, bool on)
+	{
+		let c = CVar.FindCVar(RuleCvar(i));
+		if(c) c.SetBool(on);
+	}
+
+	// What it does, in the words the panel prints. Two lines at most: the
+	// description column is narrow and a grant is a simple thing.
+	clearscope static String, String GrantFacts(int i)
+	{
+		switch(i)
+		{
+			case 0: return "Damage is taken and ignored.",
+						   "Every skill here disables the cheat, so this is "
+						   "the only way to it.";
+
+			case 1: return "Every weapon in your slots, with full ammo.",
+						   "No keys: a map's own doors stay its own.";
+
+			case 2: return "Every PB weapon upgrade pickup, applied.",
+						   "Nothing to give when PB is not loaded.";
+
+			case 3: return "Every key the mapset's locks use.",
+						   "Opens the map's own doors from the start.";
+
+			case 4: return "You take damage and cannot die.",
+						   "The fight is real; the ending is not.";
+
+			case 5: return "Doubles what you can carry of every ammo.",
+						   "Whatever this stack's backpack is.";
+
+			case 6: return "The heaviest armor the stack defines.",
+						   "PB's blue, where PB is loaded.";
+
+			case 7: return "The level builds with no monsters in it.",
+						   "A RULE: it stays on until you turn it off.";
+
+			case 8: return "Firing costs no ammo.",
+						   "A RULE: it stays on until you turn it off.";
+		}
+
+		return "", "";
+	}
+
+	// ------------------------------------------------------------- the cvar
+
+	// clearscope, because the screen that sets this is ui and the handler
+	// that reads it is play. A cvar is the one thing both may touch.
+	clearscope static void Arm(int bits)
+	{
+		let c = CVar.FindCVar('pda_newgame_grants');
+		if(c) c.SetInt(bits);
+	}
+
+	clearscope static int Armed()
+	{
+		let c = CVar.FindCVar('pda_newgame_grants');
+		return c ? c.GetInt() : 0;
+	}
+
+	// ------------------------------------------------------------ the grant
+
+	override void WorldLoaded(WorldEvent e)
+	{
+		// A SAVEGAME IS NOT A NEW GAME, and neither is a hub return. Both
+		// raise this event, and a grant armed for a game started an hour ago
+		// would land on whatever was loaded next.
+		if(e.IsSaveGame || e.IsReopen) return;
+
+		int bits = Armed();
+		if(bits == 0) return;
+
+		Arm(0);
+
+		let pm = players[consoleplayer].mo;
+		if(!pm) return;
+
+		if(bits & G_GOD) players[consoleplayer].cheats |= CF_GODMODE;
+		if(bits & G_BUDDHA) players[consoleplayer].cheats |= CF_BUDDHA;
+		if(bits & G_GUNS) GiveArsenal(pm);
+		if(bits & G_UPGRADES) GiveUpgrades(pm);
+		if(bits & G_KEYS) GiveKeys(pm);
+
+		// BY NAME, both: Backpack is a Doom class and does not exist on a
+		// Heretic or Hexen IWAD, and PB replaces the armor. A literal cast
+		// would resolve at load and take the mod down with it.
+		if(bits & G_PACK)
+		{
+			let pack = FindInv('Backpack');
+			if(pack) pm.GiveInventoryType(pack);
+		}
+
+		if(bits & G_ARMOR)
+		{
+			let armor = FindInv('PB_BlueArmor');
+			if(!armor) armor = FindInv('BlueArmor');
+			if(armor) pm.GiveInventoryType(armor);
+		}
+	}
+
+	// Every weapon the player's slots name, then every ammo type filled.
+	//
+	// THE SLOTS, not a class walk: the slot table is what the player's own
+	// class declares they can carry, so this gives the arsenal of the stack
+	// that is loaded rather than every Weapon in memory - which on this stack
+	// includes monsters' weapons and PB's own internal ones.
+	private void GiveArsenal(PlayerPawn pm)
+	{
+		for(int sl = 1; sl <= 9; sl++)
+		{
+			int n = players[consoleplayer].weapons.SlotSize(sl);
+
+			for(int k = 0; k < n; k++)
+			{
+				class<Weapon> w = players[consoleplayer].weapons.GetWeapon(sl, k);
+				if(w) pm.GiveInventoryType(w);
+			}
+		}
+
+		// The ammo AFTER the weapons, so a pool a weapon brought with it is
+		// filled too.
+		for(Inventory it = pm.Inv; it; it = it.Inv)
+			if(it is "Ammo") it.Amount = it.MaxAmount;
+	}
+
+	// Every key the stack defines, by the engine's own test.
+	//
+	// `special1 != 0` is what tells a real key from the base class and from
+	// a decorative one - the same test CheatGive makes
+	// (player_cheat.zs:158-168), and the reason `give keys` does not hand
+	// out the abstract Key.
+	private void GiveKeys(PlayerPawn pm)
+	{
+		for(int i = 0; i < AllActorClasses.Size(); i++)
+		{
+			if(!(AllActorClasses[i] is "Key")) continue;
+
+			let kd = GetDefaultByType(AllActorClasses[i]);
+			if(!kd || kd.special1 == 0) continue;
+
+			let inv = (class<Inventory>)(AllActorClasses[i]);
+			if(inv) pm.GiveInventoryType(inv);
+		}
+	}
+
+	// Every descendant of PB's upgrade item, and the four it also counts.
+	//
+	// PB's own `give PB_Upgrades` is a list of NINE in ZSPlayer.zsc: five
+	// that derive from PB_UpgradeItem and four weapons it treats as upgrades.
+	// The family walk stays current as PB adds upgrades; the four are named
+	// because no class relationship says they belong.
+	//
+	// NO KEYS either way. The engine gives those for `all` and `everything`
+	// alike (player_cheat.zs:156), which is where a key-giving give comes
+	// from.
+	//
+	// GiveInventoryType calls the item's own pickup, which for a
+	// CustomInventory is where the upgrade happens.
+	private void GiveUpgrades(PlayerPawn pm)
+	{
+		Name base = UPGRADE_BASE;
+
+		for(int i = 0; i < AllClasses.Size(); i++)
+		{
+			if(!Descends(AllClasses[i], base)) continue;
+
+			// The base itself is not a pickup.
+			if(AllClasses[i].GetClassName() == base) continue;
+
+			let inv = (class<Inventory>)(AllClasses[i]);
+			if(inv) pm.GiveInventoryType(inv);
+		}
+
+		// By NAME and one at a time, so a stack without PB gives nothing
+		// rather than failing to load. Absent names are skipped in silence -
+		// PB renaming one costs an upgrade, not a crash.
+		Array<Name> extra;
+		Extras(extra);
+
+		for(int i = 0; i < extra.Size(); i++)
+		{
+			let inv = FindInv(extra[i]);
+			if(inv) pm.GiveInventoryType(inv);
+		}
+	}
+
+	// The four PB counts as upgrades that are not PB_UpgradeItems. Filled
+	// rather than declared as a static const array, which CLAUDE.md forbids
+	// reading from a static function.
+	private static void Extras(out Array<Name> list)
+	{
+		list.Clear();
+
+		list.Push("PB_Deagle");
+		list.Push("PB_SMG");
+		list.Push("PB_QuadSG");
+		list.Push("PB_SGMagazine");
+	}
+
+	// A class by name, or null. The runtime lookup CLAUDE.md requires for
+	// another mod's class - a literal cast would resolve at load.
+	private static class<Inventory> FindInv(Name want)
+	{
+		for(int i = 0; i < AllClasses.Size(); i++)
+			if(AllClasses[i].GetClassName() == want)
+				return (class<Inventory>)(AllClasses[i]);
+
+		return null;
+	}
+
+	// Is `c` the named class or below it? By name, walking parents the way
+	// Ammo.GetParentAmmo does (ammo.zs:73-75), so nothing here is a compile
+	// time reference to another mod.
+	private static bool Descends(class<Object> c, Name want)
+	{
+		while(c)
+		{
+			if(c.GetClassName() == want) return true;
+
+			c = c.GetParentClass();
+		}
+
+		return false;
+	}
+}

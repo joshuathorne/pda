@@ -54,7 +54,7 @@ class PDA_SavePanel ui
 	const PIC_W    = 560.0;		// 4:3 thumbnail, so the height follows
 	const PIC_MIN  = 320.0;
 	const LIST_W   = 900.0;
-	// Design units of height - 0.26 against CSHARCADE's 65. See
+	// Design units of height - 0.26 against a 65-unit face. See
 	// PDA_Text.Scale.
 	const LABEL_PX =  16.9;
 
@@ -170,7 +170,7 @@ class PDA_SavePanel ui
 		}
 	}
 
-	// Everything that must happen before this panel stops being looked at,
+	// Everything that must happen as this panel stops being looked at,
 	// whether that is a tab switch or the menu closing.
 	void Shutdown()
 	{
@@ -397,7 +397,7 @@ class PDA_SavePanel ui
 	{
 		String lump = Level.MapName.MakeUpper();
 
-		let c = CVar.FindCVar('csh_map_title');
+		let c = CVar.FindCVar('pda_map_title');
 		if(!c) return lump;
 
 		String title = c.GetString();
@@ -632,7 +632,7 @@ class PDA_SavePanel ui
 	// Acceptable here, because what is lost is punctuation around a label that
 	// still reads; a screen that needs a mark to survive cannot use this test.
 	//
-	// Measured on the arcade face: "Autosave 2026-11-15 19:25:03",
+	// Measured on a display face: "Autosave 2026-11-15 19:25:03",
 	// "<New Save Game>" and "MAP01 - Entryway" all print their letters.
 	private Font FaceFor(Font f, Font bodyFace, String s) const
 	{

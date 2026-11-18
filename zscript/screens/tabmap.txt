@@ -1,0 +1,2501 @@
+// ============================================================================
+//  PDA_TabMap - MAP: the level you are in, and what you missed in it
+// ============================================================================
+//
+// An automap drawn inside the device: the geometry you have walked, where the
+// secrets are, which you never found, and - once the level is over - what you
+// left alive. It opens STANDING UP (`pda_map_3d` ships true), orbits, pans and
+// zooms, and every layer can be turned off.
+//
+// ---------------------------------------------------------------------------
+// A MENU CAN READ LEVEL GEOMETRY. MEASURED.
+//
+// A ui-scope Menu reads `level.Lines`, `level.Sectors`, `Vertex.p` and
+// `Sector.isSecret()` without complaint - the ZScript rule is that ui may not
+// WRITE play state, and nothing here writes. So there is no bridge, no
+// snapshot and no second copy of the level to keep in step.
+//
+// IT ALSO READS LIVE ACTORS. `ThinkerIterator.Create` builds over
+// `currentVMLevel` (vmiterators.cpp:52-57), which is initialised to `&level`
+// and never reassigned anywhere in the tree (g_level.cpp:199) - so the
+// iterator a menu makes is the live level's. Compile-proven at E:/tmp/uiprobe
+// for `pos`, `health`, `bIsMonster` and `players[consoleplayer].mo`.
+//
+// ---------------------------------------------------------------------------
+// WHAT IS DRAWN, AND WHY ONLY THAT
+//
+// ML_MAPPED ONLY, the same rule the engine's automap follows: this is a record
+// of a playthrough, not a map of the wad. ML_DONTDRAW is honoured too - the
+// mapper marked those lines as not belonging on a map, usually because they
+// are the seams of a secret.
+//
+// SECRETS are the point of the screen. A sector still `isSecret()` was never
+// found; one that `wasSecret()` and is no longer was. The second is marked
+// always; the first only ONCE THE LEVEL IS OVER - see MissedVisible().
+//
+// MONSTERS AND ITEMS follow the missed secrets exactly: live positions drawn
+// in play would make this a wallhack, which is the one thing an automap is
+// deliberately not. At the intermission there is nothing left to spoil.
+//
+// ---------------------------------------------------------------------------
+// THE CACHE HOLDS MAP SPACE, NOT SCREEN SPACE
+//
+// The camera is applied in the draw loop by ScrX/ScrY, so pan and zoom
+// invalidate NOTHING - the cache key is the map, the mapped count and whether
+// misses are showing, and a drag costs four multiply-adds per line rather than
+// a rebuild of tens of thousands.
+//
+// ---------------------------------------------------------------------------
+// LINES ARE CLIPPED HERE, BECAUSE THE ENGINE WILL NOT DO IT
+//
+// `Screen.SetClipRect` has NO EFFECT on `Screen.DrawThickLine`. The native
+// passes no clip rectangle (v_draw.cpp:1600-1606) and `AddThickLine` sets no
+// scissor on the command it queues (v_2ddrawer.cpp:1082-1115); the drawer's
+// clip rectangle is read only by the texture path (v_draw.cpp:1384-1394) and
+// by Dim (v_draw.cpp:1645-1666). A zoomed map would draw its offscreen half
+// straight across the rail and the footer.
+//
+// Every segment is clipped in ZScript against the viewport before it is drawn,
+// which is also the cull that makes zoom cheap: the draw call is the expensive
+// part and a zoomed-in map is mostly outside the box.
+class PDA_TabMap : PDA_SharedTab
+{
+	override String Label() { return "MAP"; }
+
+	// The full path with the extension, never a bare lump name: the engine
+	// stores an 8-character shortName per entry and names textures from it, so
+	// bare names collide - a name containing "/" goes through
+	// CheckNumForFullName instead (texturemanager.cpp:244-250).
+	override String Icon() { return "Graphics/cshicon/pda_tab_map.png"; }
+
+	// Between SKILLS and LORE: a reference destination, not housekeeping.
+	override int Order() { return 55; }
+
+	// Where there IS a level. At the title screen there is no geometry to
+	// read and the tab is absent rather than empty - which is the whole
+	// reason PDA_Tab has Contexts().
+	override int Contexts()
+	{
+		return PDA_Page.CTX_LEVEL | PDA_Page.CTX_INTERMISSION;
+	}
+
+	// Design units.
+	//
+	// No constant named DOT here or anywhere: `dot` is the vector dot-product
+	// TOKEN in ZScript, and a const of that name fails at its own declaration
+	// with "unexpected 'dot', expecting identifier".
+	const PAD = 20.0;	// the viewport's inset inside the map panel
+
+	// The camera's limits. ZOOM_MIN is 1.0 and means "the whole of what you
+	// have explored, fitted" - there is nothing useful further out, because
+	// the fit already frames exactly the lines that exist.
+	const ZOOM_MIN  =  1.0;
+	const ZOOM_MAX  = 12.0;
+	const ZOOM_STEP =  1.25;	// per wheel notch or keypress
+
+	// One arrow press moves this fraction of a viewport. Small enough to aim
+	// with, big enough that holding the key crosses the map.
+	const PAN_STEP = 0.12;
+
+	// The orbit. FOV is the VERTICAL field of view, and that is load-bearing:
+	// `focal` scales with whichever dimension it is taken from, so a
+	// horizontal FOV made the projection grow with the panel's WIDTH. Taking
+	// the panel from 1007 to 1767 pixels across would have scaled the level by
+	// 1.75 inside a box that only grew 1.33 taller, and the level would have
+	// burst out of the top and bottom of the frame. Off the height, a wider
+	// panel simply shows more to the sides - which is what the 2D fit does
+	// with its own extra width too.
+	//
+	// 46.4 is the vertical angle a 70-degree horizontal FOV subtends at
+	// the panel it was tuned against (1007 x 617: focal 719, half-height 308),
+	// so the framing ORBIT_FIT was read off a capture for is preserved exactly
+	// and the level now grows with the panel's height instead.
+	//
+	// The near plane is in map units and exists because a segment that crosses
+	// BEHIND the eye projects to a point on the wrong side of the screen - a
+	// wireframe's one catastrophic failure mode, and it looks like lightning
+	// rather than like a bug.
+	const FOV3D      = 46.4;
+	const NEAR3D     =  8.0;
+	const PITCH_MIN  = -88.0;
+	const PITCH_MAX  = -4.0;	// never below the horizon: this is a MAP
+	const ORBIT_NEAR =  0.25;	// of the extent's diagonal
+	const ORBIT_FAR  =  3.0;
+
+	// What the orbit opens at, as a fraction of the extent's diagonal.
+	//
+	// 1.1 was the first guess and a capture showed the level occupying about
+	// a third of the panel: looking DOWN at 34 degrees foreshortens the
+	// footprint, so the diagonal is not what fills the frame. 0.62 was read
+	// off that same capture and fills it.
+	const ORBIT_FIT = 0.62;
+
+	// Degrees of orbit per pixel dragged, and per arrow press.
+	const DRAG_YAW   = 0.35;
+	const DRAG_PITCH = 0.25;
+	const KEY_ORBIT  = 6.0;
+
+	// THE MARKS, in design pixels across. See Mark() for the shapes.
+	//
+	// Drawing `max(2.0, 3.0 * u)` as a square is TWO
+	// PIXELS at 1600x900 - measured off a capture, and reported from play as
+	// unreadable. The floor is what keeps a mark legible on a small window;
+	// the base is what it grows to on a large one.
+	const MARK_BASE  = 9.0;
+	const MARK_MIN   = 6.0;
+	const MARK_KEY   = 1.3;		// keys, which are the mark worth finding
+	const MARK_STALK = 36.0;	// how tall a 3D mark stands off the floor
+
+	// THE VIEW TOOLS, in design units: the two-cell view picker and the orbit
+	// dial beside it, in the map's own bottom-left corner. See DrawTools.
+	const GIZ_R    = 38.0;		// the dial's ring
+	const GIZ_PAD  = 16.0;		// the cluster's inset from the viewport
+	const VIEW_CELL = 30.0;		// one view cell, square
+
+	// How often the live actors are re-read, in page tics. They are only shown
+	// at the intermission, where the world is frozen and once would do - but
+	// the page's clock runs while the engine is paused and this screen is also
+	// reachable in play by a consumer that widens Contexts(), so it refreshes
+	// on a slow clock rather than assuming a still world.
+	const THING_TICS = 7;
+
+	// A hard ceiling on the actor overlay, for the maps that exist rather than
+	// the maps that are reasonable: nuts.wad fields ten thousand monsters, and
+	// ten thousand Dim calls a frame is not a map screen. The cap is stated on
+	// the legend when it bites, because a silently truncated overlay is a lie.
+	const THING_MAX = 1200;
+
+	// ---------------------------------------------------- the cached projection
+	//
+	// MAP-space endpoints per line, rebuilt only when something that changes
+	// WHICH lines exist changes: a different map, a line becoming mapped, or
+	// the misses coming into view. The camera is not in that list on purpose -
+	// see the header.
+	private Array<double> ax, ay, bx, by;
+	private Array<int> kind;		// EMapLine
+
+	// HEIGHTS, for the 3D view: the floor and ceiling z at each endpoint.
+	//
+	// Cached beside the footprint rather than asked for per frame, because
+	// `SecPlane.ZatPoint` is a native call per vertex and the 3D pass needs
+	// four of them per line. They are also what the orbit's own fit is built
+	// from - a level's vertical extent is as much a part of framing it as its
+	// floorplan.
+	//
+	// On a two-sided line the floor is the HIGHER of the two sectors and the
+	// ceiling the LOWER: that pair is the step and the header, which is the
+	// part of an inner edge you can actually see from inside the room.
+	private Array<double> fz1, fz2, cz1, cz2;
+
+	enum EMapLine
+	{
+		LN_SOLID,		// one-sided, or flagged secret: a wall
+		LN_TWOSIDED,	// an inner edge
+		LN_SECRET_OK,	// bounds a secret that was FOUND
+		LN_SECRET_MISS,	// bounds a secret that was not
+	}
+
+	// What the cache was built for. Any difference rebuilds it.
+	private String builtMap;
+	private int builtLines;		// how many were MAPPED when it was built
+	private bool builtMissed;	// whether misses were included
+	private bool builtAll;		// whether the level was revealed when it was built
+
+	// The level's extent, in map units, over the lines the cache holds.
+	private double minX, minY, maxX, maxY;
+	private double minZ, maxZ;
+
+	// --------------------------------------------------------- the actor overlay
+	private Array<double> thX, thY, thZ;
+	private Array<int> thKind;		// EMapThing
+
+	// A key draws in ITS OWN colour, which the engine already works out:
+	// `Key.GetMapColorForKey` is static clearscope (inv_misc.zs:43) and is the
+	// same answer the stock automap would give, LOCKDEFS included. So a red
+	// skull is red here because it is red there, not because this file has a
+	// table of key colours that a mod could make wrong.
+	private Array<int> thCol;
+	private int thTic;				// page tic of the last sample; -1 never
+	private bool thCapped;			// THING_MAX bit, and the legend says so
+
+	enum EMapThing
+	{
+		TH_MONSTER,
+		TH_ITEM,
+		TH_KEY,
+	}
+
+	// ---------------------------------------------------------------- the camera
+	//
+	// `camX/camY` is the map point at the centre of the viewport and `zoomMul`
+	// is a multiple of the fit scale, so the two are independent of the window
+	// size: a resize changes fitS and keeps the view.
+	private double camX, camY;
+	private double zoomMul;
+	private bool camSet;			// false asks the next Draw to fit
+
+	// Resolved every frame, and read by ScrX/ScrY and the hit tests. The wheel
+	// arrives before the frame that will use it, so these are deliberately
+	// last frame's - a viewport that has not moved, which is the only thing
+	// zoom-at-pointer needs them for.
+	private double vx, vy, vw, vh;	// the viewport, in real pixels
+	private double fitS;			// pixels per map unit at zoom 1
+	private double drawS;			// pixels per map unit now
+
+	// ----------------------------------------------------------------- the orbit
+	//
+	// The 3D view is a camera ORBITING the same focus the 2D view is centred
+	// on, so switching between them keeps your place: `camX/camY` is the point
+	// you are looking at in both, and the orbit adds a height, a heading, a
+	// tilt and a distance.
+	//
+	// Degrees, like every angle in ZScript.
+	private bool view3d;
+	private double yaw, pitch, dist, camZ;
+	private bool orbitSet;			// false asks the next Draw to frame it
+
+	// The basis, resolved once per frame by SetupCamera and read by ToCam.
+	// Held as nine doubles rather than three Vector3s because the projection
+	// needs the components individually and ZScript's `dot` is a reserved
+	// TOKEN - a local of that name fails at its own declaration.
+	private double eyeX, eyeY, eyeZ;
+	private double rgX, rgY, rgZ;		// right
+	private double upX, upY, upZ;		// up
+	private double fwX, fwY, fwZ;		// forward
+	private double focal;
+
+	// ---------------------------------------------------------------- the layers
+	private int layers;
+
+	enum EMapLayer
+	{
+		LAY_WALL    =  1,
+		LAY_EDGE    =  2,
+		LAY_FOUND   =  4,
+		LAY_MISSED  =  8,
+		LAY_MONSTER = 16,
+		LAY_ITEM    = 32,
+		LAY_KEY     = 64,
+
+		LAY_ALL     = 127,
+
+		// What a map is when nobody has chosen yet: the geometry and the
+		// secrets, and none of the overlays that turn it into a radar.
+		LAY_PLAIN   = LAY_WALL | LAY_EDGE | LAY_FOUND | LAY_MISSED,
+	}
+
+	// -------------------------------------------------- driven without a page
+	//
+	// THIS DESTINATION IS ALSO THE IN-GAME AUTOMAP. `PDA_MapOverlay` holds one
+	// of these with no page behind it and calls `DrawBody` while the engine's
+	// automap is open, so the map you orbit at the intermission and the map
+	// you press TAB for are the same renderer rather than two that drift.
+	//
+	// Three things came off `page` to make that possible: the palette, the
+	// clock, and the text call. Everything else the body draws was already
+	// local - see Draw(), which keeps the furniture a PAGE owns.
+	private PDA_Skin skinOwn;
+	private int ticOwn;
+
+	// What the strip says the controls are. The page's answer names the mouse
+	// and the overlay's cannot - `G_Responder` hands mouse events straight to
+	// the player (g_game.cpp:990), so in play this screen has keys and
+	// nothing else. Whoever is driving says which.
+	private String hintOwn;
+
+	// The palette. A page's if there is one, our own when there is not.
+	override PDA_Skin Sk() const
+	{
+		if(skinOwn) return skinOwn;
+
+		return page ? page.skin : null;
+	}
+
+	private int Tic() const
+	{
+		return page ? page.pageTic : ticOwn;
+	}
+
+	// Outlined text, which is what `page.PText` is - PDA_Text.Draw with the
+	// page in front of it. Called directly so the body needs no page.
+	private void Txt(Font f, String str, double x, double y, int col,
+					 double scl, bool center, double alpha) const
+	{
+		PDA_Text.Draw(f, str, x, y, col, scl, center, alpha);
+	}
+
+	// The chips under the map: which layer each one carries, where it landed,
+	// and which the pointer is on. Resolved at draw time, like PDA_Pager's
+	// strip - the hit test and the drawing cannot disagree if only one of them
+	// decides where anything is.
+	private Array<int> chipBit;
+	private Array<double> chipX, chipW;
+	private double chipY, chipH;
+	private int chipHover;
+
+	// The view control, which is not one of them - see DrawStrip. Its whole
+	// rectangle, because the hit test is the rectangle you can see: the old
+	// one tested the chip row's height around a box that was 62% of it.
+	// `viewSplit` is the seam between its two cells.
+	private double viewX, viewW, viewY, viewH, viewSplit;
+	private bool viewHover;
+
+	// The orbit tool's dial, resolved by DrawTools and read by the hit tests.
+	// A zero radius means it is not on screen and takes no clicks.
+	private double gizX, gizY, gizR;
+	private bool gizHover;
+
+	// Where the pointer was this frame. Carried because Activate() arrives
+	// without coordinates and a drag has to know whether it began over the
+	// map or over the rail.
+	private double ptrX, ptrY;
+	private bool ptrLive;
+
+	override void OnAttach()
+	{
+		Super.OnAttach();
+
+		builtMap = "";
+		builtLines = -1;
+		thTic = -1;
+		chipHover = -1;
+		zoomMul = ZOOM_MIN;
+		camSet = false;
+
+		// The player's last choice of layers, masked.
+		//
+		// TWO MASKS, because the two places this screen appears want different
+		// answers. At an intermission the level is over and showing what you
+		// left behind is the point; in play the same overlay is a monster
+		// radar, so it starts with none of it and the player turns on what
+		// they want. One mask would make choosing at one end choose at the
+		// other.
+		//
+		// Runtime data rather than player settings: they are not in the menu
+		// and do not want to be, because the chips ARE their control surface
+		// and a second copy in the options tree is the "218 sliders" failure
+		// CLAUDE.md names. Masked because a console can set any int.
+		let lc = CVar.FindCVar(LayerCvar());
+
+		layers = (lc ? lc.GetInt() : 0) & LAY_ALL;
+
+		let v3 = CVar.FindCVar('pda_map_3d');
+		view3d = v3 ? v3.GetBool() : false;
+
+		// Every layer off is a blank screen with no way to tell it from a
+		// broken one, so a zero reads as "never set".
+		if(layers == 0)
+			layers = MissedVisible() ? LAY_ALL : LAY_PLAIN;
+	}
+
+	// A new level invalidates everything, the camera included - the fit is
+	// about THIS level's extent.
+	override void OnEnter()
+	{
+		Super.OnEnter();
+
+		if(builtMap != PDA_MapName.Lump())
+		{
+			builtLines = -1;
+			camSet = false;
+			zoomMul = ZOOM_MIN;
+			thTic = -1;
+		}
+	}
+
+	// What the overlay sets before it draws: the palette it wants, the clock
+	// the cursor pulse and the flare run on, and - in follow mode - where the
+	// player is.
+	void Headless(PDA_Skin sk, int t, String hint = "")
+	{
+		skinOwn = sk;
+		ticOwn = t;
+		hintOwn = hint;
+	}
+
+	// Lock the view to a point, which is what an in-game automap does: you
+	// are the thing the map is about, and panning away from yourself while
+	// something is shooting at you is not a feature.
+	void FollowTo(double wx, double wy)
+	{
+		camX = wx;
+		camY = wy;
+		camZ = (minZ + maxZ) * 0.5;
+
+		camSet = true;
+		orbitSet = true;
+
+		// No ClampCam here: it holds the VIEWPORT inside the level, and a
+		// player standing in a corner is legitimately near the edge of it.
+	}
+
+	// Is the 3D view on? The overlay says so in its own footer.
+	bool Is3D() const { return view3d; }
+
+	// Put it in one view or the other WITHOUT writing the device's own
+	// setting: the overlay seeds itself per open from a setting of its own,
+	// and that must not become the answer the PDA page opens with.
+	void SetView(bool on) { view3d = on; }
+
+	// ------------------------------------------------------------ the build
+
+	// How many lines the player has actually seen.
+	//
+	// The cache key, as well as a figure worth showing: it is the one number
+	// that changes while the player walks around, so rebuilding when it moves
+	// is both correct and the cheapest possible test.
+	private int MappedCount() const
+	{
+		int n = 0;
+
+		for(int i = 0; i < level.Lines.Size(); i++)
+			if(level.Lines[i].flags & Line.ML_MAPPED) n++;
+
+		return n;
+	}
+
+	// Are MISSED secrets - and the actors - allowed on screen yet?
+	//
+	// Only once the level is OVER. In play this screen would otherwise be a
+	// secret detector and a monster radar - the one thing an automap is
+	// deliberately not - so in CTX_LEVEL an unfound secret is drawn like any
+	// other geometry, only the found ones are marked, and nothing living is
+	// drawn at all. At the intermission there is nothing left to spoil and the
+	// misses are the most interesting thing on the screen.
+	private bool MissedVisible() const
+	{
+		return page && page.context == PDA_Page.CTX_INTERMISSION;
+	}
+
+	// Is this line on the map at all?
+	//
+	// ONE rule, because the extent pass and the draw pass have to agree: a
+	// line included in one and not the other either scales the view to
+	// nothing or draws outside the panel.
+	//
+	// The exception is the whole point of the screen. A secret you never
+	// found is by definition UNEXPLORED, so the ML_MAPPED rule would hide
+	// every miss - a capture showed "5 MISSED" over a map with nothing red on
+	// it. Once the level is over there is nothing left to spoil, so at the
+	// intermission a missed secret is drawn whether or not it was seen. In
+	// play it stays hidden; see MissedVisible().
+	//
+	// A layer being switched OFF is not part of this. Toggling is a draw-time
+	// test, so it never touches the extent and never rebuilds anything - hide
+	// the inner edges and the view does not jump.
+	private bool Include(Line l) const
+	{
+		if(l.flags & Line.ML_DONTDRAW) return false;
+		if(l.flags & Line.ML_MAPPED) return true;
+
+		// THE COMPUTER AREA MAP, which the ML_MAPPED rule would otherwise
+		// throw away. `level.allmap` is LEVEL2_ALLMAP (vmthunks.cpp:2868),
+		// set by MapRevealer and by the automap cheat (m_cheat.cpp:296), and
+		// it is the same term the engine's own automap tests before it draws
+		// an unvisited line (am_map.cpp:2692). The game has already handed
+		// the player this floorplan; hiding it HERE is an inconsistency, not
+		// a protection.
+		//
+		// The engine's test is `allmap || (line.flags & ML_REVEALED)`. The
+		// second half is a per-line UDMF reveal and is NOT in ZScript's Line
+		// flag enum (mapdata.zs:175-215), so those lines stay hidden here
+		// until it is exposed.
+		if(level.allmap) return true;
+
+		return MissedVisible() && SecretState(l) < 0;
+	}
+
+	private void Build()
+	{
+		ax.Clear(); ay.Clear(); bx.Clear(); by.Clear();
+		fz1.Clear(); fz2.Clear(); cz1.Clear(); cz2.Clear();
+		kind.Clear();
+
+		minX = 0; minY = 0; maxX = 0; maxY = 0;
+		minZ = 0; maxZ = 0;
+
+		int n = level.Lines.Size();
+		if(n == 0) return;
+
+		// ------------------------------------------------------- the extent
+		//
+		// Measured over the INCLUDED lines only, so the view frames what the
+		// player has seen rather than the whole wad - walking into the first
+		// room of a huge level should fill the panel with that room, not put
+		// it in a corner of an empty rectangle.
+		bool any = false;
+		bool zany = false;
+
+		for(int i = 0; i < n; i++)
+		{
+			let l = level.Lines[i];
+
+			if(!Include(l)) continue;
+
+			double x1 = l.v1.p.x, y1 = l.v1.p.y;
+			double x2 = l.v2.p.x, y2 = l.v2.p.y;
+
+			if(!any)
+			{
+				minX = min(x1, x2); maxX = max(x1, x2);
+				minY = min(y1, y2); maxY = max(y1, y2);
+				any = true;
+			}
+			else
+			{
+				minX = min(minX, min(x1, x2));
+				maxX = max(maxX, max(x1, x2));
+				minY = min(minY, min(y1, y2));
+				maxY = max(maxY, max(y1, y2));
+			}
+
+			ax.Push(x1); ay.Push(y1);
+			bx.Push(x2); by.Push(y2);
+
+			// The heights, per endpoint rather than per line, because a
+			// sloped sector gives a different answer at each end and
+			// `ZatPoint` is the only thing that knows which.
+			double f1 = FloorAt(l, (x1, y1));
+			double f2 = FloorAt(l, (x2, y2));
+			double k1 = CeilAt(l, (x1, y1));
+			double k2 = CeilAt(l, (x2, y2));
+
+			fz1.Push(f1); fz2.Push(f2);
+			cz1.Push(k1); cz2.Push(k2);
+
+			if(!zany)
+			{
+				minZ = min(f1, f2); maxZ = max(k1, k2);
+				zany = true;
+			}
+			else
+			{
+				minZ = min(minZ, min(f1, f2));
+				maxZ = max(maxZ, max(k1, k2));
+			}
+
+			kind.Push(KindOf(l));
+		}
+
+		builtMap = PDA_MapName.Lump();
+		builtMissed = MissedVisible();
+		builtAll = level.allmap;
+
+		Report(String.Format(
+			"BUILD %s lines %d of %d  extent %.0f %.0f .. %.0f %.0f  misses %d",
+			builtMap, kind.Size(), level.Lines.Size(),
+			minX, minY, maxX, maxY, builtMissed ? 1 : 0));
+	}
+
+	// The floor and the ceiling this line stands between.
+	//
+	// On a two-sided line the pair that MEANS something is the higher floor
+	// and the lower ceiling - the step you trip over and the header you duck
+	// under. Taking the front side's alone would draw an inner edge at the
+	// height of whichever sector happened to be side 0.
+	//
+	// `SecPlane.ZatPoint` is clearscope (mapdata.zs:271), so a ui tab may ask
+	// a sector how high it is at a point - which is the whole reason this
+	// screen can be 3D at all without a play-side capture.
+	private double FloorAt(Line l, Vector2 v) const
+	{
+		double z = 0;
+		bool got = false;
+
+		for(int sideIdx = 0; sideIdx < 2; sideIdx++)
+		{
+			let sd = l.sidedef[sideIdx];
+			if(!sd || !sd.sector) continue;
+
+			double h = sd.sector.floorplane.ZatPoint(v);
+
+			z = got ? max(z, h) : h;
+			got = true;
+		}
+
+		return z;
+	}
+
+	private double CeilAt(Line l, Vector2 v) const
+	{
+		double z = 0;
+		bool got = false;
+
+		for(int sideIdx = 0; sideIdx < 2; sideIdx++)
+		{
+			let sd = l.sidedef[sideIdx];
+			if(!sd || !sd.sector) continue;
+
+			double h = sd.sector.ceilingplane.ZatPoint(v);
+
+			z = got ? min(z, h) : h;
+			got = true;
+		}
+
+		return z;
+	}
+
+	// What this line IS, for colour.
+	private int KindOf(Line l) const
+	{
+		// A secret SECTOR on either side wins over everything: it is the one
+		// thing this screen exists to point at.
+		int sec = SecretState(l);
+		if(sec != 0) return (sec > 0) ? LN_SECRET_OK : LN_SECRET_MISS;
+
+		// ML_SECRET means "draw me as if I were solid" - the mapper hiding a
+		// door - so it reads as a wall, which is what the engine's own automap
+		// does with it too.
+		if(!(l.flags & Line.ML_TWOSIDED) || (l.flags & Line.ML_SECRET))
+			return LN_SOLID;
+
+		return LN_TWOSIDED;
+	}
+
+	// 1 found, -1 missed, 0 not a secret.
+	private int SecretState(Line l) const
+	{
+		for(int s = 0; s < 2; s++)
+		{
+			let side = l.sidedef[s];
+			if(!side || !side.sector) continue;
+
+			// Still secret = never found. Only shown once the level is over.
+			if(side.sector.isSecret())
+				return MissedVisible() ? -1 : 0;
+
+			if(side.sector.wasSecret()) return 1;
+		}
+
+		return 0;
+	}
+
+	// ------------------------------------------------------- the actor overlay
+
+	// Everything alive and everything still lying on the floor.
+	//
+	// The monster test is the FLAG and never a base class, which is the one
+	// measured rule about this stack: PB and the GloryKills packs derive their
+	// rosters from their own roots, so `bIsMonster || bCountkill` is the only
+	// test that sees all of them.
+	private void BuildThings()
+	{
+		thX.Clear(); thY.Clear(); thZ.Clear(); thKind.Clear(); thCol.Clear();
+		thCapped = false;
+
+		let it = ThinkerIterator.Create("Actor");
+		Actor a;
+
+		while(a = Actor(it.Next()))
+		{
+			if(int(thX.Size()) >= THING_MAX) { thCapped = true; break; }
+
+			if(a.bIsMonster || a.bCountkill)
+			{
+				// A corpse is not a monster you left behind. Both tests,
+				// because a monster in its death sequence still has the flag
+				// and PB leaves gibs and crawling torsos on both sides of
+				// zero health.
+				if(a.health <= 0 || a.bCorpse) continue;
+
+				thX.Push(a.pos.x);
+				thY.Push(a.pos.y);
+				thZ.Push(a.pos.z);
+				thKind.Push(TH_MONSTER);
+
+				// Meaning, not decoration: amber is a thing that can still
+				// kill you. Deliberately not the secrets' red and green,
+				// which already mean something else on this screen.
+				thCol.Push(int(Color(255, 170, 60)));
+				continue;
+			}
+
+			// An Inventory actor with no owner is a pickup on the ground; one
+			// with an owner is in somebody's pack and is not on this map.
+			let inv = Inventory(a);
+
+			if(!inv || inv.owner) continue;
+
+			// A KEY IS ITS OWN LAYER, and it is the one overlay worth having
+			// in play: "which door does this open and where is the thing that
+			// opens it" is the question an automap is actually for.
+			let k = Key(a);
+
+			thX.Push(a.pos.x);
+			thY.Push(a.pos.y);
+			thZ.Push(a.pos.z);
+
+			if(k)
+			{
+				thKind.Push(TH_KEY);
+				thCol.Push(int(Key.GetMapColorForKey(k)));
+			}
+			else
+			{
+				thKind.Push(TH_ITEM);
+				thCol.Push(int(Color(110, 180, 255)));
+			}
+		}
+
+		thTic = Tic();
+
+		int mon = 0, item = 0, keys = 0;
+
+		for(int i = 0; i < thKind.Size(); i++)
+		{
+			if(thKind[i] == TH_MONSTER) mon++;
+			else if(thKind[i] == TH_KEY) keys++;
+			else item++;
+		}
+
+		Report(String.Format(
+			"THINGS alive %d  pickups %d  keys %d  capped %d  layers %d  "
+			.. "zoom %.2f  cam %.0f %.0f  fit %.4f",
+			mon, item, keys, thCapped ? 1 : 0, layers, zoomMul, camX, camY,
+			fitS));
+
+		Report(String.Format(
+			"VIEW %s  yaw %.1f  pitch %.1f  dist %.0f  camZ %.0f  "
+			.. "z %.0f..%.0f  diag %.0f",
+			view3d ? "3D" : "2D", yaw, pitch, dist, camZ, minZ, maxZ,
+			Diagonal()));
+	}
+
+	// What this screen actually read, for a player who can see the layer is
+	// empty and cannot see why. `pda_map_debug 1`.
+	//
+	// Console.Printf is clearscope, so a ui destination may call it - and this
+	// has to be callable from here, because the whole question is what the
+	// MENU's iterator returned and a play-side probe would be answering a
+	// different one.
+	private static void Report(String line)
+	{
+		if(!pda_map_debug) return;
+
+		Console.Printf("\cdcsh map\c-: " .. line);
+	}
+
+	// Is any actor layer on?
+	//
+	// NOT gated on the level being over any more. It was: live positions in
+	// play make this a wallhack, which is the one thing an automap is
+	// deliberately not, so the layers simply did not exist in CTX_LEVEL.
+	//
+	// That rule now lives in the DEFAULT instead of in the code. The same
+	// screen is the in-game automap, and refusing to show the player where a
+	// key is because a monster might also be on screen is deciding something
+	// that is theirs to decide. So: off unless asked for, in play - see
+	// OnAttach - and on from there.
+	private bool WantThings() const
+	{
+		return (layers & (LAY_MONSTER | LAY_ITEM | LAY_KEY)) != 0;
+	}
+
+	// ----------------------------------------------------------- the camera
+
+	// Map space to screen. The Y FLIP lives here and nowhere else: map space
+	// counts upward and the screen counts downward, so a map drawn without it
+	// is upside down - and upside down is not obviously wrong on a symmetrical
+	// level, which is how it would ship.
+	private double ScrX(double mx) const { return vx + vw * 0.5 + (mx - camX) * drawS; }
+	private double ScrY(double my) const { return vy + vh * 0.5 - (my - camY) * drawS; }
+
+	// And back, for zoom-at-pointer.
+	private double MapAtX(double sx) const { return camX + (sx - (vx + vw * 0.5)) / drawS; }
+	private double MapAtY(double sy) const { return camY - (sy - (vy + vh * 0.5)) / drawS; }
+
+	// The camera can never leave the level.
+	//
+	// Two cases rather than one clamp, because they are different questions.
+	// When the extent is SMALLER than the viewport on an axis - which is every
+	// axis at zoom 1, since the fit is the smaller of the two ratios - there
+	// is no pan worth having and the map is centred. When it is larger, the
+	// viewport is held inside it, so the edge of the level is as far as a drag
+	// can go and there is no way to lose the map off the side of the box.
+	private void ClampCam()
+	{
+		if(drawS <= 0) return;
+
+		double hx = (vw * 0.5) / drawS;
+		double hy = (vh * 0.5) / drawS;
+
+		if(maxX - minX <= hx * 2) camX = (minX + maxX) * 0.5;
+		else camX = clamp(camX, minX + hx, maxX - hx);
+
+		if(maxY - minY <= hy * 2) camY = (minY + maxY) * 0.5;
+		else camY = clamp(camY, minY + hy, maxY - hy);
+	}
+
+	// Back to the whole of what you have explored. Returns whether it moved,
+	// so Esc can consume the keypress that undoes a drag and leave on the
+	// next one - the same contract PDA_Pager.Home() has.
+	bool ResetView()
+	{
+		bool moved = !camSet || zoomMul != ZOOM_MIN || !orbitSet;
+
+		zoomMul = ZOOM_MIN;
+		camSet = false;
+
+		// BOTH views, whichever one is showing. They share a focus, so
+		// resetting one and leaving the other framed somewhere else is how
+		// you get a 3D view that opens looking at nothing.
+		orbitSet = false;
+
+		return moved;
+	}
+
+	// Zoom by `steps` notches, holding the map point under `anchor` still.
+	//
+	// The anchor is the pointer when it is over the viewport and the centre
+	// otherwise, so the wheel works the way a wheel works on a map and the
+	// keyboard still zooms sensibly with no pointer involved at all.
+	void Zoom(int steps)
+	{
+		if(steps == 0) return;
+
+		// In 3D, zoom is the orbit's RADIUS. Nothing is anchored on the
+		// pointer: a 3D view that slid its focus as you pushed in would walk
+		// the camera off the map in a handful of notches.
+		if(view3d)
+		{
+			double wasD = dist;
+
+			dist /= ZOOM_STEP ** steps;
+			ClampOrbit();
+
+			if(dist != wasD) Menu.MenuSound("intermission/tick");
+			return;
+		}
+
+		double was = zoomMul;
+
+		zoomMul = clamp(zoomMul * (ZOOM_STEP ** steps), ZOOM_MIN, ZOOM_MAX);
+
+		if(zoomMul == was) return;
+
+		Menu.MenuSound("intermission/tick");
+
+		// Before the first frame there is no viewport to anchor against, and
+		// the fit that frame performs makes the anchor meaningless anyway.
+		if(!camSet || drawS <= 0 || fitS <= 0) return;
+
+		bool overMap = InViewport(ptrX, ptrY) && ptrLive;
+
+		double holdX = overMap ? MapAtX(ptrX) : camX;
+		double holdY = overMap ? MapAtY(ptrY) : camY;
+
+		double newS = fitS * zoomMul;
+
+		camX = holdX - (ptrX - (vx + vw * 0.5)) / newS;
+		camY = holdY + (ptrY - (vy + vh * 0.5)) / newS;
+
+		if(!overMap) { camX = holdX; camY = holdY; }
+
+		drawS = newS;
+		ClampCam();
+	}
+
+	// --------------------------------------------------------------- the orbit
+	//
+	// A camera on a sphere around the same focus the 2D view is centred on.
+	// Everything below is ordinary 3D and is written out rather than reached
+	// for in a library because ZScript has none - and because two of the
+	// three places this can go wrong are invisible until something looks
+	// subtly skewed.
+	//
+	// WHY A RENDERER AT ALL. `Screen.DrawThickLine` takes screen coordinates
+	// and nothing else: there is no projection, no depth, no transform stack.
+	// So a 3D automap is a camera, a transform per vertex and a near-plane
+	// clip, written here.
+	//
+	// WHAT IS DELIBERATELY NOT HERE IS A DEPTH SORT. A wireframe has no
+	// surfaces, so nothing occludes anything and painter's order changes only
+	// how two translucent lines blend where they cross. What actually carries
+	// depth is PERSPECTIVE and a fade with distance, and both of those are
+	// below. Sorting several hundred segments per frame in a language with no
+	// Array.Sort would cost real time to change nothing anybody can see. The
+	// one ordering that IS meaningful is kept: the three passes by line KIND,
+	// so a secret still draws over the wall it is cut into.
+	private void SetupCamera()
+	{
+		double cp = cos(pitch), sp = sin(pitch);
+		double cyw = cos(yaw), syw = sin(yaw);
+
+		// Where the eye sits, as an offset from the focus. Pitch is negative
+		// looking DOWN, so -sp lifts the eye above the floor.
+		double dirX = cp * cyw, dirY = cp * syw, dirZ = -sp;
+
+		eyeX = camX + dirX * dist;
+		eyeY = camY + dirY * dist;
+		eyeZ = camZ + dirZ * dist;
+
+		fwX = -dirX; fwY = -dirY; fwZ = -dirZ;
+
+		// right = forward x worldUp, with worldUp (0,0,1). That cross product
+		// is (fwY, -fwX, 0), which is why there is no general cross here.
+		double rl = sqrt(fwX * fwX + fwY * fwY);
+
+		if(rl < 0.0001)
+		{
+			// Straight down. The cross product above degenerates, so the
+			// heading is taken from the yaw directly rather than left as a
+			// zero vector - which would collapse the whole screen to a line.
+			rgX = sin(yaw); rgY = -cos(yaw); rgZ = 0;
+		}
+		else
+		{
+			rgX = fwY / rl; rgY = -fwX / rl; rgZ = 0;
+		}
+
+		// up = right x forward. Not worldUp: the view is tilted, and using
+		// (0,0,1) here is the classic way to get a picture that leans.
+		upX = rgY * fwZ - rgZ * fwY;
+		upY = rgZ * fwX - rgX * fwZ;
+		upZ = rgX * fwY - rgY * fwX;
+
+		// Off the HEIGHT - see FOV3D. Taking it off the width tied the
+		// projection's scale to the panel's aspect.
+		focal = (vh * 0.5) / max(0.01, tan(FOV3D * 0.5));
+	}
+
+	// World to camera. `cz` is the distance along the view direction, so it is
+	// the depth as well as the divisor.
+	private void ToCam(double wx, double wy, double wz,
+					   out double cx, out double cy, out double cz) const
+	{
+		double dx = wx - eyeX, dy = wy - eyeY, dz = wz - eyeZ;
+
+		cx = dx * rgX + dy * rgY + dz * rgZ;
+		cy = dx * upX + dy * upY + dz * upZ;
+		cz = dx * fwX + dy * fwY + dz * fwZ;
+	}
+
+	// One world-space segment to one screen-space segment, or false.
+	//
+	// The NEAR CLIP is the part that is not optional. A vertex behind the eye
+	// has a negative depth, and dividing by it mirrors the point through the
+	// centre of the screen - so a wall the camera is standing inside draws as
+	// a stroke across the whole panel, every frame, in the one view where the
+	// player is most likely to put the camera inside a wall.
+	private bool Seg3D(double x1, double y1, double z1,
+					   double x2, double y2, double z2,
+					   out double sx1, out double sy1,
+					   out double sx2, out double sy2,
+					   out double depth)
+	{
+		double ax1, ay1, az1, bx1, by1, bz1;
+
+		ToCam(x1, y1, z1, ax1, ay1, az1);
+		ToCam(x2, y2, z2, bx1, by1, bz1);
+
+		if(az1 < NEAR3D && bz1 < NEAR3D) return false;
+
+		if(az1 < NEAR3D)
+		{
+			double t = (NEAR3D - az1) / (bz1 - az1);
+			ax1 += (bx1 - ax1) * t;
+			ay1 += (by1 - ay1) * t;
+			az1 = NEAR3D;
+		}
+		else if(bz1 < NEAR3D)
+		{
+			double t = (NEAR3D - bz1) / (az1 - bz1);
+			bx1 += (ax1 - bx1) * t;
+			by1 += (ay1 - by1) * t;
+			bz1 = NEAR3D;
+		}
+
+		double ox = vx + vw * 0.5;
+		double oy = vy + vh * 0.5;
+
+		sx1 = ox + ax1 * focal / az1;
+		sy1 = oy - ay1 * focal / az1;
+		sx2 = ox + bx1 * focal / bz1;
+		sy2 = oy - by1 * focal / bz1;
+
+		depth = (az1 + bz1) * 0.5;
+
+		return true;
+	}
+
+	// Near is bright, far is faint. The only depth cue a wireframe has beyond
+	// perspective, and the reason a sort is not needed - see SetupCamera.
+	private double DepthFade(double depth) const
+	{
+		double far = max(1.0, dist * 2.2);
+
+		return clamp(1.15 - depth / far, 0.22, 1.0);
+	}
+
+	// The extent's diagonal, which is what every orbit distance is a fraction
+	// of - so a corridor and a megamap both open framed.
+	private double Diagonal() const
+	{
+		double dx = max(1.0, maxX - minX);
+		double dy = max(1.0, maxY - minY);
+
+		return sqrt(dx * dx + dy * dy);
+	}
+
+	private void ClampOrbit()
+	{
+		pitch = clamp(pitch, PITCH_MIN, PITCH_MAX);
+
+		// Modulo twice: ZScript's % keeps the sign of the dividend, so one
+		// leaves -10 at -10 instead of at 350.
+		yaw = ((yaw % 360.0) + 360.0) % 360.0;
+
+		double d = Diagonal();
+		dist = clamp(dist, d * ORBIT_NEAR, d * ORBIT_FAR);
+	}
+
+	private bool InViewport(double x, double y) const
+	{
+		return vw > 0 && vh > 0
+			&& x >= vx && x <= vx + vw && y >= vy && y <= vy + vh;
+	}
+
+	// ----------------------------------------------------------------- input
+
+	override void Hover(double mx, double my, bool moved)
+	{
+		// NOT Super.Hover: that drives the shared cell grid, and this
+		// destination has no cells. Nothing here is a selection.
+		ptrX = mx;
+		ptrY = my;
+		ptrLive = true;
+
+		chipHover = ChipAt(mx, my);
+		viewHover = ViewChipAt(mx, my);
+		gizHover = InGizmo(mx, my);
+	}
+
+	// Arrows pan. A keyboard and a controller have to be able to do everything
+	// the mouse can, and the shared grid this would otherwise drive has no
+	// cells on this destination.
+	override void Nav(int dx, int dy)
+	{
+		if(dx == 0 && dy == 0) return;
+
+		// The arrows do in 3D what the drag does in 3D, for the same reason
+		// they pan in 2D: whatever the mouse does to this view, the keyboard
+		// has to be able to do too.
+		if(view3d)
+		{
+			yaw += dx * KEY_ORBIT;
+			pitch -= dy * KEY_ORBIT;
+
+			ClampOrbit();
+			return;
+		}
+
+		if(drawS <= 0) return;
+
+		camX += dx * PAN_STEP * vw / drawS;
+		camY -= dy * PAN_STEP * vh / drawS;
+
+		camSet = true;
+		ClampCam();
+	}
+
+	override void Wheel(int step)
+	{
+		// wheelNet is DOWN-positive, matching ScrollView, and down is out.
+		Zoom(-step);
+	}
+
+	// A press-drag pans, but only while the pointer is over the map: a drag
+	// that began on the rail or on the chips is somebody else's gesture.
+	override void Drag(double dx, double dy)
+	{
+		if(!InViewport(ptrX, ptrY)) return;
+
+		// In 3D a drag ORBITS. Dragging right swings the camera the way the
+		// map turns under the pointer, which is the convention every 3D
+		// viewer uses and the opposite of what moving a camera by its own
+		// heading would do.
+		if(view3d)
+		{
+			// On the dial it is ABSOLUTE: the knob goes where the pointer is.
+			// Tested per frame rather than latched at the press, so a drag
+			// that wanders off the dial simply reverts to the relative orbit
+			// below - which is delta-driven and therefore cannot jump.
+			if(InGizmo(ptrX, ptrY)) { GizmoTo(ptrX, ptrY); return; }
+
+			yaw -= dx * DRAG_YAW;
+			pitch += dy * DRAG_PITCH;
+
+			ClampOrbit();
+			return;
+		}
+
+		if(drawS <= 0) return;
+
+		camX -= dx / drawS;
+		camY += dy / drawS;
+
+		camSet = true;
+		ClampCam();
+	}
+
+	// A click on a chip toggles that layer. Nothing else on this screen is
+	// clickable, so there is no selection to activate.
+	override void Activate()
+	{
+		// The dial first. It is inside the map, where nothing else takes a
+		// click, and a click on it is the same gesture as a drag to it.
+		if(InGizmo(ptrX, ptrY))
+		{
+			GizmoTo(ptrX, ptrY);
+			Menu.MenuSound("intermission/tick");
+			return;
+		}
+
+		// A CELL PICKS ITS VIEW rather than toggling, so the same click
+		// always lands in the same state - which is the point of drawing two
+		// of them instead of one word.
+		if(viewHover) { ChooseView(ptrX >= viewSplit); return; }
+
+		if(chipHover >= 0 && chipHover < chipBit.Size())
+			ToggleLayer(chipBit[chipHover]);
+	}
+
+	// Esc gives back the view before it gives back the destination.
+	override bool Back()
+	{
+		return ResetView();
+	}
+
+	// 2D and 3D are the same map and the same camera focus, so switching is
+	// not a reset: you keep looking at what you were looking at.
+	void ToggleView() { ChooseView(!view3d); }
+
+	// The PLAYER choosing a view, as against the overlay seeding one. This is
+	// the path that remembers it; SetView deliberately does not - see there.
+	void ChooseView(bool on)
+	{
+		if(view3d == on) return;
+
+		view3d = on;
+
+		Menu.MenuSound("intermission/tick");
+
+		let c = CVar.FindCVar('pda_map_3d');
+		if(c) c.SetBool(view3d);
+	}
+
+	override bool TypedChar(int ch)
+	{
+		// The digits are bound to the chips AS DRAWN, not to the layer bits -
+		// so the number on a chip is always the key that toggles it, in both
+		// contexts, and there is no mapping to remember that the screen does
+		// not state.
+		int chips = chipBit.Size();
+
+		if(ch >= 49 && ch < 49 + chips)
+		{
+			ToggleLayer(chipBit[ch - 49]);
+			return true;
+		}
+
+		switch(ch)
+		{
+			case 48:	// 0
+				if(ResetView()) Menu.MenuSound("intermission/tick");
+				return true;
+
+			case 86:	// V
+			case 118:	// v
+				ToggleView();
+				return true;
+
+			case 43:	// +
+			case 61:	// =, which is the same key unshifted
+				Zoom(1);
+				return true;
+
+			case 45:	// -
+			case 95:	// _
+				Zoom(-1);
+				return true;
+		}
+
+		return false;
+	}
+
+	// Which mask this screen is editing. See OnAttach.
+	private Name LayerCvar() const
+	{
+		return MissedVisible() ? 'pda_map_layers' : 'pda_map_layers_play';
+	}
+
+	void ToggleLayer(int bit)
+	{
+		layers ^= bit;
+
+		// Never all off: a blank panel is indistinguishable from a broken one.
+		if((layers & LAY_ALL) == 0) layers = bit;
+
+		Menu.MenuSound("intermission/tick");
+
+		// Remembered for next time. CVAR_MOD cvars are writable from ui
+		// without being in menu code at all - the guard at
+		// vmnatives.cpp:906-917 only stops NON-mod cvars - which is what lets
+		// the in-game overlay write this too.
+		let c = CVar.FindCVar(LayerCvar());
+		if(c) c.SetInt(layers);
+	}
+
+	// ----------------------------------------------------------------- draw
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page) return;
+
+		double cx = page.cx;
+		double y = top;
+
+		// -------------------------------------------------------- the caption
+		//
+		// ONE ROW, not three. The name, a 1.15-scale percentage and a secrets
+		// line on separate rows cost 166 of 1113 pixels - a seventh of the
+		// window above the map, on three facts that fit side by side. The map
+		// IS the screen; the rest is a caption on it.
+		//
+		// Still three draws rather than one string, because the percentage is
+		// the figure and keeps its colour. Measured and placed by hand, since
+		// PText centres a whole string and this is three of them.
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+
+		String head = PDA_MapName.Lump();
+		if(head.Length() == 0) head = "MAP";
+
+		int mapped = MappedCount();
+		int total = max(1, int(level.Lines.Size()));
+
+		String capA = head .. "   ";
+		String capB = page.Count(mapped * 100 / total, p) .. "%";
+		String capC = " EXPLORED    " .. SecretsText(p);
+
+		double capScl = 0.34 * u;
+		double wA = f.StringWidth(capA) * capScl;
+		double wB = f.StringWidth(capB) * capScl;
+		double wC = f.StringWidth(capC) * capScl;
+
+		double capX = cx - (wA + wB + wC) * 0.5;
+		double capA_ = page.LabelAlpha(p);
+
+		page.PText(f, capA, capX, y, Font.CR_GRAY, capScl, false, capA_);
+		page.PText(f, capB, capX + wA, y, Font.CR_GOLD, capScl, false, capA_);
+		page.PText(f, capC, capX + wA + wB, y, Font.CR_WHITE, capScl, false,
+				   capA_);
+
+		y += f.GetHeight() * capScl + 8 * u;
+
+		// ------------------------------------------------------- the panel
+		//
+		// The strip under the map is measured from the FONT rather than from a
+		// constant, per CLAUDE.md: a hardcoded advance tuned against one font
+		// overlaps by tens of units when the font changes.
+		double chipScl = 0.24 * u;
+		double noteScl = 0.20 * u;
+		double stripH = f.GetHeight() * chipScl + f.GetHeight() * noteScl
+					  + 14 * u;
+
+		double panelH = max(120 * u, FloorY(u) - y - stripH - 8 * u);
+
+		// THE WHOLE CONTENT WIDTH, with no cap on it.
+		//
+		// A cap of 1.6x the panel's height leaves 700 pixels of the column
+		// unused at 2032x1113, and buys nothing: the FIT is
+		// `min(vw/spanX, vh/spanY)`, which already centres a tall level by
+		// itself. Capping shrinks a level wider than it is tall - which is
+		// most of them - to fit a box that had the room.
+		DrawBody(f, left, y, right - left, panelH, u);
+
+		y += panelH + 6 * u;
+
+		DrawStrip(f, left, right, y, u, chipScl, noteScl);
+	}
+
+	// The lowest this screen may draw to.
+	//
+	// THE CONTENT REGION'S OWN BOTTOM, asked of the layout. It was
+	// `H - 150 * u`, which is the duplicated geometry PDA_Layout exists to
+	// stop and which had already drifted: at 2032x1113 that is y=958 against a
+	// REG_CONTENT bottom of 938.
+	//
+	// The first fix reached PAST the region, to the footer's top, on the
+	// argument that the CLOSE button only occupies one corner. That was the
+	// same mistake with a better excuse - the region's bottom is also where
+	// the chassis rule is drawn, so content below it has a rule through it.
+	// The fallback is for the headless overlay, which has no page and never
+	// calls this.
+	private double FloorY(double u) const
+	{
+		let r = (page && page.lay)
+			  ? page.lay.Region(PDA_Layout.REG_CONTENT) : null;
+
+		return r ? r.Bottom() : Screen.GetHeight() - 150 * u;
+	}
+
+	// ------------------------------------------------------------- the body
+	//
+	// The map itself, in a rectangle, with NO PAGE REQUIRED. Everything above
+	// this - the heading, the percentage, the sub-line - is furniture a page
+	// owns; everything below is the screen, and `PDA_MapOverlay` draws exactly
+	// this while the engine's automap is open.
+	void DrawBody(Font f, double px0, double y, double panelW, double panelH,
+				  double u)
+	{
+		PDA_Chrome.Panel(px0, y, panelW, panelH, u, Sk(), 0.9);
+
+		// Rebuild only when something that changes WHICH lines exist has
+		// changed. The camera is deliberately not in this test - see header.
+		int mapped = MappedCount();
+
+		if(builtLines != mapped || builtMap != PDA_MapName.Lump()
+		   || builtMissed != MissedVisible() || builtAll != level.allmap)
+		{
+			builtLines = mapped;
+			Build();
+		}
+
+		// Nothing to draw - the first second of a level, or a geometry-less
+		// context. Said rather than drawn as an empty box.
+		//
+		// The test is what the CACHE holds and not how many lines are mapped,
+		// because the two stopped agreeing when the Computer Area Map came in:
+		// a revealed level draws its whole floorplan with nothing walked and
+		// nothing mapped, and a walked-lines test puts "NOTHING MAPPED YET"
+		// over it.
+		if(kind.Size() == 0)
+		{
+			Txt(f, "NOTHING MAPPED YET", px0 + panelW * 0.5,
+				y + panelH * 0.5, Font.CR_DARKGRAY, 0.34 * u, true, 1.0);
+			return;
+		}
+
+		// The viewport, inset from the panel. The inset is what absorbs the
+		// half-thickness a clipped line still paints outside the clip edge -
+		// DrawThickLine expands perpendicular to the segment - so a line at
+		// the boundary bleeds onto the panel's own padding and never past it.
+		vx = px0 + PAD * u;
+		vy = y + PAD * u;
+		vw = panelW - PAD * u * 2;
+		vh = panelH - PAD * u * 2;
+
+		// The fit, then the camera it implies. fitS is per-frame because the
+		// window can change size between two of them; the camera survives,
+		// which is what makes a resize keep the view.
+		double spanX = max(1.0, maxX - minX);
+		double spanY = max(1.0, maxY - minY);
+
+		fitS = min(vw / spanX, vh / spanY);
+		drawS = fitS * zoomMul;
+
+		if(!camSet)
+		{
+			camX = (minX + maxX) * 0.5;
+			camY = (minY + maxY) * 0.5;
+			camSet = true;
+		}
+
+		ClampCam();
+
+		// The orbit frames the same focus. Done here and not at the keypress
+		// because the extent is only known after a Build, and the distance is
+		// a fraction of it.
+		if(!orbitSet)
+		{
+			yaw = 45;
+			pitch = -34;
+			dist = Diagonal() * ORBIT_FIT;
+			camZ = (minZ + maxZ) * 0.5;
+			orbitSet = true;
+		}
+
+		ClampOrbit();
+
+		if(WantThings() && (thTic < 0 || Tic() - thTic >= THING_TICS))
+			BuildThings();
+
+		if(view3d) DrawLines3D(u);
+		else DrawLines(u);
+
+		if(WantThings()) DrawThings(u);
+
+		DrawPlayer(u);
+
+		// Zeroed first, so a frame that draws neither cannot leave last
+		// frame's rectangles taking clicks.
+		gizR = 0;
+		viewW = 0;
+
+		if(page) DrawTools(f, u);
+
+		DrawZoomReadout(f, u);
+	}
+
+	private String SecretsText(double p)
+	{
+		String s = "SECRETS " .. page.Count(level.found_secrets, p);
+
+		if(level.total_secrets > 0)
+			s = s .. " / " .. String.Format("%d", level.total_secrets);
+
+		// What is still out there, once it is safe to say so.
+		if(MissedVisible() && level.total_secrets > level.found_secrets)
+			s = s .. "    "
+				.. String.Format("%d", level.total_secrets - level.found_secrets)
+				.. " MISSED";
+
+		return s;
+	}
+
+	// ------------------------------------------------------------ the geometry
+
+	// Liang-Barsky against the viewport.
+	//
+	// Returns false when the segment is entirely outside, which is the cull as
+	// well as the clip: the engine will not clip a line for us (see header),
+	// and the draw call is the part that costs anything.
+	private bool ClipSeg(out double x1, out double y1, out double x2,
+						 out double y2) const
+	{
+		double dx = x2 - x1;
+		double dy = y2 - y1;
+
+		double t0 = 0.0, t1 = 1.0;
+
+		for(int e = 0; e < 4; e++)
+		{
+			double q, r;
+
+			if(e == 0)      { q = -dx; r = x1 - vx; }
+			else if(e == 1) { q =  dx; r = vx + vw - x1; }
+			else if(e == 2) { q = -dy; r = y1 - vy; }
+			else            { q =  dy; r = vy + vh - y1; }
+
+			if(q == 0)
+			{
+				// Parallel to this edge: outside it for the whole segment, or
+				// inside it for the whole segment.
+				if(r < 0) return false;
+				continue;
+			}
+
+			double t = r / q;
+
+			if(q < 0)
+			{
+				if(t > t1) return false;
+				if(t > t0) t0 = t;
+			}
+			else
+			{
+				if(t < t0) return false;
+				if(t < t1) t1 = t;
+			}
+		}
+
+		// Both ends from the ORIGINAL start, or the second clip measures from
+		// a point the first one already moved.
+		double sx = x1, sy = y1;
+
+		x1 = sx + t0 * dx; y1 = sy + t0 * dy;
+		x2 = sx + t1 * dx; y2 = sy + t1 * dy;
+
+		return true;
+	}
+
+	// The geometry, from the cache, through the camera.
+	private void DrawLines(double u)
+	{
+		double thin = max(1.0, 1.4 * u);
+		double thick = max(1.0, 2.2 * u);
+
+		// Walls LAST, so they are not buried under the inner edges they
+		// bound - and secrets after those, because a secret marked over a
+		// wall is the whole point of the screen.
+		for(int pass = 0; pass < 3; pass++)
+		{
+			for(int i = 0; i < kind.Size(); i++)
+			{
+				int k = kind[i];
+
+				int want = (pass == 0) ? LN_TWOSIDED
+						 : (pass == 1) ? LN_SOLID
+						 :               -1;
+
+				if(pass < 2) { if(k != want) continue; }
+				else if(k != LN_SECRET_OK && k != LN_SECRET_MISS) continue;
+
+				if(!(layers & LayerOf(k))) continue;
+
+				Color col;
+				double a;
+				double t;
+
+				LineLook(k, thin, thick, col, a, t);
+
+				double x1 = ScrX(ax[i]), y1 = ScrY(ay[i]);
+				double x2 = ScrX(bx[i]), y2 = ScrY(by[i]);
+
+				if(!ClipSeg(x1, y1, x2, y2)) continue;
+
+				// A segment that survives the clip as a POINT must not be
+				// drawn. AddThickLine takes the perpendicular of the delta
+				// and calls MakeUnit on it (v_2ddrawer.cpp:1086-1088), so a
+				// zero delta divides by zero and the quad's four corners come
+				// out NaN. Measured over 200,000 random segments at
+				// E:/tmp/mapcam_sim.py: 39 of 143,109 clipped results are
+				// shorter than half a pixel, which is a line exactly grazing
+				// a corner of the viewport - rare, and on screen every frame
+				// of a drag that happens to graze one.
+				if(abs(x2 - x1) < 0.5 && abs(y2 - y1) < 0.5) continue;
+
+				Screen.DrawThickLine(int(x1), int(y1), int(x2), int(y2),
+									 t, col, int(a * 255));
+			}
+		}
+	}
+
+	// What a line of this kind looks like. ONE copy, because the 2D view and
+	// the 3D view draw the same map and a second table is the drift that
+	// would make them disagree about what a secret is.
+	private void LineLook(int k, double thin, double thick,
+						  out Color col, out double a, out double t)
+	{
+		if(k == LN_TWOSIDED)
+		{
+			col = Sk().inkDim; a = 0.30; t = thin;
+		}
+		else if(k == LN_SOLID)
+		{
+			col = Sk().rule; a = 0.80; t = thin;
+		}
+		else
+		{
+			// MEANING, not decoration, so these are literal rather than skin
+			// roles - the same call PDA_Chrome.Meter makes about its fill.
+			// Found reads as a reward, missed as a warning, and no palette
+			// should be able to swap them.
+			col = (k == LN_SECRET_OK) ? Color(110, 225, 130)
+									  : Color(255, 110, 110);
+			a = 0.95; t = thick;
+		}
+	}
+
+	// The same geometry, standing up.
+	//
+	// A wall is drawn as its FOOT, its HEAD and the two uprights between them;
+	// an inner edge is drawn as its foot alone. That is the whole model, and
+	// it is deliberately not a solid: an automap is a diagram of where you can
+	// go, and filling the walls in would hide the rooms behind them - which is
+	// most of the map, from any angle worth orbiting to.
+	//
+	// Four segments per wall against one per line in 2D, so the cull in
+	// ClipSeg does more work here than anywhere else on this screen.
+	private void DrawLines3D(double u)
+	{
+		double thin = max(1.0, 1.4 * u);
+		double thick = max(1.0, 2.2 * u);
+
+		SetupCamera();
+
+		// Same three passes as the 2D view, for the same reason: a secret
+		// marked over a wall is the point of the screen.
+		for(int pass = 0; pass < 3; pass++)
+		{
+			for(int i = 0; i < kind.Size(); i++)
+			{
+				int k = kind[i];
+
+				int want = (pass == 0) ? LN_TWOSIDED
+						 : (pass == 1) ? LN_SOLID
+						 :               -1;
+
+				if(pass < 2) { if(k != want) continue; }
+				else if(k != LN_SECRET_OK && k != LN_SECRET_MISS) continue;
+
+				if(!(layers & LayerOf(k))) continue;
+
+				Color col;
+				double a, t;
+
+				LineLook(k, thin, thick, col, a, t);
+
+				// The foot, which every line has.
+				Stroke3D(ax[i], ay[i], fz1[i], bx[i], by[i], fz2[i],
+						 col, a, t);
+
+				// A wall has a head and two uprights; an inner edge is a step
+				// on the floor and has neither. Height zero means a sector
+				// closed against itself - a lift at the bottom of its travel,
+				// a door shut - and drawing uprights of no length there is
+				// four draw calls to paint one pixel.
+				if(k == LN_TWOSIDED) continue;
+
+				bool tall = (cz1[i] - fz1[i] > 1.0) || (cz2[i] - fz2[i] > 1.0);
+				if(!tall) continue;
+
+				Stroke3D(ax[i], ay[i], cz1[i], bx[i], by[i], cz2[i],
+						 col, a * 0.75, t);
+
+				Stroke3D(ax[i], ay[i], fz1[i], ax[i], ay[i], cz1[i],
+						 col, a * 0.45, thin);
+				Stroke3D(bx[i], by[i], fz2[i], bx[i], by[i], cz2[i],
+						 col, a * 0.45, thin);
+			}
+		}
+	}
+
+	// Project, clip to the viewport, fade by depth, draw.
+	private void Stroke3D(double x1, double y1, double z1,
+						  double x2, double y2, double z2,
+						  Color col, double a, double t)
+	{
+		double sx1, sy1, sx2, sy2, depth;
+
+		if(!Seg3D(x1, y1, z1, x2, y2, z2, sx1, sy1, sx2, sy2, depth)) return;
+		if(!ClipSeg(sx1, sy1, sx2, sy2)) return;
+
+		// The same degenerate guard the 2D pass carries, and it bites harder
+		// here: a wall seen exactly edge-on projects to a point.
+		if(abs(sx2 - sx1) < 0.5 && abs(sy2 - sy1) < 0.5) return;
+
+		double fade = a * DepthFade(depth);
+		if(fade <= 0.02) return;
+
+		Screen.DrawThickLine(int(sx1), int(sy1), int(sx2), int(sy2),
+							 t, col, int(fade * 255));
+	}
+
+	// Which switch governs a line of this kind. A `switch` rather than a
+	// static array: ZScript reports `Unknown identifier` for a static const
+	// array read from a static function, and this has to stay readable from
+	// the one place the chips are built.
+	private static int LayerOfThing(int k)
+	{
+		switch(k)
+		{
+			case TH_MONSTER:	return LAY_MONSTER;
+			case TH_KEY:		return LAY_KEY;
+		}
+
+		return LAY_ITEM;
+	}
+
+	// And back, for the legend. -1 is "this layer is LINES" - the geometry
+	// and the secrets, which a chip describes with a bar because that is what
+	// they look like on the map.
+	//
+	// TH_MONSTER is 0, so the miss has to be a value the enum cannot take.
+	private static int ThingOfLayer(int bit)
+	{
+		switch(bit)
+		{
+			case LAY_MONSTER:	return TH_MONSTER;
+			case LAY_ITEM:		return TH_ITEM;
+			case LAY_KEY:		return TH_KEY;
+		}
+
+		return -1;
+	}
+
+	private static int LayerOf(int k)
+	{
+		switch(k)
+		{
+			case LN_SOLID:			return LAY_WALL;
+			case LN_TWOSIDED:		return LAY_EDGE;
+			case LN_SECRET_OK:		return LAY_FOUND;
+			case LN_SECRET_MISS:	return LAY_MISSED;
+		}
+
+		return LAY_WALL;
+	}
+
+	// How wide a mark is, in real pixels. Clamped because a console can set
+	// any value and this one scales a draw rather than indexing anything.
+	private double MarkSize(double u) const
+	{
+		return max(MARK_MIN, MARK_BASE * u * clamp(pda_map_markscale, 0.4, 3.0));
+	}
+
+	// A MARK, in screen space. ONE copy, for the same reason LineLook is one:
+	// the legend draws the glyph the map draws, so a chip cannot come to mean
+	// something the overlay does not put on screen.
+	//
+	// SHAPES, not just colours, because colour alone was the whole defect.
+	// Two amber pixels and two blue pixels are the same mark to anybody not
+	// hunting for the difference - and a key draws in its OWN colour
+	// (Key.GetMapColorForKey, inv_misc.zs:43), which can legitimately be the
+	// monsters' amber, so colour cannot be the only channel even in principle.
+	//
+	// Rects and nothing else: Screen.Dim is the only primitive that fills, and
+	// an outline drawn with DrawThickLine at nine pixels is thinner than the
+	// walls behind it.
+	private void Mark(int k, double sx, double sy, Color col, double m,
+					  double alpha) const
+	{
+		double h = m * 0.5;
+
+		// The GROUND under every mark, not black: the map is a wireframe on
+		// the panel's own ground, so punching a hole in it is what clears the
+		// lines out from under a glyph. A literal black would be a second
+		// palette the skin does not control.
+		Screen.Dim(Sk().ground, alpha * 0.75,
+				   int(sx - h - 1), int(sy - h - 1),
+				   max(1, int(m + 2)), max(1, int(m + 2)));
+
+		if(k == TH_MONSTER)
+		{
+			// A triangle, rasterised as three rows - the heaviest glyph on
+			// the screen, because a thing that is still alive is the one mark
+			// worth seeing first.
+			for(int r = 0; r < 3; r++)
+			{
+				double w = m * (r + 1) / 3.0;
+				double rh = max(1.0, m / 3.0);
+
+				Screen.Dim(col, alpha, int(sx - w * 0.5),
+						   int(sy - h + m * r / 3.0),
+						   max(1, int(w)), max(1, int(rh)));
+			}
+
+			return;
+		}
+
+		if(k == TH_KEY)
+		{
+			// A cross. The shape survives being the same colour as a monster,
+			// which is exactly the collision the colours cannot resolve.
+			double t = max(1.0, m * 0.32);
+
+			Screen.Dim(col, alpha, int(sx - h), int(sy - t * 0.5),
+					   max(1, int(m)), max(1, int(t)));
+			Screen.Dim(col, alpha, int(sx - t * 0.5), int(sy - h),
+					   max(1, int(t)), max(1, int(m)));
+
+			return;
+		}
+
+		// A square, smaller than the triangle: a pickup is a thing you may
+		// want, not a thing that wants you.
+		double s = m * 0.75;
+
+		Screen.Dim(col, alpha, int(sx - s * 0.5), int(sy - s * 0.5),
+				   max(1, int(s)), max(1, int(s)));
+	}
+
+	// What you left alive, and what you left lying there.
+	private void DrawThings(double u)
+	{
+		double m = MarkSize(u);
+
+		for(int i = 0; i < thKind.Size(); i++)
+		{
+			int bit = LayerOfThing(thKind[i]);
+			if(!(layers & bit)) continue;
+
+			Color col = Color(i < thCol.Size() ? thCol[i] : 0xffffffff);
+			double mm = (thKind[i] == TH_KEY) ? m * MARK_KEY : m;
+
+			if(view3d)
+			{
+				// A STALK WITH A HEAD ON IT. The stalk is the height, which
+				// is information - a cacodemon over a pit and a shell box in
+				// it read as the same mark without it - and the head is what
+				// says WHICH of them you are looking at. A bare stalk is a
+				// short line among several thousand lines.
+				double sx1, sy1, sx2, sy2, depth;
+
+				if(!Seg3D(thX[i], thY[i], thZ[i],
+						  thX[i], thY[i], thZ[i] + MARK_STALK,
+						  sx1, sy1, sx2, sy2, depth)) continue;
+
+				// The head is taken BEFORE the clip, which moves the ends it
+				// trims. A mark is in or it is out; it is never half drawn.
+				double hx = sx2, hy = sy2;
+				double fade = DepthFade(depth);
+
+				double cx1 = sx1, cy1 = sy1, cx2 = sx2, cy2 = sy2;
+
+				if(ClipSeg(cx1, cy1, cx2, cy2))
+					Screen.DrawThickLine(int(cx1), int(cy1), int(cx2),
+										 int(cy2), max(1.0, 2.0 * u), col,
+										 int(0.7 * fade * 255));
+
+				// SCREEN SIZE, like the 2D player arrow and for its reason: a
+				// marker that shrinks with the map is a marker you lose. The
+				// depth is carried by the fade and by where the stalk stands.
+				if(InViewport(hx, hy))
+					Mark(thKind[i], hx, hy, col, mm, 0.95 * fade);
+
+				continue;
+			}
+
+			double sx = ScrX(thX[i]);
+			double sy = ScrY(thY[i]);
+
+			if(!InViewport(sx, sy)) continue;
+
+			Mark(thKind[i], sx, sy, col, mm, 0.95);
+		}
+	}
+
+	// Where you are, and which way you are looking.
+	//
+	// A triangle built in SCREEN space from one projected point, so it keeps
+	// its size at every zoom - a marker that shrinks with the map is a marker
+	// you lose. The angle is negated because ScrY flipped the world.
+	private void DrawPlayer(double u)
+	{
+		if(consoleplayer < 0 || consoleplayer >= MAXPLAYERS) return;
+		if(!playeringame[consoleplayer]) return;
+
+		let pm = players[consoleplayer].mo;
+		if(!pm) return;
+
+		Color pc = Sk().ink;
+
+		if(view3d)
+		{
+			// The arrow built in WORLD space and projected, not drawn flat on
+			// the screen: a marker that ignores the camera is the one thing
+			// on a 3D view that says the 3D is a picture rather than a place.
+			// 28 map units is about a player's own radius.
+			double pa = pm.angle;
+			double rad = 28.0;
+			double pz = pm.pos.z + 2.0;
+
+			double tx = pm.pos.x + cos(pa) * rad;
+			double ty = pm.pos.y + sin(pa) * rad;
+
+			double lx3 = pm.pos.x + cos(pa + 140) * rad * 0.8;
+			double ly3 = pm.pos.y + sin(pa + 140) * rad * 0.8;
+			double rx3 = pm.pos.x + cos(pa - 140) * rad * 0.8;
+			double ry3 = pm.pos.y + sin(pa - 140) * rad * 0.8;
+
+			double pt = max(1.0, 2.0 * u);
+
+			Stroke3D(tx, ty, pz, lx3, ly3, pz, pc, 0.9, pt);
+			Stroke3D(tx, ty, pz, rx3, ry3, pz, pc, 0.9, pt);
+			Stroke3D(lx3, ly3, pz, rx3, ry3, pz, pc, 0.6, pt);
+			return;
+		}
+
+		double sx = ScrX(pm.pos.x);
+		double sy = ScrY(pm.pos.y);
+
+		if(!InViewport(sx, sy)) return;
+
+		double arm = max(4.0, 7.0 * u);
+		double ang = -pm.angle;
+
+		// Degrees, which is what ZScript's trig takes.
+		double tipX = sx + cos(ang) * arm;
+		double tipY = sy + sin(ang) * arm;
+
+		double lx = sx + cos(ang + 140) * arm * 0.8;
+		double ly = sy + sin(ang + 140) * arm * 0.8;
+		double rx = sx + cos(ang - 140) * arm * 0.8;
+		double ry = sy + sin(ang - 140) * arm * 0.8;
+
+		double t = max(1.0, 2.0 * u);
+
+		Screen.DrawThickLine(int(tipX), int(tipY), int(lx), int(ly), t, pc, 230);
+		Screen.DrawThickLine(int(tipX), int(tipY), int(rx), int(ry), t, pc, 230);
+		Screen.DrawThickLine(int(lx), int(ly), int(rx), int(ry), t, pc, 150);
+	}
+
+	// ---------------------------------------------------------- the view tools
+	//
+	// The two controls that decide what you are looking at, together in the
+	// map's own bottom-left corner: the view picker, and - in 3D - the orbit
+	// dial beside it.
+	//
+	// IN THE MAP AND NOT ON THE CHIP ROW, which is where the picker started.
+	// That row is one line of small text tall, so a control sized to it came
+	// out 19 pixels square - smaller than the 64 x 16 text button it was
+	// replacing, which the sweep had already measured as too small to find.
+	// The panel has 1725 x 769 pixels now; a toolbox can live in the corner
+	// of it at a size somebody can hit.
+	//
+	// THE PICKER DOES NOT MOVE between views. It is drawn first and anchored
+	// left, and the dial appears to its right, so the cell you just clicked is
+	// still under the pointer afterwards.
+	//
+	// PAGE ONLY. `PDA_MapOverlay` draws this same body with no mouse at all
+	// (`G_Responder` hands mouse events straight to the player,
+	// g_game.cpp:990), so a handle you cannot grab would be decoration.
+	private void DrawTools(Font f, double u)
+	{
+		double pad  = GIZ_PAD * u;
+		double cell = VIEW_CELL * u;
+		double r    = GIZ_R * u;
+		double labScl = 0.17 * u;
+		double labH = f.GetHeight() * labScl;
+
+		// Not when the map is smaller than the cluster's own neighbourhood:
+		// on a short panel this would sit on the level rather than beside it.
+		if(vw < r * 8 || vh < r * 5) return;
+
+		// One centre line for both, taken from the DIAL in either view so the
+		// picker sits at the same height whether or not the dial is there.
+		double cy = vy + vh - pad - labH - 4 * u - r;
+
+		DrawViewPicker(f, vx + pad, cy, cell, labScl, u);
+
+		if(!view3d) return;
+
+		gizR = r;
+		gizX = vx + pad + cell * 2 + 5 * u + 14 * u + r;
+		gizY = cy;
+
+		double t = max(1.0, 1.4 * u);
+		Color ring = Sk().rule;
+
+		if(gizHover)
+			Screen.Dim(Sk().hover, 0.18, int(gizX - r), int(gizY - r),
+					   max(1, int(r * 2)), max(1, int(r * 2)));
+
+		// The rim is the horizon and the inner ring is the halfway tilt, so
+		// the distance reads as a scale rather than as free space.
+		Ring(gizX, gizY, r, ring, 0.55, t);
+		Ring(gizX, gizY, r * 0.5, ring, 0.20, max(1.0, u));
+
+		// NORTH is screen UP, because ScrY flips the world and this dial is
+		// in the same space the map is. One tick and one letter: four labels
+		// on a 68-pixel dial is a compass rose nobody can read.
+		Screen.Dim(ring, 0.55, int(gizX), int(gizY - r - 5 * u),
+				   max(1, int(t)), max(1, int(5 * u)));
+
+		Txt(f, "N", gizX, gizY - r - 16 * u, Font.CR_DARKGRAY, 0.17 * u,
+			true, 0.7);
+
+		// The knob. `k` is the tilt as a fraction of its own range - the same
+		// expression GizmoTo inverts.
+		double k = clamp((pitch - PITCH_MIN) / (PITCH_MAX - PITCH_MIN),
+						 0.0, 1.0);
+
+		// The eye looks OPPOSITE the yaw - yaw is where the camera sits - and
+		// a map angle goes to screen with its Y flipped.
+		double look = yaw + 180.0;
+
+		double hx = gizX + cos(look) * r * k;
+		double hy = gizY - sin(look) * r * k;
+
+		Color acc = Sk().accent;
+
+		Screen.DrawThickLine(int(gizX), int(gizY), int(hx), int(hy), t, acc,
+							 190);
+
+		double kr = max(3.0, 3.5 * u);
+
+		Screen.Dim(Sk().ground, 0.9, int(hx - kr - 1), int(hy - kr - 1),
+				   max(1, int(kr * 2 + 2)), max(1, int(kr * 2 + 2)));
+		Screen.Dim(acc, 0.95, int(hx - kr), int(hy - kr),
+				   max(1, int(kr * 2)), max(1, int(kr * 2)));
+
+		Txt(f, "ORBIT", gizX, gizY + r + 4 * u, Font.CR_DARKGRAY, labScl,
+			true, 0.6);
+	}
+
+	// THE VIEW PICKER: two pictures of what the map can be - a plan, and the
+	// same plan standing up - with the one you are in lit.
+	//
+	// A word saying "3D" is a thing you have to already know is a button; two
+	// pictures side by side with one lit can only be read as a choice. And a
+	// CELL PICKS ITS OWN VIEW rather than toggling, so the same click always
+	// lands in the same state - two cells that both toggled would be one
+	// button drawn twice.
+	private void DrawViewPicker(Font f, double x, double cy, double cell,
+								double labScl, double u)
+	{
+		double gap = 5 * u;
+
+		viewX = x;
+		viewW = cell * 2 + gap;
+		viewY = cy - cell * 0.5;
+		viewH = cell;
+		viewSplit = x + cell + gap * 0.5;
+
+		if(viewHover)
+			Screen.Dim(Sk().hover, 0.30, int(viewX - 4 * u),
+					   int(viewY - 4 * u), max(1, int(viewW + 8 * u)),
+					   max(1, int(cell + 8 * u)));
+
+		int bt = max(1, int(1.6 * u));
+
+		for(int s = 0; s < 2; s++)
+		{
+			bool on = (s == 1) == view3d;
+			double bx = x + s * (cell + gap);
+
+			Color bc = on ? Sk().accent : Sk().ink;
+			double ba = on ? 0.95 : 0.45;
+
+			// Filled when the mode is on - the same "a box you can see the
+			// state of" the cursor box makes elsewhere on this screen.
+			if(on)
+				Screen.Dim(bc, 0.22, int(bx), int(viewY), max(1, int(cell)),
+						   max(1, int(cell)));
+			else
+				Screen.Dim(Sk().ground, 0.55, int(bx), int(viewY),
+						   max(1, int(cell)), max(1, int(cell)));
+
+			Screen.Dim(bc, ba, int(bx), int(viewY), max(1, int(cell)), bt);
+			Screen.Dim(bc, ba, int(bx), int(viewY + cell - bt),
+					   max(1, int(cell)), bt);
+			Screen.Dim(bc, ba, int(bx), int(viewY), bt, max(1, int(cell)));
+			Screen.Dim(bc, ba, int(bx + cell - bt), int(viewY), bt,
+					   max(1, int(cell)));
+
+			ViewIcon(s == 1, bx + cell * 0.5, viewY + cell * 0.5,
+					 cell * 0.58, max(1.0, 1.4 * u),
+					 on ? bc : Sk().inkDim, on ? 1.0 : 0.55);
+		}
+
+		// Just the name. The key is on the controls line under the map, which
+		// says what V does; "VIEW V" rendered as a word with a stray letter
+		// after it in a face with no lowercase.
+		Txt(f, "VIEW", x + viewW * 0.5, cy + cell * 0.5 + 6 * u,
+			Font.CR_DARKGRAY, labScl, true, 0.6);
+	}
+
+	// A ring, as segments. The engine fills rectangles and strokes lines and
+	// has no circle and no arc, so this is the whole of "draw a circle".
+	private void Ring(double ox, double oy, double r, Color col, double a,
+					  double t) const
+	{
+		double px = ox + r, py = oy;
+
+		for(int i = 1; i <= 24; i++)
+		{
+			double ang = 360.0 * i / 24.0;
+			double nx = ox + cos(ang) * r;
+			double ny = oy + sin(ang) * r;
+
+			Screen.DrawThickLine(int(px), int(py), int(nx), int(ny), t, col,
+								 int(a * 255));
+
+			px = nx; py = ny;
+		}
+	}
+
+	// Put the camera where the pointer is on the dial.
+	private void GizmoTo(double mx, double my)
+	{
+		if(gizR <= 0) return;
+
+		double dx = mx - gizX;
+		double dy = my - gizY;
+		double r = sqrt(dx * dx + dy * dy);
+
+		// Dead centre has no heading, so a pointer on the pivot moves the
+		// tilt and leaves the yaw alone rather than taking whatever atan2
+		// makes of (0,0).
+		if(r > 0.5) yaw = atan2(-dy, dx) - 180.0;
+
+		pitch = PITCH_MIN + (PITCH_MAX - PITCH_MIN) * clamp(r / gizR, 0.0, 1.0);
+
+		ClampOrbit();
+	}
+
+	private bool InGizmo(double mx, double my) const
+	{
+		if(!view3d || gizR <= 0) return false;
+
+		double dx = mx - gizX, dy = my - gizY;
+		double reach = gizR + 8;
+
+		return dx * dx + dy * dy <= reach * reach;
+	}
+
+	// How far in, when it is in at all. Silent at the fit, because "X1.0" over
+	// every map is noise in the corner of the one panel that matters.
+	// How far in, or which way round. Silent at the 2D fit, because "X1.0"
+	// over every map is noise in the corner of the one panel that matters -
+	// but the 3D view always says its heading, because a map you have turned
+	// is a map you can lose your bearings on.
+	private void DrawZoomReadout(Font f, double u)
+	{
+		String s = "";
+
+		if(view3d)
+		{
+			// Compass points rather than degrees: the number is meaningless
+			// on a map with no north on it, and the letter is what a player
+			// reads a heading as.
+			s = "3D   " .. Heading() .. String.Format("   %d", int(-pitch))
+			  .. "%";
+		}
+		else if(zoomMul > ZOOM_MIN)
+		{
+			s = String.Format("X%.1f", zoomMul);
+		}
+
+		if(s.Length() == 0) return;
+
+		double scl = 0.22 * u;
+
+		Txt(f, s, vx + vw - f.StringWidth(s) * scl, vy, Font.CR_GOLD, scl,
+			false, 0.75);
+	}
+
+	// The eye's bearing, as the letter it reads as.
+	//
+	// The font has no degree sign and no lowercase (tools/make_font.py), so
+	// the tilt beside it is printed with the percent glyph - a mark that
+	// exists in this face and reads as "a number of something" rather than as
+	// a second figure of the same kind.
+	private String Heading() const
+	{
+		// The eye is OPPOSITE the yaw: yaw is where the camera sits, and the
+		// direction you are looking is the other way.
+		double a = ((yaw + 180.0) % 360.0 + 360.0) % 360.0;
+
+		if(a < 22.5 || a >= 337.5) return "E";
+		if(a < 67.5)  return "NE";
+		if(a < 112.5) return "N";
+		if(a < 157.5) return "NW";
+		if(a < 202.5) return "W";
+		if(a < 247.5) return "SW";
+		if(a < 292.5) return "S";
+
+		return "SE";
+	}
+
+	// ------------------------------------------------------------- the strip
+	//
+	// The legend and the controls, in that order, under the map. The legend is
+	// also the control surface: a chip says what a colour means, whether that
+	// layer is on, and which key turns it off.
+	void DrawStrip(Font f, double left, double right, double y,
+						   double u, double chipScl, double noteScl)
+	{
+		BuildChips();
+
+		double span = right - left;
+		// The CELL each sample sits in, square and sized off the row, so the
+		// chip is the same shape as the view picker's two - one language for
+		// "this is a control" across the whole screen.
+		double cell = f.GetHeight() * chipScl + 4 * u;
+		double gap = 8 * u;
+		double tail = 22 * u;
+
+		// Shrink to fit rather than overflow. Six chips at the intermission is
+		// a third more than the four this row was laid out for, and a row that
+		// runs off the content column is worse than a smaller one.
+		double natural = 0;
+
+		for(int i = 0; i < chipBit.Size(); i++)
+			natural += cell + gap + f.StringWidth(ChipLabel(chipBit[i]))
+								* chipScl + tail;
+
+
+		if(natural > span && natural > 0)
+		{
+			double k = max(0.6, span / natural);
+
+			chipScl *= k;
+			cell *= k;
+			gap *= k;
+			tail *= k;
+		}
+
+		chipY = y;
+		chipH = max(f.GetHeight() * chipScl, cell);
+
+		chipX.Clear();
+		chipW.Clear();
+
+		double x = left;
+
+		for(int i = 0; i < chipBit.Size(); i++)
+		{
+			int bit = chipBit[i];
+			bool on = (layers & bit) != 0;
+
+			String label = ChipLabel(bit);
+			double w = cell + gap + f.StringWidth(label) * chipScl;
+
+			chipX.Push(x);
+			chipW.Push(w);
+
+			// The hovered chip gets a ground, so a thing you can click says so
+			// before you click it.
+			if(i == chipHover)
+				Screen.Dim(Sk().hover, 0.35, int(x - 4 * u), int(y - 3 * u),
+						   max(1, int(w + 8 * u)), max(1, int(chipH + 6 * u)));
+
+			double a = on ? 1.0 : 0.30;
+
+			// A BOX, LIT OR NOT, around the sample.
+			//
+			// The chips were a bare swatch and a word, dimmed when off, and
+			// reported as not reading as switches - which is right: dimming
+			// is how this device says "unavailable" everywhere else, and a
+			// coloured dash next to a word is a legend entry. The cell is the
+			// SAME shape the view picker uses two of, so the row and the
+			// toolbox say "these are controls" in one language.
+			double box = cell;
+			double by = y + chipH * 0.5 - box * 0.5;
+			int bt = max(1, int(1.4 * u));
+
+			Color bc = on ? Sk().accent : Sk().inkDim;
+			double ba = on ? 0.90 : 0.40;
+
+			Screen.Dim(on ? Color(ChipColor(bit)) : Sk().ground,
+					   on ? 0.22 : 0.55,
+					   int(x), int(by), max(1, int(box)), max(1, int(box)));
+
+			Screen.Dim(bc, ba, int(x), int(by), max(1, int(box)), bt);
+			Screen.Dim(bc, ba, int(x), int(by + box - bt),
+					   max(1, int(box)), bt);
+			Screen.Dim(bc, ba, int(x), int(by), bt, max(1, int(box)));
+			Screen.Dim(bc, ba, int(x + box - bt), int(by), bt,
+					   max(1, int(box)));
+
+			int tk = ThingOfLayer(bit);
+
+			// THE CELL DRAWS WHAT THE MAP DRAWS. A bar is honest for the
+			// geometry and the secrets, which ARE lines; for the three
+			// overlay layers it described a colour and left the shape
+			// unexplained, which is the half of "unclear" a bigger mark does
+			// not fix on its own.
+			//
+			// Sized off the ROW and not off the map: a legend exists to be
+			// read, and `pda_map_markscale` turned down would otherwise make
+			// the key to the glyphs the hardest thing on the screen to see.
+			if(tk >= 0)
+				Mark(tk, x + box * 0.5, y + chipH * 0.5, ChipColor(bit),
+					 min(box - 6 * u, max(MarkSize(u), chipH * 0.85)),
+					 on ? 0.95 : 0.35);
+			else
+				Screen.Dim(ChipColor(bit), (on ? 0.95 : 0.35),
+						   int(x + 4 * u), int(y + chipH * 0.5 - 1.25 * u),
+						   max(1, int(box - 8 * u)), max(1, int(2.5 * u)));
+
+			// The digit is the binding and the label is the meaning, so they
+			// are drawn as one string - a key legend somewhere else is a key
+			// legend nobody reads.
+			Txt(f, String.Format("%d ", i + 1) .. label,
+				x + box + gap, y, Font.CR_GRAY, chipScl, false, a);
+
+			x += w + tail;
+		}
+
+		// ------------------------------------------------------- the controls
+		double ny = y + chipH + 6 * u;
+
+		// What the view is actually showing, which CHANGES at the end of the
+		// level - the misses are drawn there and not in play. A fixed note
+		// would be a lie in one of the two contexts, and the capture that
+		// added the misses is exactly where it became one.
+		String note = MissedVisible()
+					? "EXPLORED GEOMETRY, PLUS WHAT YOU MISSED"
+					: "ONLY EXPLORED GEOMETRY IS SHOWN";
+
+		// A revealed level is a third state and has to say so, or the screen
+		// claims to be a record of a walk while showing rooms nobody entered.
+		if(level.allmap) note = "COMPUTER MAP - THE WHOLE FLOORPLAN";
+
+		if(thCapped)
+			note = note .. "   OVERLAY CAPPED AT "
+				 .. String.Format("%d", THING_MAX);
+
+		// THE VIEW KEY COMES FIRST, because it was the one control the line
+		// did not name and the one nobody could find. A line that lists the
+		// pan, the zoom and the fit reads as the complete set.
+		String keys = hintOwn.Length() > 0 ? hintOwn
+					: view3d
+					? "V LAYS IT FLAT   DRAG OR ARROWS ORBIT   "
+					  .. "WHEEL PUSHES IN   0 FITS"
+					: "V STANDS IT UP   DRAG OR ARROWS PAN   "
+					  .. "WHEEL OR + - ZOOM   0 FITS";
+
+		double nw = f.StringWidth(note) * noteScl;
+		double kw = f.StringWidth(keys) * noteScl;
+
+		// Two lines of help in one row only while both fit. The controls are
+		// the half that shortens, because the note is the half that changes
+		// meaning.
+		// The short form keeps V. It is the half of this line the player
+		// cannot work out by trying things.
+		if(kw + nw + 20 * u > right - left)
+		{
+			keys = view3d ? "V FLAT   DRAG ORBIT   WHEEL IN   0 FITS"
+						  : "V 3D   DRAG PAN   WHEEL ZOOM   0 FITS";
+
+			kw = f.StringWidth(keys) * noteScl;
+		}
+
+		Txt(f, keys, left, ny, Font.CR_DARKGRAY, noteScl, false, 0.8);
+
+		if(kw + nw + 20 * u <= right - left)
+			Txt(f, note, right - nw, ny, Font.CR_DARKGRAY, noteScl, false,
+				0.7);
+	}
+
+	// Which chips this context has. Rebuilt every frame because the answer
+	// changes with the context, and the digit keys are bound to the ORDER -
+	// so this list is the only place that order is decided.
+	// How many chips this context has, and which layer the Nth carries.
+	//
+	// The overlay binds its digits to the SAME list, so the number drawn on a
+	// chip is the key that toggles it on both screens - and neither of them
+	// has to know the layer bits.
+	int ChipCount()
+	{
+		BuildChips();
+		return chipBit.Size();
+	}
+
+	int ChipBitAt(int i)
+	{
+		BuildChips();
+
+		return (i >= 0 && i < chipBit.Size()) ? chipBit[i] : 0;
+	}
+
+	private void BuildChips()
+	{
+		chipBit.Clear();
+
+		chipBit.Push(LAY_WALL);
+		chipBit.Push(LAY_EDGE);
+		chipBit.Push(LAY_FOUND);
+
+		// MISSED secrets stay intermission-only, and that one IS still a code
+		// rule rather than a default: a list of the secrets you have not found
+		// yet, while you are still in the level, is a secret detector. The
+		// actor layers below are a different question - they tell you about
+		// things that are shooting at you.
+		if(MissedVisible()) chipBit.Push(LAY_MISSED);
+
+		chipBit.Push(LAY_KEY);
+		chipBit.Push(LAY_MONSTER);
+		chipBit.Push(LAY_ITEM);
+	}
+
+	private String ChipLabel(int bit) const
+	{
+		switch(bit)
+		{
+			case LAY_WALL:		return "WALLS";
+			case LAY_EDGE:		return "EDGES";
+			case LAY_FOUND:		return "SECRET FOUND";
+			case LAY_MISSED:	return "MISSED";
+			case LAY_KEY:		return "KEYS";
+			case LAY_MONSTER:	return MissedVisible() ? "LEFT ALIVE"
+													   : "MONSTERS";
+			case LAY_ITEM:		return MissedVisible() ? "LEFT BEHIND"
+													   : "ITEMS";
+		}
+
+		return "";
+	}
+
+	private Color ChipColor(int bit)
+	{
+		switch(bit)
+		{
+			case LAY_WALL:		return Sk().rule;
+			case LAY_EDGE:		return Sk().inkDim;
+			case LAY_FOUND:		return Color(110, 225, 130);
+			case LAY_MISSED:	return Color(255, 110, 110);
+			case LAY_KEY:		return Color(235, 215, 90);
+			case LAY_MONSTER:	return Color(255, 170, 60);
+			case LAY_ITEM:		return Color(110, 180, 255);
+		}
+
+		return Sk().rule;
+	}
+
+	// The two view pictograms: a room in plan, and the same room standing up.
+	//
+	// Drawn from lines rather than art on purpose. The mod's icon pipeline
+	// makes PNGs (tools/make_icons.py) and an 18-pixel glyph that has to stay
+	// legible at every window size is better as geometry - and this one is
+	// four straight lines and a rhombus, which is less than the generator
+	// would cost to extend.
+	private void ViewIcon(bool is3d, double ox, double oy, double s, double t,
+						  Color col, double a) const
+	{
+		int al = int(clamp(a, 0.0, 1.0) * 255);
+
+		if(!is3d)
+		{
+			// A PLAN: a room with one inner wall, which is what the flat view
+			// is a picture of.
+			double w = s * 0.92, h = s * 0.74;
+			double x0 = ox - w * 0.5, y0 = oy - h * 0.5;
+			double x1 = x0 + w, y1 = y0 + h;
+
+			Screen.DrawThickLine(int(x0), int(y0), int(x1), int(y0), t, col, al);
+			Screen.DrawThickLine(int(x0), int(y1), int(x1), int(y1), t, col, al);
+			Screen.DrawThickLine(int(x0), int(y0), int(x0), int(y1), t, col, al);
+			Screen.DrawThickLine(int(x1), int(y0), int(x1), int(y1), t, col, al);
+			Screen.DrawThickLine(int(x0 + w * 0.46), int(y0),
+								 int(x0 + w * 0.46), int(y0 + h * 0.58),
+								 t, col, al);
+			return;
+		}
+
+		// A WIREFRAME CUBE: the nine edges of a box seen from a corner.
+		//
+		// The first attempt was the map's own model - a rhombus floor with
+		// walls standing off it - which is the truer metaphor and was
+		// unreadable at seventeen pixels: a capture showed it as a bowtie.
+		// A cube is what every tool in the world draws for "3D", and
+		// recognisable beats accurate at this size.
+		double x0 = ox - s * 0.44, x1 = ox + s * 0.10;
+		double y0 = oy - s * 0.10, y1 = oy + s * 0.44;
+		double dx = s * 0.34, dy = -s * 0.34;
+
+		// The front face.
+		Screen.DrawThickLine(int(x0), int(y0), int(x1), int(y0), t, col, al);
+		Screen.DrawThickLine(int(x0), int(y1), int(x1), int(y1), t, col, al);
+		Screen.DrawThickLine(int(x0), int(y0), int(x0), int(y1), t, col, al);
+		Screen.DrawThickLine(int(x1), int(y0), int(x1), int(y1), t, col, al);
+
+		// Back along the two visible faces, and the edges that close them.
+		Screen.DrawThickLine(int(x0), int(y0), int(x0 + dx), int(y0 + dy),
+							 t, col, al);
+		Screen.DrawThickLine(int(x1), int(y0), int(x1 + dx), int(y0 + dy),
+							 t, col, al);
+		Screen.DrawThickLine(int(x1), int(y1), int(x1 + dx), int(y1 + dy),
+							 t, col, al);
+
+		Screen.DrawThickLine(int(x0 + dx), int(y0 + dy), int(x1 + dx),
+							 int(y0 + dy), t, col, al);
+		Screen.DrawThickLine(int(x1 + dx), int(y0 + dy), int(x1 + dx),
+							 int(y1 + dy), t, col, al);
+	}
+
+	// Is the pointer on the view control? Separate from ChipAt because it is
+	// a different kind of control and a click on it does a different thing.
+	private bool ViewChipAt(double mx, double my) const
+	{
+		if(viewW <= 0 || viewH <= 0) return false;
+
+		return mx >= viewX - 4 && mx <= viewX + viewW + 4
+			&& my >= viewY - 4 && my <= viewY + viewH + 4;
+	}
+
+	private int ChipAt(double mx, double my) const
+	{
+		if(chipH <= 0) return -1;
+		if(my < chipY - 3 || my > chipY + chipH + 3) return -1;
+
+		for(int i = 0; i < chipX.Size() && i < chipW.Size(); i++)
+			if(mx >= chipX[i] - 4 && mx <= chipX[i] + chipW[i] + 4)
+				return i;
+
+		return -1;
+	}
+}

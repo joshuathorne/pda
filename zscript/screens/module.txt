@@ -104,7 +104,6 @@ class PDA_ModuleTab : PDA_SharedTab
 	// it falls back to the ordinary monster set, so a module with ordinary
 	// monsters says nothing and gets the bestiary's behaviour.
 	private Array<PDA_LabelView> views;
-	private PDA_Grid grid;
 	private int cellFlareTic;
 
 	// Which picture of a row's set is on show. Per row, so paging through one
@@ -301,12 +300,10 @@ class PDA_ModuleTab : PDA_SharedTab
 			t.modContexts = p.Size() > 2 ? p[2].ToInt() : PDA_Page.CTX_ALL;
 			if (t.modContexts == 0) t.modContexts = PDA_Page.CTX_ALL;
 
-			// THE RAIL ICON, and the mod's own: a contributed destination
-			// used to be the one kind that could not carry art, so a
-			// consumer either matched it by LABEL - the only handle a module
-			// tab has - or left it as a label-only row beside a rail of
-			// pictures. Optional, so every descriptor written before this
-			// field existed is unchanged.
+			// THE RAIL ICON, and the mod's own. Optional: a descriptor that
+			// names none leaves the consumer to match the tab by LABEL - the
+			// only other handle a module tab has - or to sit as a label-only
+			// row beside a rail of pictures.
 			//
 			// A PATH with its extension, never a bare lump name: the engine
 			// stores an 8-character shortName per entry and names textures
@@ -385,7 +382,7 @@ class PDA_ModuleTab : PDA_SharedTab
 	// tree hands over 1,047 maps under one path, and building an animator for
 	// each at OnAttach would cost a thousand objects to show twelve cells.
 	// Once built it is kept, so scrolling away and back finds the animation
-	// where it was left - which is what the array was for to begin with.
+	// where it was left.
 	//
 	// A row that names no class gets no view at all, and its cell draws the
 	// row's first picture instead.
@@ -474,11 +471,9 @@ class PDA_ModuleTab : PDA_SharedTab
 			// HOVER LIGHTS A MOVE; THE CLICK PLAYS IT, which is the rule the
 			// rest of this family of screens follows and this one did not.
 			//
-			// It used to play on hover. In the card shape the strip sat in a
-			// corner and nothing crossed it, but the catalogue shape puts the
-			// moves BETWEEN the picture and the shelf - so every trip to the
-			// shelf dragged the pointer over them and restarted whatever it
-			// passed. Same reasoning as the consuming mod's own bestiary,
+			// NOT ON HOVER. The catalogue shape puts the moves BETWEEN the
+			// picture and the shelf, so every trip to the shelf drags the
+			// pointer over them and would restart whatever it passed. Same reasoning as the consuming mod's own bestiary,
 			// which stopped letting hover move its selection for exactly this.
 			if (!panelView && moved) PickMove(stripHover);
 			return;
@@ -568,7 +563,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		// WHAT THE MODULE SAYS ENTER DOES, asked before the pictures are
 		// paged. A module that answers nothing here leaves the row's set as
-		// the only thing Enter can act on, which is the old behaviour.
+		// the only thing Enter can act on.
 		String go = mod ? mod.GetStringUI("pda.open", path, sel) : "";
 		if (go.Length() > 0) { Open(go); return; }
 
@@ -904,7 +899,6 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 	}
 
-	private PDA_Skin Sk() const { return page ? page.skin : null; }
 
 	// A LABEL CUT TO THE ROOM IT HAS. A cell is 142 design units wide and a
 	// module names whatever it names - "All Hell is Breaking Loose!!!" ran
@@ -932,9 +926,9 @@ class PDA_ModuleTab : PDA_SharedTab
 	// counts under it - and the catalogue shape draws it that way, centred,
 	// because that is what BESTIARY, ARMORY and EQUIPMENT put at the top of
 	// the same rail. A grid has no room to spend on two centred lines, so it
-	// joins the parts and keeps the one left-aligned row it always had.
+	// joins the parts into one left-aligned row.
 	//
-	// A module that answers a plain line gets exactly what it used to.
+	// A module that answers a plain line gets that line, undivided.
 	private double DrawHead(Font f, double left, double right, double top,
 							double u, double a)
 	{
@@ -1405,9 +1399,9 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		// TWO COLUMNS WHEN ONE WILL NOT HOLD IT, and this is not cosmetic:
 		// the biggest roster in the first module to use this has 5 scenes, 2
-		// specials and 4 climaxes - ELEVEN moves - and a single column silently
-		// dropped the last three. A list that quietly stops is the defect this
-		// whole framework keeps writing guards against.
+		// specials and 4 climaxes - ELEVEN moves - and a single column drops
+		// the last three in silence. A list that quietly stops is the defect
+		// this whole framework keeps writing guards against.
 		int cols = clamp((nMoves + perCol - 1) / perCol, 1, STRIP_COLS);
 
 		// BALANCED once a second column is needed. perCol is "how many FIT",
@@ -1693,8 +1687,8 @@ class PDA_ModuleTab : PDA_SharedTab
 		subject.SetCount((live ? 1 : 0) + art.Size());
 
 		// THIS ROW'S PAGE, restored from the per-row store - which is also
-		// where Go() writes back, so a page that no longer exists on a
-		// shorter set is clamped once here rather than drifting.
+		// where Go() writes back, so a page past the end of a shorter set is
+		// clamped once here rather than drifting.
 		if (sel >= 0 && sel < artFrame.Size())
 		{
 			subject.Go(artFrame[sel]);

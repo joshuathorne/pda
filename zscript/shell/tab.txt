@@ -52,6 +52,15 @@ class PDA_Tab ui
 	// ------------------------------------------------------------- identity
 
 	// "" means this class is not a destination. See the header.
+	// THE PALETTE THIS TAB DRAWS WITH, which is the page's unless a tab says
+	// otherwise. Virtual because one can: a destination that is a picture of
+	// another mod's screen wants that mod's colours, not the device's.
+	//
+	// Null when there is no page, and every helper that takes a skin treats
+	// null as "draw nothing" rather than substituting a default - a missing
+	// skin is a caller bug and painting over it would hide one.
+	virtual PDA_Skin Sk() const { return page ? page.skin : null; }
+
 	virtual String Label() { return ""; }
 
 	// A texture path, full with extension - never a bare lump name, which
@@ -105,7 +114,7 @@ class PDA_Tab ui
 
 	// The body, inside the content rectangle the shell has already worked out.
 	// The chrome, the header, the rail and the footer band are drawn and
-	// reserved before this is called.
+	// reserved ahead of this call.
 	virtual void Draw(Font f, double left, double right, double top, double u) {}
 
 	// ---------------------------------------------------------------- input
@@ -115,7 +124,14 @@ class PDA_Tab ui
 	// On the base so Press can forward to it without every consumer wiring
 	// the same two lines; a destination that keeps its grid somewhere else
 	// returns it here and the rest follows.
-	virtual PDA_Grid NavGrid() { return null; }
+	// EVERY DESTINATION OWNS ITS GRID, so a cursor and a scroll are per
+	// destination for free.
+	PDA_Grid grid;
+
+	// Which grid the page's input hooks drive. The default is the tab's own,
+	// so a destination with one list needs no wiring; a destination with two
+	// says which is live.
+	virtual PDA_Grid NavGrid() { return grid; }
 
 	// TRAVEL, not events, like every widget in this framework: the page
 	// accumulates and hands over a delta, so a dropped frame costs a step

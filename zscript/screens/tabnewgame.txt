@@ -1,0 +1,1403 @@
+// ============================================================================
+//  PDA_TabNewGame - start a game, with the difficulty described rather than
+//  confirmed
+// ============================================================================
+//
+// `pda_mainmenu` puts the PDA in front of the stock menu, and a device you
+// cannot start a game from is a reader rather than a menu.
+//
+// ---------------------------------------------------------------------------
+// WHY IT IS A DESCRIPTION AND NOT A CONFIRMATION
+//
+// Measured on the real stack: all five of PB's skills set `MustConfirm`, and
+// what they put there is a spec sheet rather than a question - health and
+// damage factors, automap keys, respawning, a closing line. A ListMenu has
+// nowhere to put a paragraph, so the stock menu can only show it as a yes/no
+// box AFTER the choice.
+//
+// This shows it BEFORE, in a panel beside the list, with the engine's own
+// factors underneath for a skill carrying no text. Nothing is confirmed,
+// because nothing is hidden.
+//
+// ---------------------------------------------------------------------------
+// WHAT IT READS
+//
+// `AllEpisodes`, `AllSkills` and `PlayerClasses` are bare globals out of
+// `extend struct _` (doombase.zs:19-46), readonly, so a Menu may read every
+// one of them. Measured on the live stack: 1 episode, 5 skills, none hidden,
+// 1 player class (PB_PlayerPrawn) - so the episode and class steps are
+// skipped here, and both are still handled because another IWAD has them.
+//
+// `Menu.StartGameDirect(hasPlayerClass, randomPlayerClass, playerClass,
+// episode, skill)` is a `static native` on Menu (playermenu.zs:27) and is the
+// whole of starting a game.
+//
+// ---------------------------------------------------------------------------
+// THIS FILE IS WHY THE MOD IS UZDoom 5.0.3 ONLY
+//
+// `AllEpisodes` and `AllSkills` do not exist below UZDoom 5.0.3 - measured,
+// GZDoom 4.14.2 reports them as unknown identifiers - and ZScript resolves
+// identifiers across the whole ARCHIVE, so an unknown one does not disable a
+// class, it refuses the entire mod. This one destination took
+// tools/port_matrix.ps1 from 7 of 9 ports to 1 of 9. With this file excluded,
+// GZDoom 4.14.2, 4.12.2 and VKDoom all load clean again.
+//
+// That is a deliberate trade, not an oversight: a device you cannot start a
+// game from is not a main menu, and the stack this is built for is UZDoom
+// 5.0.3. The portable route, if the ports are ever wanted back, is
+// `MenuDescriptor.GetDescriptor('EpisodeMenu' / 'SkillMenu')` - the way
+// PDA_TabSettings already borrows the engine's own option rows - and it costs
+// the description panel, because MustConfirmText and the difficulty factors
+// hang off SkillInfo and nowhere else.
+//
+// ---------------------------------------------------------------------------
+// ON THE RAIL EVERYWHERE
+//
+// In a level as well as at the title. Nothing here starts a game except
+// LAUNCH, which is a second deliberate control after the list - and a menu
+// that hides the way to start a new game while you are playing is a menu with
+// a hole in it.
+class PDA_TabNewGame : PDA_SharedTab
+{
+	override String Label() { return "NEW GAME"; }
+	override String Icon() { return "graphics/pdaicon/pda_tab_newgame.png"; }
+	override int Order() { return 5; }
+
+	// In a level and at the title. NOT at the intermission: that screen is
+	// about the map just finished, it is on its way somewhere by itself, and
+	// a destination there is one keypress from discarding the run at the
+	// moment it is being scored.
+	override int Contexts()
+	{
+		return PDA_Page.CTX_LEVEL | PDA_Page.CTX_TITLE;
+	}
+
+
+
+	// Panel left, list right - the same 70/30 the armory uses, so the device
+	// reads one way wherever you are in it.
+	// THE OPTIONS ARE THE POINT OF THIS SCREEN, so they get the room.
+	//
+	// 0.30 of the column at 0.28 scale put five choices in a thin strip while
+	// the description beside them had width to spare. Measured against the
+	// real glyph metrics and the real content - the longest skill name on
+	// this stack is 21 characters ("I'm Too Young To Die!") and the longest
+	// MAPINFO description line is 59 - so at 0.42/0.42 the name takes 351 of
+	// 706 available pixels at 1080p and the description 560 of 970. Both fit
+	// at every resolution the bounds audit checks; see newgame_split there.
+	const LIST_FRAC = 0.42;
+	const ROW_H     = 64.0;
+	const NAME_SCL  = 0.42;
+
+	// What a "---" separator costs, against a full line of text. Shorter on
+	// purpose: it is a rule, not a row.
+	const RULE_H    = 14.0;
+
+	// The chrome panel's own air, over the title and under the last line.
+	const PANEL_T   = 36.0;
+	const PANEL_B   = 28.0;
+
+	// THE BOTTOM OF THE DESCRIPTION COLUMN: the readout, then the button.
+	//
+	// The button was 40 units tall and sat BELOW the content box, in the
+	// footer band - which put the one control that starts a game in the dead
+	// strip under the page, level with the device's own corner button and
+	// easy to miss. It is inside the column now, above the band, and the
+	// three lines above it say what it would start.
+	const BTN_H     = 64.0;
+	const BTN_W     = 420.0;	// cap; it takes the column's width under that
+	const BTN_GAP   = 16.0;		// air over the button
+
+	// The word's height as a FRACTION of the plate's, so a taller button
+	// gets larger lettering without a second number to disagree with.
+	const PLATE_TEXT = 0.42;
+
+	const TGT_LINE  = 0.24;		// a note under the description
+
+	// THE HEADER, top to bottom: the page's name, what would be launched,
+	// and the instruction. The pack is the loudest line after the title
+	// because it is the thing the screen is about; the map sits under it at
+	// the instruction's weight, so the two read as one statement rather than
+	// as two headings competing.
+	const TITLE_SCL    = 0.44;
+	const PACK_SCL     = 0.40;
+	const TGT_MAP_SCL  = 0.30;
+	const INSTRUCT_SCL = 0.40;
+
+	// Where the NOTES start in `tgt`. Rows 0 and 1 - the pack and the start
+	// map - are the title bar's, and anything after them is drawn here.
+	const TGT_NOTE  = 2;
+
+	// The tab strip. Shorter than a list row: it is a set of labels, and a
+	// chip as tall as a row would read as a fourth list above the list.
+	const CHIP_H    = 44.0;
+	const CHIP_GAP  = 8.0;
+	const CHIP_SCL  = 0.30;
+
+	enum ENewStep
+	{
+		STEP_EPISODE,
+		STEP_SKILL,
+		STEP_MAP,
+		STEP_OPTIONS,
+	}
+
+	private int step;
+
+	// THE THREE PANES, and why they are not three more STEPS in a row.
+	//
+	// The episode is a GATE - there is nothing to choose a difficulty for
+	// until it is answered - so it stays a step and unwinds with Esc. The
+	// other three are the same question asked three ways about one launch,
+	// and every one of them has an answer already: regular difficulty, the
+	// episode's own start map, nothing granted. So they are TABS, LAUNCH is
+	// live on all three, and a player who wants the default game still
+	// presses one thing.
+	const PANE_FIRST = STEP_SKILL;
+	const PANE_COUNT = 3;
+
+	// The chip strip, resolved in Draw and read by the input hooks - the same
+	// contract the button's rect has.
+	private double chipY, chipH;
+	private double chipX[PANE_COUNT], chipW[PANE_COUNT];
+	private int chipHot;		// the pointer is on this one, or -1
+	private bool chipZone;		// the keyboard is on the strip
+	private int chipCur;		// which chip the keyboard is on
+
+	// THE MAPSET, lump name and the line each map draws as. Built once: a
+	// name costs a lump lookup and an 18 KB table read, and there are as many
+	// as the mapset has maps.
+	private Array<String> mapLump;
+	private Array<String> mapLine;
+	private bool mapsBuilt;
+
+	// Which map LAUNCH starts on, as an index into mapLump. -1 is the
+	// episode's own, which is what the first row of the list offers.
+	private int startMap;
+
+	// What to start the game with, as PDA_NewGameGrants' bits.
+	private int grants;
+
+	// The difficulty LAUNCH would use. Read from the list's cursor while that
+	// pane is up and remembered, because the other two panes have a cursor of
+	// their own and the button is live on all three.
+	private int skillSel;
+
+	// THE LAUNCH BUTTON.
+	//
+	// The list and the thing that acts on it are two controls: a row selects
+	// and describes, and only this starts a game. One control doing both
+	// means the panel explaining your choice appears as the level loads.
+	//
+	// Resolved in Draw and read by the input hooks, so the rect is wherever it
+	// was last actually drawn rather than wherever the layout maths says.
+	private double btnX, btnY, btnW, btnH;
+	private bool btnHot;		// pointer over it, or the keyboard is on it
+	private bool btnZone;		// the keyboard is on it
+
+	// WHAT IT WOULD LAUNCH: the pack, the start map, and up to two notes.
+	// Built when the target changes rather than per frame - it reads a lump
+	// and an 18 KB table, and a Menu draws at frame rate.
+	private Array<String> tgt;
+
+	// Which episode `tgt` describes. -1 is "nothing built yet", and it has to
+	// be set explicitly: episode 0 is a real answer, so a 0 default would
+	// read as already built and the readout would stay empty forever.
+	private int tgtEp;
+
+	// And which MAP, because the start map is now a choice of its own
+	// and the header names it.
+	private String tgtMap;
+
+	// The tallest the description gets over EVERY row of the current step, in
+	// design units, and which step that was measured for. -1 for the same
+	// reason as tgtEp: STEP_EPISODE is 0.
+	private double maxPanel;
+	private int maxFor;
+
+	// The pointer, which Hover is the only thing that sees. The base's Hover
+	// keeps a cell index and not the coordinates.
+	private double ptrX, ptrY;
+
+	// Which episode has been picked. Only ever asked for when there is more
+	// than one; otherwise it stays 0, which is the only episode there is.
+	private int episode;
+
+	override void OnAttach()
+	{
+		Super.OnAttach();
+
+		grid = PDA_Grid.CreateList(ROW_H);
+
+		episode = 0;
+		tgtEp = -1;
+		maxFor = -1;
+		step = (AllEpisodes.Size() > 1) ? STEP_EPISODE : STEP_SKILL;
+
+		ResetGrid();
+	}
+
+	override void OnEnter()
+	{
+		Super.OnEnter();
+
+		// Arriving starts over. A half-finished episode choice left from last
+		// visit is a trap, not a convenience.
+		episode = 0;
+		tgtEp = -1;
+		maxFor = -1;
+		step = (AllEpisodes.Size() > 1) ? STEP_EPISODE : STEP_SKILL;
+
+		// The same rule reaches the other two panes: a god mode left armed
+		// from a game you started an hour ago is the trap this is about.
+		startMap = -1;
+		grants = 0;
+		chipZone = false;
+		chipCur = 0;
+
+		// -1 and not the int default: 0 is a real chip, so an unset field
+		// would read as "the pointer is on DIFFICULTY" until the first Draw.
+		chipHot = -1;
+
+		skillSel = max(0, (AllSkills.Size() - 1) / 2);
+
+		ResetGrid();
+	}
+
+	private int Rows() const
+	{
+		switch(step)
+		{
+			case STEP_EPISODE: return AllEpisodes.Size();
+
+			// One more than the mapset holds: row 0 is the episode's own
+			// start, which is a choice and not an absence of one.
+			case STEP_MAP:     return mapLump.Size() + 1;
+			case STEP_OPTIONS: return PDA_NewGameGrants.ROW_COUNT;
+		}
+
+		return AllSkills.Size();
+	}
+
+	// Start over, with the cursor where a player who presses LAUNCH without
+	// touching the list should land.
+	private void ResetGrid()
+	{
+		if(!grid) return;
+
+		grid.Reset();
+		grid.cursor = RegularRow();
+	}
+
+	// WHICH ROW IS THE REGULAR DIFFICULTY.
+	//
+	// The engine's own fallback: the MIDDLE of the menu list,
+	// `SkillIndices[(MenuSkills.Size() - 1) / 2]` (doommenu.cpp:1152-1155).
+	// Its first choice is a skill marked `DefaultSkill` in MAPINFO, and
+	// NEITHER that nor `LastSkill` is exposed to ZScript - measured, neither
+	// is declared anywhere in uzdoom.pk3's zscript.
+	//
+	// They agree here: PB marks `Skill normal` DefaultSkill and it is index 2
+	// of 5 (zmapinfo.txt:57-59), which is what the engine's `skill` cvar also
+	// holds at startup.
+	//
+	// The episode list has no such thing, and the map list opens on whatever
+	// is chosen.
+	private int RegularRow() const
+	{
+		switch(step)
+		{
+			case STEP_EPISODE: return 0;
+			case STEP_MAP:     return startMap + 1;
+			case STEP_OPTIONS: return 0;
+		}
+
+		return max(0, (Rows() - 1) / 2);
+	}
+
+	// ------------------------------------------------------------ the mapset
+	//
+	// EVERY MAP MAPINFO KNOWS ABOUT, which is what `map` will accept.
+	//
+	// `GetLevelInfoCount` is NOT a map count: measured 43 on DOOM2 + PB
+	// against 32 real maps, because it counts TITLEMAP, PB's own test maps
+	// and anything else a loaded file declared. `MapExists` is the filter
+	// that makes the list match what is playable, and the title map is
+	// dropped by name - it exists, and starting a game on it is not a thing
+	// anybody means.
+	//
+	// ONCE. A name costs a lump lookup and an 18 KB table read through
+	// PDA_MapName, and a mapset has as many of those as it has maps.
+	private void BuildMaps()
+	{
+		if(mapsBuilt) return;
+
+		mapsBuilt = true;
+
+		mapLump.Clear();
+		mapLine.Clear();
+
+		int n = LevelInfo.GetLevelInfoCount();
+
+		for(int i = 0; i < n; i++)
+		{
+			let li = LevelInfo.GetLevelInfo(i);
+			if(!li) continue;
+
+			String m = li.MapName;
+			if(m.Length() == 0) continue;
+
+			String up = m.MakeUpper();
+			if(up == "TITLEMAP") continue;
+
+			if(!LevelInfo.MapExists(m)) continue;
+
+			// MAPINFO may declare the same map twice - a mod patching one the
+			// IWAD already had - and the second declaration is the same map.
+			bool seen = false;
+
+			for(int k = 0; k < mapLump.Size(); k++)
+				if(mapLump[k].MakeUpper() == up) { seen = true; break; }
+
+			if(seen) continue;
+
+			// The same formatter the header uses, so the picker and the line
+			// over it cannot word a map two ways.
+			String pack, row;
+			[pack, row] = PDA_MapName.PackAndMap(m);
+
+			mapLump.Push(m);
+			mapLine.Push(row);
+		}
+	}
+
+	// The map the MAP list's cursor is proposing.
+	private String CursorLump() const
+	{
+		int i = grid ? grid.cursor : 0;
+
+		if(i <= 0 || mapLump.Size() == 0)
+			return (episode >= 0 && episode < AllEpisodes.Size())
+				 ? AllEpisodes[episode].mEpisodeMap : "";
+
+		return mapLump[min(i - 1, mapLump.Size() - 1)];
+	}
+
+	// The map LAUNCH would start on, as the lump the engine knows it by.
+	private String StartLump() const
+	{
+		if(startMap < 0 || startMap >= mapLump.Size())
+			return (episode >= 0 && episode < AllEpisodes.Size())
+				 ? AllEpisodes[episode].mEpisodeMap : "";
+
+		return mapLump[startMap];
+	}
+
+	// ---------------------------------------------------------------- input
+
+	// The pointer, kept because the button is not a grid cell and the base
+	// only records which cell is under it.
+	override void Hover(double mx, double my, bool moved)
+	{
+		ptrX = mx;
+		ptrY = my;
+
+		Super.Hover(mx, my, moved);
+
+		// A pointer on the button or a chip is not also on a row. Without
+		// this the row under it stays lit and the screen claims two things
+		// are hovered.
+		if(btnHot || chipHot >= 0)
+		{
+			let g = NavGrid();
+			if(g) g.hover = -1;
+		}
+	}
+
+	// Down off the bottom row reaches the button and up off the top reaches
+	// the chips - one cursor for all three, which is the same shape the range
+	// picker's mode row uses and means there is nothing extra to discover.
+	override void Nav(int dx, int dy)
+	{
+		if(!Paned() || Rows() == 0)
+		{
+			btnZone = false;
+			chipZone = false;
+			Super.Nav(dx, dy);
+			return;
+		}
+
+		if(chipZone)
+		{
+			if(dy > 0)
+			{
+				chipZone = false;
+				Menu.MenuSound("intermission/tick");
+			}
+			else if(dx != 0)
+			{
+				// WRAPS, because three chips in a row with dead ends at both
+				// is a strip that punishes holding a key.
+				chipCur = (chipCur + dx + PANE_COUNT) % PANE_COUNT;
+				Menu.MenuSound("intermission/tick");
+			}
+
+			return;
+		}
+
+		if(btnZone)
+		{
+			if(dy < 0)
+			{
+				btnZone = false;
+				Menu.MenuSound("intermission/tick");
+			}
+			return;
+		}
+
+		if(dy > 0 && grid && grid.cursor >= Rows() - 1)
+		{
+			btnZone = true;
+			Menu.MenuSound("intermission/tick");
+			return;
+		}
+
+		if(dy < 0 && grid && grid.cursor <= 0)
+		{
+			chipZone = true;
+			chipCur = step - PANE_FIRST;
+			Menu.MenuSound("intermission/tick");
+			return;
+		}
+
+		Super.Nav(dx, dy);
+	}
+
+	override void Activate()
+	{
+		// WHOEVER ACTED IS WHO IS OBEYED.
+		//
+		// `btnHot` and the chip strip are lit by the keyboard as well as the
+		// pointer, so reading them on a CLICK let a keyboard cursor parked on
+		// LAUNCH start a game when the player clicked a row - the same
+		// confusion SETTINGS had, with a worse consequence.
+		bool byPtr = page && page.actByPointer;
+
+		// A CHIP SWITCHES PANE and nothing else. Tested before the button so
+		// a strip drawn over it could never start a game.
+		int chip = byPtr ? chipHot : (chipZone ? chipCur : -1);
+
+		if(chip >= 0)
+		{
+			ShowPane(chip);
+			return;
+		}
+
+		// The button is the ONLY thing on this destination that starts a game.
+		bool onBtn = byPtr ? (btnW > 0 && ptrX >= btnX && ptrX <= btnX + btnW
+							  && ptrY >= btnY && ptrY <= btnY + btnH)
+						   : btnZone;
+
+		if(Paned() && onBtn && AllSkills.Size() > 0)
+		{
+			Start(skillSel);
+			return;
+		}
+
+		// A click commits the row under the pointer, which is what the base
+		// does for every other destination. Skipping it and
+		// read the KEYBOARD cursor instead, so a click started whichever
+		// difficulty had last been arrowed to rather than the one clicked.
+		Super.Activate();
+
+		// THE MAP, chosen rather than described: row 0 is the episode's own
+		// start and the rest are the mapset's, so the index is one behind.
+		if(step == STEP_MAP)
+		{
+			int i = grid ? grid.cursor : 0;
+
+			startMap = (i <= 0) ? -1 : min(i - 1, mapLump.Size() - 1);
+			tgtEp = -1;					// the header names the start map
+
+			Menu.MenuSound("intermission/tick");
+			return;
+		}
+
+		// A GRANT TOGGLES. There is nothing to confirm and nothing to
+		// describe that the panel is not already describing.
+		if(step == STEP_OPTIONS)
+		{
+			int i = grid ? grid.cursor : 0;
+
+			if(i >= 0 && i < PDA_NewGameGrants.ROW_COUNT)
+			{
+				int bit = PDA_NewGameGrants.GrantBit(i);
+
+				// A GRANT is held here until LAUNCH; a RULE is a cvar and is
+				// written as you click it, because it is the setting rather
+				// than a request for one.
+				if(bit != 0) grants ^= bit;
+				else PDA_NewGameGrants.SetRule(i,
+						!PDA_NewGameGrants.RowOn(i, grants));
+			}
+
+			Menu.MenuSound("intermission/tick");
+			return;
+		}
+
+		// On the skill list that is the whole of it: selecting describes.
+		if(step != STEP_EPISODE) return;
+
+		int i = grid ? grid.cursor : 0;
+		if(i < 0 || i >= AllEpisodes.Size()) return;
+
+		episode = i;
+
+		// An episode may declare that it has no difficulty of its own, in
+		// which case choosing it IS the whole choice and there is no list to
+		// put a button under.
+		if(AllEpisodes[i].mNoSkill) { Start(0); return; }
+
+		step = STEP_SKILL;
+		btnZone = false;
+		ResetGrid();
+
+		Menu.MenuSound("intermission/tick");
+	}
+
+	override bool Back()
+	{
+		// A pane unwinds to the difficulty, which is the one every launch
+		// uses - so Esc walks back the way the chips walked forward.
+		if(step == STEP_MAP || step == STEP_OPTIONS)
+		{
+			ShowPane(STEP_SKILL - PANE_FIRST);
+			return true;
+		}
+
+		// The skill list unwinds to the episode list before Esc leaves - but
+		// only when there was an episode list to go back to.
+		if(step == STEP_SKILL && AllEpisodes.Size() > 1)
+		{
+			step = STEP_EPISODE;
+			ResetGrid();
+
+			return true;
+		}
+
+		return false;
+	}
+
+	// Is one of the three launch panes up? The episode gate is the only step
+	// that is not, and it is the only one with no button and no chips.
+	private bool Paned() const
+	{
+		return step >= PANE_FIRST && step < PANE_FIRST + PANE_COUNT;
+	}
+
+	private void ShowPane(int which)
+	{
+		int want = PANE_FIRST + clamp(which, 0, PANE_COUNT - 1);
+
+		chipZone = false;
+		chipCur = want - PANE_FIRST;
+
+		if(step == want) return;
+
+		// THE SCAN LANDS HERE and not on arrival. Naming every map costs a
+		// lump lookup and an 18 KB table read each, and a mapset can be 113
+		// of them - a stall somebody paid for by opening the tab, not by
+		// opening this pane.
+		if(want == STEP_MAP) BuildMaps();
+
+		step = want;
+		btnZone = false;
+
+		ResetGrid();
+		Menu.MenuSound("intermission/tick");
+	}
+
+	// The chip's own label: what the pane is, and what it currently says.
+	private String PaneLabel(int i) const
+	{
+		switch(PANE_FIRST + i)
+		{
+			case STEP_SKILL:
+				return "DIFFICULTY";
+
+			case STEP_MAP:
+				return (startMap >= 0 && startMap < mapLump.Size())
+					 ? "START  " .. mapLump[startMap] : "START MAP";
+
+			case STEP_OPTIONS:
+			{
+				int n = 0;
+
+				for(int k = 0; k < PDA_NewGameGrants.ROW_COUNT; k++)
+					if(PDA_NewGameGrants.RowOn(k, grants)) n++;
+
+				return n > 0 ? String.Format("OPTIONS  %d", n) : "OPTIONS";
+			}
+		}
+
+		return "";
+	}
+
+	// The one line that starts a game.
+	//
+	// `hasPlayerClass` false lets the engine pick, which is right while the
+	// stack declares one class - measured: PlayerClasses is just
+	// PB_PlayerPrawn. A stack with several would want a class step, and this
+	// is where it would go.
+	private void Start(int skill)
+	{
+		// The grants travel on a cvar, because the player they are for does
+		// not exist yet. See PDA_NewGameGrants.
+		PDA_NewGameGrants.Arm(grants);
+
+		if(startMap < 0 || startMap >= mapLump.Size())
+		{
+			Menu.StartGameDirect(false, false, null, episode, skill);
+			return;
+		}
+
+		// StartGameDirect takes an EPISODE and starts on `mEpisodeMap`
+		// (doommenu.cpp:88-129), so a chosen map goes by command instead.
+		//
+		//   skill      what the next new game reads (g_game.cpp:119)
+		//   map        a plain CCMD, so a menu may run it (g_level.cpp:308)
+		//   closemenu  the M_ClearMenus StartGameDirect does on its way out
+		//              and `map` does not (doommenu.cpp:129)
+		PDA_Command.Run(page, String.Format("skill %d; map %s; closemenu",
+										    skill, mapLump[startMap]));
+	}
+
+	// ----------------------------------------------------------------- draw
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page) return;
+
+		BuildTarget();
+
+		double H = Screen.GetHeight();
+		double cx = page.cx;
+		double y = top;
+
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+
+		page.PText(f, "NEW GAME", cx, y, Font.CR_GRAY, TITLE_SCL * u, true,
+				   page.LabelAlpha(p));
+
+		y += f.GetHeight() * TITLE_SCL * u + 10 * u;
+
+		// WHAT IT WOULD LAUNCH, in the page's own header and the loudest
+		// thing on it after the title.
+		//
+		// It was a line in the device's status bar, which is where the map
+		// being PLAYED is named everywhere else - correct, and far too quiet
+		// for the one fact this screen exists to act on. The subject of the
+		// screen belongs in the screen's heading.
+		y = DrawTarget(f, left, right, y, u);
+
+		// THE DIFFICULTY THE BUTTON WOULD USE, read off the list while that
+		// pane is up. The other two panes have a cursor of their own, so the
+		// answer has to be remembered rather than asked for at launch.
+		if(step == STEP_SKILL && grid && grid.cursor >= 0
+		   && grid.cursor < AllSkills.Size())
+			skillSel = grid.cursor;
+
+		page.PText(f, Instruction(), cx, y, Font.CR_GOLD, INSTRUCT_SCL * u,
+				   true, page.LabelAlpha(p));
+
+		y += f.GetHeight() * INSTRUCT_SCL * u + 14 * u;
+
+		y = DrawChips(f, left, right, y, u);
+
+		Screen.Dim(Sk().divider, 0.5, int(left), int(y),
+				   int(right - left), max(1, int(2 * u)));
+
+		y += 18 * u;
+
+		let box = PDA_Rect.Make(left, y, right - left,
+								max(0.0, H - 150 * u - y));
+
+		// THE TWO COLUMNS, AND THE BUTTON UNDER BOTH OF THEM.
+		//
+		// LAUNCH belongs to the page and not to either column, so it is
+		// centred on the content and the columns stop above it.
+		//
+		// WHERE THEY STOP IS THE WORST CASE, never the current one: the
+		// description hugs its content, so following it would move the button
+		// by the difference between NIGHTMARE's ten lines and HURT ME
+		// PLENTY's three every time the cursor moved - a control that jumps
+		// out from under the pointer. The list is measured too, because on a
+		// stack with more skills than this one it is the taller of the two.
+		double colH = max(MaxPanelH(f), ROW_H * Rows()) * u + BTN_GAP * u;
+
+		PDA_Rect cols, act;
+		[cols, act] = box.SplitTop(min(colH,
+									   max(0.0, box.h - ActionH(f, u))));
+
+		PDA_Rect panel, list;
+		[list, panel] = cols.SplitRight(cols.w * LIST_FRAC);
+
+		DrawList(f, list.Inset(4 * u), u);
+		DrawPanel(f, panel.Inset(8 * u), u);
+		DrawAction(f, act, u);
+
+		// ESC IS NAMED ONLY WHERE IT DOES SOMETHING. Back() unwinds the skill
+		// list to the episode list, and on a stack with one episode there is
+		// no episode list - so it returned false, the page tried to leave,
+		// and at the title a consumer's page may refuse to leave at all.
+		// A hint for a key that is now inert is a hint that teaches a lie.
+		String hint = (step == STEP_EPISODE)
+					? "ENTER   CHOOSE"
+					: ((AllEpisodes.Size() > 1 || step != STEP_SKILL)
+					   ? "ENTER   SELECT     UP   THE TABS     LAUNCH   STARTS IT     ESC   BACK"
+					   : "ENTER   SELECT     UP   THE TABS     LAUNCH   STARTS IT");
+
+		page.PText(f, hint, left, H - 54 * u, Font.CR_DARKGRAY, 0.26 * u,
+				   false, 1.0);
+	}
+
+	// What this screen is asking for right now.
+	private String Instruction() const
+	{
+		switch(step)
+		{
+			case STEP_EPISODE: return "CHOOSE AN EPISODE";
+			case STEP_MAP:     return "CHOOSE A STARTING MAP";
+			case STEP_OPTIONS: return "CHOOSE WHAT TO START WITH";
+		}
+
+		return "CHOOSE A DIFFICULTY";
+	}
+
+	// THE THREE TABS, as chips across the content width.
+	//
+	// Each carries its own state in its label - "START MAP07", "OPTIONS 2" -
+	// which is what lets the other two panes stay shut while still saying
+	// what they would do. The same rule the cancel chip on THIS MAP follows.
+	//
+	// Returns where the strip ended, so the rule below it moves with the
+	// strip rather than being placed against a guess.
+	private double DrawChips(Font f, double left, double right, double y,
+							 double u)
+	{
+		chipHot = -1;
+
+		// The episode gate has nothing to switch between: the panes are about
+		// a launch, and there is no launch to configure until it is answered.
+		if(!Paned()) return y;
+
+		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
+		double scl = CHIP_SCL * u;
+
+		chipH = CHIP_H * u;
+		chipY = y;
+
+		// Equal widths, so the strip reads as one control rather than as
+		// three labels that happen to be in a row.
+		double gap = CHIP_GAP * u;
+		double w = (right - left - gap * (PANE_COUNT - 1)) / PANE_COUNT;
+
+		for(int i = 0; i < PANE_COUNT; i++)
+		{
+			chipX[i] = left + (w + gap) * i;
+			chipW[i] = w;
+
+			bool here = (step == PANE_FIRST + i);
+			bool hot = (ptrX >= chipX[i] && ptrX <= chipX[i] + w
+						&& ptrY >= chipY && ptrY <= chipY + chipH);
+
+			if(hot) chipHot = i;
+
+			bool lit = hot || (chipZone && chipCur == i);
+
+			Screen.Dim(here ? Sk().select : (lit ? Sk().hover : Sk().well),
+					   (here ? 0.9 : (lit ? 0.6 : 0.5)) * a,
+					   int(chipX[i]), int(chipY), max(1, int(w)),
+					   max(1, int(chipH)));
+
+			// The lit edge is the one on the pane you are looking at, so the
+			// strip says where you are before the heading does.
+			if(here)
+				Screen.Dim(Sk().accent, a, int(chipX[i]),
+						   int(chipY + chipH - 3 * u), max(1, int(w)),
+						   max(1, int(3 * u)));
+
+			String lab = PaneLabel(i);
+			double ls = scl;
+			double fit = w - 12 * u;
+			double lw = f.StringWidth(lab) * ls;
+
+			if(lw > fit && lw > 0) ls *= fit / lw;
+
+			page.PText(f, lab, chipX[i] + w * 0.5,
+					   chipY + (chipH - f.GetHeight() * ls) * 0.5,
+					   here ? Font.CR_WHITE : Font.CR_DARKGRAY, ls, true, a);
+		}
+
+		return y + chipH + 14 * u;
+	}
+
+	// How tall the description panel is for ONE row, in design units.
+	//
+	// Measured, not assumed: a rule is shorter than a line of text, and a
+	// blank line shorter still, so the three are counted separately. In
+	// design units because the question is also asked about rows that are
+	// not selected, where a screen scale has no business being.
+	private double PanelH(Font f, int i)
+	{
+		Array<String> lines;
+		Array<int> rule;
+
+		BuildBody(i, lines, rule);
+
+		double lh = f.GetHeight() * 0.24 + 5;
+		double body = 0;
+
+		for(int k = 0; k < lines.Size(); k++)
+			body += (rule[k] == 1) ? RULE_H
+				  : (lines[k].Length() == 0) ? lh * 0.5 : lh;
+
+		return PANEL_T + body + PANEL_B;
+	}
+
+	// The tallest it gets over every row of this step. Cached, because it
+	// walks every description and only changes when the step does.
+	private double MaxPanelH(Font f)
+	{
+		if(maxFor == step) return maxPanel;
+
+		maxFor = step;
+		maxPanel = 0;
+
+		int n = Rows();
+
+		for(int i = 0; i < n; i++) maxPanel = max(maxPanel, PanelH(f, i));
+
+		return maxPanel;
+	}
+
+	// THE PACK AND THE MAP, centred under the page's title. Returns where the
+	// header now ends, so the instruction and the rule below it move with
+	// however many lines this took.
+	//
+	// Clamped to the content width like every other line on this screen: a
+	// mapset's file name is as long as somebody else felt like making it.
+	private double DrawTarget(Font f, double left, double right, double y,
+							  double u)
+	{
+		if(tgt.Size() == 0) return y;
+
+		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
+		double fit = right - left;
+
+		for(int k = 0; k < TGT_NOTE && k < tgt.Size(); k++)
+		{
+			double scl = (k == 0 ? PACK_SCL : TGT_MAP_SCL) * u;
+			int col = (k == 0) ? Font.CR_GOLD : Font.CR_WHITE;
+
+			double tw = f.StringWidth(tgt[k]) * scl;
+			if(tw > fit && tw > 0) scl *= fit / tw;
+
+			page.PText(f, tgt[k], page.cx, y, col, scl, true, a);
+
+			y += f.GetHeight() * scl + 4 * u;
+		}
+
+		return y + 8 * u;
+	}
+
+	// How much of the description column the readout and the button take.
+	//
+	// Measured from the rows actually built, so a stack whose maps carry no
+	// author line gets that line's height back. The button anchors to the
+	// bottom of the strip, so any slack between this and what DrawAction
+	// really draws lands in the gap above it and nowhere else.
+	private double ActionH(Font f, double u) const
+	{
+		double h = 0;
+
+		// From TGT_NOTE: the first two rows are the header's.
+		for(int k = TGT_NOTE; k < tgt.Size(); k++)
+			h += f.GetHeight() * TGT_LINE * u + 4 * u;
+
+		if(Paned() && AllSkills.Size() > 0)
+			h += BTN_GAP * u + BTN_H * u;
+
+		return h;
+	}
+
+	// THE BUTTON, and whatever the header could not hold.
+	//
+	// The pack and the start map are the title bar's now; what is left here
+	// is the episode's own name and the map's author, which only some stacks
+	// declare - so on stock Doom 2 this block is the button alone.
+	//
+	// The button is drawn on all three PANES and not on the episode gate:
+	// every pane describes the same launch, so the thing that performs it
+	// belongs under each of them.
+	private void DrawAction(Font f, PDA_Rect box, double u)
+	{
+		btnHot = false;
+		btnW = 0;
+
+		if(!box || box.Empty()) return;
+
+		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
+		double yy = box.y;
+
+		for(int k = TGT_NOTE; k < tgt.Size(); k++)
+		{
+			double scl = TGT_LINE * u;
+
+			// CLAMPED TO THE COLUMN, the same way a skill name is: neither of
+			// these is bounded by anything we control. A mapset's episode
+			// title and its author are as long as somebody else felt like
+			// making them.
+			double tw = f.StringWidth(tgt[k]) * scl;
+			if(tw > box.w && tw > 0) scl *= box.w / tw;
+
+			page.PText(f, tgt[k], box.MidX(), yy, Font.CR_DARKGRAY, scl,
+					   true, a);
+
+			yy += f.GetHeight() * scl + 4 * u;
+		}
+
+		if(!Paned() || AllSkills.Size() == 0) return;
+
+		btnH = BTN_H * u;
+		btnW = min(box.w, BTN_W * u);
+
+		// CENTRED ON THE PAGE. `box` is the whole content width here, so this
+		// is the same middle the headings above it are centred on.
+		btnX = box.MidX() - btnW * 0.5;
+
+		btnY = min(yy + BTN_GAP * u, box.Bottom() - btnH);
+
+		btnHot = btnZone
+			  || (ptrX >= btnX && ptrX <= btnX + btnW
+			   && ptrY >= btnY && ptrY <= btnY + btnH);
+
+		// The plate, the border and the word are PDA_Chrome's, so the one
+		// control on this device with a consequence looks the same wherever
+		// it is drawn.
+		PDA_Chrome.Plate(f, page, "LAUNCH", btnX, btnY, btnW, btnH, u,
+						 btnHot, PLATE_TEXT);
+	}
+
+	// ------------------------------------------------- what it would launch
+
+	// THE PACK, THE MAP, AND WHO MADE IT. Measured on the live stack:
+	//
+	//   the pack  the FILE the start map lives in, as the engine names it -
+	//             id's own title out of `iwadinfo.txt` for an IWAD, else the
+	//             file name, which is the only name a wad carries.
+	//   the map   `LookupLevelName`, never `LevelName`: that is the raw
+	//             MAPINFO value, and for the IWAD it is a LANGUAGE key with
+	//             no `$` on it ("HUSTR_1").
+	//   the rest  the episode's name, and the author if one is declared.
+	//
+	// A mapset with no episode of its own leaves the IWAD's, so for stock
+	// Doom 2 those would be one sentence twice - the episode is dropped when
+	// the pack line already contains it. ROW ORDER IS THE CONTRACT: 0 pack,
+	// 1 map, which DrawTarget puts in the page's header; TGT_NOTE on is the
+	// body's.
+	private void BuildTarget()
+	{
+		// On the episode step the readout follows the CURSOR: that is the
+		// episode it would start. On the skill step the choice is made.
+		int ep = (step == STEP_EPISODE && grid) ? grid.cursor : episode;
+
+		// And on the MAP pane it follows the cursor for the same reason: the
+		// header says what LAUNCH would start, and there the cursor is the
+		// proposal. Keyed on the LUMP rather than on the row, so a cursor
+		// moving between two rows that mean the same map rebuilds nothing.
+		String map = (step == STEP_MAP) ? CursorLump() : StartLump();
+
+		if(ep == tgtEp && map == tgtMap) return;
+
+		tgtEp = ep;
+		tgtMap = map;
+		tgt.Clear();
+
+		if(ep < 0 || ep >= AllEpisodes.Size()) return;
+		if(map.Length() == 0) return;
+
+		// The same two halves the header shows for the map being PLAYED, from
+		// the same formatter - so the device cannot word them two ways.
+		String pack, row;
+		[pack, row] = PDA_MapName.PackAndMap(map);
+
+		String epName = StringTable.Localize(AllEpisodes[ep].mEpisodeName);
+
+		if(pack.Length() == 0)
+		{
+			// Nothing names the file - a map declared in MAPINFO with no lump
+			// behind it yet. The episode is then all there is to say.
+			pack = epName;
+			epName = "";
+		}
+		else if(epName.Length() > 0
+				&& pack.MakeUpper().IndexOf(epName.MakeUpper()) >= 0)
+			epName = "";
+
+		if(pack.Length() > 0) tgt.Push(pack);
+
+		tgt.Push(row);
+
+		if(epName.Length() > 0) tgt.Push(epName);
+
+		let li = LevelInfo.FindLevelInfo(map);
+
+		if(li && li.AuthorName.Length() > 0) tgt.Push("BY " .. li.AuthorName);
+	}
+
+	private void DrawList(Font f, PDA_Rect box, double u)
+	{
+		int n = Rows();
+		if(n == 0 || !box || box.Empty()) return;
+
+		grid.Layout(box.x, box.Right(), box.y, box.Bottom(), u, n);
+
+		int first = grid.FirstVisible();
+		int last = grid.LastVisible();
+
+		for(int i = first; i < last && i < n; i++)
+		{
+			double ry = grid.CellTop(i);
+			double rh = ROW_H * u;
+
+			double pr = page.Reveal(PDA_Page.ROW_STEP);
+			double a = page.LabelAlpha(pr);
+
+			bool sel = (i == grid.cursor);
+
+			if(sel || i == grid.hover)
+				Screen.Dim(sel ? Sk().select : Sk().hover,
+						   (sel ? 0.9 : 0.5) * a, int(box.x), int(ry),
+						   max(1, int(box.w)), max(1, int(rh - 4 * u)));
+
+			if(sel)
+				Screen.Dim(Sk().accent, a, int(box.x), int(ry),
+						   max(1, int(3 * u)), max(1, int(rh - 4 * u)));
+
+			String lab = RowLabel(i);
+
+			double ls = NAME_SCL * u;
+			double fit = box.w - 16 * u;
+			double lw = f.StringWidth(lab) * ls;
+
+			if(lw > fit && lw > 0) ls *= fit / lw;
+
+			// A skill carries its OWN colour in MAPINFO, which is how the
+			// stock menu paints the list - so it is honoured here rather than
+			// overridden by the skin.
+			//
+			// The other lists use the colour to mark what is CHOSEN, which
+			// the cursor cannot say: a cursor is where you are looking and a
+			// choice is what you settled on, and on these two panes you can
+			// be looking at one row while another is the answer.
+			int col = Font.CR_WHITE;
+
+			if(step == STEP_SKILL) col = AllSkills[i].GetTextColor();
+			else if(step == STEP_MAP && i == startMap + 1) col = Font.CR_GOLD;
+			else if(step == STEP_OPTIONS
+					&& PDA_NewGameGrants.RowOn(i, grants))
+				col = Font.CR_GOLD;
+
+			if(col <= 0) col = Font.CR_WHITE;
+
+			page.PText(f, lab, box.x + 8 * u,
+					   ry + (rh - f.GetHeight() * ls) * 0.5, col, ls, false,
+					   a, grid.InkFor(i, Sk(), 0));
+		}
+	}
+
+	// One row's label, for whichever list is up.
+	//
+	// The map rows are built by BuildMaps and read here; the grant rows name
+	// their own state, because a list of switches that does not say which are
+	// on is a list of words.
+	private String RowLabel(int i) const
+	{
+		switch(step)
+		{
+			case STEP_EPISODE:
+				return StringTable.Localize(AllEpisodes[i].mEpisodeName);
+
+			case STEP_MAP:
+				return (i <= 0 || mapLine.Size() == 0)
+					 ? "WHERE THE EPISODE STARTS"
+					 : mapLine[min(i - 1, mapLine.Size() - 1)];
+
+			case STEP_OPTIONS:
+				return PDA_NewGameGrants.GrantName(i)
+					.. (PDA_NewGameGrants.RowOn(i, grants) ? "   ON" : "   OFF");
+		}
+
+		return SkillName(i);
+	}
+
+	// The skill's menu name, which may be a $LANGUAGE key, with its own
+	// SkillName as the fallback the engine uses.
+	private String SkillName(int i) const
+	{
+		String nm = AllSkills[i].MenuName;
+
+		if(nm.Length() > 0) return StringTable.Localize(nm);
+
+		return String.Format("%s", AllSkills[i].SkillName);
+	}
+
+	// THE BODY, BUILT ONCE so the panel can be measured before it is drawn.
+	//
+	// A panel taking the whole column leaves the text filling its top
+	// quarter, which read as a broken screen rather than as a description.
+	// A box that hugs its content needs the content's height, and the only
+	// honest way to know that is to build the lines first - so they are built
+	// here, and both the measure and the draw walk the same array.
+	//
+	// `rule` marks the "---" separators PB writes into its own text, which
+	// are drawn as a rule rather than as three hyphens.
+	private void BuildBody(int i, out Array<String> lines, out Array<int> rule)
+	{
+		// Split APPENDS and never clears (zstring.cpp:1265-1291).
+		lines.Clear();
+		rule.Clear();
+
+		if(step == STEP_EPISODE)
+		{
+			if(i < 0 || i >= AllEpisodes.Size()) return;
+
+			lines.Push("STARTS ON " .. AllEpisodes[i].mEpisodeMap);
+			rule.Push(0);
+			return;
+		}
+
+		if(step == STEP_MAP)
+		{
+			if(i <= 0)
+			{
+				lines.Push("STARTS ON " .. ((episode >= 0
+											 && episode < AllEpisodes.Size())
+											? AllEpisodes[episode].mEpisodeMap
+											: ""));
+				rule.Push(0);
+				lines.Push("");
+				rule.Push(0);
+				lines.Push("The map MAPINFO opens this episode on.");
+				rule.Push(0);
+				return;
+			}
+
+			int m = min(i - 1, mapLump.Size() - 1);
+			if(m < 0) return;
+
+			lines.Push("STARTS ON " .. mapLump[m]);
+			rule.Push(0);
+			lines.Push("");
+			rule.Push(0);
+
+			let li = LevelInfo.FindLevelInfo(mapLump[m]);
+
+			if(li && li.AuthorName.Length() > 0)
+			{
+				lines.Push("BY " .. li.AuthorName);
+				rule.Push(0);
+			}
+
+			if(li && li.partime > 0)
+			{
+				lines.Push(String.Format("PAR  %d:%02d", li.partime / 60,
+										 li.partime % 60));
+				rule.Push(0);
+			}
+
+			lines.Push("---");
+			rule.Push(1);
+
+			// WHAT IT COSTS, said plainly. A mapset's own progression is the
+			// reason the first row exists, and somebody starting in the
+			// middle should be told rather than left to notice.
+			lines.Push("You keep nothing a map before this would");
+			rule.Push(0);
+			lines.Push("have given you.");
+			rule.Push(0);
+			return;
+		}
+
+		if(step == STEP_OPTIONS)
+		{
+			if(i < 0 || i >= PDA_NewGameGrants.ROW_COUNT) return;
+
+			String one, two;
+			[one, two] = PDA_NewGameGrants.GrantFacts(i);
+
+			lines.Push(PDA_NewGameGrants.RowOn(i, grants) ? "ON" : "OFF");
+			rule.Push(0);
+			lines.Push("");
+			rule.Push(0);
+
+			if(one.Length() > 0) { lines.Push(one); rule.Push(0); }
+			if(two.Length() > 0) { lines.Push(two); rule.Push(0); }
+
+			lines.Push("---");
+			rule.Push(1);
+			lines.Push(PDA_NewGameGrants.GrantBit(i) != 0
+					   ? "Granted once, to the game this screen starts."
+					   : "A setting. It holds until you change it.");
+			rule.Push(0);
+			return;
+		}
+
+		if(i < 0 || i >= AllSkills.Size()) return;
+
+		String blurb = AllSkills[i].MustConfirmText;
+
+		if(blurb.Length() > 0)
+		{
+			Array<String> raw;
+			blurb.Split(raw, "\n");
+
+			// TRIMMED. PB writes this across several MAPINFO lines with `\`
+			// continuations and indents each one, so every split line arrives
+			// with that indent still attached - which made the "---" rule
+			// test miss and drew a tab's worth of gap in front of every row.
+			//
+			// `StripLeftRight` with no argument strips isspace: the empty
+			// default is caught in the binding and routed to the no-charset
+			// overload (stringformat.cpp:595-607, zstring.cpp:839).
+			for(int k = 0; k < raw.Size(); k++)
+			{
+				String ln = raw[k];
+				ln.StripLeftRight();
+
+				lines.Push(ln);
+				rule.Push(ln == "---" ? 1 : 0);
+			}
+
+			lines.Push("");
+			rule.Push(0);
+		}
+
+		// The engine's own figures, which every skill has whether or not it
+		// was described. A factor of exactly 1 says nothing, so it is left
+		// out rather than printed as "x1.00" three times.
+		AddFigure(lines, rule, "DAMAGE TAKEN", AllSkills[i].DamageFactor);
+		AddFigure(lines, rule, "MONSTER HEALTH", AllSkills[i].MonsterHealth);
+		AddFigure(lines, rule, "AMMO", AllSkills[i].AmmoFactor);
+
+		String flags = "";
+
+		if(AllSkills[i].FastMonsters)  flags = flags .. "FAST MONSTERS  ";
+		if(AllSkills[i].SlowMonsters)  flags = flags .. "SLOW MONSTERS  ";
+		if(AllSkills[i].PlayerRespawn) flags = flags .. "PLAYER RESPAWN  ";
+		if(AllSkills[i].EasyKey)       flags = flags .. "KEYS ON AUTOMAP  ";
+		if(AllSkills[i].DisableCheats) flags = flags .. "NO CHEATS  ";
+
+		if(flags.Length() > 0)
+		{
+			lines.Push("");
+			rule.Push(0);
+			lines.Push(flags);
+			rule.Push(2);
+		}
+	}
+
+	// A figure line, as "LABEL<tab>VALUE" - the tab is the column split,
+	// keeps one array rather than two parallel ones for the same row.
+	private void AddFigure(out Array<String> lines, out Array<int> rule,
+						   String label, double factor)
+	{
+		if(abs(factor - 1.0) < 0.001) return;
+
+		lines.Push(label .. "\t" .. String.Format("x%.2f", factor));
+		rule.Push(3);
+	}
+
+	// What the choice MEANS. PB's own text first, the engine's factors under
+	// it - see the header for why this is a panel and not a prompt.
+	private void DrawPanel(Font f, PDA_Rect box, double u)
+	{
+		if(!box || box.Empty()) return;
+
+		int i = grid ? grid.cursor : 0;
+		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
+
+		Array<String> lines;
+		Array<int> rule;
+
+		BuildBody(i, lines, rule);
+
+		double scl = 0.24 * u;
+		double lh = f.GetHeight() * scl + 5 * u;
+
+		// Hug the content, but never grow past the column it was given.
+		let panel = PDA_Rect.Make(box.x, box.y, box.w,
+								  min(PanelH(f, i) * u, box.h));
+
+		PDA_Chrome.Panel(panel.x, panel.y, panel.w, panel.h, u, Sk(),
+						 0.85 * max(a, 0.01));
+
+		let inner = panel.Inset(14 * u);
+
+		// The row's own name, which on the map and option lists already says
+		// its state - so the panel's heading drops it and keeps the name.
+		String head = RowLabel(i);
+
+		if(step == STEP_OPTIONS) head = PDA_NewGameGrants.GrantName(i);
+
+		page.PText(f, head, inner.x, inner.y, Font.CR_GOLD, 0.34 * u,
+				   false, a);
+
+		// The same PANEL_T the height was measured with, so the box and what
+		// is drawn in it cannot disagree about how much room the title takes.
+		double yy = inner.y + PANEL_T * u;
+
+		for(int k = 0; k < lines.Size(); k++)
+		{
+			if(rule[k] == 1)
+			{
+				Screen.Dim(Sk().divider, 0.4 * a, int(inner.x),
+						   int(yy + RULE_H * u * 0.4),
+						   max(1, int(inner.w * 0.5)), max(1, int(u)));
+
+				yy += RULE_H * u;
+				continue;
+			}
+
+			if(lines[k].Length() == 0) { yy += lh * 0.5; continue; }
+
+			// A figure is "LABEL<tab>VALUE", right-aligned on the value.
+			if(rule[k] == 3)
+			{
+				Array<String> cell;
+				lines[k].Split(cell, "\t");
+
+				if(cell.Size() >= 2)
+				{
+					page.PText(f, cell[0], inner.x, yy, Font.CR_GRAY, scl,
+							   false, a);
+
+					page.PText(f, cell[1],
+							   inner.Right() - f.StringWidth(cell[1]) * scl,
+							   yy, Font.CR_WHITE, scl, false, a);
+				}
+
+				yy += lh;
+				continue;
+			}
+
+			page.PText(f, lines[k], inner.x, yy,
+					   rule[k] == 2 ? Font.CR_DARKGRAY : Font.CR_WHITE,
+					   scl, false, a);
+
+			yy += lh;
+		}
+	}
+
+}

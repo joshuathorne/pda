@@ -136,14 +136,16 @@ class PDA_Page : GenericMenu
 	// The device's look. A consumer wires these to its own cvars - there are
 	// deliberately none here, because a consumer already has a config file and
 	// a player who has configured it.
-	virtual bool Chrome() { return true; }
-	virtual bool Animate() { return true; }
+	// THE PLAYER'S, through the device's own cvars. A consumer overrides one
+	// only to take the choice away, which is a thing it should have to say.
+	virtual bool Chrome() { return pda_chrome_on; }
+	virtual bool Animate() { return pda_reveal; }
 
 	// The palette. Override to reskin the whole device - including screens
 	// written by somebody else, because every one of them draws through the
 	// same roles. PDA_Skin.Plain() is a greyscale one for a consumer that
 	// wants the behaviour without the look.
-	virtual PDA_Skin MakeSkin() { return PDA_Skin.Default(); }
+	virtual PDA_Skin MakeSkin() { return PDA_Skin.ByIndex(pda_palette); }
 
 	// A number that CHANGES when MakeSkin would answer differently.
 	//
@@ -154,7 +156,7 @@ class PDA_Page : GenericMenu
 	// and reopened. A consumer returns its own cvar here and the page
 	// notices. 0 never changes, which is right for a consumer with no choice
 	// to offer.
-	virtual int SkinKey() { return 0; }
+	virtual int SkinKey() { return pda_palette; }
 
 	// Build the palette. ONE PATH, because there are two callers - Init and
 	// the live rebuild below - and a second copy would drift: the first
@@ -222,7 +224,7 @@ class PDA_Page : GenericMenu
 	// Where this page is being looked at. Resolved once, at Init, into
 	// `context`; a tab reads the FIELD, never calls this.
 	//
-	// THE INTERMISSION IS ASKED, NOT DEDUCED. Measured 2026-11-15: at the
+	// THE INTERMISSION IS ASKED, NOT DEDUCED. Measured: at the
 	// moment a status screen opens its page `gamestate` reads 9 - GS_CUTSCENE
 	// - because modern GZDoom runs the intermission as a screen job. There is
 	// no gamestate that means "intermission and not some other cutscene", so
@@ -526,7 +528,7 @@ class PDA_Page : GenericMenu
 	// player is likely to want to turn down - they have seen it before and
 	// want their score. Clamped by Reveal() rather than here, so an override
 	// cannot stall the page by returning zero.
-	virtual double RevealSpeed() { return 1.0; }
+	virtual double RevealSpeed() { return pda_reveal_speed; }
 
 	// Claim the next slot in the reveal and report how far along it is: 0 the
 	// moment before it starts, 1 once it has finished counting.
@@ -676,7 +678,7 @@ class PDA_Page : GenericMenu
 	// A face that folds case returns THE SAME GLYPH for 'a' and 'A':
 	// GetCharCode maps lowercase onto the capital for an allcaps font
 	// (font.cpp:747-790). MEASURED across five faces - SmallFont, BigFont and
-	// arcade's CSHARCADE fold; NewSmallFont and NewConsoleFont do not.
+	// a 65-unit display face fold; NewSmallFont and NewConsoleFont do not.
 	//
 	// NOT `Font.CanPrint`, which looks exactly like this test and is not: for
 	// an allcaps face it upper-cases its argument before checking
@@ -804,8 +806,8 @@ class PDA_Page : GenericMenu
 		// OPENED AS THE MAIN MENU: put the whole menu stack away rather than
 		// closing one level into whatever opened this.
 		//
-		// Closing one level would return to the main menu, which would open
-		// this page again - see CSH_MainMenu. It is also what Esc has always
+		// Closing one level would return to the main menu, which reopens
+		// this page when the device stands in for it. It is also what Esc has always
 		// meant at the main menu, so the player gets the behaviour they
 		// already have.
 		if(br && br.mainMenuTakeover)
@@ -867,7 +869,7 @@ class PDA_Page : GenericMenu
 
 	override bool OnUIEvent(UIEvent ev)
 	{
-		// THE ACTIVE TAB GETS FIRST REFUSAL ON TYPING, before this class
+		// THE ACTIVE TAB GETS FIRST REFUSAL ON TYPING, ahead of this class
 		// claims anything. A tab with a live text field has to be able to
 		// take a literal "d" rather than have the page read it as a key
 		// binding, and Tab/Del below would otherwise be unreachable as text.
@@ -1391,7 +1393,7 @@ class PDA_Page : GenericMenu
 
 	// Leaving is a PLACE, not a key you have to already know.
 	//
-	// It used to be the words ENTER OR ESC, which is a hint rather than an
+	// NOT the words ENTER OR ESC, which is a hint rather than an
 	// affordance - and with a rail that is actively unsafe, because Esc is
 	// what every other menu uses for "back". Backing out of a destination
 	// should not eject you from the device.
@@ -1412,7 +1414,21 @@ class PDA_Page : GenericMenu
 	//
 	// True means handled. False falls through to Leave(), so a page that does
 	// not override this is unchanged.
-	protected virtual bool FooterAct() { return false; }
+	// WHAT THE FOOTER BUTTON DOES. The default goes to NEW GAME at the title,
+	// because starting a game is the device's and the title is where you
+	// would. Anywhere else, and with no such destination on the rail, it
+	// falls through to the caller's "leave".
+	protected virtual bool FooterAct()
+	{
+		if(context != CTX_TITLE) return false;
+
+		for(int i = 0; i < tabs.Size(); i++)
+			if(tabs[i] is "PDA_TabNewGame") { Focus(i); return true; }
+
+		// Nothing to go to is still not a reason to close the device: at the
+		// title there is nowhere to close TO. Handled, and nothing happens.
+		return true;
+	}
 
 	protected virtual void DrawFooter(Font f)
 	{

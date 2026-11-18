@@ -45,7 +45,12 @@ ZS = os.path.join(HERE, "..", "zscript")
 #                    recoloured them would be lying.
 #   skinservice.txt  the parser that turns "a0d0f0" into a Color. It constructs
 #                    them from a mod's data and picks none of its own.
-COLOUR_OK = {"keycap.txt", "skinservice.txt"}
+#   tabmap.txt       a map's legend. Green is a secret you found and red is
+#                    one you missed - the convention every automap uses - and
+#                    the file says so where it picks them: "no palette should
+#                    be able to swap them". A key is a meaning, not a style,
+#                    and a skin that recoloured it would make the map lie.
+COLOUR_OK = {"keycap.txt", "skinservice.txt", "tabmap.txt"}
 
 # Naming a face is allowed only where the choice IS the decision, and each of
 # these carries its reason in the source:
@@ -55,12 +60,15 @@ COLOUR_OK = {"keycap.txt", "skinservice.txt"}
 #   picker.txt    the same, for the modal screen
 #   guide.txt     ReadFace() - body prose needs real lowercase, and Doom's
 #                 SmallFont maps every lowercase glyph to its capital
+#   mapoverlay.txt  headless. There is no page to thread a face from, so
+#                 the engine's own is the only one it can name.
 #
 # tabsave.txt WAS on this list, for "a save title is whatever the player typed".
 # It no longer names a face at all - it asks PDA_Page.ReadFace, which is the
 # one place that decision lives. A dead exemption is a hole waiting for the
 # next edit, so it comes off rather than being left as a courtesy.
-FONT_OK = {"skin.txt", "page.txt", "picker.txt", "guide.txt"}
+FONT_OK = {"skin.txt", "page.txt", "picker.txt", "guide.txt",
+           "mapoverlay.txt"}
 
 # The canvas lives here and the clip helper lives here.
 CANVAS_OK = {"layout.txt"}

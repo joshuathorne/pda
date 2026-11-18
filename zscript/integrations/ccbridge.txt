@@ -86,7 +86,7 @@ class PDA_CCBridge : StaticEventHandler
 		let dc = CVar.FindCVar('pda_cc_deck');
 		String now = dc ? dc.GetString() : "";
 
-		// The first reading AND every change after it: a snapshot that is
+		// The first reading AND every change after it. A snapshot that is
 		// empty the whole run is a result, and a diagnostic that only fires
 		// on change reports it as silence.
 		if(dev && dev.GetBool() && (!opened || now != lastSeen))

@@ -1,0 +1,571 @@
+// ============================================================================
+//  Map identity - which map is this, which set is it from, and is its name
+//  really its own
+// ============================================================================
+//
+// Saying what is loaded and naming the mapset are things the device does; a
+// mod that contributes a tab reads them the way it reads the skin.
+//
+// ---------------------------------------------------------------------------
+// THE INHERITED NAME, which is the whole reason this file exists
+//
+// A mapset that ships no level names of its own inherits the IWAD's. So
+// Equinox MAP01 reports "Entryway" and every reader believes it. `LevelName
+// != MapName` cannot see that - "Entryway" passes it - and ZScript has no way
+// to ask where a string came from.
+//
+// Measured over a 113-set library: 14 sets, 258 maps (9.4%) are in that
+// state. Reproduced in-engine: bare DOOM2 MAP01 and Equinox MAP01 both report
+// `Entryway`, while Ancient Aliens MAP01 reports `The Ancient Navajo Wolf
+// Warp` - so a DEHACKED replacement does reach LevelName and is worth keeping.
+//
+// The test is therefore exact text, against the IWAD's own names for THAT
+// slot, shipped as pda_iwadnames.txt by tools/make_iwadnames.py. A prefix test
+// on the stored "Level 1: " header looks cheaper and is wrong: measured, 365
+// of that library's 709 name replacements keep it, so it would hide Ancient
+// Aliens, Going Down, Hadephobia and Drought's real titles.
+//
+// ---------------------------------------------------------------------------
+// WHY THE ANSWER IS A CVAR
+//
+// Both sides want it: a card draws in ui scope, a consumer banking a record
+// does it in play. The question has one answer per level load, so the handler
+// below settles it once on WorldLoaded and publishes it - the channel UI.md
+// already specifies for play-to-ui data. The alternative, a lump read and 202
+// string compares inside RenderOverlay, runs seventy times a second to learn
+// something that cannot change.
+
+class PDA_MapName
+{
+	// The map's lump name. Always present.
+	// Is this lump one of a map's own data lumps? A fact about the
+	// Doom map format, which is why it lives with map identity.
+	clearscope static bool IsMapDataLump(String n)
+	{
+		String u = n.MakeUpper();
+
+		return u == "TEXTMAP" || u == "THINGS" || u == "LINEDEFS" ||
+			   u == "SIDEDEFS" || u == "VERTEXES" || u == "SECTORS" ||
+			   u == "SEGS" || u == "SSECTORS" || u == "NODES" ||
+			   u == "REJECT" || u == "BLOCKMAP" || u == "BEHAVIOR" ||
+			   u == "DIALOGUE" || u == "ZNODES" || u == "LIGHTMAP" ||
+			   u == "ENDMAP";
+	}
+
+	clearscope static String Lump()
+	{
+		return level.MapName.MakeUpper();
+	}
+
+	// The map's OWN name, or empty when it has none. Published by the handler
+	// below, because deciding it costs a lump read.
+	clearscope static String Title()
+	{
+		let c = CVar.FindCVar('pda_map_title');
+		return c ? c.GetString() : "";
+	}
+
+	clearscope static bool HasTitle()
+	{
+		return Title().Length() > 0;
+	}
+
+	// "MAP01 - Entryway", or "MAP01" when the map has no name of its own.
+	clearscope static String Describe()
+	{
+		String t = Title();
+		return t.Length() > 0 ? (Lump() .. " - " .. t) : Lump();
+	}
+
+	// The loaded mapset's fingerprint, and how many maps it holds. Scanned
+	// once a session by the handler below.
+	clearscope static int SetKey()
+	{
+		let c = CVar.FindCVar('pda_setkey');
+		return c ? c.GetInt() : 0;
+	}
+
+	clearscope static int MapCount()
+	{
+		let c = CVar.FindCVar('pda_mapcount');
+		return c ? c.GetInt() : 0;
+	}
+
+	// ------------------------------------------------- WHAT IS LOADED, as a line
+	//
+	// "DOOM 2: HELL ON EARTH" over "MAP01   ENTRYWAY", for the device's header
+	// and for the footer beside CONTINUE. One formatter, because the NEW GAME
+	// screen says the same thing about a map that has not been loaded and the
+	// two must not drift into different wordings.
+
+	// The pack, for the map being played. Published by the handler below -
+	// resolving it costs a lump lookup and an 18 KB table read, and the
+	// header asks every frame.
+	clearscope static String Pack()
+	{
+		let c = CVar.FindCVar('pda_map_pack');
+		return c ? c.GetString() : "";
+	}
+
+	// "MAP01   ENTRYWAY", or "MAP01" for a map with no name of its own. Uses
+	// the published title, so a mapset that inherited the IWAD's names shows
+	// its lump rather than somebody else's level name.
+	clearscope static String Line()
+	{
+		return Join(Lump(), Title());
+	}
+
+	// The same pair for a map that is not loaded - the NEW GAME screen's case.
+	// COSTS a lump lookup and the 18 KB table, so a per-frame caller must
+	// cache what it gets back.
+	clearscope static String, String PackAndMap(String map)
+	{
+		String file = SourceFile(map);
+		String lump = map.MakeUpper();
+
+		let li = LevelInfo.FindLevelInfo(map);
+
+		// `LookupLevelName`, never `LevelName`: that is the raw MAPINFO value,
+		// and for the IWAD it is a LANGUAGE key with no `$` on it ("HUSTR_1").
+		String title = li ? li.LookupLevelName() : "";
+
+		return PackLine(map), Join(lump, OwnTitle(lump, title, file));
+	}
+
+	// THE TITLE TO SHOW, or "" when the name on this map is the IWAD's
+	// showing through rather than the mapset's own.
+	//
+	// See the file header for why that test is exact text against
+	// pda_iwadnames.txt. The other half matters as much: a map that IS the
+	// IWAD's own borrows nothing, so stripping Doom 2's own names leaves the
+	// header reading "MAP01" with nothing after it.
+	clearscope static String OwnTitle(String lump, String title, String file)
+	{
+		// A map whose name is only its own lump name says nothing.
+		if(title.Length() == 0 || title ~== lump) return "";
+
+		if(IWadTitle(file).Length() > 0) return title;
+
+		return Inherited(lump, title) ? "" : title;
+	}
+
+	// Is this the name the IWAD would have given this slot?
+	//
+	// Keyed on the pair, so a mapset naming MAP17 "Entryway" keeps its name;
+	// only the slot the IWAD actually calls that loses it. MAP01 has four
+	// candidates - Doom 2, Plutonia, TNT and No Rest for the Living all ship
+	// one.
+	clearscope static bool Inherited(String lump, String title)
+	{
+		int lmp = Wads.CheckNumForFullName("pda_iwadnames.txt");
+		if(lmp < 0) return false;
+
+		String want = lump .. "|" .. title.MakeUpper();
+
+		Array<String> lines;
+		Wads.ReadLump(lmp).Split(lines, "\n", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			if(lines[i].Left(1) == "#") continue;
+			if(lines[i] == want) return true;
+		}
+
+		return false;
+	}
+
+	// The map line's one spelling.
+	clearscope static String Join(String lump, String title)
+	{
+		if(title.Length() == 0 || title ~== lump) return lump;
+
+		return lump .. "   " .. title;
+	}
+
+	// ------------------------------------------- which FILE a map comes from
+	//
+	// Everything above answers "what is loaded right now" and is published by
+	// the handler below on WorldLoaded. These two answer the same questions
+	// about a map that has NOT been loaded, which is what the NEW GAME screen
+	// needs: it has an episode's start map and nothing else.
+
+	// A map's own file, by that file's name: "DOOM2.WAD", "btsx_e1.wad".
+	//
+	// MEASURED: `Wads.GetContainerName` takes a CONTAINER index,
+	// not the lump index its parameter is named for - handed a lump it
+	// returns "" - so the pair is GetLumpContainer then GetContainerName.
+	//
+	// TWO SHAPES OF MAP, the same pair ScanMapset walks below. A map nested
+	// as a whole wad under maps/ in a pk3 is not found by CheckNumForName at
+	// all (measured: PB's TITLEMAP), and CheckNumForFullName is
+	// case-insensitive, so one upper-case name finds both.
+	clearscope static String SourceFile(String map)
+	{
+		String m = map.MakeUpper();
+
+		// BOTH SHAPES, AND THE LATER FILE WINS.
+		//
+		// A map is a header lump in a wad, or a whole nested wad under
+		// `maps/` in a pk3. Trying the nested one only when the header
+		// lookup FAILS never reaches it: the IWAD has MAP01, so the header
+		// lookup always succeeds and a mapset shipping maps/MAP01.wad is
+		// invisible. Container numbers are load order, so the higher one is
+		// the file that actually supplies this map.
+		int a = Wads.CheckNumForName(m, Wads.ns_global);
+		int b = Wads.CheckNumForFullName("maps/" .. m .. ".wad");
+
+		int lump = a;
+
+		if(b >= 0 && (a < 0 || Wads.GetLumpContainer(b)
+							   >= Wads.GetLumpContainer(a)))
+			lump = b;
+
+		if(lump < 0) return "";
+
+		return BaseName(Wads.GetContainerName(Wads.GetLumpContainer(lump)));
+	}
+
+	// THE IWAD'S OWN TITLE, whatever is supplying the current map.
+	//
+	// Found by asking every container whether iwadinfo.txt names it, because
+	// nothing exposes "which file is the IWAD" and its position in the load
+	// order is not a contract. One pass, and the callers cache.
+	clearscope static String IWadPack()
+	{
+		int n = Wads.GetNumLumps();
+		int last = -1;
+
+		for(int i = 0; i < n; i++)
+		{
+			int c = Wads.GetLumpContainer(i);
+			if(c == last) continue;
+
+			last = c;
+
+			String t = IWadTitle(BaseName(Wads.GetContainerName(c)));
+			if(t.Length() > 0) return t;
+		}
+
+		return "";
+	}
+
+	// THE CATALOGUE'S DATA LUMP, found once a session.
+	//
+	// `pdacat/<collection>.txt`, written by pda_catalog/tools/build_catalog.py
+	// into the collection's own pk3. There is no prefix search in the lump
+	// API - FindLumpFullName matches a whole name - so this is a directory
+	// pass, which is why the answer is parked in a cvar for everyone else.
+	clearscope static int CatalogueLump()
+	{
+		let c = CVar.FindCVar('pda_cat_lump');
+		if(!c) return -1;
+
+		int known = c.GetInt();
+		if(known > -2) return known;
+
+		int found = -1;
+		int n = Wads.GetNumLumps();
+
+		for(int i = 0; i < n; i++)
+		{
+			String full = Wads.GetLumpFullName(i).MakeLower();
+
+			if(full.IndexOf("pdacat/") == 0 && full.IndexOf(".txt") > 0
+			   && full.IndexOf("/", 7) < 0)
+			{
+				found = i;
+				break;
+			}
+		}
+
+		c.SetInt(found);
+
+		return found;
+	}
+
+	// WHICH MAPSET A MAP BELONGS TO, by the catalogue's own name for it.
+	//
+	// The data is `SET=<title>;...` followed by that set's `MAP=<lump>;...`
+	// rows, so the title is whichever SET was last seen when the lump
+	// matches. "" when no catalogue is loaded or none lists this map, which
+	// is the common case and not a fault.
+	clearscope static String SetTitle(String map)
+	{
+		int lump = CatalogueLump();
+		if(lump < 0 || map.Length() == 0) return "";
+
+		Array<String> lines;
+		Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
+
+		String want = map.MakeUpper();
+		String cur = "";
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			String l = lines[i];
+			l.Replace("\r", "");
+
+			if(l.Left(4) ~== "SET=")
+			{
+				cur = l.Mid(4);
+
+				int sc = cur.IndexOf(";");
+				if(sc >= 0) cur = cur.Left(sc);
+			}
+			else if(l.Left(4) ~== "MAP=")
+			{
+				String m = l.Mid(4);
+
+				int sc = m.IndexOf(";");
+				if(sc >= 0) m = m.Left(sc);
+
+				if(m.MakeUpper() == want) return cur;
+			}
+		}
+
+		return "";
+	}
+
+	// A FILE NAME AS A TITLE: "btsx_e1.wad" -> "BTSX E1".
+	//
+	// The fallback for a mapset no catalogue describes.
+	clearscope static String FileTitle(String file)
+	{
+		String f = BaseName(file);
+
+		// `cut` and not `dot`: `dot` is the vector operator, and a local of
+		// that name dies with "Unexpected 'dot'" at its own declaration.
+		int cut = f.LastIndexOf(".");
+		if(cut > 0) f = f.Left(cut);
+
+		f.Replace("_", " ");
+		f.Replace("-", " ");
+
+		return f.MakeUpper();
+	}
+
+	// WHICH GAME, WHICH MAPSET - the device's loudest line.
+	//
+	// The IWAD alone when it is the IWAD's own map: "DOOM 2: HELL ON EARTH".
+	// Otherwise the IWAD with the mapset in place of its subtitle, which is
+	// what the subtitle is for: "DOOM 2: BACK TO SATURN X".
+	clearscope static String PackLine(String map)
+	{
+		String file = SourceFile(map);
+		String own = IWadTitle(file);
+
+		if(own.Length() > 0) return own;
+
+		// A CATALOGUE'S title where one names this map, the file's name
+		// where none does.
+		String set = SetTitle(map);
+		if(set.Length() == 0) set = FileTitle(file);
+
+		String iwad = IWadPack();
+
+		// The part before the colon is the GAME; the part after is the
+		// mapset's to replace. An IWAD with no subtitle keeps all of it.
+		int colon = iwad.IndexOf(":");
+		if(colon > 0) iwad = iwad.Left(colon);
+
+		iwad.StripLeftRight();
+
+		if(iwad.Length() == 0) return set;
+		if(set.Length() == 0) return iwad;
+
+		return iwad .. ": " .. set;
+	}
+
+	// The engine's own title for an IWAD, which beats its file name:
+	// "DOOM 2: Hell on Earth" rather than "DOOM2.WAD". "" for anything that
+	// is not an IWAD, which is every mapset.
+	//
+	// The table is game_support.pk3's `iwadinfo.txt` and it IS in the
+	// filesystem at runtime - measured, lump 3118, 18 KB - so this is the
+	// engine's data rather than a list of ours to keep current.
+	clearscope static String IWadTitle(String file)
+	{
+		if(file.Length() == 0) return "";
+
+		int lmp = Wads.CheckNumForFullName("iwadinfo.txt");
+		if(lmp < 0) return "";
+
+		Array<String> lines;
+		Wads.ReadLump(lmp).Split(lines, "\n", TOK_SKIPEMPTY);
+
+		String pretty = "";
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			int eq = lines[i].IndexOf("=");
+			if(eq < 0) continue;
+
+			String key = lines[i].Left(eq);
+			key.StripLeftRight();
+
+			// An EXACT key match, because `IWADName` ends in "Name" and
+			// `Autoname` begins with one - a substring test picks up both and
+			// the title ends up being whichever line came last.
+			if(key ~== "IWADName")
+			{
+				if(Quoted(lines[i]) ~== file) return pretty;
+			}
+			else if(key ~== "Name") pretty = Quoted(lines[i]);
+		}
+
+		return "";
+	}
+
+	// A container loaded as a DIRECTORY reports its whole path with a
+	// trailing slash - "E:/M.Doom/Repos/Project_Brutality/" - which is how
+	// this mod's own development stack runs, not a hypothetical.
+	clearscope static String BaseName(String path)
+	{
+		int end = path.Length();
+
+		while(end > 0 && IsSep(path.ByteAt(end - 1))) end--;
+
+		int start = end;
+
+		while(start > 0 && !IsSep(path.ByteAt(start - 1))) start--;
+
+		return path.Mid(start, end - start);
+	}
+
+	// 47 and 92, as bytes, because a BACKSLASH CANNOT BE WRITTEN as a string
+	// literal here. ZScript's string rule is `["](([\\]["])|[^"])*["]`
+	// (sc_man_scanner.re:96), so a backslash immediately before the closing
+	// quote pairs with it as an escaped quote and the literal runs to the end
+	// of the file - reported as `Unexpected end of file` on the LAST line of
+	// the archive, nowhere near the line that caused it.
+	private clearscope static bool IsSep(int c)
+	{
+		return c == 47 || c == 92;
+	}
+
+	// The first quoted string on a line.
+	private clearscope static String Quoted(String s)
+	{
+		int a = s.IndexOf("\"");
+		if(a < 0) return "";
+
+		int b = s.IndexOf("\"", a + 1);
+
+		return (b > a) ? s.Mid(a + 1, b - a - 1) : "";
+	}
+}
+
+// Settles the map's identity on every load and the set's once a session.
+//
+// STATIC so the set scan survives a level change. A plain EventHandler dies
+// with the level, which would mean a full lump-directory pass every map.
+// Registered in mapinfo.txt - a handler named nowhere compiles clean and then
+// silently never runs.
+class PDA_MapIdent : StaticEventHandler
+{
+	private bool setScanned;
+	private int setMaps, setKey;
+
+	override void WorldLoaded(WorldEvent e)
+	{
+		// The file this map came from and the title to show for it, both
+		// settled here for the same reason: every reader of them draws at
+		// frame rate, and resolving either costs a lump lookup.
+		String file = PDA_MapName.SourceFile(level.MapName);
+
+		SetStr('pda_map_pack', PDA_MapName.PackLine(level.MapName));
+
+		SetStr('pda_map_title',
+			   PDA_MapName.OwnTitle(level.MapName.MakeUpper(),
+									level.LevelName, file));
+
+		// The set cannot change mid-session and the scan is a full directory
+		// pass - 69,762 lumps on this stack - so it happens once.
+		if(!setScanned)
+		{
+			setScanned = true;
+			[setMaps, setKey] = ScanMapset();
+		}
+
+		SetInt('pda_mapcount', setMaps);
+		SetInt('pda_setkey', setKey);
+	}
+
+	// How many maps are loaded, and a fingerprint of the set as a whole.
+	//
+	// The per-map fingerprint in records.txt answers "which map is this".
+	// Scaling to a megawad needs "which SET is this", so this combines every
+	// map in the lump directory: the same answer on MAP01 and MAP29 of one
+	// set, a different one between two sets.
+	//
+	// SHADOWED COPIES ARE SKIPPED, which is what makes the count a count of
+	// MAPS rather than of lumps. A mapset replacing MAP01-13 does not remove
+	// the IWAD's copies - they are still in the directory, outranked - so
+	// counting lumps reported Equinox as 45 maps (32 + 13) when 32 are
+	// reachable, and folded 19 DOOM2 maps it never uses into its fingerprint.
+	//
+	// CheckNumForName returns the WINNING copy: the hash chains are built by
+	// prepending in load order, so a bucket's head is the highest-index and
+	// therefore last-loaded entry (filesystem.cpp:832-836, walked from the
+	// head at :521-523). So `== i` is true exactly once per distinct name,
+	// for the copy the engine would actually load.
+	private int, int ScanMapset()
+	{
+		int total = Wads.GetNumLumps();
+		int n = 0, h = 0;
+
+		for(int i = 0; i < total; i++)
+		{
+			// Two shapes of map: a header lump followed by its data lumps, or
+			// a whole nested wad under maps/ inside a pk3.
+			bool isMap = false;
+			int datalen = 0;
+
+			// A header is followed by a map data lump and is NOT one itself.
+			// Without that second test THINGS looks like a header too, because
+			// LINEDEFS follows it, and DOOM2 counts 320 maps instead of 32.
+			if(i + 1 < total &&
+			   PDA_MapName.IsMapDataLump(Wads.GetLumpName(i + 1)) &&
+			   !PDA_MapName.IsMapDataLump(Wads.GetLumpName(i)))
+			{
+				if(Wads.CheckNumForName(Wads.GetLumpName(i),
+										Wads.ns_global) != i) continue;
+
+				isMap = true;
+				datalen = Wads.GetLumpLength(i + 1);
+			}
+			else
+			{
+				String full = Wads.GetLumpFullName(i);
+				String low = full.MakeLower();
+
+				if(low.IndexOf("maps/") == 0 && low.IndexOf(".wad") > 0)
+				{
+					if(Wads.CheckNumForFullName(full) != i) continue;
+
+					isMap = true;
+					datalen = Wads.GetLumpLength(i);
+				}
+			}
+
+			if(!isMap) continue;
+
+			n++;
+			h = h * 31 + datalen;
+		}
+
+		return n, (h == 0) ? 0 : ((h ^ (h >> 16)) & 0xFFFF);
+	}
+
+	private static void SetStr(Name cv, String v)
+	{
+		let c = CVar.FindCVar(cv);
+		if(c) c.SetString(v);
+	}
+
+	private static void SetInt(Name cv, int v)
+	{
+		let c = CVar.FindCVar(cv);
+		if(c) c.SetInt(v);
+	}
+}

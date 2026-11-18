@@ -2,10 +2,9 @@
 //  PDA_TextDraw - outlined text, the primitive every PDA surface draws with
 // ============================================================================
 //
-// Moved here from Josh's Arcade Doom, where it was CSH_TextDraw. It is the
-// drawing underneath PDA_Text, so it had to travel with the framework: a copy
+// The drawing underneath PDA_Text, and it belongs with the framework: a copy
 // in each mod is a fatal duplicate class the day both load (measured - see
-// README.md), and leaving it behind would have made the framework depend on
+// README.md), and leaving it in a consumer would make the framework depend on
 // the mod instead of the other way round.
 
 class PDA_TextDraw
@@ -35,7 +34,7 @@ class PDA_TextDraw
 
 	// Same, with a heavy black outline underneath.
 	//
-	// The CSHARCADE glyphs are deliberately solid white with no baked outline:
+	// A display face's glyphs are solid white with no baked outline:
 	// baking one in would make GZDoom's colour translation tint it along with
 	// the fill, turning black into dark brown on a gold string. Drawing the
 	// ring here in CR_BLACK keeps it pure at any colour.

@@ -36,7 +36,7 @@ class PDA_Bridge : StaticEventHandler
 	// runs while the engine is paused and the status screen's ticker does not
 	// (screenjob.zs:478). The STATUS SCREEN owns dismissal, because
 	// acceleratestage, End() and initShowNextLoc() are StatusScreen members
-	// and the three csh_tally_page modes exit differently - logic that is
+	// and a consumer's tally modes exit differently - logic that is
 	// intricate, already correct, and not worth moving.
 	//
 	// skip         screen -> page: finish the reveal NOW. Set for a
@@ -55,7 +55,7 @@ class PDA_Bridge : StaticEventHandler
 
 	// ------------------------------------------------- IS THIS AN INTERMISSION
 	//
-	// The one question a page cannot answer for itself, MEASURED 2026-11-15:
+	// The one question a page cannot answer for itself, MEASURED:
 	// at the moment a status screen opens its page, `gamestate` is 9 -
 	// GS_CUTSCENE - and NOT GS_INTERMISSION. Modern GZDoom runs the
 	// intermission as a screen job, so the only gamestate a page could test

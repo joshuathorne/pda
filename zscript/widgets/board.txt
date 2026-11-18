@@ -1,0 +1,62 @@
+// ============================================================================
+//  PDA_Board - a scrolling board, and the row a ranked one draws
+// ============================================================================
+//
+// A heading, a figure, and a list of rows that scrolls. The widget owns the
+// cursor, the scroll, the clamp and the hit-test; a board owns only its rows.
+//
+// It is NOT a tab. A destination that shows one is a consumer's to write -
+// what it reads, what its heading says and what "empty" means are decisions
+// about content. This is the surface underneath.
+class PDA_Board ui
+{
+	PDA_Grid list;
+
+	// The palette, handed over by the owner before Draw - a board is not a
+	// page and has no skin of its own.
+	PDA_Skin skin;
+
+	// How many rows, and the figure its heading leads with.
+	virtual int Rows() const { return 0; }
+	virtual int Total() const { return 0; }
+
+	// Re-read whatever this board is a view of. Called once per frame before
+	// layout, because the data is in cvars that play scope rewrites.
+	virtual void Sync() {}
+
+	virtual void Layout(double left, double right, double top, double floorY,
+						double unit) {}
+
+	virtual void Hover(double mx, double my) {}
+
+	virtual void Draw(Font f, double alpha) {}
+
+	// ------------------------------------------------------------- the row
+	//
+	// A RANKED ROW: its ground, and a bar showing its share.
+	//
+	// SCALED AGAINST THE BIGGEST ROW, never against the total - against the
+	// total a board with thirty sources is thirty slivers, and the comparison
+	// a ranked list is read for is between its entries.
+	void RowGround(double x, double y, double w, double h, double alpha,
+				   bool sel, bool hot)
+	{
+		if(!skin || (!sel && !hot)) return;
+
+		Screen.Dim(sel ? skin.select : skin.hover, (sel ? 0.92 : 0.70) * alpha,
+				   int(x), int(y), int(w), int(h));
+	}
+
+	void ShareBar(double x, double y, double w, double h, double frac,
+				  double alpha, bool sel)
+	{
+		if(!skin || w <= 0 || h <= 0) return;
+
+		Screen.Dim(skin.well, 0.55 * alpha, int(x), int(y), int(w),
+				   max(1, int(h)));
+
+		Screen.Dim(sel ? skin.cursor : skin.accent, (sel ? 0.95 : 0.70) * alpha,
+				   int(x), int(y), max(1, int(w * clamp(frac, 0.0, 1.0))),
+				   max(1, int(h)));
+	}
+}
