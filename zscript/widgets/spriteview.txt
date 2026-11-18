@@ -246,6 +246,61 @@ class PDA_SpriteView ui
 		cur = Showable(curBase);
 		frameTics = cur ? cur.Tics : 0;
 		playTic = 0;
+		stepIdx = 0;
+		backward = false;
+	}
+
+	// ------------------------------------------------------------ ping-pong
+	//
+	// A CHAIN THAT ENDS SOMEWHERE ELSE HAS TO COME BACK, or its repeat is a
+	// twitch. Measured on PB's DMR and carbine: the alt-fire raises a scope
+	// over four tics and then holds it for forty-one, so the repeat drops the
+	// gun ninety pixels and climbs again in a ninth of a second - too fast to
+	// read as lowering the scope, which is exactly why it reads as a
+	// vibration instead.
+	//
+	// Only a PINNED chain does this. Auto-cycling hands over to the next
+	// phase instead of repeating, and a monster's idle and walk loop back on
+	// themselves with nowhere to return from.
+	private bool pingpong;
+	private bool backward;
+
+	// How many Showable steps `cur` is from `curBase`. The walk back needs an
+	// INDEX because a State knows its successor and not its predecessor;
+	// re-walking from the base costs a handful of pointer hops on a chain
+	// that is at most sixty frames long, inside a menu.
+	private int stepIdx;
+
+	void SetPingPong(bool on) { pingpong = on; }
+
+	// Put `cur` on the k-th showable state of this chain.
+	private void StepTo(int k)
+	{
+		State s = Showable(curBase);
+
+		for (int i = 0; i < k && s; i++)
+			s = Showable(s.NextState);
+
+		cur = s;
+		stepIdx = k;
+
+		// At least one tic, because an infinite frame on the way back would
+		// stop the walk dead at whatever rung it reached.
+		frameTics = cur ? max(1, cur.Tics) : 1;
+	}
+
+	// What a pinned chain does when it runs out: turn round if it has
+	// somewhere to come back from, else start over as before.
+	private void Turn()
+	{
+		if (pingpong && !backward && stepIdx > 0)
+		{
+			backward = true;
+			StepTo(stepIdx - 1);
+			return;
+		}
+
+		Repoint();
 	}
 
 	// How long to wait before playing a chain again.
@@ -412,6 +467,24 @@ class PDA_SpriteView ui
 		{
 			restTics--;
 
+			if (restTics <= 0) Turn();
+
+			return;
+		}
+
+		// WALKING BACK. Same one-state-per-expiry rule as the forward pass,
+		// resolved by index because a State has no predecessor.
+		if (backward)
+		{
+			if (cur && --frameTics > 0) return;
+
+			if (stepIdx > 0) { StepTo(stepIdx - 1); return; }
+
+			// Home. Hold there as long as it held at the far end, so the two
+			// ends of the swing read the same.
+			backward = false;
+			restTics = RestFor(playTic);
+
 			if (restTics <= 0) Repoint();
 
 			return;
@@ -482,7 +555,7 @@ class PDA_SpriteView ui
 					{
 						restTics = RestFor(playTic);
 
-						if (restTics <= 0) Repoint();
+						if (restTics <= 0) Turn();
 
 						return;
 					}
@@ -504,6 +577,7 @@ class PDA_SpriteView ui
 
 				cur = nxt;
 				frameTics = cur.Tics;
+				stepIdx++;
 			}
 			return;
 		}
