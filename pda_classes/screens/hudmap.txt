@@ -1,0 +1,599 @@
+// ============================================================================
+//  PDA_HudElem / PDA_HudMap - where somebody else's HUD element sits
+// ============================================================================
+//
+// A HUD element is positioned by cvars, and the device cannot see it: there
+// is no way to ask another mod what it draws or where. What CAN be known is
+// the cvars that move it and the arithmetic between a value and a screen
+// position - and that arithmetic is a straight line.
+//
+//     frac = off + scl * value          (frac is 0..1 of the screen)
+//
+// So an element is a BOX the device draws itself, mapped onto the real thing
+// by two numbers an axis. Seeded from source for the mods already read, and
+// learnable for the rest from one placement - see PDA_TabHudMap.
+
+// The box being ours is the whole point: every element can be shown at once,
+// including the ones nothing has triggered. Positioning a threat panel
+// against a minimap needs both visible, and a threat panel appears only when
+// something is shooting at you.
+class PDA_HudElem
+{
+	String label;
+
+	// Either may be empty - an element that only moves on one axis.
+	String xcv, ycv;
+
+	double xoff, xscl;
+	double yoff, yscl;
+
+	// The element's own size, as fractions of the screen. Approximate on
+	// purpose: it exists to show what would collide, not to be a hitbox.
+	double w, h;
+
+	// The last placement, for the second one to fit a slope against. -1 is
+	// "never placed". See PDA_TabHudMap.Place.
+	double calFX, calFY;
+	double calVX, calVY;
+
+	static PDA_HudElem Make(String label, String xcv, double xoff, double xscl,
+							String ycv, double yoff, double yscl,
+							double w, double h)
+	{
+		let e = new("PDA_HudElem");
+
+		e.label = label;
+		e.xcv = xcv; e.xoff = xoff; e.xscl = xscl;
+		e.ycv = ycv; e.yoff = yoff; e.yscl = yscl;
+		e.w = w; e.h = h;
+		e.calFX = -1; e.calFY = -1;
+
+		return e;
+	}
+
+	// Is the mod that owns this loaded at all? A missing cvar means no mod,
+	// and the row simply is not offered.
+	bool Present() const
+	{
+		if(xcv.Length() > 0 && CVar.FindCVar(xcv)) return true;
+		if(ycv.Length() > 0 && CVar.FindCVar(ycv)) return true;
+
+		return false;
+	}
+
+	private static double Read(String name)
+	{
+		let c = name.Length() > 0 ? CVar.FindCVar(name) : null;
+		return c ? c.GetFloat() : 0.0;
+	}
+
+	// Where the box sits now, from the cvars.
+	double, double Frac() const
+	{
+		double fx = xcv.Length() > 0 ? xoff + xscl * Read(xcv) : xoff;
+		double fy = ycv.Length() > 0 ? yoff + yscl * Read(ycv) : yoff;
+
+		return fx, fy;
+	}
+
+	// Put it there, by writing the cvars the line was fitted against.
+	//
+	// A cvar with no slope cannot be solved for, and writing one anyway would
+	// send the element somewhere nobody asked for.
+	void SetFrac(double fx, double fy)
+	{
+		if(xcv.Length() > 0 && xscl != 0)
+		{
+			let c = CVar.FindCVar(xcv);
+			if(c) c.SetFloat((fx - xoff) / xscl);
+		}
+
+		if(ycv.Length() > 0 && yscl != 0)
+		{
+			let c = CVar.FindCVar(ycv);
+			if(c) c.SetFloat((fy - yoff) / yscl);
+		}
+	}
+
+	double ValueX() const { return Read(xcv); }
+	double ValueY() const { return Read(ycv); }
+}
+
+// ----------------------------------------------------------------------------
+//  The registry
+// ----------------------------------------------------------------------------
+class PDA_HudMap
+{
+	Array<PDA_HudElem> items;
+
+	// ------------------------------------------------------------- the seeds
+	//
+	// Read out of each mod's own source, so these need no placement. The
+	// conventions, and where each was read:
+	//
+	//   GK      ACS SetHudSize(1024,768) and draws at (w/2+x, h/2+y)
+	//           (GloryHUD.acs:25-38, 84-118)
+	//   minimap raw screen pixels (ucm_minimap.zsc:192)
+	//   BTX     a percentage, clamped 0..100 then /100
+	//           (BulletTime.zs:319-320)
+	//   WT      a fraction of the statusbar (WT_UI.zsc:138)
+	//   arcade  design units on PDA-style 1920x1080 (draw.txt:22-23)
+	private void Seed()
+	{
+		double sw = max(1.0, Screen.GetWidth());
+		double sh = max(1.0, Screen.GetHeight());
+
+		Add(PDA_HudElem.Make("GLORY HUD",
+			"sv_fuelhud_x", 0.5, 1.0 / 1024.0,
+			"sv_fuelhud_y", 0.5, 1.0 / 768.0,  0.15, 0.05));
+
+		Add(PDA_HudElem.Make("MINIMAP",
+			"ucm_xoffset", 0.0, 1.0 / sw,
+			"ucm_yoffset", 0.0, 1.0 / sh,      0.17, 0.30));
+
+		Add(PDA_HudElem.Make("BULLET TIME",
+			"bt_counter_horizontal_offset", 0.0, 0.01,
+			"bt_counter_vertical_offset",   0.0, 0.01,  0.08, 0.22));
+
+		Add(PDA_HudElem.Make("WAR TROPHIES",
+			"wt_lite_offset_x", 0.0, 1.0,
+			"wt_lite_offset_y", 0.0, 1.0,      0.20, 0.12));
+
+		Add(PDA_HudElem.Make("THREAT PANEL",
+			"csh_threat_x", 0.0, 1.0 / 1920.0,
+			"csh_threat_y", 0.0, 1.0 / 1080.0, 0.18, 0.14));
+
+		Add(PDA_HudElem.Make("ARCADE CALLOUT",
+			"csh_callout_x", 0.0, 1.0 / 1920.0,
+			"csh_callout_y", 0.0, 1.0 / 1080.0, 0.22, 0.08));
+	}
+
+	private void Add(PDA_HudElem e)
+	{
+		if(e && e.Present()) items.Push(e);
+	}
+
+	static PDA_HudMap Build()
+	{
+		let m = new("PDA_HudMap");
+
+		m.Seed();
+		m.Restore();
+
+		return m;
+	}
+
+	private PDA_HudElem ByCvar(String xcv)
+	{
+		for(int i = 0; i < items.Size(); i++)
+			if(items[i].xcv == xcv) return items[i];
+
+		return null;
+	}
+
+	// ------------------------------------------------- what the player fitted
+	//
+	// Keyed on the X cvar rather than the label, so renaming a seed's caption
+	// keeps the placement. "|" between records and ";" between fields is the
+	// framework's nesting rule - see PDA_LoadoutSets.
+	private void Restore()
+	{
+		Array<String> recs;
+		pda_hudmap.Split(recs, "|", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < recs.Size(); i++)
+		{
+			Array<String> f;
+			recs[i].Split(f, ";");
+
+			if(f.Size() < 7) continue;
+
+			let e = ByCvar(f[0]);
+			if(!e) continue;
+
+			e.xoff = f[1].ToDouble(); e.xscl = f[2].ToDouble();
+			e.yoff = f[3].ToDouble(); e.yscl = f[4].ToDouble();
+			e.w    = f[5].ToDouble(); e.h    = f[6].ToDouble();
+		}
+	}
+
+	void Save()
+	{
+		String packed = "";
+
+		for(int i = 0; i < items.Size(); i++)
+		{
+			let e = items[i];
+
+			packed = packed .. (packed.Length() > 0 ? "|" : "")
+				.. String.Format("%s;%.8f;%.8f;%.8f;%.8f;%.4f;%.4f",
+								 e.xcv, e.xoff, e.xscl, e.yoff, e.yscl,
+								 e.w, e.h);
+		}
+
+		let c = CVar.FindCVar("pda_hudmap");
+		if(c) c.SetString(packed);
+	}
+}
+
+// ============================================================================
+//  PDA_TabHudMap - every HUD element at once, over the game
+// ============================================================================
+//
+// The device gets out of the way (PDA_Tab.Bare) and draws a labelled box for
+// each element. The selected one is dragged or nudged; the rest are there so
+// a position can be chosen AGAINST them rather than guessed and collided
+// with later.
+//
+// PLACE is the calibration. A seed is read from source and can still be
+// wrong about an element's anchor, so the player drops the box onto the real
+// thing once and the line is solved for its offset.
+class PDA_TabHudMap : PDA_SharedTab
+{
+	override String Label() { return "HUD MAP"; }
+	override int Order() { return 820; }
+	override int Contexts() { return PDA_Page.CTX_ALL; }
+
+	// Nothing to position at the title screen - every element it could show
+	// is one the device has just put away. See PDA_TitleQuiet.
+	override bool Listed() { return gamestate == GS_LEVEL; }
+
+	override bool Bare() { return laying; }
+
+	private PDA_HudMap reg;
+	private int sel;
+	private bool laying;
+	private bool placing;
+
+	// The plates at the foot of the strip, and whether the pointer is on one.
+	private double p1x, p1y, p1w, p1h, p2x, p2w;
+	private bool p1hot, p2hot;
+
+	// Where the pointer was when a drag began, as a fraction. -1 is "no drag
+	// in progress" - Drag carries travel, so the anchor is ours to keep.
+	private double dragFX, dragFY;
+
+	override void OnAttach() { reg = PDA_HudMap.Build(); }
+
+	override void OnEnter()
+	{
+		if(!reg) reg = PDA_HudMap.Build();
+
+		laying = false;
+		placing = false;
+		dragFX = -1;
+	}
+
+	override void OnLeave()
+	{
+		// The device comes back with it, the same bargain the settings
+		// strip keeps.
+		laying = false;
+		placing = false;
+
+		if(reg) reg.Save();
+	}
+
+	private PDA_HudElem Cur() const
+	{
+		if(!reg || sel < 0 || sel >= reg.items.Size()) return null;
+		return reg.items[sel];
+	}
+
+	// ---------------------------------------------------------------- input
+
+	override void Toggled()
+	{
+		if(!reg || reg.items.Size() == 0) return;
+
+		laying = !laying;
+		placing = false;
+		dragFX = -1;
+
+		Menu.MenuSound("menu/choose");
+	}
+
+	override bool Back()
+	{
+		if(placing) { placing = false; return true; }
+		if(laying)  { Toggled();      return true; }
+
+		return false;
+	}
+
+	override void Nav(int dx, int dy)
+	{
+		int n = reg ? reg.items.Size() : 0;
+		if(n == 0) return;
+
+		// Off the strip, up and down pick an element. On it, they move one:
+		// the list is not drawn, so there is nothing to walk.
+		if(!laying)
+		{
+			if(dy != 0) sel = (sel + dy + n) % n;
+			return;
+		}
+
+		let e = Cur();
+		if(!e) return;
+
+		double fx, fy;
+		[fx, fy] = e.Frac();
+
+		e.SetFrac(clamp(fx + dx * STEP, 0.0, 1.0),
+				  clamp(fy + dy * STEP, 0.0, 1.0));
+	}
+
+	override void Wheel(int step)
+	{
+		int n = reg ? reg.items.Size() : 0;
+		if(n > 0 && laying) sel = (sel + step + n) % n;
+	}
+
+	override void Hover(double mx, double my, bool moved)
+	{
+		p1hot = p1w > 0 && mx >= p1x && mx <= p1x + p1w
+			 && my >= p1y && my <= p1y + p1h;
+
+		p2hot = p2w > 0 && mx >= p2x && mx <= p2x + p2w
+			 && my >= p1y && my <= p1y + p1h;
+	}
+
+	override void Activate()
+	{
+		if(p1hot) { placing = !placing; Menu.MenuSound("menu/choose"); return; }
+		if(p2hot) { Toggled(); return; }
+
+		if(!laying) { Toggled(); return; }
+
+		// A press on a box picks it. The press also starts the drag, so
+		// picking and moving are one gesture.
+		let p = PDA_Input.Get();
+		if(!p || !p.live) return;
+
+		int hit = BoxAt(p.curX, p.curY);
+		if(hit >= 0) sel = hit;
+
+		dragFX = -1;
+	}
+
+	override void Drag(double dx, double dy)
+	{
+		if(!laying) return;
+
+		let e = Cur();
+		if(!e) return;
+
+		double w = max(1.0, Screen.GetWidth());
+		double h = max(1.0, Screen.GetHeight());
+
+		double fx, fy;
+		[fx, fy] = placing ? PlacedFrac(e) : e.Frac();
+
+		fx = clamp(fx + dx / w, 0.0, 1.0);
+		fy = clamp(fy + dy / h, 0.0, 1.0);
+
+		if(placing) { e.calFX = fx; e.calFY = fy; return; }
+
+		e.SetFrac(fx, fy);
+	}
+
+	// Where a box is drawn while it is being placed: the free position, or
+	// the mapped one until the player has moved it.
+	private double, double PlacedFrac(PDA_HudElem e) const
+	{
+		if(e.calFX >= 0) return e.calFX, e.calFY;
+
+		return e.Frac();
+	}
+
+	// Commit a placement: solve the line for its offset, keeping the slope.
+	//
+	// ONE SAMPLE IS ENOUGH FOR THE OFFSET. The slope comes from the seed, and
+	// a seed with the wrong slope shows up as a box that drifts away from the
+	// element as it moves - place it a second time at a different value and
+	// the two samples fit the slope exactly.
+	private void Commit()
+	{
+		let e = Cur();
+		if(!e || e.calFX < 0) return;
+
+		double vx = e.ValueX(), vy = e.ValueY();
+
+		if(e.calVX >= 0 && e.calVX != vx && e.xscl != 0)
+			e.xscl = (e.calFX - e.xoff) / (vx - e.calVX);
+
+		if(e.calVY >= 0 && e.calVY != vy && e.yscl != 0)
+			e.yscl = (e.calFY - e.yoff) / (vy - e.calVY);
+
+		e.xoff = e.calFX - e.xscl * vx;
+		e.yoff = e.calFY - e.yscl * vy;
+
+		e.calVX = vx;
+		e.calVY = vy;
+		e.calFX = -1;
+		e.calFY = -1;
+
+		placing = false;
+
+		if(reg) reg.Save();
+	}
+
+	override void Press(bool down)
+	{
+		// The commit is the RELEASE, so the box follows the pointer for as
+		// long as it is held and lands where it is let go.
+		if(placing && !down) Commit();
+	}
+
+	// ---------------------------------------------------------------- draw
+
+	const STEP = 0.004;		// one nudge, as a fraction of the screen
+
+	// A box's rectangle in real pixels, centred on the element's anchor.
+	//
+	// CENTRED, whatever the mod's own convention is: a seed can be read from
+	// source but an anchor cannot always be, and PLACE absorbs the
+	// difference by solving the offset against this same centre.
+	private double, double, double, double Rect(PDA_HudElem e) const
+	{
+		double sw = Screen.GetWidth(), sh = Screen.GetHeight();
+
+		double fx, fy;
+		[fx, fy] = (placing && e == Cur()) ? PlacedFrac(e) : e.Frac();
+
+		double w = e.w * sw, h = e.h * sh;
+
+		return fx * sw - w * 0.5, fy * sh - h * 0.5, w, h;
+	}
+
+	private int BoxAt(double mx, double my) const
+	{
+		if(!reg) return -1;
+
+		for(int i = 0; i < reg.items.Size(); i++)
+		{
+			double x, y, w, h;
+			[x, y, w, h] = Rect(reg.items[i]);
+
+			if(mx >= x && mx <= x + w && my >= y && my <= y + h) return i;
+		}
+
+		return -1;
+	}
+
+	private void Box(Font f, PDA_HudElem e, bool on, double u)
+	{
+		let sk = page.skin;
+
+		double x, y, w, h;
+		[x, y, w, h] = Rect(e);
+
+		double t = max(1.0, PDA_Chrome.RuleT(sk, u));
+		Color edge = on ? sk.accent : sk.glassEdge;
+
+		Screen.Dim(sk.glass, on ? 0.30 : 0.14,
+				   int(x), int(y), max(1, int(w)), max(1, int(h)));
+
+		Screen.Dim(edge, on ? 0.95 : 0.50, int(x), int(y),
+				   max(1, int(w)), max(1, int(t)));
+		Screen.Dim(edge, on ? 0.95 : 0.50, int(x), int(y + h - t),
+				   max(1, int(w)), max(1, int(t)));
+		Screen.Dim(edge, on ? 0.95 : 0.50, int(x), int(y),
+				   max(1, int(t)), max(1, int(h)));
+		Screen.Dim(edge, on ? 0.95 : 0.50, int(x + w - t), int(y),
+				   max(1, int(t)), max(1, int(h)));
+
+		page.PText(f, e.label, x + w * 0.5, y + h * 0.5 - 8 * u,
+				   on ? Font.CR_WHITE : Font.CR_GRAY, 0.20 * u, true,
+				   on ? 1.0 : 0.75);
+	}
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page) return;
+
+		if(!reg) reg = PDA_HudMap.Build();
+
+		if(laying) { DrawLaying(f, u); return; }
+
+		DrawList(f, left, right, top, u);
+	}
+
+	// Off the strip: what is known, and the way in.
+	private void DrawList(Font f, double left, double right, double top,
+						  double u)
+	{
+		double y = top;
+
+		page.PText(f, "HUD MAP", page.cx, y, Font.CR_GRAY, 0.44 * u, true,
+				   1.0);
+		y += f.GetHeight() * 0.44 * u + 16 * u;
+
+		int n = reg.items.Size();
+
+		if(n == 0)
+		{
+			page.PText(f, "NO POSITIONABLE HUD FOUND", page.cx, y + 24 * u,
+					   Font.CR_DARKGRAY, 0.30 * u, true, 1.0);
+			return;
+		}
+
+		double rowH = max(44.0 * u, f.GetHeight() * 0.30 * u + 10 * u);
+
+		for(int i = 0; i < n; i++)
+		{
+			let e = reg.items[i];
+			bool on = (i == sel);
+
+			if(on)
+				Screen.Dim(page.skin.select, 0.55, int(left), int(y),
+						   int(right - left), max(1, int(rowH)));
+
+			double ty = y + (rowH - f.GetHeight() * 0.30 * u) * 0.5;
+
+			page.PText(f, e.label, left + 12 * u, ty,
+					   on ? Font.CR_WHITE : Font.CR_GRAY, 0.30 * u, false,
+					   1.0);
+
+			double fx, fy;
+			[fx, fy] = e.Frac();
+
+			page.PText(f, String.Format("%d%%  %d%%",
+									    int(fx * 100), int(fy * 100)),
+					   right - 12 * u, ty, Font.CR_DARKGRAY, 0.26 * u, false,
+					   1.0);
+
+			y += rowH;
+		}
+
+		page.PText(f, "SHIFT ENTER - LAY THEM OUT OVER THE GAME",
+				   left, y + 18 * u, Font.CR_DARKGRAY, 0.22 * u, false, 1.0);
+	}
+
+	// On the strip: every box over the live game, and one line of controls.
+	private void DrawLaying(Font f, double u)
+	{
+		double sw = Screen.GetWidth(), sh = Screen.GetHeight();
+
+		for(int i = 0; i < reg.items.Size(); i++)
+			if(i != sel) Box(f, reg.items[i], false, u);
+
+		// The selected one last, so its edge is never under another's.
+		let e = Cur();
+		if(e) Box(f, e, true, u);
+
+		double barH = max(46.0 * u, f.GetHeight() * 0.24 * u + 18 * u);
+		double y = sh - barH - 22 * u;
+
+		PDA_Chrome.Panel(60 * u, y - 10 * u, sw - 120 * u, barH + 20 * u, u,
+						 page.skin, 1.0);
+
+		String what = e ? e.label : "NOTHING TO PLACE";
+
+		if(e && placing) what = what .. "   DROP IT ON THE REAL ONE";
+
+		page.PText(f, what, 86 * u, y + 10 * u, Font.CR_WHITE, 0.26 * u,
+				   false, 1.0);
+
+		page.PText(f, "ARROWS NUDGE   DRAG MOVES   WHEEL PICKS",
+				   86 * u, y + 10 * u + f.GetHeight() * 0.26 * u + 4 * u,
+				   Font.CR_DARKGRAY, 0.20 * u, false, 1.0);
+
+		// The two plates, right to left.
+		p1h = max(26.0 * u, f.GetHeight() * 0.20 * u + 10 * u);
+		p1y = y + (barH - p1h) * 0.5;
+
+		String s2 = "SHIFT ENTER - DONE";
+		p2w = f.StringWidth(s2) * 0.20 * u * page.FaceK() + 26 * u;
+		p2x = sw - 86 * u - p2w;
+
+		String s1 = placing ? "PLACING" : "PLACE";
+		p1w = f.StringWidth(s1) * 0.20 * u * page.FaceK() + 26 * u;
+		p1x = p2x - p1w - 14 * u;
+
+		PDA_Chrome.Plate(f, page, s1, p1x, p1y, p1w, p1h, u,
+						 p1hot || placing, 0.20);
+		PDA_Chrome.Plate(f, page, s2, p2x, p1y, p2w, p1h, u, p2hot, 0.20);
+	}
+}

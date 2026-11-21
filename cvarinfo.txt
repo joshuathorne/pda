@@ -141,7 +141,7 @@ nosave string pda_skin_roles = "";
 //
 // ACS CAN STILL WRITE IT: SetCVar wants CVAR_MOD and refuses IGNORE/NOSET,
 // and asks nothing about SERVERINFO (p_acs.cpp:5043-5049).
-nosave noarchive string pda_cc_deck  = "";	// tier;class|tier;class|...
+nosave noarchive string pda_cc_deck  = "";	// tier;class;bg;img;sprite;desc|...
 nosave noarchive string pda_cc_state = "";	// size|mode|deck|progress|perma|loaded
 
 // THE OFF SWITCH. The ZScript gate covers the CLASS being absent; it cannot
@@ -177,7 +177,11 @@ nosave noarchive int    pda_cat_lump  = -2;
 
 // WHICH OF THE FOUR BUILT-IN PALETTES. A contributed skin - pda_skin, above -
 // outranks this when a mod offers one and the player picks it.
-server int  pda_palette  = 0;	// 0 console, 1 brutal, 2 plain, 3 UAC station
+// 3 IS THE DEFAULT, not 0. The console palette is the one this device was
+// drawn against first and the one every other screen was measured under,
+// which is exactly why it stopped being the right default: the station skin
+// is what the device is actually played in.
+server int  pda_palette  = 3;	// 0 console, 1 brutal, 2 plain, 3 UAC station
 
 // The chrome: the frame, the graticule, the header plate. Off is the content
 // alone, for somebody who wants the data and not the furniture.
@@ -273,9 +277,72 @@ server int		pda_map_overlay_view	= 1;
 // screen's switches that is, which is why it is the only one in the menu.
 server bool		pda_map_overlay			= true;
 
-// WHAT THE NEW GAME SCREEN ASKED FOR, as PDA_NewGameGrants' bits. A cvar
-// because the two halves are in different scopes and different moments: a
-// menu in ui sets it, and the handler that acts on it runs at WorldLoaded in
-// play, after the level the menu started has loaded. The handler clears it,
-// so a grant lands on the game it was asked for and no other.
-nosave noarchive int	pda_newgame_grants = 0;
+// WHAT THE PLAYER STARTS A RUN WITH. Cvars because the two halves are in
+// different scopes and different moments: a menu in ui sets them, and the
+// handler that acts on them runs in play, on a pawn that did not exist when
+// the menu was open.
+//
+// ARCHIVED, both, and NOT cleared after use. A loadout is a setting the
+// player keeps, and it has to still be readable when they die - which throws
+// the pawn away and rebuilds it from the player class's start items. See the
+// measured table in PDA_NewGameGrants for when it is re-applied.
+//
+// `nosave`: CVAR_CONFIG_ONLY, which strips CVAR_SERVERINFO. A server cvar's
+// whole value goes into the net and demo stream on every change, against a
+// 14000-byte packet buffer, and `pda_loadout` is unbounded.
+nosave int		pda_newgame_grants = 0;
+
+// The per-item half: a ";"-separated list of class names to give. Empty is
+// the ordinary case and grants nothing.
+nosave string	pda_loadout = "";
+
+// Whether that list is the WHOLE kit. On, the player class's own weapons are
+// taken first, which is the only way to write a pistol start.
+nosave bool		pda_loadout_strip = false;
+
+// Whether the three default sets have been written. Separate from the
+// library being empty, so deleting all three is a choice that sticks.
+nosave bool		pda_loadout_seeded = false;
+
+// THE LIBRARY the LOADOUT tab edits, and the chooser on NEW GAME picks from.
+// "|" between sets, ";" between a set's fields, "," inside its class list -
+// the framework's nesting rule. See PDA_LoadoutSets.
+nosave string	pda_loadout_sets = "";
+
+// NO NEW WEAPONS, for a run started from a set that asks for it.
+//
+// `server` where its neighbours are `nosave`: CVAR_SERVERINFO is the one
+// scope a savegame carries (g_game.cpp:1980), and this is the only part of
+// a loadout that must still be true in a game loaded a week later. The
+// packet-size reason the others avoid `server` does not reach one byte.
+server bool		pda_loadout_hardcore = false;
+
+// ---------------------------------------------------------------- title quiet
+// Whether the device puts other mods' HUDs away while no map is being played.
+//
+// THE ONE SWITCH IN THIS FILE THAT GOVERNS A WRITE. Everything else the
+// device does is draw; PDA_TitleQuiet changes archived settings belonging to
+// other mods, so a consumer that wants the screens and not the opinion has
+// somewhere to say so.
+nosave bool pda_title_quiet = true;
+
+// The player's own values for the HUDs it parks, ";"-separated, one slot per
+// row of PDA_TitleQuiet.Targets in that order. Empty means nothing is parked.
+//
+// ARCHIVED, so quitting from the title screen cannot lose a parked setting:
+// `nosave` keeps CVAR_ARCHIVE and clears only SERVERINFO
+// (d_main.cpp:1654-1691).
+//
+// `nosave` for the reason the loadout block above gives, and one more -
+// SERVERINFO cvars are serialized into every savegame (g_game.cpp:1960), and
+// this one rewrites on every map load.
+nosave string pda_title_quiet_stash = "";
+
+// ------------------------------------------------------------------ hud map
+// What the player fitted for each HUD element: one record an element,
+// "<x cvar>;<xoff>;<xscl>;<yoff>;<yscl>;<w>;<h>", "|" between them.
+//
+// Overrides the seeds in PDA_HudMap, which are read from each mod's own
+// source - so a seed that is corrected later still reaches a player who
+// never placed that element.
+nosave string pda_hudmap = "";

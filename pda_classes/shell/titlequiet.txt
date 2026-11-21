@@ -1,0 +1,201 @@
+// ============================================================================
+//  PDA_TitleQuiet - other people's HUDs, put away while no map is being played
+// ============================================================================
+//
+// THE TITLE SCREEN IS A MAP. PB ships maps/TITLEMAP.wad, and D_Display runs
+// the statusbar block - where RenderOverlay is dispatched from
+// (shared_sbar.cpp:1312) - for GS_TITLELEVEL as well as GS_LEVEL
+// (d_main.cpp:1000). An ENTER script runs there too. Photographed 2026-11-20
+// over PB's title art: the minimap drawing the titlemap's own geometry, and
+// GK's equipment strip drawing its four chips.
+//
+// It names CVARS and nothing else, so a mod that is absent has no cvar and
+// its row is a SILENT no-op - `pda_dev` prints what each one resolved to.
+// The one thing the device WRITES; see pda_title_quiet in cvarinfo.txt.
+class PDA_TitleQuiet : StaticEventHandler
+{
+	// name | the value that puts it away.
+	//
+	// `clearscope` because it is a pure table and a bare `static` in a
+	// non-Actor class is play/data scope, which decides who may call it.
+	private clearscope static void Targets(out Array<String> names,
+										   out Array<int> quiet)
+	{
+		names.Clear(); quiet.Clear();
+
+		// GK's glory HUD. ACS, so this is the only lever there is: the script
+		// re-posts its HudMessages from a world tic and nothing else in it
+		// can be reached.
+		names.Push("be_fuelhud");   quiet.Push(0);
+
+		// The minimap. Setting it lerps map_size to zero over a few tics
+		// rather than cutting, which is the mod's own behaviour for its
+		// toggle key, so an early frame can still catch it shrinking.
+		names.Push("ucm_hide");     quiet.Push(1);
+	}
+
+	// THE MASTER COPY. `ucm_hide` is CVAR_USERINFO and the minimap reads it
+	// per-player, but ForceSet queues DEM_UINFCHANGED from the MASTER
+	// (c_cvars.cpp:253-258) and that net command is what reaches every
+	// player's copy.
+	//
+	// Named Handle rather than Find: StaticEventHandler already has a
+	// `clearscope static Find` (events.zs:243) and a second one here reads
+	// as that at every call site.
+	private clearscope CVar Handle(String name) const
+	{
+		return CVar.FindCVar(name);
+	}
+
+	// PUT EVERYTHING BACK BEFORE THE CONFIG IS WRITTEN. Reported from play as
+	// the minimap simply being gone: a quit from the title screen archived
+	// `ucm_hide=true` with the stash still full.
+	//
+	// This lands in time - D_Cleanup calls P_Shutdown, which calls
+	// staticEventManager.Shutdown() and so OnUnregister (p_setup.cpp:706-714),
+	// and only THEN does D_Cleanup call M_SaveDefaults (d_main.cpp:4087-4112).
+	override void OnUnregister()
+	{
+		Unpark();
+	}
+
+	// Give every parked value back and empty the stash. The same path the
+	// next map load takes, so the two cannot drift.
+	private void Unpark()
+	{
+		Array<String> names; Array<int> quiet;
+		Targets(names, quiet);
+
+		Array<String> stash;
+		pda_title_quiet_stash.Split(stash, ";");
+
+		while(stash.Size() < names.Size()) stash.Push("");
+
+		bool any = false;
+
+		for(int i = 0; i < names.Size(); i++)
+		{
+			if(stash[i].Length() == 0) continue;
+
+			let cv = Handle(names[i]);
+			if(!cv) continue;
+
+			int was = cv.GetInt();
+			int want = stash[i].ToInt();
+
+			// Only undo what we did. Anything else is the player's, and the
+			// slot is dropped either way - we have stopped tracking it.
+			bool ours = (was == quiet[i]);
+			if(ours) cv.SetInt(want);
+
+			// KEEP THE SLOT IF THE WRITE DID NOT LAND.
+			//
+			// A `server` cvar's write is queued rather than applied
+			// (c_cvars.cpp:291-293) and at SHUTDOWN there is no next tic to
+			// apply it on - so clearing the stash here would lose the
+			// player's value for good. Measured: be_fuelhud wrote `want 1
+			// now 0` on the way out. Keeping it leaves the next map load to
+			// finish the job, which is where it always worked.
+			bool landed = (!ours || cv.GetInt() == want);
+
+			if(pda_dev)
+				Console.Printf("PDA titlequiet:   restore %-12s was %d "
+							   "want %d now %d%s",
+							   names[i], was, want, cv.GetInt(),
+							   landed ? "" : " (held)");
+
+			if(!landed) continue;
+
+			stash[i] = "";
+			any = true;
+		}
+
+		if(!any) return;
+
+		// REPACKED, not blanked: a slot whose write was held has to survive
+		// for the next map load to finish.
+		String packed = "";
+		for(int i = 0; i < stash.Size(); i++)
+			packed = packed .. (i > 0 ? ";" : "") .. stash[i];
+
+		let keep = CVar.FindCVar("pda_title_quiet_stash");
+		if(keep) keep.SetString(packed);
+	}
+
+	// The player's value is parked in pda_title_quiet_stash first because
+	// these are somebody else's ARCHIVED settings. The restore only fires
+	// when the cvar still holds exactly what was written, so a player who
+	// turns a HUD off themselves keeps that.
+	override void WorldLoaded(WorldEvent e)
+	{
+		if(!pda_title_quiet) return;
+
+		// A real map: hand everything back and have done.
+		if(gamestate != GS_TITLELEVEL)
+		{
+			Unpark();
+			return;
+		}
+
+		Array<String> names; Array<int> quiet;
+		Targets(names, quiet);
+
+		Array<String> stash;
+		pda_title_quiet_stash.Split(stash, ";");
+
+		// One slot per target, so a stash written by an older build with
+		// fewer rows still lines up.
+		while(stash.Size() < names.Size()) stash.Push("");
+
+		for(int i = 0; i < names.Size(); i++)
+		{
+			let cv = Handle(names[i]);
+			if(!cv) continue;
+
+			// Already parked: the player reached the title screen twice
+			// without a map in between, and their value is still the one
+			// held from the first time.
+			if(stash[i].Length() == 0)
+				stash[i] = String.Format("%d", cv.GetInt());
+
+			int had = cv.GetInt();
+			cv.SetInt(quiet[i]);
+
+			if(pda_dev)
+				Console.Printf("PDA titlequiet:   park    %-12s was %d "
+							   "want %d now %d",
+							   names[i], had, quiet[i], cv.GetInt());
+		}
+
+		String packed = "";
+		for(int i = 0; i < stash.Size(); i++)
+			packed = packed .. (i > 0 ? ";" : "") .. stash[i];
+
+		// A cvar read as an identifier is read-only - "Expression must be a
+		// modifiable value" - so the write goes through the handle.
+		let keep = CVar.FindCVar("pda_title_quiet_stash");
+		if(keep) keep.SetString(packed);
+
+		if(!pda_dev) return;
+
+		Console.Printf("PDA titlequiet: gamestate %d, title %d, stash \"%s\"",
+					   gamestate, 1, packed);
+
+		// Per row, because a cvar that is gone takes the value and moves
+		// nothing, and ABSENT is the only way to see that.
+		//
+		// A `server` CVAR'S OWN WRITER READS A STALE VALUE. SetGenericRep
+		// returns WITHOUT calling DoSet once SendServerInfoChange has queued
+		// the change (c_cvars.cpp:291-293), and that only declines to queue
+		// at GS_STARTUP (d_netinfo.cpp:654-656). So the `park` line above
+		// prints `want 0 now 1` at the title screen and `want 1 now 1` on a
+		// command-line map start, and both are correct: measured 0 from the
+		// next tic onward either way, and the HUD is gone on screen.
+		for(int i = 0; i < names.Size(); i++)
+		{
+			let cv = Handle(names[i]);
+			Console.Printf("PDA titlequiet:   %-14s %s", names[i],
+						   cv ? String.Format("%d", cv.GetInt()) : "ABSENT");
+		}
+	}
+}

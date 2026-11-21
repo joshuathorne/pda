@@ -18,103 +18,119 @@ version "4.12"
 //
 // Nine-slice first: a skin HOLDS these, so the type has to exist before the
 // palette that declares a field of it.
-#include "zscript/widgets/nineslice.txt"
+#include "pda_classes/widgets/nineslice.txt"
 
 // The turning UAC badge, drawn off Project Brutality's own frames. Before the
 // palette, which names the colour it takes.
-#include "zscript/widgets/mark.txt"
+#include "pda_classes/widgets/mark.txt"
 
 // Why a contribution did not appear. Early, because every protocol below
 // reports through it.
-#include "zscript/shell/report.txt"
+#include "pda_classes/shell/report.txt"
 
 // Which map is loaded, which set it belongs to, and whether its name is
 // its own. The device says what is loaded; a consumer reads it.
 // A scrolling board and the row a ranked one draws. A widget, not a
 // destination: what goes on it is a consumer's decision.
-#include "zscript/widgets/board.txt"
+#include "pda_classes/widgets/board.txt"
 
-#include "zscript/shell/mapname.txt"
+#include "pda_classes/shell/mapname.txt"
 
 // The automap the device draws, and the same renderer laid over the
 // engine's own automap. After mapname.txt, whose lump name it asks for.
-#include "zscript/screens/tabmap.txt"
+#include "pda_classes/screens/tabmap.txt"
 
 // Starting a game: the map to start on, the difficulty, and what to
 // start it with. After mapname.txt, which names the map it would
 // launch.
-#include "zscript/shell/newgamegrants.txt"
-#include "zscript/screens/tabnewgame.txt"
-#include "zscript/shell/mapoverlay.txt"
+#include "pda_classes/shell/newgamegrants.txt"
+
+// The loadout library the LOADOUT tab edits, and the stack's own roster
+// of what a set may name. Before the screens that read them.
+#include "pda_classes/shell/loadoutsets.txt"
+#include "pda_classes/shell/loadoutroster.txt"
+#include "pda_classes/screens/tabnewgame.txt"
+#include "pda_classes/screens/tabloadout.txt"
+#include "pda_classes/shell/mapoverlay.txt"
 
 // The palette, as roles. Everything that draws takes one.
-#include "zscript/shell/skin.txt"
+#include "pda_classes/shell/skin.txt"
 
 // How a mod contributes one of those over Service, and how one is tuned live.
 // After skin.txt, whose fields it sets.
-#include "zscript/shell/skinservice.txt"
-#include "zscript/widgets/layout.txt"
+#include "pda_classes/shell/skinservice.txt"
+#include "pda_classes/widgets/layout.txt"
 
-#include "zscript/widgets/textdraw.txt"
-#include "zscript/widgets/text.txt"
+#include "pda_classes/widgets/textdraw.txt"
+#include "pda_classes/widgets/text.txt"
 
 // What key does this, drawn as the key. Reads the player's own binds, so a
 // page never states a default that a rebind has already made false, and draws
 // a pad button as the button rather than as the engine's name for it.
-#include "zscript/widgets/keycap.txt"
-#include "zscript/widgets/grid.txt"
-#include "zscript/widgets/pager.txt"
-#include "zscript/widgets/scroll.txt"
-#include "zscript/widgets/tabs.txt"
+#include "pda_classes/widgets/keycap.txt"
+#include "pda_classes/widgets/grid.txt"
+#include "pda_classes/widgets/pager.txt"
+#include "pda_classes/widgets/scroll.txt"
+#include "pda_classes/widgets/tabs.txt"
 
 // A short horizontal row of icon-and-label choices - a weapon's fire modes.
 // The bounded sibling of the horizontal RAIL that layout.txt refuses; its
 // header carries the distinction and the measurement behind it.
-#include "zscript/widgets/strip.txt"
-#include "zscript/widgets/chrome.txt"
+#include "pda_classes/widgets/strip.txt"
+#include "pda_classes/widgets/chrome.txt"
 
 // A live actor preview, for any roster that wants to show what a thing does
 // rather than one still frame.
-#include "zscript/widgets/spriteview.txt"
+#include "pda_classes/widgets/spriteview.txt"
 
 // A cropped, zoomable window onto one frame. Needed because first-person
 // weapon art is a SCREEN CANVAS - the gun fills 14-24% of it - so fitting a
 // frame to a panel wastes three quarters of the panel. Its header measures it.
-#include "zscript/widgets/viewport.txt"
+#include "pda_classes/widgets/viewport.txt"
+
+// Other people's HUDs, put away while no map is being played. The title
+// screen is a MAP, so a HUD that tests neither draws over the title art.
+// The one thing here that writes rather than draws - see its header.
+#include "pda_classes/shell/titlequiet.txt"
 
 // The input mailbox, the play-to-ui mailbox, and the two screens that belong
 // to no single mod.
-#include "zscript/shell/input.txt"
-#include "zscript/shell/bridge.txt"
+#include "pda_classes/shell/input.txt"
+#include "pda_classes/shell/bridge.txt"
 // What was loaded when a save was made. Before savepanel, which reads it.
-#include "zscript/screens/savestamp.txt"
+#include "pda_classes/screens/savestamp.txt"
 
-#include "zscript/screens/savepanel.txt"
+#include "pda_classes/screens/savepanel.txt"
 
 // The device itself: a destination, then the shell that hosts them. A consumer
 // adds a screen by DECLARING a PDA_Tab - there is no register call.
-#include "zscript/shell/tab.txt"
-#include "zscript/shell/page.txt"
+#include "pda_classes/shell/tab.txt"
+#include "pda_classes/shell/page.txt"
 
 // A destination contributed by a mod that CANNOT link to this framework.
 // Subclassing PDA_Tab binds a base class at compile time, so a mod that wants
 // one screen here had to make this pk3 mandatory; a module carries its own
 // entry over the engine's own Service channel instead. After tab.txt, whose
 // PDA_SharedTab it extends.
-#include "zscript/screens/module.txt"
+#include "pda_classes/screens/module.txt"
 
 // The same Service channel, for the other shape a mod needs: a MODAL screen
 // that picks one of a set and commits. A module tab is read-only and lives on
 // a rail; this is opened instead of a menu and has a result.
-#include "zscript/screens/picker.txt"
+#include "pda_classes/screens/picker.txt"
 
 // A stack of entries and the page each one opens. The reading primitive, and
 // the third thing a module can contribute over Service - after a destination
 // and a modal picker, an ENTRY in somebody else's guide.
-#include "zscript/screens/guide.txt"
+#include "pda_classes/screens/guide.txt"
 
 // Save and load, as destinations any page gets for free.
-#include "zscript/screens/tabsave.txt"
+#include "pda_classes/screens/tabsave.txt"
+
+// Every positionable HUD element at once, as boxes the device draws
+// itself - so one can be placed against the others while the game runs.
+// After tab.txt, whose PDA_SharedTab it extends.
+#include "pda_classes/screens/hudmap.txt"
 
 // Settings, as a destination any page gets for free: the ENGINE'S OWN option
 // rows, borrowed out of MENUDEF rather than reimplemented, with a live search
@@ -123,12 +139,12 @@ version "4.12"
 // The two Menu subclasses first: they are engine menus the tab borrows so a
 // key binding and a command row can finish inside the device, and they are
 // not screens.
-#include "zscript/screens/borrowedmenus.txt"
-#include "zscript/screens/tabsettings.txt"
+#include "pda_classes/screens/borrowedmenus.txt"
+#include "pda_classes/screens/tabsettings.txt"
 
 // The end-of-level screen. A consumer names its page and its policy and adds
 // information; the intermission handshake is not its problem.
-#include "zscript/shell/statscreen.txt"
+#include "pda_classes/shell/statscreen.txt"
 
 // ============================================================================
 //  INTEGRATIONS - destinations about a mod that is not this one
@@ -142,13 +158,13 @@ version "4.12"
 // archive loading for everybody who does not have that mod. They read cvars by
 // name, open menus by name, and answer PDA_Tab.Listed() with whether the mod
 // is there at all - so with it absent there is simply no destination.
-#include "zscript/integrations/ccbridge.txt"
-#include "zscript/integrations/corruptioncards.txt"
+#include "pda_classes/integrations/ccbridge.txt"
+#include "pda_classes/integrations/corruptioncards.txt"
 
 // The training range. The room is the framework's (see mapinfo.txt);
 // these are what runs in it - the setup runner, the sparring roster, and the
 // picker that offers it.
-#include "zscript/range/range.zs"
-#include "zscript/range/rangemenu.zs"
-#include "zscript/range/rangepicker.zs"
-#include "zscript/range/rangeservice.zs"
+#include "pda_classes/range/range.zs"
+#include "pda_classes/range/rangemenu.zs"
+#include "pda_classes/range/rangepicker.zs"
+#include "pda_classes/range/rangeservice.zs"

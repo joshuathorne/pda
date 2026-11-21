@@ -66,9 +66,9 @@ class PDA_TabMap : PDA_SharedTab
 	// stores an 8-character shortName per entry and names textures from it, so
 	// bare names collide - a name containing "/" goes through
 	// CheckNumForFullName instead (texturemanager.cpp:244-250).
-	override String Icon() { return "Graphics/cshicon/pda_tab_map.png"; }
+	override String Icon() { return "graphics/pdaicon/pda_tab_map.png"; }
 
-	// Between SKILLS and LORE: a reference destination, not housekeeping.
+	// After SKILLS: a reference destination rather than housekeeping.
 	override int Order() { return 55; }
 
 	// Where there IS a level. At the title screen there is no geometry to
@@ -2313,10 +2313,10 @@ class PDA_TabMap : PDA_SharedTab
 		// pan, the zoom and the fit reads as the complete set.
 		String keys = hintOwn.Length() > 0 ? hintOwn
 					: view3d
-					? "V LAYS IT FLAT   DRAG OR ARROWS ORBIT   "
-					  .. "WHEEL PUSHES IN   0 FITS"
-					: "V STANDS IT UP   DRAG OR ARROWS PAN   "
-					  .. "WHEEL OR + - ZOOM   0 FITS";
+					? "V - FLAT   DRAG OR ARROWS - ORBIT   "
+					  .. "WHEEL - PUSH IN   0 - FIT"
+					: "V - 3D   DRAG OR ARROWS - PAN   "
+					  .. "WHEEL OR MINUS PLUS - ZOOM   0 - FIT";
 
 		double nw = f.StringWidth(note) * noteScl;
 		double kw = f.StringWidth(keys) * noteScl;
@@ -2328,8 +2328,8 @@ class PDA_TabMap : PDA_SharedTab
 		// cannot work out by trying things.
 		if(kw + nw + 20 * u > right - left)
 		{
-			keys = view3d ? "V FLAT   DRAG ORBIT   WHEEL IN   0 FITS"
-						  : "V 3D   DRAG PAN   WHEEL ZOOM   0 FITS";
+			keys = view3d ? "V - FLAT   DRAG - ORBIT   WHEEL - IN   0 - FIT"
+						  : "V - 3D   DRAG - PAN   WHEEL - ZOOM   0 - FIT";
 
 			kw = f.StringWidth(keys) * noteScl;
 		}

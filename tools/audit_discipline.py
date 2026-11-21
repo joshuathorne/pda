@@ -35,7 +35,7 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ZS = os.path.join(HERE, "..", "zscript")
+ZS = os.path.join(HERE, "..", "pda_classes")
 
 # Two files, and neither of them CHOOSES a colour, which is what the rule is
 # actually about:
@@ -86,9 +86,9 @@ def strip(src):
 
 
 def files():
-    """Every source under zscript/, AT ANY DEPTH.
+    """Every source under pda_classes/, AT ANY DEPTH.
 
-    A flat os.listdir here meant that the day zscript/integrations/ appeared,
+    A flat os.listdir here meant that the day pda_classes/integrations/ appeared,
     all four rules quietly stopped applying inside it - the audit still passed
     and still printed a file count, which is the failure mode this tree cares
     about most. The exemption sets below are basenames, so they are unaffected

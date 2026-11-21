@@ -117,6 +117,24 @@ class PDA_Tab ui
 	// reserved ahead of this call.
 	virtual void Draw(Font f, double left, double right, double top, double u) {}
 
+	// INSERT, for whatever secondary thing this destination offers. The page
+	// forwards it the way it forwards DEL to Remove, because a destination
+	// cannot see a raw key otherwise - MenuEvent only carries the handful the
+	// menu system maps to MKEY_*.
+	//
+	// A destination that offers one SAYS SO on screen. A key nobody is told
+	// about is a key nobody presses.
+	virtual void Toggled() {}
+
+	// Ask the device to GET OUT OF THE WAY: no ground, no chrome, no rail, no
+	// header, no footer, and the whole screen as the content rectangle.
+	//
+	// A menu is drawn after RenderOverlay and the status bar (M_Drawer runs
+	// from DrawOverlays, d_main.cpp:1153; the statusbar block is :1031-1051),
+	// so the device covers every HUD a player might be here to position.
+	// Moving it out of the way is the only way to watch one while it changes.
+	virtual bool Bare() { return false; }
+
 	// ---------------------------------------------------------------- input
 	//
 	// WHICH grid this destination navigates, or null for one that has none.

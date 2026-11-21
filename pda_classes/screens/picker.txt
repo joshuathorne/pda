@@ -4,23 +4,18 @@
 //
 // A grid of things, an optional row of MODE TABS under the heading, and a left
 // panel carrying whatever is selected over a clip of the mode. The mod that
-// opens it owns WHAT THE THINGS ARE and WHAT CHOOSING ONE DOES.
-//
-// NOT PDA_ModuleTab. That is a DESTINATION on a rail, arrived at by
-// navigating, and read-only. This is MODAL and it has a RESULT: the commit at
-// the end is the whole reason it exists.
+// opens it owns WHAT THE THINGS ARE and WHAT CHOOSING ONE DOES. MODAL, with a
+// RESULT - the commit at the end is the whole reason it exists, where
+// PDA_ModuleTab is a read-only destination on a rail.
 //
 // ---------------------------------------------------------------------------
 // ROUTING IS THE OPENER'S CLASS NAME
 //
-// A page can adopt every module that answers; a picker is opened for one
-// purpose and must speak to one. The only name the two sides can legally share
-// is one the OPENER already owns:
+// A page adopts every module that answers; a picker is opened for one purpose
+// and must speak to one. The only name the two sides can legally share is one
+// the OPENER already owns:
 //
 //     GetStringUI("pick.for")   ->  "ParryRange_Picker"
-//
-// The mod's own menu class opens this picker and passes itself as the parent.
-// Neither side names a class belonging to the other.
 //
 // ---------------------------------------------------------------------------
 // THE PROTOCOL
@@ -47,10 +42,9 @@
 // panel when the row is selected - first is the title, up to CARD_MAX shown.
 //
 // THE WHOLE TABLE ARRIVES IN ONE CALL, unlike the module tab's row-by-row
-// protocol. A module's data usually lives in a lump: row-by-row makes one
-// holding no cache re-split that lump once per row - 145 parses of a 145-line
-// file to open one screen. The card travels with the row for the same reason,
-// or it would be a Service call every frame.
+// protocol: a module holding no cache would re-split its lump once per row -
+// 145 parses of a 145-line file to open one screen. The card travels with the
+// row for the same reason.
 //
 // A module may cache in a `ui`-QUALIFIED field, writable from its own
 // GetStringUI and surviving the frame (measured, UZDoom 5.0.3, E:/tmp/svcui).
@@ -74,8 +68,7 @@
 //     let cls = (class<Menu>)(want);     // null when we are absent
 //
 // A Name LITERAL in that cast binds at COMPILE time and fails two opposite
-// ways: null for a class that exists, and a fatal "Unknown class name" for one
-// that does not - exactly the stack an optional-framework check must survive.
+// ways: null for a class that exists, fatal for one that does not.
 class PDA_Picker : GenericMenu
 {
 	// Wider and taller than a roster cell: a roster captions a species, this
@@ -912,8 +905,8 @@ class PDA_Picker : GenericMenu
 	private void DrawFoot(Font f, double lx, double rx, double y, double u)
 	{
 		String keys = modes.Size() > 0
-					? "ARROWS MOVE    UP FROM THE TOP ROW SWITCHES MODE    ENTER CHOOSES"
-					: "ARROWS MOVE    ENTER CHOOSES";
+					? "ARROWS - MOVE   UP FROM THE TOP ROW - SWITCH MODE   ENTER - CHOOSE"
+					: "ARROWS - MOVE   ENTER - CHOOSE";
 
 		PDA_Text.Draw(f, keys, lx, y, Font.CR_DARKGRAY, S(f, FOOT_PX, u),
 					  false, 0.8);

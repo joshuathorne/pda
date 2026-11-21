@@ -14,10 +14,8 @@
 // ScreenJobResponder. An InputEvent carries no cursor position: motion reaches
 // it as nothing at all, and buttons reach it as KeyDown with Key_Mouse1..8.
 //
-// The obvious route is a StaticEventHandler with IsUiProcessor and RequireMouse
-// set, which is how a mod normally gets UiEvent.MouseX/MouseY. It was built
-// that way first and it does not work, for a reason no amount of care in the
-// handler can fix:
+// A StaticEventHandler with IsUiProcessor and RequireMouse set is the obvious
+// route, and it cannot be made to work:
 //
 //     else if (ev->type == EV_GUI_Event && ev->subtype == EV_GUI_LButtonDown
 //              && ConsoleState != c_down && gamestate != GS_LEVEL
@@ -33,11 +31,9 @@
 // game options come up".
 //
 // It cannot be headed off downstream: M_Responder runs BEFORE G_Responder
-// (d_event.cpp:96-101) and mod handlers are only reached through the latter, so
-// the menu is already open before UiProcess could swallow the click. And every
-// term in that condition is out of a mod's reach - m_use_mouse is refused by
-// the VM ("Attempt to change CVAR 'm_use_mouse' outside of menu code", measured
-// at a probe run's first intermission), M_EnableMenu has no ZScript binding
+// (d_event.cpp:96-101), so the menu is open before UiProcess could swallow the
+// click. Every term in that condition is out of a mod's reach - m_use_mouse is
+// refused by the VM outside menu code, M_EnableMenu has no ZScript binding
 // (menu.h:305), ConsoleState and gamestate are not writable.
 //
 // Being a Menu is the only way past it, and it is better on every other count:
@@ -53,9 +49,9 @@
 //     KeyDown carrying KEY_MWHEELUP.
 //
 // So the page is the menu and writes this from its own event overrides. The
-// mailbox is still separate from the page because it must OUTLIVE it: a page
-// is created and destroyed per intermission, and the travel cancels have to
-// survive that or every new page reads the last one's leftovers as a delta.
+// mailbox stays separate because it must OUTLIVE the page: a page is created
+// and destroyed per intermission, and the travel cancels have to survive that
+// or a new page reads the last one's leftovers as a delta.
 //
 // Registered by the framework's own MAPINFO - an unregistered handler compiles
 // clean and then silently never runs.

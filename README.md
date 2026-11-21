@@ -26,13 +26,14 @@ one thing this framework used to be bad at.
 |---|---|
 | `DEVELOPING.md` | The task guide. Read this first |
 | `README.md` | This — the reference |
+| `credits.txt` | The rail icons are Font Awesome, under CC BY 4.0, and that attribution has to travel with the build. Also what this archive reads off other mods and ships none of |
 | `example_service.txt` | A complete worked `Service` to copy. Not compiled |
 | `zscript.txt` | The include list, in dependency order, with the reason for each. **The order is load-bearing** — ZScript resolves a base class only against what is already loaded, so a folder may move a file but never reorder it |
-| `zscript/widgets/` | What a tab draws **with**. Each takes the skin or the font and picks neither, and none of them knows what a page is |
-| `zscript/shell/` | The device **itself** — the palette, the two mailboxes, the destination base, the page that hosts them, the end screen that opens one, and the diagnostic they all report through |
-| `zscript/screens/` | **Destinations** and modal screens, plus whatever each needs to do its job |
-| `zscript/range/` | The training range — a PLACE the device links to, not part of the device. See `mapinfo.txt` for why it lives here at all |
-| `zscript/integrations/` | Destinations about **a mod that is not this one**, named after the mod they read. Neither framework nor a screen of the device's own |
+| `pda_classes/widgets/` | What a tab draws **with**. Each takes the skin or the font and picks neither, and none of them knows what a page is |
+| `pda_classes/shell/` | The device **itself** — the palette, the two mailboxes, the destination base, the page that hosts them, the end screen that opens one, and the diagnostic they all report through |
+| `pda_classes/screens/` | **Destinations** and modal screens, plus whatever each needs to do its job |
+| `pda_classes/range/` | The training range — a PLACE the device links to, not part of the device. See `mapinfo.txt` for why it lives here at all |
+| `pda_classes/integrations/` | Destinations about **a mod that is not this one**, named after the mod they read. Neither framework nor a screen of the device's own |
 | `cvarinfo.txt` | The device's four, documented below, plus the range's own |
 | `tools/` | The audits, and `pack.py` |
 | `mapinfo.txt`, `TEXTURES.txt`, `rangemon.txt`, `KEYCONF.txt` | The training range's own — a PLACE the device links to, not part of the device. See `mapinfo.txt` for why it lives here |
@@ -593,7 +594,7 @@ Two things in that snippet are load-bearing and both have bitten:
 The picker finds the module by asking every `Service` which opener it serves —
 `GetStringUI("pick.for")` against the parent's class name — so neither side
 ever names a class belonging to the other. The rest of the protocol is in
-`zscript/screens/picker.txt`'s header.
+`pda_classes/screens/picker.txt`'s header.
 
 **Text in a picker is sized in design PIXELS**, not in scale factors, and
 `PDA_Strip.Draw` and `PDA_Chrome.Header` both take an optional override for the
@@ -896,7 +897,7 @@ and after and comparing it.
 
 ### Integrations live in their own folder and name no class of their subject
 
-`zscript/integrations/<mod>.txt`, one file per mod, class named after it. The
+`pda_classes/integrations/<mod>.txt`, one file per mod, class named after it. The
 folder is not decoration: a screen *about* another mod is a different kind of
 thing from a widget or a screen of the device's own, and mixing the two into a
 flat file list is how `tabcards.txt` briefly became a framework file with a

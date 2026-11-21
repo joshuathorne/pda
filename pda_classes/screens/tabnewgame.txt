@@ -1,0 +1,1654 @@
+// ============================================================================
+//  PDA_TabNewGame - start a game, with every choice on one page
+// ============================================================================
+//
+// The columns ARE the choices and each column's CURSOR is its answer, read
+// back by the breadcrumb under the title. Left and right move between
+// columns, up and down inside one, and down off the bottom of any of them
+// reaches LAUNCH. The only row needing Enter is a START WITH toggle, which
+// has no cursor position meaning "on".
+//
+// The EPISODE column is drawn only when the stack declares more than one,
+// and when it is, the MAP column is that episode's - see BuildEpisode. The
+// RIGHT PANEL describes whatever row is under the pointer, or the focused
+// column's cursor, and is measured before it is drawn.
+class PDA_TabNewGame : PDA_SharedTab
+{
+	override String Label() { return "NEW GAME"; }
+	override String Icon() { return "graphics/pdaicon/pda_tab_newgame.png"; }
+	override int Order() { return 5; }
+
+	// EVERYWHERE. A device you cannot start a game from is a reader rather
+	// than a menu, and the one place a player looks for a new game is the
+	// screen that is already open.
+	override int Contexts()
+	{
+		return PDA_Page.CTX_ALL;
+	}
+
+	// ------------------------------------------------------------ the shape
+
+	enum ENewCol
+	{
+		COL_EPISODE,
+		COL_MAP,
+		COL_SKILL,
+		COL_LOADOUT,
+		COL_START,
+		COL_COUNT,
+	}
+
+	// One grid per column, all four alive at once - that is the whole point
+	// of the page. The inherited `grid` tracks the focused one so PDA_Tab's
+	// press forwarding and NavGrid need no special case.
+	private Array<PDA_Grid> col;
+
+	private int focus;			// which column the keyboard is on
+	private bool btnZone;		// ...or LAUNCH, under all of them
+
+	// Which column the POINTER is in, or -1. Resolved by Hover against the
+	// rectangles the last frame drew, and read by Activate - a click acts on
+	// the column it landed in rather than on the one the keyboard left.
+	private int ptrCol;
+
+	// The rectangles, resolved in Draw and read by the input hooks, so a hit
+	// test is against where things were actually drawn.
+	private double colX[COL_COUNT], colW[COL_COUNT];
+	private double btnX, btnY, btnW, btnH;
+	private bool btnHot;
+
+	// The pointer. Hover is the only thing that sees it, and the button is
+	// not a grid cell.
+	private double ptrX, ptrY;
+
+	// THE MAPSET, lump name and the line each map draws as. Built once: a
+	// name costs a lump lookup and an 18 KB table read, and there are as many
+	// as the mapset has maps.
+	private Array<String> mapLump;
+	private Array<String> mapLine;
+	private bool mapsBuilt;
+
+	// A SET THE CATALOGUE SENT, which the map column shows INSTEAD of the
+	// whole stack. Empty is the ordinary case.
+	//
+	// A collection like Compendium puts a thousand maps in one list, and a
+	// start screen handed a single lump can only move a cursor into the
+	// middle of it - which is a choice you cannot then change without
+	// scrolling past everything. Handed the set, the column IS the set.
+	//
+	// Cleared by arriving (OnEnter) and by changing the episode, because
+	// both of those are the player saying they want the stack back.
+	private String setName;
+	private Array<String> setLump;
+	private Array<String> setLine;
+
+	// THE LIBRARY, held rather than re-read. Every row of the chooser asks
+	// it something, so opening it per call cost rows x sets a frame - 0.14 ms
+	// at twenty sets, measured. Refreshed once in Draw; the comparison it
+	// does is 0.0001 ms and does not grow with the library.
+	private PDA_LoadoutSets sets;
+
+	// THE SELECTED EPISODE'S OWN MAPS, which the column shows instead of
+	// every map the stack declares. Empty when the stack has one episode -
+	// then there is nothing to filter BY, and the column is the stack.
+	//
+	// `epFor` is the episode row these were built for, so moving the cursor
+	// up and down the episode list does not rebuild the same answer.
+	private Array<String> epLump;
+	private Array<String> epLine;
+	private int epFor;
+
+	// What to start the game with, as PDA_NewGameGrants' bits. The only
+	// choice here that is not a cursor, because a toggle has no row that
+	// means "on".
+	private int grants;
+
+	// THE BREADCRUMB, built when an answer changes rather than per frame: it
+	// reads a lump and the 18 KB table through PDA_MapName. `crumbKey` is the
+	// four answers packed together, which is what "changed" means.
+	private String crumbLine;
+	private String crumbKey;
+
+	// PLAIN ASCII. A consumer's face is its own, and the one this draws in
+	// has no glyph for a chevron - an absent glyph prints as nothing, so the
+	// crumbs ran together with only their spacing to tell them apart.
+	const SEP = "   -   ";
+
+	// The tallest the description gets over every row of a column, and which
+	// column that was measured for. -1 because column 0 is a real answer.
+	private double maxPanel[COL_COUNT];
+	private bool maxDone[COL_COUNT];
+
+	// --------------------------------------------------------- the geometry
+
+	const TITLE_SCL  = 0.44;
+	const CRUMB_SCL  = 0.30;
+	const HEAD_SCL   = 0.26;	// a column's own name
+	const NAME_SCL   = 0.30;	// a row
+	const ROW_H      = 34.0;
+	const HEAD_H     = 30.0;
+	const RULE_H     = 14.0;
+	const PANEL_T    = 36.0;
+	const PANEL_B    = 28.0;
+
+	const BTN_H      = 64.0;
+	const BTN_W      = 420.0;
+	const BTN_GAP    = 16.0;
+
+	// The word on the button, in the same units as TITLE_SCL.
+	const PLATE_TEXT = 0.42;
+
+	// The seam between the two lists in the side panel, in design units.
+	const SIDE_GAP = 22.0;
+
+	// How many of a set's weapons the panel names before it summarises the
+	// rest. See the cap in BuildBody.
+	const PANEL_ITEMS = 5;
+
+	// How far the episode walk will follow a chain of maps. The walk is
+	// already bounded by never following one twice; this bounds the WORK on
+	// a collection whose progression runs through everything it carries.
+	const EP_CAP = 512;
+
+	// How much of the content width the right panel takes. The three lists
+	// share the rest, so a stack with no episode column gets wider maps and
+	// difficulties rather than a gap.
+	const SIDE_FRAC  = 0.34;
+
+	// ------------------------------------------------------------ the state
+	//
+	// Every answer is a cursor. There is no copy of it to keep in step.
+
+	private int EpisodeRow() const
+	{
+		return (col.Size() > COL_EPISODE && col[COL_EPISODE])
+			 ? clamp(col[COL_EPISODE].cursor, 0, max(0, AllEpisodes.Size() - 1))
+			 : 0;
+	}
+
+	private int SkillRow() const
+	{
+		return (col.Size() > COL_SKILL && col[COL_SKILL])
+			 ? clamp(col[COL_SKILL].cursor, 0, max(0, AllSkills.Size() - 1))
+			 : 0;
+	}
+
+	private int MapRow() const
+	{
+		return (col.Size() > COL_MAP && col[COL_MAP]) ? col[COL_MAP].cursor : 0;
+	}
+
+	// WHICH SET, as its own index in the library. There is no NONE row: the
+	// defaults the device seeds ARE the stack's own starts - PB's own start
+	// items are the DMR, the pistol and fists, which is the RIFLE default
+	// exactly - so a row meaning "no kit" offered a second name for one of
+	// the rows above it.
+	private int LoadoutRow() const
+	{
+		if(col.Size() <= COL_LOADOUT || !col[COL_LOADOUT] || !sets) return 0;
+
+		return clamp(col[COL_LOADOUT].cursor, 0,
+					 max(0, sets.Size() - 1));
+	}
+
+	private bool Filtered() const
+	{
+		return setLump.Size() > 0;
+	}
+
+	private bool ByEpisode() const
+	{
+		return epLump.Size() > 0;
+	}
+
+	// WHERE THE MAP COLUMN'S ROWS COME FROM, in order of precedence: the set
+	// a catalogue sent, then the selected episode, then every map the stack
+	// declares.
+	//
+	// THE FIRST TWO NEED NO "WHERE THE EPISODE STARTS" ROW. That row is the
+	// answer "wherever this episode begins", and both of them already begin
+	// there - a set IS an answer about where to start, and the episode's
+	// first map is the first row of its own list. Only the whole-stack list
+	// needs somebody to say which of a thousand maps the episode meant.
+	private int MapBase() const
+	{
+		return (Filtered() || ByEpisode()) ? 0 : 1;
+	}
+
+	private int MapCount() const
+	{
+		if(Filtered()) return setLump.Size();
+		if(ByEpisode()) return epLump.Size();
+
+		return mapLump.Size();
+	}
+
+	private String MapLumpAt(int row) const
+	{
+		int k = row - MapBase();
+
+		if(k < 0) return "";
+		if(Filtered()) return (k < setLump.Size()) ? setLump[k] : "";
+		if(ByEpisode()) return (k < epLump.Size()) ? epLump[k] : "";
+
+		return (k < mapLump.Size()) ? mapLump[k] : "";
+	}
+
+	private String MapLineAt(int row) const
+	{
+		int k = row - MapBase();
+
+		if(k < 0) return "WHERE THE EPISODE STARTS";
+		if(Filtered()) return (k < setLine.Size()) ? setLine[k] : "";
+		if(ByEpisode()) return (k < epLine.Size()) ? epLine[k] : "";
+
+		return (k < mapLine.Size()) ? mapLine[k] : "";
+	}
+
+	// THE EPISODE COLUMN IS ONLY DRAWN WHEN THERE IS A CHOICE.
+	private bool Shown(int c) const
+	{
+		if(c == COL_EPISODE) return AllEpisodes.Size() > 1;
+
+		// Every row is a kit, so an empty library is an empty column. The
+		// LOADOUT destination is where sets are made.
+		if(c == COL_LOADOUT) return sets && sets.Size() > 0;
+
+		return true;
+	}
+
+	private String ColName(int c) const
+	{
+		switch(c)
+		{
+			case COL_EPISODE: return "EPISODE";
+			case COL_MAP:
+				return Filtered() ? ("START MAP  -  " .. setName.MakeUpper())
+								  : "START MAP";
+			case COL_SKILL:   return "DIFFICULTY";
+			case COL_LOADOUT: return "LOADOUT";
+			case COL_START:   return "START WITH";
+		}
+
+		return "";
+	}
+
+	private int Rows(int c) const
+	{
+		switch(c)
+		{
+			case COL_EPISODE: return AllEpisodes.Size();
+
+			case COL_MAP:     return MapCount() + MapBase();
+			case COL_SKILL:   return AllSkills.Size();
+			case COL_LOADOUT: return sets ? sets.Size() : 0;
+			case COL_START:   return PDA_NewGameGrants.ROW_COUNT;
+		}
+
+		return 0;
+	}
+
+	// ------------------------------------------------------------ lifetime
+
+	override void OnAttach()
+	{
+		Super.OnAttach();
+
+		col.Clear();
+
+		for(int c = 0; c < COL_COUNT; c++)
+			col.Push(PDA_Grid.CreateList(ROW_H));
+
+		sets = PDA_LoadoutSets.Open();
+
+		// -1 so the first BuildEpisode runs. Episode 0 is a real answer, so
+		// a zero here would read as "already built".
+		epFor = -1;
+
+		BuildMaps();
+	}
+
+	// ARRIVING WITH A SUBJECT, in either of two shapes.
+	//
+	//   MAP01                                  a bare lump: point at it
+	//   SET=<name>|PICK=<lump>|<lump>;<title>|...   a whole set: BE it
+	//
+	// The second is what a catalogue sends, and it is the reason this screen
+	// can show one collection's mapset without the other thousand maps. The
+	// sender's format and nothing of ours - see the catalogue template's
+	// OpenOf, which builds it.
+	override void Handoff(String arg)
+	{
+		if(arg.Length() == 0) return;
+
+		BuildMaps();
+		ClearSet();
+
+		if(arg.IndexOf("|") >= 0)
+		{
+			TakeSet(arg);
+			return;
+		}
+
+		BuildEpisode();
+
+		// SEARCHED IN WHICHEVER LIST THE COLUMN IS SHOWING, because a row
+		// index means nothing without one: under an episode filter row 3
+		// is that episode's fourth map, not the stack's. A lump the filter
+		// does not carry leaves the cursor where it was, the same as a lump
+		// the stack does not carry.
+		String up = arg.MakeUpper();
+
+		for(int i = 0; i < MapCount(); i++)
+		{
+			int row = i + MapBase();
+
+			if(MapLumpAt(row).MakeUpper() != up) continue;
+
+			if(col.Size() > COL_MAP && col[COL_MAP])
+				col[COL_MAP].cursor = row;
+
+			focus = COL_MAP;
+			return;
+		}
+	}
+
+	private void ClearSet()
+	{
+		setName = "";
+		setLump.Clear();
+		setLine.Clear();
+	}
+
+	// Split APPENDS and never clears (zstring.cpp:1265-1291), so every array
+	// here is cleared before it is filled.
+	private void TakeSet(String arg)
+	{
+		Array<String> rec;
+		arg.Split(rec, "|", TOK_SKIPEMPTY);
+
+		String pick = "";
+
+		for(int i = 0; i < rec.Size(); i++)
+		{
+			String r = rec[i];
+
+			if(r.IndexOf("SET=") == 0)  { setName = r.Mid(4); continue; }
+			if(r.IndexOf("PICK=") == 0) { pick = r.Mid(5).MakeUpper(); continue; }
+
+			Array<String> fld;
+			r.Split(fld, ";");
+
+			if(fld.Size() < 1 || fld[0].Length() == 0) continue;
+
+			setLump.Push(fld[0]);
+			setLine.Push(fld.Size() > 1
+						 ? (fld[0] .. "   " .. fld[1]) : fld[0]);
+		}
+
+		if(setLump.Size() == 0) { ClearSet(); return; }
+
+		focus = COL_MAP;
+
+		if(col.Size() <= COL_MAP || !col[COL_MAP]) return;
+
+		col[COL_MAP].Reset();
+		col[COL_MAP].cursor = 0;
+
+		for(int i = 0; i < setLump.Size(); i++)
+			if(setLump[i].MakeUpper() == pick)
+			{
+				col[COL_MAP].cursor = i;
+				break;
+			}
+	}
+
+	override void OnEnter()
+	{
+		Super.OnEnter();
+
+		// THE SCREEN SHOWS WHAT IS ARMED. These switches are archived and
+		// outlive the game they were set for, so a column drawn from zero
+		// reads as all-off and the next launch writes that back over them.
+		grants = PDA_NewGameGrants.Armed();
+		btnZone = false;
+		ptrCol = -1;
+		crumbKey = "";
+
+		// THE STACK IS BACK. A set is what the catalogue handed over for one
+		// visit; arriving without one means the whole library again.
+		ClearSet();
+
+		// The chooser hides itself with nothing to choose, so the three
+		// default sets have to exist before Shown() is asked.
+		PDA_LoadoutRoster.SeedDefaults();
+
+		// AFTER THE SEEDING, which writes the library this then reads. Taken
+		// before it, the cursors below are placed against an empty one and
+		// RegularRow's answer for the loadout column lands on row 0.
+		if(!sets) sets = PDA_LoadoutSets.Open();
+		sets.Refresh();
+
+		focus = Shown(COL_EPISODE) ? COL_EPISODE : COL_MAP;
+
+		// THE MAP COLUMN IS THE SELECTED EPISODE'S. Built before the
+		// cursors below are placed, because MapBase() moves with it and a
+		// cursor set against the other list points at the wrong map.
+		epFor = -1;
+		BuildEpisode();
+
+		for(int c = 0; c < COL_COUNT; c++)
+		{
+			if(!col[c]) continue;
+
+			col[c].Reset();
+			col[c].cursor = RegularRow(c);
+			maxDone[c] = false;
+		}
+
+		grid = col[focus];
+	}
+
+	// WHERE A PLAYER WHO PRESSES LAUNCH WITHOUT TOUCHING ANYTHING LANDS.
+	//
+	// The engine's own difficulty fallback is the MIDDLE of the menu list,
+	// `SkillIndices[(MenuSkills.Size() - 1) / 2]` (doommenu.cpp:1152-1155).
+	// Its first choice is a skill marked `DefaultSkill` in MAPINFO, and
+	// NEITHER that nor `LastSkill` is exposed to ZScript - measured, neither
+	// is declared anywhere in uzdoom.pk3's zscript.
+	//
+	// They agree here: PB marks `Skill normal` DefaultSkill and it is index 2
+	// of 5 (zmapinfo.txt:57-59), which is what the engine's `skill` cvar also
+	// holds at startup.
+	private int RegularRow(int c) const
+	{
+		if(c == COL_SKILL) return max(0, (AllSkills.Size() - 1) / 2);
+
+		// THE SCREEN SHOWS WHAT IS ARMED, the same rule the switches
+		// follow. With nothing armed it lands on the LAST Doom default,
+		// which is the one that matches what the stack starts you with:
+		// PB's own start items are the DMR, the pistol and fists, and
+		// that is the RIFLE set exactly. Row 0 is FISTS - one weapon,
+		// strip on - and landing there handed a fists-only run to anyone
+		// who pressed LAUNCH without reading the column.
+		if(c == COL_LOADOUT)
+		{
+			if(!sets) return 0;
+
+			int armed = sets.ArmedIndex();
+
+			return armed >= 0 ? armed : max(0, sets.FirstCustom() - 1);
+		}
+
+		return 0;
+	}
+
+	override PDA_Grid NavGrid()
+	{
+		return (col.Size() > focus && focus >= 0) ? col[focus] : null;
+	}
+
+	// ---------------------------------------------------------------- input
+
+	override void Hover(double mx, double my, bool moved)
+	{
+		ptrX = mx;
+		ptrY = my;
+		ptrCol = -1;
+
+		// CLEARED FIRST, every column. A hover left behind in the column the
+		// pointer has just left is a row a click would still act on.
+		for(int c = 0; c < COL_COUNT; c++)
+			if(col[c]) col[c].hover = -1;
+
+		if(btnHot) return;
+
+		for(int c = 0; c < COL_COUNT; c++)
+		{
+			if(!Shown(c) || !col[c]) continue;
+
+			int cell = col[c].CellAt(mx, my);
+			if(cell < 0) continue;
+
+			col[c].hover = cell;
+			ptrCol = c;
+			return;
+		}
+	}
+
+	override void Nav(int dx, int dy)
+	{
+		if(dx != 0) Travel(dx);
+		if(dy != 0) Step(dy);
+	}
+
+	// THE WHEEL SCROLLS THE COLUMN UNDER THE POINTER, or the focused one
+	// when the pointer is elsewhere. PDA_Tab's base does nothing with it, so
+	// without this a 51-map list could only be walked with the arrow keys.
+	override void Wheel(int step)
+	{
+		int c = (ptrCol >= 0) ? ptrCol : focus;
+
+		if(c < 0 || c >= COL_COUNT || !col[c]) return;
+
+		col[c].ScrollView(step);
+	}
+
+	// ACROSS the columns, skipping any that is not drawn. No wrap: the ends
+	// of a row of lists are where the eye already is.
+	private void Travel(int dx)
+	{
+		if(btnZone) return;
+
+		int c = focus;
+
+		for(int n = 0; n < COL_COUNT; n++)
+		{
+			c += (dx > 0) ? 1 : -1;
+
+			if(c < 0 || c >= COL_COUNT) return;
+			if(!Shown(c)) continue;
+
+			focus = c;
+			grid = col[focus];
+			Menu.MenuSound("intermission/tick");
+			return;
+		}
+	}
+
+	// DOWN THE COLUMN, and off the bottom of any of them to LAUNCH. One
+	// cursor for the lists and the button, so there is nothing extra to
+	// discover.
+	private void Step(int dy)
+	{
+		if(btnZone)
+		{
+			if(dy < 0)
+			{
+				btnZone = false;
+				Menu.MenuSound("intermission/tick");
+			}
+
+			return;
+		}
+
+		let g = NavGrid();
+		if(!g) return;
+
+		if(dy > 0 && g.cursor >= Rows(focus) - 1)
+		{
+			btnZone = true;
+			Menu.MenuSound("intermission/tick");
+			return;
+		}
+
+		if(g.MoveCursor(0, dy))
+		{
+			AfterMove(focus);
+			Menu.MenuSound("intermission/tick");
+		}
+	}
+
+	// A NEW EPISODE TAKES THE MAP COLUMN BACK TO ITS OWN START.
+	//
+	// The two answers are not independent: a map chosen out of the last
+	// episode's list is still a map, so LAUNCH would honour it and the
+	// episode you just picked would do nothing at all. Row 0 is "where the
+	// episode starts", which is the answer that follows the episode.
+	private void AfterMove(int c)
+	{
+		if(c != COL_EPISODE) return;
+
+		// A CHOSEN EPISODE TAKES THE COLUMN BACK OFF THE CATALOGUE too: a
+		// set out of a collection and an episode out of the menu are two
+		// answers to the same question, and the one just given wins.
+		ClearSet();
+
+		// AND THE COLUMN IS NOW THAT EPISODE'S MAPS.
+		BuildEpisode();
+
+		if(col.Size() <= COL_MAP || !col[COL_MAP]) return;
+
+		col[COL_MAP].cursor = 0;
+		col[COL_MAP].Reset();
+	}
+
+	// Enter, or a click. The only row that NEEDS this is a START WITH
+	// toggle; everywhere else the cursor is already the answer, and a click
+	// is just a faster way to move it.
+	override void Activate()
+	{
+		bool byPtr = page && page.actByPointer;
+
+		// THE BUTTON FIRST, so a strip drawn over a list could never start a
+		// game by accident.
+		bool onBtn = byPtr ? (btnW > 0 && ptrX >= btnX && ptrX <= btnX + btnW
+							  && ptrY >= btnY && ptrY <= btnY + btnH)
+						   : btnZone;
+
+		if(onBtn)
+		{
+			if(AllSkills.Size() > 0) Start(SkillRow());
+			return;
+		}
+
+		// A CLICK ACTS ON THE COLUMN IT LANDED IN. Reading the keyboard's
+		// column instead is how a click on a map used to answer a question
+		// about difficulty.
+		int c = byPtr ? ptrCol : focus;
+
+		if(c < 0 || c >= COL_COUNT || !Shown(c) || !col[c]) return;
+
+		if(byPtr)
+		{
+			if(col[c].hover < 0) return;
+
+			focus = c;
+			grid = col[c];
+
+			bool moved = col[c].cursor != col[c].hover;
+			col[c].cursor = col[c].hover;
+
+			if(moved) AfterMove(c);
+		}
+
+		// A GRANT TOGGLES. Every other column has already answered by having
+		// a cursor on the row.
+		if(c == COL_START)
+		{
+			int i = col[c].cursor;
+
+			if(i >= 0 && i < PDA_NewGameGrants.ROW_COUNT)
+			{
+				int bit = PDA_NewGameGrants.GrantBit(i);
+
+				// A GRANT is held here until LAUNCH; a RULE is a cvar and is
+				// written as you click it, because it is the setting rather
+				// than a request for one.
+				if(bit != 0) grants ^= bit;
+				else PDA_NewGameGrants.SetRule(i,
+						!PDA_NewGameGrants.RowOn(i, grants));
+			}
+		}
+
+		Menu.MenuSound("intermission/tick");
+	}
+
+	// NOTHING TO UNWIND. The page is one screen, so Esc means what it means
+	// everywhere else on the device and the tab does not intercept it.
+	override bool Back()
+	{
+		return false;
+	}
+
+	// ------------------------------------------------------------ the crumb
+
+	// THE FOUR ANSWERS, in the order they are asked. Rebuilt when one of them
+	// changes - PDA_MapName.PackAndMap reads a lump and an 18 KB table, and a
+	// Menu draws at frame rate.
+	private String Crumbs()
+	{
+		String key = String.Format("%s|%d|%d|%d|%d|%d", setName, EpisodeRow(),
+								   MapRow(), SkillRow(), grants, LoadoutRow());
+
+		if(key == crumbKey) return crumbLine;
+
+		crumbKey = key;
+
+		String lump = StartLump();
+		String pack, row;
+		[pack, row] = PDA_MapName.PackAndMap(lump);
+
+		// A SET LEADS WITH ITS OWN NAME, and drops the episode entirely. The
+		// pack derived from the map is the collection's own file, which for
+		// a catalogue set says the same thing twice; and an episode is the
+		// question the set has already answered.
+		if(Filtered())
+		{
+			crumbLine = setName.MakeUpper();
+		}
+		else
+		{
+			crumbLine = pack.MakeUpper();
+
+			if(Shown(COL_EPISODE))
+				crumbLine = crumbLine .. SEP
+					   .. StringTable.Localize(
+							AllEpisodes[EpisodeRow()].mEpisodeName).MakeUpper();
+		}
+
+		if(row.Length() > 0)
+			crumbLine = crumbLine .. SEP .. row.MakeUpper();
+
+		if(AllSkills.Size() > 0)
+			crumbLine = crumbLine .. SEP .. SkillName(SkillRow()).MakeUpper();
+
+		if(Shown(COL_LOADOUT))
+		{
+			int ld = LoadoutRow();
+
+			crumbLine = crumbLine .. SEP .. sets.NameAt(ld).MakeUpper();
+
+			// THE RULE, NOT THE KIT. A set's name does not say that nothing
+			// will be lying on the floor for the rest of the mapset, and
+			// that is the one choice on this screen a player would want
+			// read back to them before they press LAUNCH.
+			if(sets.HardAt(ld)) crumbLine = crumbLine .. " + HARDCORE";
+		}
+
+		String with = "";
+
+		for(int i = 0; i < PDA_NewGameGrants.ROW_COUNT; i++)
+		{
+			if(!PDA_NewGameGrants.RowOn(i, grants)) continue;
+
+			if(with.Length() > 0) with = with .. " + ";
+			with = with .. PDA_NewGameGrants.GrantName(i).MakeUpper();
+		}
+
+		if(with.Length() > 0) crumbLine = crumbLine .. SEP .. with;
+
+		return crumbLine;
+	}
+
+	// ------------------------------------------------------------ the draw
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page) return;
+
+		if(!sets) sets = PDA_LoadoutSets.Open();
+		sets.Refresh();
+
+		double H = Screen.GetHeight();
+		double cx = page.cx;
+		double y = top;
+
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+		double a = page.LabelAlpha(p);
+
+		page.PText(f, "NEW GAME", cx, y, Font.CR_GRAY, TITLE_SCL * u, true, a);
+		y += f.GetHeight() * TITLE_SCL * u + 10 * u;
+
+		// WHAT IT WOULD LAUNCH, read back in the order it was asked. This is
+		// the line the old screen did not have, and the reason the choices
+		// can all be live at once.
+		String crumb = Crumbs();
+		double cs = CRUMB_SCL * u;
+		double cw = f.StringWidth(crumb) * cs;
+		double fit = right - left;
+
+		if(cw > fit && cw > 0) cs *= fit / cw;
+
+		page.PText(f, crumb, cx, y, Font.CR_GOLD, cs, true, a);
+		y += f.GetHeight() * cs + 14 * u;
+
+		Screen.Dim(Sk().divider, 0.5 * a, int(left), int(y),
+				   int(right - left), max(1, int(2 * u)));
+
+		y += 18 * u;
+
+		// THE BUTTON'S BAND IS RESERVED FIRST, so a long map list cannot
+		// push LAUNCH off the page.
+		let box = PDA_Rect.Make(left, y, right - left,
+								max(0.0, H - 150 * u - y));
+
+		PDA_Rect body, band;
+		[body, band] = box.SplitTop(max(0.0, box.h - (BTN_H + BTN_GAP) * u));
+
+		PDA_Rect side, lists;
+		[side, lists] = body.SplitRight(body.w * SIDE_FRAC);
+
+		DrawLists(f, lists, u, a);
+		DrawSide(f, side, u, a);
+		DrawButton(f, band, u);
+
+		page.PText(f, "ARROWS - MOVE   ENTER - TOGGLE   LAUNCH - STARTS IT",
+				   left, H - 54 * u, Font.CR_DARKGRAY, 0.26 * u, false, 1.0);
+	}
+
+	// The list columns, in equal shares of whatever the side panel did not
+	// take. START WITH is the side's - see DrawSide - and LOADOUT rides in
+	// DIFFICULTY's column, under it.
+	private void DrawLists(Font f, PDA_Rect box, double u, double a)
+	{
+		int n = 0;
+
+		for(int c = 0; c < COL_COUNT; c++)
+			if(!OnSide(c) && !StackedUnder(c) && Shown(c)) n++;
+
+		if(n == 0 || box.Empty()) return;
+
+		double w = box.w / n;
+		double x = box.x;
+
+		for(int c = 0; c < COL_COUNT; c++)
+		{
+			if(OnSide(c) || StackedUnder(c) || !Shown(c)) continue;
+
+			// DIFFICULTY KEEPS ONLY ITS OWN ROWS, and the loadout takes the
+			// rest of that column. Sized to the rows rather than split in
+			// half: the skill list is five rows on any stack and a half
+			// column would leave a hole between them.
+			if(c == COL_SKILL && Shown(COL_LOADOUT))
+			{
+				double mine = min(ColHeight(COL_SKILL, u), box.h);
+
+				DrawColumn(f, c, PDA_Rect.Make(x, box.y, w, mine), u, a);
+
+				double below = box.y + mine + SIDE_GAP * u;
+
+				DrawColumn(f, COL_LOADOUT,
+						   PDA_Rect.Make(x, below, w,
+										 max(0.0, box.Bottom() - below)),
+						   u, a);
+			}
+			else
+			{
+				DrawColumn(f, c, PDA_Rect.Make(x, box.y, w, box.h), u, a);
+			}
+
+			x += w;
+		}
+	}
+
+	// WHICH COLUMN LIVES IN THE RIGHT PANEL. Only the switches: they are a
+	// list of toggles rather than an answer, and the panel above them is
+	// what describes whichever row is being looked at.
+	private bool OnSide(int c) const
+	{
+		return c == COL_START;
+	}
+
+	// LOADOUT SITS UNDER DIFFICULTY rather than taking a column of its own.
+	// Difficulty is five rows on any stack and leaves most of its column
+	// empty; the loadout is short too, and side by side they would be two
+	// thin lists where there is room for one.
+	private bool StackedUnder(int c) const
+	{
+		return c == COL_LOADOUT;
+	}
+
+	// What a column needs to draw every row without scrolling: its heading,
+	// the rule under it and one ROW_H per row.
+	//
+	// The +2 is slack, and it is load-bearing: PDA_Grid takes its row count
+	// with int((floor - top) / cellH), so an EXACT reserve lands a hair under
+	// a whole row and truncates one. START WITH lost INFINITE AMMO to it.
+	private double ColHeight(int c, double u) const
+	{
+		return (HEAD_H + 8.0 + Rows(c) * ROW_H + 2.0) * u;
+	}
+
+	// A column: its name, a rule, then its rows.
+	private void DrawColumn(Font f, int c, PDA_Rect box, double u, double a)
+	{
+		colX[c] = box.x;
+		colW[c] = box.w;
+
+		let inner = PDA_Rect.Make(box.x, box.y, max(0.0, box.w - 12 * u), box.h);
+
+		page.PText(f, ColName(c), inner.x, inner.y,
+				   (c == focus && !btnZone) ? Font.CR_GOLD : Font.CR_DARKGRAY,
+				   HEAD_SCL * u, false, a);
+
+		double hy = inner.y + HEAD_H * u;
+
+		Screen.Dim(Sk().divider, 0.35 * a, int(inner.x), int(hy),
+				   int(inner.w), max(1, int(1 * u)));
+
+		let list = PDA_Rect.Make(inner.x, hy + 8 * u, inner.w,
+								 max(0.0, inner.Bottom() - hy - 8 * u));
+
+		DrawRows(f, c, list, u, a);
+	}
+
+	private void DrawRows(Font f, int c, PDA_Rect box, double u, double a)
+	{
+		int n = Rows(c);
+		if(n == 0 || box.Empty() || !col[c]) return;
+
+		let g = col[c];
+
+		g.Layout(box.x, box.Right(), box.y, box.Bottom(), u, n);
+
+		int first = g.FirstVisible();
+		int last = g.LastVisible();
+
+		// A TRUNCATED COLUMN SAYS SO. This tab draws no scrollbar, so without
+		// this a list that does not fit simply ends - which is how the
+		// loadout column lost its last row and said nothing.
+		if(g.Scrollable())
+		{
+			String cnt = String.Format("%d / %d", g.cursor + 1, n);
+			double cs = 0.22 * u;
+
+			// MEASURED, not assumed: PText draws from the x it is handed, so
+			// an unmeasured right edge put the map column's count across the
+			// heading of the column beside it.
+			page.PText(f, cnt, box.Right() - f.StringWidth(cnt) * cs - 4 * u,
+					   box.y - HEAD_H * u + 2 * u,
+					   Font.CR_DARKGRAY, cs, false, a, Sk().accentDim);
+		}
+
+		// WHERE THE DOOM DEFAULTS END, or -1 for a column that has no
+		// groups.
+		int cut = (c == COL_LOADOUT && sets)
+				? sets.FirstCustom() : -1;
+
+		if(cut <= 0 || cut >= n) cut = -1;
+
+		for(int i = first; i < last && i < n; i++)
+		{
+			double ry = g.CellTop(i);
+			double rh = ROW_H * u;
+
+			// THE BOUNDARY, drawn only with a row above it on screen: a
+			// rule against the top edge of a scrolled list reads as the
+			// list's own border rather than as a split in it.
+			if(i == cut && i > first)
+				Screen.Dim(Sk().accent, 0.6 * a, int(box.x), int(ry - 3 * u),
+						   max(1, int(box.w)), max(1, int(2 * u)));
+
+			bool sel = (i == g.cursor);
+			bool live = sel && c == focus && !btnZone;
+
+			// AN UNFOCUSED COLUMN STILL SHOWS ITS ANSWER, dimmer. Seeing all
+			// four at once is the whole reason they share a page; a selection
+			// that only the focused column draws puts the player back to
+			// tabbing around to find out what they chose.
+			//
+			// EXCEPT START WITH, whose answers are the words ON and OFF on
+			// every row. Its cursor is a place to type Enter, so leaving it
+			// lit while the keyboard is elsewhere reads as a row chosen.
+			if(c == COL_START && !live) sel = false;
+
+			if(sel || i == g.hover)
+				Screen.Dim(sel ? Sk().select : Sk().hover,
+						   (live ? 0.9 : (sel ? 0.45 : 0.3)) * a,
+						   int(box.x), int(ry),
+						   max(1, int(box.w)), max(1, int(rh - 4 * u)));
+
+			if(sel)
+				Screen.Dim(Sk().accent, (live ? 1.0 : 0.5) * a,
+						   int(box.x), int(ry),
+						   max(1, int(3 * u)), max(1, int(rh - 4 * u)));
+
+			String lab = RowLabel(c, i);
+
+			double ls = NAME_SCL * u;
+			double room = box.w - 16 * u;
+			double lw = f.StringWidth(lab) * ls;
+
+			if(lw > room && lw > 0) ls *= room / lw;
+
+			page.PText(f, lab, box.x + 8 * u,
+					   ry + (rh - f.GetHeight() * ls) * 0.5,
+					   sel ? Font.CR_WHITE : Font.CR_GRAY, ls, false, a);
+		}
+	}
+
+	// THE RIGHT PANEL: what the row under the pointer is, over the toggles.
+	private void DrawSide(Font f, PDA_Rect box, double u, double a)
+	{
+		if(box.Empty()) return;
+
+		let inner = PDA_Rect.Make(box.x + 12 * u, box.y,
+								  max(0.0, box.w - 12 * u), box.h);
+
+		// WHICHEVER ROW IS BEING LOOKED AT. The pointer wins while it is over
+		// a row, because that is the thing the player is asking about.
+		int c = (ptrCol >= 0 && col[ptrCol] && col[ptrCol].hover >= 0)
+			  ? ptrCol : focus;
+		int i = (c == ptrCol) ? col[c].hover
+							  : (col[c] ? col[c].cursor : 0);
+
+		double used = DrawDescription(f, c, i, inner, u, a);
+
+		let rest = PDA_Rect.Make(inner.x, inner.y + used, inner.w,
+								 max(0.0, inner.h - used));
+
+		// START WITH IS ANCHORED TO THE BOTTOM, so the description above it -
+		// which hugs its content and is re-measured per row - changes the GAP
+		// above it rather than shoving it down the panel.
+		double startH = min(ColHeight(COL_START, u), max(0.0, rest.h));
+
+		DrawColumn(f, COL_START,
+				   PDA_Rect.Make(inner.x, inner.Bottom() - startH,
+								 inner.w, startH), u, a);
+	}
+
+	// Hugs its WRAPPED content and never grows past what it was given.
+	// Returns the height it took, so the toggles start under it rather than
+	// at a guess.
+	//
+	// Measured and drawn from the SAME array. The old screen measured an
+	// unwrapped line count and drew a wrapped one, which is a panel that is
+	// the wrong size whenever the text is long enough to matter.
+	private double DrawDescription(Font f, int c, int i, PDA_Rect box,
+								   double u, double a)
+	{
+		Array<String> lines;
+		Array<int> rule;
+
+		BuildBody(c, i, lines, rule);
+
+		if(lines.Size() == 0) return 0;
+
+		double scl = 0.24 * u;
+		double lh = f.GetHeight() * scl + 5 * u;
+		double headH = f.GetHeight() * 0.34 * u + 10 * u;
+
+		// BreakLines measures in the face's own pixels, so the room has to be
+		// taken out of the draw scale first.
+		int room = max(1, int((box.w - 28 * u) / max(0.01, scl)));
+
+		Array<String> body;
+		Array<int> kind;			// 0 text, 1 rule, 2 gap
+
+		for(int k = 0; k < lines.Size(); k++)
+		{
+			if(rule[k] == 1) { body.Push(""); kind.Push(1); continue; }
+			if(lines[k].Length() == 0) { body.Push(""); kind.Push(2); continue; }
+
+			let wrapped = f.BreakLines(lines[k], room);
+
+			for(int w = 0; w < wrapped.Count(); w++)
+			{
+				body.Push(wrapped.StringAt(w));
+				kind.Push(0);
+			}
+		}
+
+		double tall = PANEL_T * u + headH;
+
+		for(int k = 0; k < body.Size(); k++)
+			tall += (kind[k] == 1) ? RULE_H * u
+				  : (kind[k] == 2) ? lh * 0.5 : lh;
+
+		tall += PANEL_B * u;
+
+		double want = min(tall, box.h * 0.62);
+
+		let panel = PDA_Rect.Make(box.x, box.y, box.w, want);
+
+		PDA_Chrome.Panel(panel.x, panel.y, panel.w, panel.h, u, Sk(),
+						 0.85 * max(a, 0.01));
+
+		let in2 = panel.Inset(14 * u);
+
+		page.PText(f, RowLabel(c, i), in2.x, in2.y, Font.CR_GOLD, 0.34 * u,
+				   false, a);
+
+		double yy = in2.y + headH;
+
+		for(int k = 0; k < body.Size(); k++)
+		{
+			if(yy > in2.Bottom()) break;
+
+			if(kind[k] == 1)
+			{
+				Screen.Dim(Sk().divider, 0.5 * a, int(in2.x), int(yy),
+						   int(in2.w), max(1, int(1 * u)));
+				yy += RULE_H * u;
+				continue;
+			}
+
+			if(kind[k] == 2) { yy += lh * 0.5; continue; }
+
+			page.PText(f, body[k], in2.x, yy, Font.CR_GRAY, scl, false, a);
+			yy += lh;
+		}
+
+		return want + 14 * u;
+	}
+
+	private void DrawButton(Font f, PDA_Rect box, double u)
+	{
+		btnHot = false;
+		btnW = 0;
+
+		if(box.Empty() || AllSkills.Size() == 0) return;
+
+		btnH = BTN_H * u;
+		btnW = min(box.w, BTN_W * u);
+		btnX = box.MidX() - btnW * 0.5;
+		btnY = box.y + BTN_GAP * u;
+
+		btnHot = btnZone
+			  || (ptrX >= btnX && ptrX <= btnX + btnW
+			   && ptrY >= btnY && ptrY <= btnY + btnH);
+
+		PDA_Chrome.Plate(f, page, "LAUNCH", btnX, btnY, btnW, btnH, u,
+						 btnHot, PLATE_TEXT);
+	}
+
+	// ------------------------------------------------ carried over
+
+	// ------------------------------------------------------------ the mapset
+	//
+	// EVERY MAP MAPINFO KNOWS ABOUT, which is what `map` will accept.
+	//
+	// `GetLevelInfoCount` is NOT a map count: measured 43 on DOOM2 + PB
+	// against 32 real maps, because it counts TITLEMAP, PB's own test maps
+	// and anything else a loaded file declared. `MapExists` is the filter
+	// that makes the list match what is playable, and the title map is
+	// dropped by name - it exists, and starting a game on it is not a thing
+	// anybody means.
+	//
+	// ONCE. A name costs a lump lookup and an 18 KB table read through
+	// PDA_MapName, and a mapset has as many of those as it has maps.
+	private void BuildMaps()
+	{
+		if(mapsBuilt) return;
+
+		mapsBuilt = true;
+
+		mapLump.Clear();
+		mapLine.Clear();
+
+		int n = LevelInfo.GetLevelInfoCount();
+
+		for(int i = 0; i < n; i++)
+		{
+			let li = LevelInfo.GetLevelInfo(i);
+			if(!li) continue;
+
+			String m = li.MapName;
+			if(m.Length() == 0) continue;
+
+			String up = m.MakeUpper();
+			if(up == "TITLEMAP") continue;
+
+			if(!LevelInfo.MapExists(m)) continue;
+
+			// MAPINFO may declare the same map twice - a mod patching one the
+			// IWAD already had - and the second declaration is the same map.
+			bool seen = false;
+
+			for(int k = 0; k < mapLump.Size(); k++)
+				if(mapLump[k].MakeUpper() == up) { seen = true; break; }
+
+			if(seen) continue;
+
+			// The same formatter the header uses, so the picker and the line
+			// over it cannot word a map two ways.
+			String pack, row;
+			[pack, row] = PDA_MapName.PackAndMap(m);
+
+			mapLump.Push(m);
+			mapLine.Push(row);
+		}
+	}
+
+	// ------------------------------------------------------- one episode
+	//
+	// THE MAPS AN EPISODE CONTAINS. MAPINFO declares no membership - an
+	// `episode` block names a START MAP and nothing else - so this walks
+	// NextMap and NextSecretMap from it, the chain the engine itself
+	// follows. End markers are stored as invented lump names, which
+	// BuildMaps' list does not contain, so the walk stops on them.
+	//
+	// The lines come out of BuildMaps: a name costs a lump lookup and an
+	// 18 KB table read, and reusing its row keeps the two lists from
+	// wording one map two ways.
+	private void BuildEpisode()
+	{
+		int e = EpisodeRow();
+
+		if(epFor == e) return;
+		epFor = e;
+
+		epLump.Clear();
+		epLine.Clear();
+
+		// ONE EPISODE IS NO FILTER. There is nothing to narrow to, and a
+		// collection hub wants the column to be the whole library.
+		if(!Shown(COL_EPISODE)) return;
+		if(e < 0 || e >= AllEpisodes.Size()) return;
+
+		String start = AllEpisodes[e].mEpisodeMap;
+		if(start.Length() == 0) return;
+
+		// `queue` is the walk and `seen` is every name it has already met. A
+		// chain LOOPS - Doom 2's secret maps come back into it, and a hub
+		// comes back to the hub from everywhere - so a map is never
+		// followed twice.
+		Array<String> queue, seen;
+		queue.Push(start);
+		seen.Push(start.MakeUpper());
+
+		// Which rows of the whole-stack list the walk reached.
+		Array<int> mine;
+		for(int i = 0; i < mapLump.Size(); i++) mine.Push(0);
+
+		for(int at = 0; at < queue.Size() && at < EP_CAP; at++)
+		{
+			let li = LevelInfo.FindLevelInfo(queue[at]);
+			if(!li) continue;
+
+			int k = StackRow(queue[at]);
+			if(k >= 0) mine[k] = 1;
+
+			Follow(queue, seen, li.NextMap);
+			Follow(queue, seen, li.NextSecretMap);
+		}
+
+		// EMITTED IN THE STACK'S OWN ORDER, which is not the walk's.
+		//
+		// The walk is breadth first, so a secret map comes out one place
+		// after the map that follows its own entrance - measured on The
+		// Ultimate Doom, where episode 1 walked out as E1M1 E1M2 E1M9 E1M3,
+		// and episode 3 as E3M1 E3M2 E3M9 E3M3 E3M7 E3M4. A column ordered
+		// like that cannot be scanned. MAPINFO's declaration order is the
+		// one the unfiltered list already uses and the one the player knows.
+		for(int i = 0; i < mapLump.Size(); i++)
+		{
+			if(mine[i] == 0) continue;
+
+			epLump.Push(mapLump[i]);
+			epLine.Push(mapLine[i]);
+		}
+
+		// A WALK THAT FOUND ONE MAP FOUND NOTHING WORTH FILTERING BY, and a
+		// one-row column would hide the rest of the stack behind a cursor
+		// that cannot move. The whole list is the better answer then.
+		if(epLump.Size() < 2)
+		{
+			epLump.Clear();
+			epLine.Clear();
+		}
+	}
+
+	// Queue a map the chain points at, once.
+	private void Follow(out Array<String> queue, out Array<String> seen,
+						String m)
+	{
+		if(m.Length() == 0) return;
+
+		String up = m.MakeUpper();
+
+		for(int i = 0; i < seen.Size(); i++)
+			if(seen[i] == up) return;
+
+		seen.Push(up);
+		queue.Push(m);
+	}
+
+	// Where a lump sits in the whole-stack list, or -1. That list is already
+	// filtered to what `map` will accept, so a miss here is a map that is
+	// not playable or is the title map - see BuildMaps.
+	private int StackRow(String m) const
+	{
+		String up = m.MakeUpper();
+
+		for(int i = 0; i < mapLump.Size(); i++)
+			if(mapLump[i].MakeUpper() == up) return i;
+
+		return -1;
+	}
+
+	// The map LAUNCH would start on, as the lump the engine knows it by.
+	private String StartLump() const
+	{
+		String m = MapLumpAt(MapRow());
+
+		if(m.Length() > 0) return m;
+
+		int e = EpisodeRow();
+
+		return (e >= 0 && e < AllEpisodes.Size())
+			 ? AllEpisodes[e].mEpisodeMap : "";
+	}
+
+	// The one line that starts a game.
+	//
+	// `hasPlayerClass` false lets the engine pick, which is right while the
+	// stack declares one class - measured: PlayerClasses is just
+	// PB_PlayerPrawn. A stack with several would want a class step, and this
+	// is where it would go.
+	private void Start(int skill)
+	{
+		// The grants travel on a cvar, because the player they are for does
+		// not exist yet. See PDA_NewGameGrants.
+		PDA_NewGameGrants.Arm(grants);
+
+		// THE CHOSEN SET, copied into what the handler reads. Every row of
+		// the column is a kit, so the cursor always answers - and a stack
+		// with no library at all hides the column, which is the one case
+		// that has to arm nothing.
+		if(Shown(COL_LOADOUT))
+			sets.ActivateAt(LoadoutRow());
+		else
+			PDA_LoadoutSets.Deactivate();
+
+		// EVERY START GOES BY COMMAND, the episode's own included.
+		//
+		// `Menu.StartGameDirect` is gated on `DMenu::InMenu` and aborts the VM
+		// with "Attempt to start a new game outside of menu code"
+		// (doommenu.cpp:90,133). Only four menu callbacks set that flag -
+		// Drawer, OnUIEvent, OnInputEvent and MenuEvent (measured on this engine) -
+		// and Ticker is NOT one of them, so a POINTER launch could never use
+		// it: PDA_Page performs a click from its Ticker on purpose, because
+		// acting inside the draw pass frees engine state mid-frame. Both
+		// constraints hold at once only on this route.
+		//
+		//   skill      what the next new game reads (g_game.cpp:119)
+		//   map        a plain CCMD, so a menu may run it (g_level.cpp:308)
+		//   closemenu  the M_ClearMenus StartGameDirect does on its way out
+		//              and `map` does not (doommenu.cpp:129)
+		//
+		// StartLump() answers for a chosen map AND for the episode's own
+		// `mEpisodeMap`, which is the start StartGameDirect would have picked
+		// from the episode index (doommenu.cpp:88-129).
+		String lump = StartLump();
+
+		// Nothing to start on. Saying so beats aborting the VM, which is what
+		// the gated call did when an episode resolved to no map.
+		if(lump.Length() == 0)
+		{
+			Console.Printf("\cgPDA\c-: NEW GAME has no map to start - the "
+						   "episode names none and none was chosen");
+			return;
+		}
+
+		// PARKED, not run. Running it here is a FATAL error, not an abort:
+		// this is reached from PDA_Page's Ticker on a pointer click, and the
+		// engine refuses a CCMD outside menu code
+		// (vmnatives.cpp:1138-1141). The page's Drawer runs it on the next
+		// frame, which is the one callback that qualifies.
+		page.DeferCommand(String.Format("skill %d; map %s; closemenu",
+										skill, lump));
+	}
+
+	// The skill's menu name, which may be a $LANGUAGE key, with its own
+	// SkillName as the fallback the engine uses.
+	private String SkillName(int i) const
+	{
+		String nm = AllSkills[i].MenuName;
+
+		if(nm.Length() > 0) return StringTable.Localize(nm);
+
+		return String.Format("%s", AllSkills[i].SkillName);
+	}
+
+	// A figure line, as "LABEL<tab>VALUE" - the tab is the column split,
+	// keeps one array rather than two parallel ones for the same row.
+	private void AddFigure(out Array<String> lines, out Array<int> rule,
+						   String label, double factor)
+	{
+		if(abs(factor - 1.0) < 0.001) return;
+
+		lines.Push(label .. "\t" .. String.Format("x%.2f", factor));
+		rule.Push(3);
+	}
+
+	// THE BODY, BUILT ONCE so the panel can be measured before it is drawn.
+	//
+	// A panel taking the whole column leaves the text filling its top
+	// quarter, which read as a broken screen rather than as a description.
+	// A box that hugs its content needs the content's height, and the only
+	// honest way to know that is to build the lines first - so they are built
+	// here, and both the measure and the draw walk the same array.
+	//
+	// `rule` marks the "---" separators PB writes into its own text, which
+	// are drawn as a rule rather than as three hyphens.
+	private void BuildBody(int c, int i, out Array<String> lines,
+							out Array<int> rule)
+	{
+		// Split APPENDS and never clears (zstring.cpp:1265-1291).
+		lines.Clear();
+		rule.Clear();
+
+		if(c == COL_EPISODE)
+		{
+			if(i < 0 || i >= AllEpisodes.Size()) return;
+
+			lines.Push("STARTS ON " .. AllEpisodes[i].mEpisodeMap);
+			rule.Push(0);
+			return;
+		}
+
+		if(c == COL_MAP)
+		{
+			if(i <= 0)
+			{
+				int e = EpisodeRow();
+
+				lines.Push("STARTS ON "
+						   .. ((e >= 0 && e < AllEpisodes.Size())
+							   ? AllEpisodes[e].mEpisodeMap : ""));
+				rule.Push(0);
+				lines.Push("");
+				rule.Push(0);
+				lines.Push("The map MAPINFO opens this episode on.");
+				rule.Push(0);
+				return;
+			}
+
+			String lump = MapLumpAt(i);
+			if(lump.Length() == 0) return;
+
+			lines.Push("STARTS ON " .. lump);
+			rule.Push(0);
+			lines.Push("");
+			rule.Push(0);
+
+			let li = LevelInfo.FindLevelInfo(lump);
+
+			if(li && li.AuthorName.Length() > 0)
+			{
+				lines.Push("BY " .. li.AuthorName);
+				rule.Push(0);
+			}
+
+			if(li && li.partime > 0)
+			{
+				lines.Push(String.Format("PAR  %d:%02d", li.partime / 60,
+										 li.partime % 60));
+				rule.Push(0);
+			}
+
+			lines.Push("---");
+			rule.Push(1);
+
+			// WHAT IT COSTS, said plainly. A mapset's own progression is the
+			// reason the first row exists, and somebody starting in the
+			// middle should be told rather than left to notice.
+			lines.Push("You keep nothing a map before this would");
+			rule.Push(0);
+			lines.Push("have given you.");
+			rule.Push(0);
+			return;
+		}
+
+		if(c == COL_LOADOUT)
+		{
+			if(!sets || !sets.Valid(i)) return;
+
+			lines.Push(sets.StripAt(i) ? "THE WHOLE KIT" : "ADDED TO YOUR USUAL");
+			rule.Push(0);
+			lines.Push("");
+			rule.Push(0);
+
+			lines.Push(sets.StripAt(i)
+					   ? "Every other weapon is taken first."
+					   : "Nothing is taken away.");
+			rule.Push(0);
+
+			// WHERE IT CAME FROM, and what the rule costs. Both are facts
+			// about the set rather than about its contents, so they go
+			// above the list of what is in it.
+			if(sets.BuiltinAt(i))
+			{
+				lines.Push("A Doom default, derived from this stack.");
+				rule.Push(0);
+			}
+
+			if(sets.HardAt(i))
+			{
+				lines.Push("HARDCORE - your loadout is all there is,");
+				rule.Push(0);
+				lines.Push("for the whole mapset.");
+				rule.Push(0);
+				lines.Push("A gun you already hold still drops ammo.");
+				rule.Push(0);
+			}
+
+			lines.Push("---");
+			rule.Push(1);
+
+			// THE SET, listed. A name alone does not say what is in it, and
+			// the one thing a player wants here is to check before launching.
+			Array<String> p;
+			p.Clear();
+			String raw = sets.ListAt(i);
+			raw.Split(p, ",", TOK_SKIPEMPTY);
+
+			// THE TAGS, not the class names: the LOADOUT screen names these
+			// the way the player reads them off the floor, and a chooser
+			// that said PB_HDMRUpgrade beside it would be a second language
+			// for the same thing.
+			// CAPPED, because the panel reserves the TALLEST body over every
+			// row of the column and the loadout column is the one whose rows
+			// have no size limit. Uncapped, a set holding the whole roster
+			// sets the panel height for all of them and leaves the list
+			// under it two rows tall.
+			int show = min(p.Size(), PANEL_ITEMS);
+
+			for(int n = 0; n < show; n++)
+			{
+				lines.Push(PDA_LoadoutRoster.TagForName(p[n]));
+				rule.Push(0);
+			}
+
+			if(p.Size() > show)
+			{
+				lines.Push(String.Format("+ %d more", p.Size() - show));
+				rule.Push(0);
+			}
+
+			if(p.Size() == 0)
+			{
+				lines.Push("Empty. Fill it on the LOADOUT screen.");
+				rule.Push(0);
+			}
+
+			return;
+		}
+
+		if(c == COL_START)
+		{
+			if(i < 0 || i >= PDA_NewGameGrants.ROW_COUNT) return;
+
+			String one, two;
+			[one, two] = PDA_NewGameGrants.GrantFacts(i);
+
+			lines.Push(PDA_NewGameGrants.RowOn(i, grants) ? "ON" : "OFF");
+			rule.Push(0);
+			lines.Push("");
+			rule.Push(0);
+
+			if(one.Length() > 0) { lines.Push(one); rule.Push(0); }
+			if(two.Length() > 0) { lines.Push(two); rule.Push(0); }
+
+			lines.Push("---");
+			rule.Push(1);
+			lines.Push(PDA_NewGameGrants.GrantBit(i) != 0
+					   ? "Granted once, to the game this screen starts."
+					   : "A setting. It holds until you change it.");
+			rule.Push(0);
+			return;
+		}
+
+		if(i < 0 || i >= AllSkills.Size()) return;
+
+		String blurb = AllSkills[i].MustConfirmText;
+
+		if(blurb.Length() > 0)
+		{
+			Array<String> raw;
+			blurb.Split(raw, "\n");
+
+			// TRIMMED. PB writes this across several MAPINFO lines with `\`
+			// continuations and indents each one, so every split line arrives
+			// with that indent still attached - which made the "---" rule
+			// test miss and drew a tab's worth of gap in front of every row.
+			//
+			// `StripLeftRight` with no argument strips isspace: the empty
+			// default is caught in the binding and routed to the no-charset
+			// overload (stringformat.cpp:595-607, zstring.cpp:839).
+			for(int k = 0; k < raw.Size(); k++)
+			{
+				String ln = raw[k];
+				ln.StripLeftRight();
+
+				lines.Push(ln);
+				rule.Push(ln == "---" ? 1 : 0);
+			}
+
+			lines.Push("");
+			rule.Push(0);
+		}
+
+		// The engine's own figures, which every skill has whether or not it
+		// was described. A factor of exactly 1 says nothing, so it is left
+		// out rather than printed as "x1.00" three times.
+		AddFigure(lines, rule, "DAMAGE TAKEN", AllSkills[i].DamageFactor);
+		AddFigure(lines, rule, "MONSTER HEALTH", AllSkills[i].MonsterHealth);
+		AddFigure(lines, rule, "AMMO", AllSkills[i].AmmoFactor);
+
+		String flags = "";
+
+		if(AllSkills[i].FastMonsters)  flags = flags .. "FAST MONSTERS  ";
+		if(AllSkills[i].SlowMonsters)  flags = flags .. "SLOW MONSTERS  ";
+		if(AllSkills[i].PlayerRespawn) flags = flags .. "PLAYER RESPAWN  ";
+		if(AllSkills[i].EasyKey)       flags = flags .. "KEYS ON AUTOMAP  ";
+		if(AllSkills[i].DisableCheats) flags = flags .. "NO CHEATS  ";
+
+		if(flags.Length() > 0)
+		{
+			lines.Push("");
+			rule.Push(0);
+			lines.Push(flags);
+			rule.Push(2);
+		}
+	}
+
+
+	// One row's label, for whichever list is up.
+	//
+	// The map rows are built by BuildMaps and read here; the grant rows name
+	// their own state, because a list of switches that does not say which are
+	// on is a list of words.
+	private String RowLabel(int c, int i) const
+	{
+		switch(c)
+		{
+			case COL_EPISODE:
+				return StringTable.Localize(AllEpisodes[i].mEpisodeName);
+
+			case COL_MAP:
+				return MapLineAt(i);
+
+			case COL_LOADOUT:
+			{
+					if(!sets || !sets.Valid(i)) return "";
+
+				// The same four marks the LOADOUT screen's own list draws,
+				// in the same order, so a set reads the same on both.
+				return String.Format("%s%s   %d%s%s",
+									 sets.BuiltinAt(i) ? "DOOM  " : "",
+									 sets.NameAt(i), sets.CountAt(i),
+									 sets.StripAt(i) ? "  ONLY" : "",
+									 sets.HardAt(i) ? "  HARD" : "");
+			}
+
+			case COL_START:
+				return PDA_NewGameGrants.GrantName(i)
+					.. (PDA_NewGameGrants.RowOn(i, grants) ? "   ON" : "   OFF");
+		}
+
+		return SkillName(i);
+	}
+}

@@ -2,12 +2,10 @@
 //  PDA_ModuleTab - a destination contributed by a mod that cannot link to us
 // ============================================================================
 //
-// Subclassing PDA_Tab binds a base class at COMPILE time, so a mod that wants
-// one screen here would have to make this framework mandatory. A module
-// carries its entry in its own pk3 instead.
-//
-// The channel is `Service` (engine/service.zs), which every GZDoom has, so a
-// module is bound to nothing of ours. Absent, nobody calls it.
+// Subclassing PDA_Tab binds a base class at COMPILE time, so one screen here
+// would make this framework mandatory. A module carries its entry in its own
+// pk3 instead, over `Service` (engine/service.zs), which every GZDoom has -
+// so a module is bound to nothing of ours, and absent, nobody calls it.
 //
 // MEASURED: `ServiceIterator` resolves from ui scope and `GetStringUI`
 // answers - a probe in RenderOverlay printed `found=1 answers=[ui-ok]` on
@@ -61,7 +59,7 @@
 // `pda.open` takes five answers, so the verb is the module's choice:
 //
 //   ""                  ENTER pages the row's pictures
-//   ">SUBPATH"          go there. Esc comes back, cursor where it was
+//   ">SUBPATH"          go there. Esc returns, cursor where it was
 //   "map:LUMP"          start that level, after a yes/no
 //   "event:NAME,a,b,c"  SendNetworkEvent, for a module's own play side
 //   "tab:CLASS,ARG"     focus that destination and hand it ARG
@@ -202,7 +200,7 @@ class PDA_ModuleTab : PDA_SharedTab
 	// one that does.
 	const CARD_LINE  =  26.0;   // one line of body text plus its gap
 	const CARD_TOP   =  34.0;   // the title line, which is drawn larger
-	const CARD_FOOTR =  26.0;   // the "1/6 - ENTER" strip
+	const CARD_FOOTR =  26.0;   // the "1/6   ENTER - NEXT" strip
 	const CARD_MIN   = 110.0;
 	const CARD_MAX   = 280.0;   // what is reserved, and the ceiling for both
 	const STRIP_ROW  =  20.0;   // a move row, tighter than a line of prose
@@ -766,15 +764,13 @@ class PDA_ModuleTab : PDA_SharedTab
 	// It is driven through MenuEvent(MKEY_MBYes) because SafeCommand's own
 	// Activate() puts up a confirmation box (:306-313) and this tab has
 	// already asked its own question.
-	//
-	// IT MUST RUN INSIDE A MENU CALLBACK. The native kills the game with
-	// "Attempt to execute CCMD outside of menu code" whenever DMenu::InMenu is
-	// 0 (vmnatives.cpp:1104-1112), and InMenu is raised only around
-	// MenuEvent, OnUIEvent and OnInputEvent (menu.cpp:290-328). A click on a
-	// PDA cell reaches Activate() from the page's DRAWER, where InMenu is 0 -
-	// so a launch wired straight to a click would take the game down. The
-	// answer arrives as MKEY_MBYes through MenuEvent, where it is legal, which
-	// is the second reason a level change is a yes/no.
+
+	// IT MUST RUN INSIDE A MENU CALLBACK: the native kills the game with
+	// "Attempt to execute CCMD outside of menu code" whenever DMenu::InMenu
+	// is 0 (vmnatives.cpp:1104-1112). MEASURED on this engine - Drawer,
+	// MenuEvent, OnUIEvent and OnInputEvent all raise it, a non-mod cvar
+	// written from a Drawer returns - because the checkouts in Repos
+	// disagree with each other on that line.
 	private void RunCommand(String cmd)
 	{
 		let item = OptionMenuItemSafeCommand(new("OptionMenuItemSafeCommand"));
@@ -1352,7 +1348,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (art.Size() > 1)
 		{
 			int fr = (sel < artFrame.Size()) ? clamp(artFrame[sel], 0, art.Size() - 1) : 0;
-			String hint = String.Format("%d/%d  -  ENTER FOR THE NEXT",
+			String hint = String.Format("%d/%d   ENTER - NEXT",
 										fr + 1, art.Size());
 			page.PText(f, hint, lx, y + ch - 18 * u, Font.CR_GREEN,
 					   0.20 * u, false, a);
@@ -1488,8 +1484,9 @@ class PDA_ModuleTab : PDA_SharedTab
 		// WHAT THE STRIP IS, said once rather than in every row. Only while it
 		// is being driven, because before that the rows read as a list and
 		// after it they need the way back.
-		String hint = v.Holding() ? "0 RESUMES THE CYCLE" .. (nPace > 1 ? "   -/= PACE" : "")
-								  : "HOVER, CLICK OR 1-9 TO PLAY ONE";
+		String hint = v.Holding()
+					? "0 - RESUME THE CYCLE" .. (nPace > 1 ? "   MINUS PLUS - PACE" : "")
+					: "CLICK OR 1-9 - PLAY ONE";
 
 		page.PText(f, hint, stripX, y + ch - 15 * u, Font.CR_DARKGRAY,
 				   0.17 * u, false, a);
@@ -1619,13 +1616,13 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		// WHERE IN THE ROSTER THIS IS, when there is more of it than fits.
 		String foot = grid.Scrollable()
-			? String.Format("%d - %d OF %d   -   ", first + 1, last, n) : "";
+			? String.Format("%d-%d OF %d   ", first + 1, last, n) : "";
 
 		// AND WHAT PICKS ONE. Said because it has to be: a shelf where the
 		// pointer only HIGHLIGHTS teaches nobody that the click is the verb,
 		// and the player who cannot find that falls back to the keyboard and
 		// reports the mouse as broken.
-		page.PText(f, foot .. "CLICK OR ARROWS TO PICK ONE", box.MidX(), gy,
+		page.PText(f, foot .. "ARROWS OR CLICK - PICK ONE", box.MidX(), gy,
 				   Font.CR_DARKGRAY, 0.22 * u, true, a);
 	}
 
@@ -1861,13 +1858,13 @@ class PDA_ModuleTab : PDA_SharedTab
 		// UNDER THE LIST, not at the foot of the column. The column runs the
 		// height of the picture beside it, so a hint pinned to its bottom sat
 		// a third of a screen below the thing it was about.
-		String hint = v.Holding() ? "0 RESUMES THE CYCLE"
-								  : "CLICK OR 1-9 TO PLAY ONE";
+		String hint = v.Holding() ? "0 - RESUME THE CYCLE"
+								  : "CLICK OR 1-9 - PLAY ONE";
 
 		// The pace has buttons of its own above, so its KEYS are a shortcut
 		// rather than the only way in - said once, beside everything else
 		// that is a key.
-		if (v.VariantCount() > 1) hint = hint .. "   -/= PACE";
+		if (v.VariantCount() > 1) hint = hint .. "   MINUS PLUS - PACE";
 
 		page.PText(f, hint, box.x, y + 8 * u, Font.CR_DARKGRAY, 0.20 * u,
 				   false, a);

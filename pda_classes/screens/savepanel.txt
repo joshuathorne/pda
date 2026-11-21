@@ -177,6 +177,12 @@ class PDA_SavePanel ui
 		if(shown < 0 && !newNode) return;
 
 		DropNewNode();
+
+		// A DELETE, and the caller decides whether that is legal. Reached
+		// from Sync, which Draw calls BEFORE DrawPreview queues the picture -
+		// and from PDA_TabSaveBase.OnLeave, which PDA_Page now performs at
+		// the top of a frame rather than inside one. Freeing it with the
+		// frame half drawn is the crash in PDA_Page.clickAct.
 		mgr.UnloadSaveData();
 
 		shown = -1;
@@ -573,6 +579,8 @@ class PDA_SavePanel ui
 		// again.
 		notice = "";
 
+		// Safe where it stands, and only there: Draw calls Refresh before
+		// DrawPreview, so nothing of this frame holds the old picture yet.
 		mgr.UnloadSaveData();
 
 		if(sel >= 0 && sel < mgr.SavegameCount())
@@ -900,8 +908,8 @@ class PDA_SavePanel ui
 		if(msg.Length() == 0)
 		{
 			col = Font.CR_DARKGRAY;
-			msg = saveMode ? "ENTER NAMES THE SLOT   DEL DELETES"
-						   : "ENTER LOADS   DEL DELETES";
+			msg = saveMode ? "ENTER - NAME THE SLOT   DEL - DELETE"
+						   : "ENTER - LOAD   DEL - DELETE";
 		}
 
 		PDA_Text.Draw(f, msg, lx, ly + lh + 10 * u, col, 0.22 * u, false,

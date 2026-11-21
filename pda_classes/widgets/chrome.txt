@@ -1158,11 +1158,13 @@ class PDA_Chrome ui
 	// keyboard on it; the caller decides which, because only the caller knows
 	// where its cursor is.
 	//
-	// The text scale is a RATIO of the plate's height, so a caller that wants
-	// a taller plate gets proportionally larger lettering without passing a
-	// second number that could disagree with the first.
+	// `textScale` is the word's height in the page's own scale units - the
+	// same family as a caller's TITLE_SCL, and multiplied by `u` here and by
+	// nothing else. The plate's height does not enter it, so the number a
+	// caller already has beside its other scales is the number to pass.
 	static void Plate(Font f, PDA_Page page, String label, double x, double y,
-					  double w, double h, double u, bool hot, double textFrac)
+					  double w, double h, double u, bool hot,
+					  double textScale)
 	{
 		let sk = page ? page.skin : null;
 		if(!f || !sk || w <= 0 || h <= 0) return;
@@ -1182,7 +1184,7 @@ class PDA_Chrome ui
 		Screen.Dim(edge, hot ? 0.75 : 0.35, int(x + w - t), int(y),
 				   max(1, int(t)), max(1, int(h)));
 
-		double scl = textFrac * h;
+		double scl = textScale * u;
 
 		page.PText(f, label, x + w * 0.5, y + (h - f.GetHeight() * scl) * 0.5,
 				   hot ? Font.CR_WHITE : Font.CR_GRAY, scl, true, 1.0);

@@ -225,7 +225,7 @@ override PDA_Skin MakeSkin() { return MyMod_Skin.Amber(); }
 ```
 
 `PDA_Skin.Default()`, `.Brutal()`, `.Station()` and `.Plain()` are worked
-examples in `zscript/shell/skin.txt` — `Station()` is the one to read, because it
+examples in `pda_classes/shell/skin.txt` — `Station()` is the one to read, because it
 documents *why* each value is what it is.
 
 ### Art slots
@@ -384,7 +384,7 @@ design and is worth checking once in your own tree:
 
 ## 5. The widget library
 
-Everything below lives in `zscript/widgets/`. The other four folders are
+Everything below lives in `pda_classes/widgets/`. The other four folders are
 `shell/` (the device itself), `screens/` (destinations), `range/` (the training
 map) and `integrations/` (a destination about another mod). Where a file goes
 is a claim about what it depends on — see **The five folders** in `README.md`.

@@ -27,14 +27,20 @@
 // ---------------------------------------------------------------------------
 // THE PAYLOAD, which PDA_TabCorruptionCards parses:
 //
-//     tier;CCard_Name;background;image;description|...
+//     tier;CCard_Name;background;image;sprite;description|...
 //
 // MEASURED: 13,600 characters survive the trip through one cvar intact, which
 // is three times what a full deck with descriptions comes to - so the art
 // names and the text travel with the rest rather than needing a second pass.
 //
 // THE DESCRIPTION IS LAST ON PURPOSE. It is their text and may contain a
-// semicolon; the reader takes the first four fields and rejoins the rest.
+// semicolon; the reader takes the first five fields and rejoins the rest.
+//
+// THE SPRITE RIDES BESIDE THE IMAGE because a card may have either. Every
+// card generated from a monster leaves `image` empty and carries the
+// monster's own sprite frame in `spriteimage` instead, which is what their
+// own selector falls back to (CC_SELECT.acs:268-287) - so a snapshot that
+// asked only for the image had no face for most of a deck.
 //
 // `SetCVarString` only writes MOD-created cvars (p_acs.cpp:5043-5050), which
 // is what the PDA's CVARINFO declares these as.
@@ -58,6 +64,16 @@ script "PDA_CC_Snapshot" (void) CLIENTSIDE
         terminate;
     }
 
+    // THE BOUND AND THE FIELDS COME FROM DIFFERENT ARRAYS, which is theirs
+    // and cannot be fixed from here: GetDeckSize is `deck.Size()`
+    // (functions.zscript:479) while every field accessor indexes
+    // `publicdeck` (:491, :531, :537, :561, :615), and they publish no size
+    // for the second. The two are re-synced the line after a card is added
+    // (main.zscript:475) and at WorldLoaded (:840), so the window where
+    // `deck` is ahead is sub-tic on the normal path - but a card that
+    // pushes without that resync would make this index out of range, and an
+    // ACS abort takes the session down (see below). A size accessor for
+    // `publicdeck` is the upstream ask.
     int size = ScriptCall("CCards_Functions", "GetDeckSize");
     str payload = "";
 
@@ -66,6 +82,7 @@ script "PDA_CC_Snapshot" (void) CLIENTSIDE
         str cls  = ScriptCall("CCards_Functions", "GetDeckCardClassName", i);
         int tier = ScriptCall("CCards_Functions", "GetDeckCardTier", i);
         str img  = ScriptCall("CCards_Functions", "GetDeckCardImage", i);
+        str spr  = ScriptCall("CCards_Functions", "GetDeckCardSprite", i);
         str bg   = ScriptCall("CCards_Functions", "GetDeckCardBackground", i);
         str desc = ScriptCall("CCards_Functions", "GetDeckCardDescription", i);
 
@@ -76,21 +93,55 @@ script "PDA_CC_Snapshot" (void) CLIENTSIDE
         // card face is the background with the icon composited onto it, which
         // is what DrawCollectionCard does in three passes.
         payload = StrParam(s:payload, s:sep, i:tier, s:";", s:cls, s:";",
-                           s:bg, s:";", s:img, s:";", s:desc);
+                           s:bg, s:";", s:img, s:";", s:spr, s:";", s:desc);
     }
 
     SetCVarString("pda_cc_deck", payload);
 
-    // The scalars their accessors publish and no cvar of theirs does.
-    // Same separator, read positionally by the tab.
-    str state = StrParam(
-        i:size, s:"|",
-        s:ScriptCall("CCards_Functions", "GetGamemodeName"), s:"|",
-        s:ScriptCall("CCards_Functions", "GetDeckInfo",
-                     ScriptCall("CCards_Functions", "GetChosenDeck"), 0), s:"|",
-        i:ScriptCall("CCards_Functions", "GetProgress"), s:"|",
-        i:ScriptCall("CCards_Functions", "IsPermanentChoice"), s:"|",
-        i:ScriptCall("CCards_Functions", "HasLoadedGame"));
+    // THE MODE NAME IS ASKED ONLY WITH A DECK IN HAND.
+    //
+    // Their GetGamemodeName reads `global.rules` with no guard of its own -
+    // the guard their GetChosenDeck carries - and `rules` does not exist
+    // until a game mode has been chosen, which on a hub or a title map never
+    // happens. Measured: on HUBMAP `global` is live and answers GetProgress,
+    // and `rules` is null, so that one accessor aborts the script and the
+    // console carries "tried to read from address zero" every map load.
+    //
+    // A NON-EMPTY DECK IS THE TEST, and not because "a card needs a mode" -
+    // their deck is filled from the carried-over collection at WorldLoaded
+    // (main.zscript:793-798, 837-842) before the selector ever runs, so that
+    // reasoning does not hold. What holds is the other direction: the early
+    // return at main.zscript:772 leaves the deck empty on a title map, a hub
+    // and a disabled map, which are exactly the places `rules` is absent.
+    //
+    // The cost is the GAME MODE row staying hidden until the first card of a
+    // run, and PDA_TabCorruptionCards already draws that row only when the
+    // field has something in it.
+    //
+    // FOUR MORE ACCESSORS READ THROUGH `global` with no guard of their own -
+    // GetDeckInfo (functions.zscript:349), GetProgress (:464), HasLoadedGame
+    // (:453) - so the whole scalar line sits behind the same test rather
+    // than only the one accessor that was caught aborting.
+    //
+    // AN ABORT HERE IS NOT CONTAINED. ScriptCall has no try/catch
+    // (p_acs.cpp:5201-5300) and nothing between it and the main loop does
+    // either, so a CVMAbortException reaches D_ErrorCleanup: new game state,
+    // menus cleared, dropped to the console. The console line is the tail of
+    // a session teardown, not a script that stopped.
+    str state = StrParam(i:size);
+
+    if (size > 0)
+    {
+        state = StrParam(
+            i:size, s:"|",
+            s:ScriptCall("CCards_Functions", "GetGamemodeName"), s:"|",
+            s:ScriptCall("CCards_Functions", "GetDeckInfo",
+                         ScriptCall("CCards_Functions", "GetChosenDeck"), 0),
+            s:"|",
+            i:ScriptCall("CCards_Functions", "GetProgress"), s:"|",
+            i:ScriptCall("CCards_Functions", "IsPermanentChoice"), s:"|",
+            i:ScriptCall("CCards_Functions", "HasLoadedGame"));
+    }
 
     SetCVarString("pda_cc_state", state);
 }

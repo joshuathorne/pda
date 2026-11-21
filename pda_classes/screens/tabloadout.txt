@@ -1,0 +1,570 @@
+// ============================================================================
+//  PDA_TabLoadout - where loadouts are DEFINED
+// ============================================================================
+//
+// The other half is the chooser on NEW GAME, which picks one of these and
+// arms it. Defining and choosing are separate surfaces on purpose: a set is
+// edited rarely and chosen every run, and a screen that did both would put
+// the editing in front of the choice every time.
+//
+// TWO COLUMNS, like NEW GAME: the sets on the left, and the contents of the
+// selected one on the right. Left and right move between them, up and down
+// inside one. Enter on a content cell toggles it; nothing is committed and
+// nothing unwinds, because the cvar is written as you click.
+//
+// THE CONTENTS LIST OPENS WITH THE SET'S TWO RULES - whether it is the whole
+// kit, and whether any gun outside it can be picked up - because both change
+// what the rows under them mean.
+//
+// THE RIGHT COLUMN IS THE STACK'S OWN ROSTER - PDA_LoadoutRoster reads the
+// player class's slot table, so it is 29 weapons under PB and a handful on a
+// vanilla stack, with PB's upgrade pickups after them - seven on the shipped
+// staging build, where the repo declares eight. Nothing here names a weapon.
+class PDA_TabLoadout : PDA_SharedTab
+{
+	override String Label() { return "LOADOUT"; }
+	override String Icon() { return "graphics/pdaicon/pda_tab_loadout.png"; }
+	override int Order() { return 6; }
+
+	// EVERYWHERE, the same as NEW GAME: the roster comes from the player
+	// CLASS rather than from a live pawn, measured readable at the title.
+	override int Contexts() { return PDA_Page.CTX_ALL; }
+
+	// ------------------------------------------------------------- the shape
+
+	enum ELdCol
+	{
+		COL_SETS,
+		COL_ITEMS,
+		COL_COUNT,
+	}
+
+	private Array<PDA_Grid> col;
+	private int focus;
+
+	// THE LIBRARY, held rather than re-read - see PDA_TabNewGame for the
+	// measurement. The edit paths here write through this same object and
+	// Save() leaves it current, so nothing re-parses after a toggle.
+	private PDA_LoadoutSets sets;
+
+	private PDA_LoadoutRoster roster;
+
+	// WHICH SET IS BEING EDITED. The sets column's cursor, except that the
+	// column has one extra row under the sets - see SetRows.
+	private int editing;
+
+	// Which column the POINTER is in, or -1, resolved against what the last
+	// frame drew.
+	private int ptrCol;
+	private double colX[COL_COUNT], colW[COL_COUNT];
+
+	// A rename or a new set is a TextEnterMenu, and its answer comes back
+	// with no sense of what asked. This is the question.
+	enum EAsk
+	{
+		ASK_NONE,
+		ASK_NEW,
+		ASK_RENAME,
+		ASK_DELETE,
+	}
+
+	private int asked;
+
+	const ROW_H     = 34.0;
+	const HEAD_SCL  = 0.26;
+	const NAME_SCL  = 0.30;
+	const TITLE_SCL = 0.44;
+	const SIDE_FRAC = 0.38;	// what the sets column takes
+
+	// ------------------------------------------------------------- lifecycle
+
+	override void OnAttach()
+	{
+		roster = PDA_LoadoutRoster.Create();
+		sets = PDA_LoadoutSets.Open();
+
+		col.Clear();
+		for(int i = 0; i < COL_COUNT; i++)
+			col.Push(PDA_Grid.CreateList(ROW_H));
+
+		grid = col[COL_SETS];
+	}
+
+	override void OnEnter()
+	{
+		focus = COL_SETS;
+		ptrCol = -1;
+		asked = ASK_NONE;
+
+		if(roster) roster.Build();
+
+		// The three the device ships with, once. Without them this screen
+		// opens on NEW SET alone and the NEW GAME chooser hides itself for
+		// want of anything to choose.
+		PDA_LoadoutRoster.SeedDefaults();
+
+		// AFTER THE SEEDING, which writes the library Sync then reads.
+		if(!sets) sets = PDA_LoadoutSets.Open();
+		sets.Refresh();
+
+		Sync();
+	}
+
+	// The sets column's rows are every set plus a NEW SET row under them, so
+	// creating one needs no key nobody would guess.
+	private int SetRows() const
+	{
+		return (sets ? sets.Size() : 0) + 1;
+	}
+
+	private bool OnNewRow() const
+	{
+		let g = col[COL_SETS];
+		return g && g.cursor >= SetRows() - 1;
+	}
+
+	// Keep `editing` on whatever the sets cursor is over, and the nav grid on
+	// the focused column.
+	private void Sync()
+	{
+		let g = col[COL_SETS];
+		if(!g) return;
+
+		int n = sets ? sets.Size() : 0;
+		editing = clamp(g.cursor, 0, max(0, n - 1));
+
+		grid = col[focus];
+	}
+
+	override PDA_Grid NavGrid() { return col.Size() > focus ? col[focus] : null; }
+
+	// ---------------------------------------------------------------- output
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page || col.Size() < COL_COUNT) return;
+
+		if(!sets) sets = PDA_LoadoutSets.Open();
+		sets.Refresh();
+
+		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
+		double H = Screen.GetHeight();
+
+		page.PText(f, Label(), left, top, Font.CR_GRAY, TITLE_SCL * u, false, a);
+		top += f.GetHeight() * TITLE_SCL * u + 14 * u;
+
+		Screen.Dim(Sk().divider, 0.5 * a,
+				   int(left), int(top), int(right - left), max(1, int(2 * u)));
+		top += 18 * u;
+
+		double floorY = H - 170 * u;
+
+		double sw = (right - left) * SIDE_FRAC;
+		colX[COL_SETS]  = left;
+		colW[COL_SETS]  = sw - 16 * u;
+		colX[COL_ITEMS] = left + sw;
+		colW[COL_ITEMS] = right - (left + sw);
+
+		DrawSets(f, top, floorY, u, a);
+		DrawItems(f, top, floorY, u, a);
+	}
+
+	private void DrawSets(Font f, double top, double floorY, double u, double a)
+	{
+		let g = col[COL_SETS];
+		if(!g) return;
+
+		double lx = colX[COL_SETS], rx = lx + colW[COL_SETS];
+
+		double y = Head(f, "SETS", lx, rx - lx, top, u, a, focus == COL_SETS);
+
+		int rows = sets.Size() + 1;
+
+		g.Layout(lx, rx, y, floorY, u, rows);
+
+		for(int i = g.FirstVisible(); i < g.LastVisible(); i++)
+		{
+			double cy = g.CellTop(i);
+			bool sel = (i == g.cursor);
+			bool hot = (i == g.hover);
+
+			if(sel || hot)
+				Screen.Dim(sel ? Sk().select : Sk().hover,
+						   (sel ? 0.9 : 0.5) * a,
+						   int(lx), int(cy), max(1, int(rx - lx)),
+						   max(1, int(g.cellH - 2 * u)));
+
+			// THE GROUPS, SPLIT. PDA_LoadoutSets hands the defaults over
+			// first and this is where they stop. Drawn only with a row on
+			// both sides of it on screen: a rule against the top or bottom
+			// edge of a scrolled list reads as the list's own border.
+			int cut = sets.FirstCustom();
+
+			if(i == cut && cut > 0 && cut < sets.Size()
+			   && cut > g.FirstVisible())
+				Screen.Dim(Sk().accent, 0.6 * a, int(lx),
+						   int(cy - 3 * u), max(1, int(rx - lx)),
+						   max(1, int(2 * u)));
+
+			bool isNew = (i >= sets.Size());
+
+			String lab = isNew ? "+  NEW SET"
+							   : sets.NameAt(i).MakeUpper();
+
+			// THE ROW BEING TYPED INTO IS OURS TO DRAW. A keyboard
+			// TextEnterMenu draws nothing of its own and forwards to the
+			// parent's Drawer (textentermenu.zs:301-303), so without this the
+			// entry opens, takes the keyboard and looks like a dead click.
+			bool typing = page.Entering()
+						&& ((asked == ASK_NEW && isNew)
+							|| (asked == ASK_RENAME && i == editing));
+
+			if(typing)
+				lab = page.EntryText().MakeUpper() .. "_";
+
+			page.PText(f, lab, lx + 10 * u, cy + 7 * u,
+					   (sel || typing) ? Font.CR_WHITE : Font.CR_GRAY,
+					   NAME_SCL * u, false, a);
+
+			if(isNew) continue;
+
+			// WHAT THE SET IS, on the right of its own row: where it came
+			// from, how much it holds and the two rules it can carry. The
+			// one line that tells two sets apart at a glance.
+			String cnt = String.Format("%s%d%s%s",
+									   sets.BuiltinAt(i) ? "DOOM  " : "",
+									   sets.CountAt(i),
+									   sets.StripAt(i) ? "  ONLY" : "",
+									   sets.HardAt(i) ? "  HARD" : "");
+
+			// RIGHT ALIGNED by measuring it. PText draws from the x it is
+			// given, so a longer string ran out of this column and into the
+			// one beside it - "ONLY" landed on the contents list.
+			page.PText(f, cnt, RightOf(f, cnt, rx - 10 * u, HEAD_SCL * u),
+					   cy + 7 * u, Font.CR_DARKGRAY, HEAD_SCL * u, false, a,
+					   Sk().accentDim);
+		}
+	}
+
+	private void DrawItems(Font f, double top, double floorY, double u, double a)
+	{
+		let g = col[COL_ITEMS];
+		if(!g || !roster) return;
+
+		double lx = colX[COL_ITEMS], rx = lx + colW[COL_ITEMS];
+
+
+		// NO SET, NO CONTENTS. The column says so rather than drawing an
+		// empty list, which reads as a screen that failed.
+		if(sets.Size() == 0 || OnNewRow())
+		{
+			double y = Head(f, "CONTENTS", lx, rx - lx, top, u, a,
+							focus == COL_ITEMS);
+
+			PDA_Chrome.Panel(lx, y, rx - lx, 90 * u, u, Sk(), 0.9 * a);
+
+			page.PText(f, sets.Size() == 0 ? "NO SETS YET"
+										   : "PICK A SET ON THE LEFT",
+					   (lx + rx) * 0.5, y + 34 * u, Font.CR_DARKGRAY,
+					   NAME_SCL * u, true, a);
+
+			g.Layout(lx, rx, y, y, u, 0);
+			return;
+		}
+
+		String head = String.Format("CONTENTS  -  %s%s",
+									sets.NameAt(editing).MakeUpper(),
+									sets.BuiltinAt(editing)
+									? "   (DOOM DEFAULT)" : "");
+
+		double y = Head(f, head, lx, rx - lx, top, u, a, focus == COL_ITEMS);
+
+		g.Layout(lx, rx, y, floorY, u, ItemRows());
+
+		for(int i = g.FirstVisible(); i < g.LastVisible(); i++)
+		{
+			double cy = g.CellTop(i);
+			bool sel = (i == g.cursor && focus == COL_ITEMS);
+			bool hot = (i == g.hover);
+
+			if(sel || hot)
+				Screen.Dim(sel ? Sk().select : Sk().hover,
+						   (sel ? 0.9 : 0.5) * a,
+						   int(lx), int(cy), max(1, int(rx - lx)),
+						   max(1, int(g.cellH - 2 * u)));
+
+			// THE TWO RULE ROWS COME FIRST, and they are rows rather than a
+			// band above the list so that one key and one click reach them
+			// like anything else. They sit first because they change what
+			// every row under them means.
+			if(i == MODE_ROW || i == HARD_ROW)
+			{
+				bool on = (i == MODE_ROW) ? sets.StripAt(editing)
+										  : sets.HardAt(editing);
+
+				PDA_Chrome.Radio(lx + 8 * u, cy + 8 * u, 14 * u, Sk(),
+								 on, false, a);
+
+				String lab, side;
+
+				if(i == MODE_ROW)
+				{
+					lab = "ONLY THESE WEAPONS";
+					side = on ? "NOTHING ELSE" : "PLUS THE USUAL";
+				}
+				else
+				{
+					lab = "NO NEW WEAPONS";
+					side = on ? "YOUR LOADOUT IS ALL THERE IS"
+							  : "WEAPONS SPAWN AS USUAL";
+				}
+
+				page.PText(f, lab, lx + 32 * u, cy + 7 * u,
+						   on ? Font.CR_WHITE : Font.CR_GRAY,
+						   NAME_SCL * u, false, a);
+
+				page.PText(f, side,
+						   RightOf(f, side, rx - 12 * u, HEAD_SCL * u),
+						   cy + 7 * u, Font.CR_DARKGRAY, HEAD_SCL * u,
+						   false, a, Sk().accentDim);
+				continue;
+			}
+
+			int k = i - RULE_ROWS;
+			bool on = sets.HasAt(editing, roster.ClassAt(k));
+
+			// The framework's own mark, so a reskin reaches it.
+			PDA_Chrome.Radio(lx + 8 * u, cy + 8 * u, 14 * u, Sk(), on, false, a);
+
+			page.PText(f, roster.TagAt(k).MakeUpper(), lx + 32 * u, cy + 7 * u,
+					   on ? Font.CR_WHITE : Font.CR_GRAY, NAME_SCL * u,
+					   false, a);
+
+			// SLOT, or UPG for a pickup that changes a weapon you hold.
+			String side = roster.IsUpgradeAt(k)
+						? "UPG"
+						: String.Format("%d", roster.SlotAt(k));
+
+			page.PText(f, side, RightOf(f, side, rx - 12 * u, HEAD_SCL * u),
+					   cy + 7 * u, Font.CR_DARKGRAY, HEAD_SCL * u, false, a,
+					   Sk().accentDim);
+		}
+
+		if(g.Scrollable())
+			page.PText(f, String.Format("%d / %d", g.cursor + 1, ItemRows()),
+					   (lx + rx) * 0.5, floorY + 6 * u, Font.CR_DARKGRAY,
+					   HEAD_SCL * u, true, a);
+	}
+
+	// The two rule rows, then one per roster entry.
+	const MODE_ROW  = 0;
+	const HARD_ROW  = 1;
+	const RULE_ROWS = 2;
+
+	private int ItemRows() const
+	{
+		return roster ? roster.Size() + RULE_ROWS : RULE_ROWS;
+	}
+
+
+	// Where to start a string so it ENDS at `rx`. The framework has no
+	// right-aligned draw, and every screen here that needs one measures -
+	// see PDA_CCTab's value column.
+	private double RightOf(Font f, String s, double rx, double scl) const
+	{
+		return rx - f.StringWidth(s) * scl;
+	}
+
+	// One column's heading plus its rule. Returns the top of the list under
+	// it, so no caller reconstructs the arithmetic.
+	//
+	// The width is a PARAMETER. Deriving it from which column is focused made
+	// the rule's length a function of the cursor, so CONTENTS drew at the
+	// SETS width whenever the keyboard was on the left.
+	private double Head(Font f, String s, double lx, double wide, double y,
+						double u, double a, bool live)
+	{
+		page.PText(f, s, lx, y, live ? Font.CR_WHITE : Font.CR_DARKGRAY,
+				   HEAD_SCL * u, false, a);
+
+		y += f.GetHeight() * HEAD_SCL * u + 6 * u;
+
+		Screen.Dim(live ? Sk().accent : Sk().rule, (live ? 0.9 : 0.4) * a,
+				   int(lx), int(y), max(1, int(wide)),
+				   max(1, int(PDA_Chrome.RuleT(Sk(), u))));
+
+		return y + 10 * u;
+	}
+
+	// ----------------------------------------------------------------- input
+
+	override void Nav(int dx, int dy)
+	{
+		if(col.Size() < COL_COUNT) return;
+
+		if(dx != 0)
+		{
+			focus = clamp(focus + dx, 0, COL_COUNT - 1);
+			Sync();
+			return;
+		}
+
+		let g = col[focus];
+		if(g) g.MoveCursor(0, dy);
+
+		Sync();
+	}
+
+	override void Wheel(int step)
+	{
+		let g = col[focus];
+		if(g) g.ScrollView(step);
+	}
+
+	override void Hover(double mx, double my, bool moved)
+	{
+		ptrCol = -1;
+
+		for(int i = 0; i < COL_COUNT && i < col.Size(); i++)
+		{
+			let g = col[i];
+			if(!g) continue;
+
+			int cell = g.CellAt(mx, my);
+			g.hover = cell;
+
+			if(cell >= 0) ptrCol = i;
+		}
+	}
+
+	// A click acts on the column it landed in, rather than on the one the
+	// keyboard left behind.
+	override void Activate()
+	{
+		if(!page || col.Size() < COL_COUNT) return;
+
+		int c = ptrCol >= 0 ? ptrCol : focus;
+
+		let g = col[c];
+		if(!g) return;
+
+		// A click in a column the keyboard is not on moves it there first.
+		if(ptrCol >= 0 && g.hover >= 0)
+		{
+			focus = c;
+			g.cursor = g.hover;
+			Sync();
+		}
+
+		if(c == COL_SETS)
+		{
+			if(OnNewRow())
+			{
+				asked = ASK_NEW;
+				page.OpenEntry("");
+				return;
+			}
+
+			// A set row's contents are edited in the column beside it, so
+			// Enter here has one thing left to mean.
+			if(!sets || sets.Size() == 0) return;
+
+			asked = ASK_RENAME;
+			page.OpenEntry(sets.NameAt(editing));
+			return;
+		}
+
+		ToggleCurrent();
+	}
+
+	private void ToggleCurrent()
+	{
+		let g = col[COL_ITEMS];
+		if(!g || !roster) return;
+
+		if(!sets || sets.Size() == 0) return;
+
+		if(g.cursor == MODE_ROW)
+			sets.SetStripAt(editing, !sets.StripAt(editing));
+		else if(g.cursor == HARD_ROW)
+			sets.SetHardAt(editing, !sets.HardAt(editing));
+		else
+			sets.ToggleAt(editing, roster.ClassAt(g.cursor - RULE_ROWS));
+
+		sets.Save();
+	}
+
+	// DEL on a set.
+	override void Remove()
+	{
+		if(!page || focus != COL_SETS || OnNewRow()) return;
+
+		if(!sets || sets.Size() == 0) return;
+
+		asked = ASK_DELETE;
+		page.Confirm(String.Format("DELETE %s?\n\n%s",
+								   sets.NameAt(editing).MakeUpper(),
+								   Stringtable.Localize("$PRESSYN")));
+	}
+
+	override void Confirmed()
+	{
+		int was = asked;
+		asked = ASK_NONE;
+
+		if(was != ASK_DELETE || !sets) return;
+
+		sets.RemoveAt(editing);
+		sets.Save();
+
+		let g = col[COL_SETS];
+		if(g) g.cursor = clamp(g.cursor, 0, max(0, sets.Size()));
+
+		Sync();
+	}
+
+	override void TextEntered(String text)
+	{
+		int was = asked;
+		asked = ASK_NONE;
+
+		if(!sets) return;
+
+		if(was == ASK_NEW)
+		{
+			int at = sets.Add(text);
+			sets.Save();
+
+			let g = col[COL_SETS];
+			if(g) g.cursor = at;
+
+			// Straight into the contents, which is the only reason to make a
+			// set at all.
+			focus = COL_ITEMS;
+			Sync();
+		}
+		else if(was == ASK_RENAME)
+		{
+			sets.RenameAt(editing, text);
+			sets.Save();
+		}
+	}
+
+	override void TextAborted()
+	{
+		asked = ASK_NONE;
+	}
+
+	// Esc unwinds to the sets column before it leaves the destination.
+	override bool Back()
+	{
+		if(focus == COL_ITEMS)
+		{
+			focus = COL_SETS;
+			Sync();
+			return true;
+		}
+
+		return false;
+	}
+}

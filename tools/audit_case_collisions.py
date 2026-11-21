@@ -30,7 +30,7 @@ same redefinition error one class away. Pass both trees together to get that
 check - a subclass here, a base in pda, is the normal arrangement.
 
 Usage:  python tools/audit_case_collisions.py [root ...]
-        (default: the zscript/ directory beside this tool's parent)
+        (default: the pda_classes/ directory beside this tool's parent)
 """
 
 import re
@@ -161,7 +161,7 @@ def scan(path, members=None, bases=None):
 def main(argv):
     roots = [Path(a) for a in argv[1:]]
     if not roots:
-        roots = [Path(__file__).resolve().parent.parent / 'zscript']
+        roots = [Path(__file__).resolve().parent.parent / 'pda_classes']
 
     files = []
     for r in roots:

@@ -91,11 +91,20 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 	// A GRID OF CARDS, with each card's name and text BENEATH it, which is
 	// where a card carries them.
-	const CARD_COLS = 4;
+	//
+	// THE COLUMN COUNT IS THE CARD SIZE. A card is drawn at the width of its
+	// column (see CardH), so eight columns puts it at about 217 design units
+	// across where four put it at 453 - which is three rows of cards in the
+	// viewport where one row filled it.
+	const CARD_COLS = 8;
 
 	// The MOST lines of their prose a cell will make room for. The deck sets
 	// the actual number - see Lines.
 	const CARD_LINES = 6;
+
+	// The MOST lines a card's NAME is given, on the same terms. See
+	// MeasureNames.
+	const NAME_LINES = 2;
 	const CARD_GAP = 18.0;			// between columns
 	const CARD_PAD = 10.0;			// between a card and its name
 
@@ -123,7 +132,8 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	private Array<String> unlocked;
 
 	// The ACTIVE DECK, as PDA_CCBridge's ACS left it: one entry per card,
-	// "tier;CCard_Name". Re-read per visit for the same reason.
+	// "tier;CCard_Name;background;image;sprite;description". Re-read per
+	// visit for the same reason.
 	private Array<String> deck;
 
 	// The scalars beside it: size, mode, deck name, levels done, whether the
@@ -157,6 +167,11 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	// or the window does.
 	private int lineCap;
 	private double lineAt;
+
+	// The size every card's NAME is set at, how many lines it is given and
+	// the column width both were measured for. See MeasureNames.
+	private double nameScl, nameAt;
+	private int nameCap;
 
 	// Where the cards were laid out, for that test. Rebuilt every frame by
 	// DrawActive, and the LEFT is kept with them: the hit test reading
@@ -193,8 +208,9 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		Split('pda_cc_deck', deck);
 		Split('pda_cc_state', state);
 
-		// A new deck is a new longest description.
+		// A new deck is a new longest description and a new longest name.
 		lineAt = 0;
+		nameAt = 0;
 
 		if(PDA_Report.On())
 			PDA_Report.Note(String.Format(
@@ -503,9 +519,9 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 	// ONE ACTIVE CARD: its own art, its name and tier, and what it does.
 	//
-	// THE DESCRIPTION IS EVERYTHING AFTER THE THIRD FIELD, rejoined. It is
+	// THE DESCRIPTION IS EVERYTHING AFTER THE FIFTH FIELD, rejoined. It is
 	// Corruption Cards' own text and may contain a semicolon, so splitting on
-	// one and taking [3] would cut a sentence in half.
+	// one and taking [5] would cut a sentence in half.
 	// HOW TALL ONE CELL COMES TO: the card at this width, then its name and
 	// text beneath. One sum, because the pointer's hit test and the drawing
 	// both need it and two copies drift.
@@ -522,11 +538,10 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	{
 		Font bf = PDA_Page.ReadFace(f);
 
-		double ns = PDA_Text.Scale(f, 17.0, u);
 		double ds = PDA_Text.Scale(bf, 14.0, u);
 
-		return CARD_PAD * u + f.GetHeight() * ns + 6 * u
-			 + Lines(bf, colW, ds) * (bf.GetHeight() * ds + 2 * u);
+		return CARD_PAD * u + NameLines(f, colW, u) * NameStep(f, colW, u)
+			 + 6 * u + Lines(bf, colW, ds) * (bf.GetHeight() * ds + 2 * u);
 	}
 
 	// HOW MANY LINES THE WORDIEST CARD IN THE DECK NEEDS, to CARD_LINES.
@@ -553,8 +568,102 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return lineCap;
 	}
 
-	// THE DESCRIPTION OUT OF ONE RECORD: everything after the fourth field,
-	// rejoined. It is their text and may carry a semicolon, so bits[4] alone
+	// HOW A CARD'S NAME IS SET: the size every one of them is drawn at, and
+	// how many lines each is given.
+	//
+	// A name is drawn CENTRED and PDA_Text.Draw wraps nothing and clips
+	// nothing, so a name wider than its column runs across the card beside
+	// it. ENCHANTED SHOTS MONSTER measured 57% of a column at four columns
+	// across, which is 115% at eight.
+	//
+	// WRAPPED FIRST AND SHRUNK SECOND, which is what keeps the shrink small:
+	// MONSTER HIGH VELOCITY PROJECTILES wants 45% off to sit on one line at
+	// eight columns and 8% off to sit on two, and a deck's longest name sets
+	// the size for all of them.
+	//
+	// THE DECK SETS BOTH, for the reason the prose's line count has: the
+	// name's block is where the description starts, so cells that each chose
+	// their own would have their prose beginning at a different height in
+	// every column of a row.
+	private void MeasureNames(Font f, double colW, double u)
+	{
+		if(nameAt == colW && nameScl > 0) return;
+
+		nameScl = PDA_Text.Scale(f, 17.0, u);
+		nameCap = 1;
+
+		if(!f || colW <= 0) return;
+
+		double room = colW - 6 * u;
+		double floor = nameScl * 0.5;
+
+		for(int i = 0; i < deck.Size(); i++)
+		{
+			String name = NameOf(deck[i]);
+
+			if(name.Length() == 0) continue;
+
+			// Down in twentieths until it breaks into NAME_LINES lines, and
+			// no further than half: a name still too wide at half size is one
+			// word longer than the device has room for, and taking the whole
+			// deck's names down with it is the worse answer.
+			while(nameScl > floor)
+			{
+				let l = f.BreakLines(name, int(room / nameScl));
+
+				if(l && l.Count() <= NAME_LINES) break;
+
+				nameScl *= 0.95;
+			}
+		}
+
+		// The lines they ACTUALLY need at the size they settled on, so a deck
+		// of short names keeps its prose up against the card.
+		for(int i = 0; i < deck.Size(); i++)
+		{
+			String name = NameOf(deck[i]);
+
+			if(name.Length() == 0) continue;
+
+			let l = f.BreakLines(name, int(room / nameScl));
+
+			if(l) nameCap = max(nameCap, min(NAME_LINES, l.Count()));
+		}
+
+		nameAt = colW;
+	}
+
+	private double NameScale(Font f, double colW, double u)
+	{
+		MeasureNames(f, colW, u);
+		return nameScl;
+	}
+
+	private int NameLines(Font f, double colW, double u)
+	{
+		MeasureNames(f, colW, u);
+		return nameCap;
+	}
+
+	// How far one line of a name advances, which the measurement and the
+	// drawing both need.
+	private double NameStep(Font f, double colW, double u)
+	{
+		return f ? f.GetHeight() * NameScale(f, colW, u) + 2 * u : 0;
+	}
+
+	// A RECORD'S NAME, as something to read. Empty for a record too short to
+	// carry one.
+	private static String NameOf(String rec)
+	{
+		Array<String> bits;
+		rec.Split(bits, ";");
+
+		return bits.Size() > 1 ? Pretty(bits[1]) : "";
+	}
+
+	// THE DESCRIPTION OUT OF ONE RECORD: everything after the fifth field,
+	// rejoined. It is their text and may carry a semicolon, so bits[5] alone
 	// would cut a sentence in half.
 	private static String DescOf(String rec)
 	{
@@ -563,10 +672,27 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 		String desc = "";
 
-		for(int i = 4; i < bits.Size(); i++)
-			desc = desc .. (i > 4 ? ";" : "") .. bits[i];
+		for(int i = 5; i < bits.Size(); i++)
+			desc = desc .. (i > 5 ? ";" : "") .. bits[i];
 
 		return desc;
+	}
+
+	// THE ICON OF A GENERIC MONSTER CARD IS A SPRITE.
+	//
+	// Corruption Cards leaves `image` empty on every card it generates from a
+	// monster and puts the monster's own sprite frame in `spriteimage`
+	// instead, which its selector draws through a clip rect
+	// (CC_SELECT.acs:147-160). Both travel in the record and the icon is
+	// whichever of them the card carries.
+	//
+	// TNT1 IS THE INVISIBLE FRAME. GetValidSprite returns it for a card whose
+	// art came from an actor-info entry, having already written that art into
+	// `image` (cardtypes.zscript:85-90), so the sprite field on those is a
+	// placeholder with nothing in it.
+	private static String SpriteOf(String s)
+	{
+		return s.Left(4) == "TNT1" ? "" : s;
 	}
 
 	// HOW TALL THE CARD ITSELF IS DRAWN.
@@ -599,6 +725,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		String cls  = bits[1];
 		String bg   = bits.Size() > 2 ? bits[2] : "";
 		String img  = bits.Size() > 3 ? bits[3] : "";
+		String spr  = bits.Size() > 4 ? SpriteOf(bits[4]) : "";
 		String desc = DescOf(rec);
 
 		double ch = CardH(f, colW, u);
@@ -629,7 +756,8 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 		// FITTED. A card's icon has a proportion of its own and some of them
 		// are monster sprites, which filling the window distorts.
-		if(!Face(img, ax, ay, aw, ah, false))
+		if(!Face(img, ax, ay, aw, ah, false)
+		   && !Face(spr, ax, ay, aw, ah, false))
 			PDA_Text.Draw(f, "NO ART", ax + aw * 0.5, ay + ah * 0.5,
 						  Font.CR_DARKGRAY, PDA_Text.Scale(f, 11.0, u), true,
 						  0.7);
@@ -646,11 +774,16 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 		// BENEATH THE CARD, centred on the cell, which is where a card
 		// carries its name.
-		double ns = PDA_Text.Scale(f, 17.0, u);
+		double ns = NameScale(f, colW, u);
+		double step = NameStep(f, colW, u);
 		double ty = y + ch + CARD_PAD * u;
 
-		PDA_Text.Draw(f, Pretty(cls), x + colW * 0.5, ty, Font.CR_WHITE, ns,
-					  true, 1.0);
+		int ncap = NameLines(f, colW, u);
+		let nlines = f.BreakLines(Pretty(cls), int((colW - 6 * u) / ns));
+
+		for(int i = 0; nlines && i < nlines.Count() && i < ncap; i++)
+			PDA_Text.Draw(f, nlines.StringAt(i), x + colW * 0.5, ty + i * step,
+						  Font.CR_WHITE, ns, true, 1.0);
 
 		// Their prose, in the READING face: it has real lowercase, and an
 		// allcaps face would shout it. See PDA_Page.ReadFace.
@@ -660,7 +793,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		let lines = bf.BreakLines(desc, int(colW / ds));
 
 		int cap = Lines(bf, colW, ds);
-		double dy = ty + f.GetHeight() * ns + 6 * u;
+		double dy = ty + ncap * step + 6 * u;
 
 		for(int i = 0; lines && i < lines.Count() && i < cap; i++)
 		{

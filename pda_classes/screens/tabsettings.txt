@@ -2,26 +2,23 @@
 //  PDA_TabSettings - the engine's settings, in the device's own hand
 // ============================================================================
 //
-// A PDA_SharedTab, so every page gets it without asking - the same deal as
-// SAVE and LOAD, and for the same reason: settings belong to nobody, and a
-// consumer re-implementing a slider is the duplication this framework exists
-// to delete.
+// A PDA_SharedTab, so every page gets it without asking - settings belong to
+// nobody, and a consumer re-implementing a slider is the duplication this
+// framework exists to delete.
 //
 // ---------------------------------------------------------------------------
 // THE ROWS ARE THE ENGINE'S. THE DRAWING IS NOT.
 //
-// Every row here is a real `OptionMenuItem` out of a real MENUDEF descriptor,
-// reached with `MenuDescriptor.GetDescriptor(name)`. A cvar added to any
-// MENUDEF appears here with no code, and the BEHAVIOUR is the engine's own -
-// the item gets MenuEvent, Activate and SetSelection, so a slider slides and
-// an option list cycles exactly as it does in the stock menu.
+// Every row is a real `OptionMenuItem` from a real MENUDEF descriptor, reached
+// with `MenuDescriptor.GetDescriptor(name)`: a cvar added to any MENUDEF
+// appears here with no code, and MenuEvent, Activate and SetSelection are the
+// engine's own, so a slider slides as it does in the stock menu.
 //
-// What is NOT the engine's is the drawing. `item.Draw()` renders in
-// `Menu.OptionFont()`, which hardcodes NewSmallFont (menu.zs:346-349),
-// through DrawOptionText, which hardcodes DTA_CleanNoMove_1 and ignores
-// `mDesc.mFont` entirely (menu.zs:361-365) - so a borrowed row would come out
-// in the engine's pixel font at the engine's scale inside a device drawn in a
-// stylised face, and no descriptor fiddling changes it.
+// The DRAWING cannot be borrowed with it. `item.Draw()` renders in
+// `Menu.OptionFont()`, which hardcodes NewSmallFont (menu.zs:346-349), through
+// DrawOptionText, which hardcodes DTA_CleanNoMove_1 and ignores `mDesc.mFont`
+// (menu.zs:361-365) - the engine's pixel font at the engine's scale inside a
+// device drawn in a stylised face, and no descriptor fiddling changes it.
 //
 // So this reads each item's STATE and draws it in PageFont():
 //
@@ -69,30 +66,25 @@
 // ---------------------------------------------------------------------------
 // EVERY ROW SAYS WHAT IT DOES
 //
-// Eleven kinds of row and three ways to reach each, none of which a borrowed
-// row carries any sign of: a meter looks like a meter whether or not Enter
-// types into it. One line under the list says what the row under the cursor
-// does, keyed off the same classifier the readout counts with. See DrawHint
-// and HintFor. Measured: 1731 of 1755 landable rows can state what they do.
+// A meter looks like a meter whether or not Enter types into it, so one line
+// under the list says what the row under the cursor does - keyed off the same
+// classifier the readout counts with. See DrawHint and HintFor. Measured: 1731
+// of 1755 landable rows can state what they do.
 //
 // ---------------------------------------------------------------------------
 // WHY THE SEARCH IS LIVE AND NOT A PROMPT
 //
-// The engine's own option search (os_Menu) is a MENU - open it, type, get a
-// rebuilt list - which here would be a second screen over the device. So the
-// field IS the tab. PDA_Tab.TypedChar hands over raw keystrokes before
-// the page acts on them, the match list is rebuilt on every one, and what you
-// are looking at narrows as you type. No modal, no commit, no search button -
-// which is the whole difference between a search field and a search screen.
+// The engine's own option search (os_Menu) is a MENU, which here would be a
+// second screen over the device. So the field IS the tab: PDA_Tab.TypedChar
+// hands over raw keystrokes before the page acts on them and the match list is
+// rebuilt on every one.
 //
-// RESULTS COME BACK UNDER THE MENU THEY LIVE IN. A flat list of matches drawn
-// in walk order is a dozen rows called "Scale" from eight different screens
-// with nothing to tell them apart, which is the search reading as broken
-// rather than as a search. The heading over each group is the menu's own
-// `mTitle`.
+// RESULTS COME BACK UNDER THE MENU THEY LIVE IN, headed by that menu's own
+// `mTitle`. A flat list in walk order is a dozen rows called "Scale" from
+// eight screens with nothing to tell them apart, which reads as broken.
 //
-// AND FROM THE WHOLE TREE, wherever the walk is: the field REACHES a setting
-// rather than filtering the room you stand in. See Rebuild().
+// AND FROM THE WHOLE TREE: the field REACHES a setting rather than filtering
+// the room you stand in. See Rebuild().
 class PDA_TabSettings : PDA_SharedTab
 {
 	override String Label() { return "SETTINGS"; }
@@ -100,6 +92,10 @@ class PDA_TabSettings : PDA_SharedTab
 
 	// Everywhere. Settings are never not relevant.
 	override int Contexts() { return PDA_Page.CTX_ALL; }
+
+	// The device is out of the way while a row is being watched. See the
+	// bare strip's fields.
+	override bool Bare() { return peeking; }
 
 	// ------------------------------------------------------ what to override
 
@@ -272,6 +268,26 @@ class PDA_TabSettings : PDA_SharedTab
 	// the readout reads it. See Blank().
 	private int blanks;
 
+	// ---------------------------------------------------------- the bare strip
+	//
+	// The device moved out of the way so the player can SEE the thing they
+	// are setting. One row at the foot of the screen, over live gameplay,
+	// with the list, the field and the whole chassis gone. See DrawBare.
+	//
+	// `Bare()` answers from this, and the two need different names:
+	// ZScript identifiers are case-insensitive, so a field called `bare`
+	// redefines the method.
+	private bool peeking;
+
+	// Where the button that gets in and out of it was drawn, and whether the
+	// pointer is on it. Absolute, like crumbY.
+	private double peekX, peekY, peekW, peekH;
+	private bool peekHot;
+
+	// The last peekX the readout named, so pda_dev prints a moved plate once
+	// rather than every frame.
+	private double peekSaid;
+
 	// ------------------------------------------------------- the paint editor
 	//
 	// The colour row being edited, or null. A colour is three numbers and a
@@ -419,6 +435,11 @@ class PDA_TabSettings : PDA_SharedTab
 		chanGrab = -1;
 		typing = -1;
 		notice = "";
+
+		// The device comes back with it. Leaving a destination bare would
+		// hand the next one a shell with no rail and no way back to it.
+		peeking = false;
+		peekHot = false;
 	}
 
 	// ------------------------------------------------------------- the list
@@ -1103,8 +1124,50 @@ class PDA_TabSettings : PDA_SharedTab
 	// are empty does the page get the key - so a search, a colour and a
 	// submenu are never things the player has to back all the way out of the
 	// device to escape.
+	// The middle of the plate, or 0,0 while it is not offered. For a probe
+	// that has to aim at it, so the aim and the drawing cannot disagree.
+	int, int PeekCentre() const
+	{
+		if(peekW <= 0) return 0, 0;
+
+		return int(peekX + peekW * 0.5), int(peekY + peekH * 0.5);
+	}
+
+	// In and out of the strip. Public because the hint line names it and a
+	// consumer may want its own door to it.
+	void TogglePeek()
+	{
+		peeking = !peeking;
+		peekHot = false;
+		notice = "";
+
+		if(pda_dev)
+		{
+			let it = Cur();
+
+			// The row's cvar comes off the ITEM, not the CVar: a CVar handle
+			// exposes its value and its type and never its name. GetAction
+			// returns `Name, int`, so it is unpacked rather than called
+			// inline.
+			String act = "";
+			int unused;
+
+			if(it) [act, unused] = it.GetAction();
+
+			Console.Printf("PDA settings: bare %d on \"%s\" (%s)",
+						   peeking,
+						   it ? StringTable.Localize(it.mLabel) : "", act);
+		}
+
+		Menu.MenuSound("menu/choose");
+	}
+
 	override bool Back()
 	{
+		// The device first: Esc out of the strip puts the chassis back
+		// rather than leaving the destination with the screen still bare.
+		if(peeking) { TogglePeek(); return true; }
+
 		if(paint)
 		{
 			paint = null;
@@ -1239,6 +1302,10 @@ class PDA_TabSettings : PDA_SharedTab
 		if(my < scroll.ViewTop()
 		   || my >= scroll.ViewTop() + scroll.ViewHeight()) return -1;
 
+		// The strip draws the cursor's row and nothing else, and `rowY` is
+		// still holding the list's offsets for when it comes back.
+		if(peeking) return cursor;
+
 		// Screen space to content space: the rows were laid out relative to
 		// the top of the body, and the body is offset by the scroll.
 		double cy = my - scroll.ViewTop() + scroll.scroll;
@@ -1274,6 +1341,11 @@ class PDA_TabSettings : PDA_SharedTab
 		crumbHot = crumbH > 0 && my >= crumbY && my <= crumbY + crumbH
 				&& mx >= page.left && mx <= page.right;
 
+		// Same rule as the breadcrumb: tested on a resting pointer too, or a
+		// button nobody sees light.
+		peekHot = peekW > 0 && mx >= peekX && mx <= peekX + peekW
+			   && my >= peekY && my <= peekY + peekH;
+
 		if(!work || !moved || !scroll) return;
 
 		if(!OnList(mx)) return;
@@ -1293,6 +1365,10 @@ class PDA_TabSettings : PDA_SharedTab
 	override void Activate()
 	{
 		if(paint) { PaintActivate(); return; }
+
+		// Before the meter: in bare mode the button sits under the row it is
+		// about, and a press on it is not a press on the list.
+		if(peekHot) { TogglePeek(); return; }
 
 		// A press on a meter positions that slider and takes the grab, so it
 		// is handled before the selected row's own activation: the pointer
@@ -1611,8 +1687,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 			// UnbindACommand fatals outside menu code (vmnatives.cpp:1116-
 			// 1129). This is reached from the page's OnUIEvent and MenuEvent,
-			// both of which the engine wraps in InMenu (menu.cpp:276-307,
-			// 315-327).
+			// both of which the engine wraps in InMenu (measured).
 			kb.MenuEvent(Menu.MKEY_Clear, false);
 			Menu.MenuSound("menu/clear");
 		}
@@ -1793,12 +1868,12 @@ class PDA_TabSettings : PDA_SharedTab
 	//
 	// This writes a cvar the engine owns, and a non-mod cvar may only be
 	// written while `DMenu::InMenu` is raised - which the engine does around
-	// OnUIEvent, OnInputEvent, MenuEvent and Drawer, and NOT around Ticker
-	// (menu.cpp:286-324, 394-414). The real path is MKEY_Input -> MenuEvent ->
-	// here, so it is inside; a probe that called it from a Ticker instead got
-	// "Attempt to change CVAR 'm_sensitivity_y' outside of menu code" and a
-	// VM abort. Anything that ever drives this from somewhere new has to
-	// check that first.
+	// OnUIEvent, OnInputEvent, MenuEvent and Drawer, and NOT around Ticker.
+	// MEASURED both ways here, because the checkouts in Repos disagree on
+	// the Drawer. The real path is MKEY_Input -> MenuEvent -> here, so it is
+	// inside; from a Ticker a probe got "Attempt to change CVAR
+	// 'm_sensitivity_y' outside of menu code" and a VM abort. Anything that
+	// drives this from somewhere new has to check that first.
 	//
 	// Clamped to the row's own range, and NOT snapped to its step
 	// - the step is how far an arrow key travels, not what the cvar can hold,
@@ -2144,6 +2219,15 @@ class PDA_TabSettings : PDA_SharedTab
 		// so the two have to agree about the scale.
 		geoU = u;
 
+		// FIRST, because the strip is the whole screen's business rather than
+		// the content rectangle's: the heading, the lane clamp and the floor
+		// below all describe a list that is not being drawn.
+		if(peeking && !paint)
+		{
+			DrawBare(f, u);
+			return;
+		}
+
 		double H = Screen.GetHeight();
 		double cx = page.cx;
 		double y = top;
@@ -2224,6 +2308,10 @@ class PDA_TabSettings : PDA_SharedTab
 
 		DrawHint(f, left, hintY, u, HintFor(f, u, Cur()));
 
+		// The way out of the device, offered only on a row where standing and
+		// watching means anything. See Peekable.
+		DrawPeek(f, right, hintY, u, Peekable(f, u, Cur()));
+
 		// A WHOLE NUMBER OF ROWS, so none of them straddles the bottom edge.
 		//
 		// Partly for the look - a list ending on a half-drawn row reads as
@@ -2287,6 +2375,47 @@ class PDA_TabSettings : PDA_SharedTab
 		scroll.Draw(f, page.skin, u, 1.0);
 	}
 
+	// Does another row in this list say the same words about a DIFFERENT
+	// setting?
+	//
+	// MEASURED on the player's stack: the minimap labels both of its
+	// position sliders "X Position" (lk_ucminimap MENUDEF:20-21), so the
+	// screen offers two X rows and no Y and the vertical one is unreachable
+	// by reading. A mod's own typo, and the device draws every label itself
+	// (see the header), so this is the one place it can be answered.
+	//
+	// By LABEL AND ACTION both: a row repeated in two menus of a search
+	// result is the same setting twice and wants no decoration.
+	private bool Ambiguous(OptionMenuItem item, int rowOf) const
+	{
+		if(!work || !item) return false;
+
+		String lab = StringTable.Localize(item.mLabel);
+		if(lab.Length() == 0) return false;
+
+		String act = "";
+		int unused;
+		[act, unused] = item.GetAction();
+		if(act.Length() == 0) return false;
+
+		for(int i = 0; i < work.mItems.Size(); i++)
+		{
+			if(i == rowOf) continue;
+
+			let other = work.mItems[i];
+			if(!other || !other.Selectable()) continue;
+
+			if(StringTable.Localize(other.mLabel) != lab) continue;
+
+			String oact = "";
+			[oact, unused] = other.GetAction();
+
+			if(oact.Length() > 0 && oact != act) return true;
+		}
+
+		return false;
+	}
+
 	// ONE ROW, in the device's own font.
 	//
 	// See the header for why this is not item.Draw(). The item is still the
@@ -2322,8 +2451,21 @@ class PDA_TabSettings : PDA_SharedTab
 			Screen.Dim(page.skin.select, 0.55,
 					   int(lx), int(y), int(rx - lx), max(1, int(rowH)));
 
-		// The label.
-		page.PText(f, StringTable.Localize(item.mLabel), lx + 10 * u, ty,
+		// The label, with its cvar appended when another row in this list
+		// carries the SAME words. See Ambiguous: a mod that labels two rows
+		// alike leaves the player with no way to tell them apart.
+		String lab = StringTable.Localize(item.mLabel);
+
+		if(Ambiguous(item, rowOf))
+		{
+			String act = "";
+			int unused;
+			[act, unused] = item.GetAction();
+
+			if(act.Length() > 0) lab = lab .. "  [" .. act .. "]";
+		}
+
+		page.PText(f, lab, lx + 10 * u, ty,
 				   grey ? Font.CR_DARKGRAY
 						: (sel ? Font.CR_WHITE : Font.CR_GRAY),
 				   scl, false, 1.0);
@@ -2637,6 +2779,132 @@ class PDA_TabSettings : PDA_SharedTab
 	// A refusal OUTRANKS the hint: the hint is already on screen when the key
 	// is pressed, so leaving it there is indistinguishable from nothing
 	// happening.
+	// ---------------------------------------------------------- the bare strip
+
+	// Is this a row worth watching while it changes?
+	//
+	// The kinds whose value moves IN PLACE under LEFT and RIGHT. A door, a
+	// binding and a command all open something of their own, and a colour
+	// has its own editor - none of them is a thing to stand and nudge.
+	private bool Peekable(Font f, double u, OptionMenuItem item) const
+	{
+		if(!item || !item.Selectable() || item.IsGrayed()) return false;
+
+		switch(ShapeKind(item, f, u))
+		{
+			case KIND_SLIDER:
+			case KIND_TOGGLE:
+			case KIND_SEGMENTS:
+			case KIND_OPTION:
+			case KIND_NUMBER:
+				return true;
+		}
+
+		return false;
+	}
+
+	private String PeekLabel() const
+	{
+		return peeking ? "SHIFT ENTER - SHOW DEVICE"
+						 : "SHIFT ENTER - WATCH IT CHANGE";
+	}
+
+	// SHIFT+ENTER does what the plate does, so the strip is reachable
+	// without a pointer - every other control on this screen is.
+	override void Toggled()
+	{
+		if(paint) return;
+
+		Font f = page ? page.PageFont() : null;
+
+		if(!peeking && !Peekable(f, geoU, Cur())) return;
+
+		TogglePeek();
+	}
+
+	// The button, at the right-hand end of the hint line. Drawn there because
+	// the hint is already the line that says what the row does.
+	private void DrawPeek(Font f, double right, double y, double u, bool show)
+	{
+		peekW = 0;
+
+		if(!show) return;
+
+		String s = PeekLabel();
+		double scl = 0.22 * u;
+
+		peekW = f.StringWidth(s) * scl * page.FaceK() + 26 * u;
+		peekH = max(HINT_H * u, f.GetHeight() * scl * page.FaceK() + 8 * u);
+		peekX = right - peekW;
+		peekY = y - 4 * u;
+
+		PDA_Chrome.Plate(f, page, s, peekX, peekY, peekW, peekH, u,
+						 peekHot, 0.22);
+
+		// PRINT THE GEOMETRY BEFORE CONCLUDING ANYTHING about a pointer that
+		// will not land - the lesson this tab's own PickSegment carries. Once
+		// per move, so it is a readout rather than a spew.
+		if(pda_dev && peekX != peekSaid)
+		{
+			peekSaid = peekX;
+
+			let p = PDA_Input.Get();
+
+			Console.Printf("PDA settings: peek plate %.0f,%.0f %.0fx%.0f "
+						   "ptr %d,%d hot %d",
+						   peekX, peekY, peekW, peekH,
+						   p ? p.curX : -1, p ? p.curY : -1, peekHot);
+		}
+	}
+
+	// THE DEVICE OUT OF THE WAY: one row, at the foot of the screen, over
+	// whatever it is adjusting.
+	//
+	// The SAME row loop as the list, with a viewport one row tall. RowLeft,
+	// ValueRight and RowAt all read back through `scroll`, so a strip drawn
+	// anywhere but through it would respond somewhere else - the meter grab
+	// and the segment pick would land on the list's old geometry.
+	private void DrawBare(Font f, double u)
+	{
+		if(!work || !scroll) return;
+
+		double W = Screen.GetWidth();
+		double H = Screen.GetHeight();
+
+		rowH = max(ROW_H * u, f.GetHeight() * 0.30 * u + 8 * u);
+
+		double lane = min(W - 120 * u, LANE_W * u);
+		double lx = (W - lane) * 0.5;
+
+		double hintH = max(HINT_H * u, f.GetHeight() * 0.22 * u
+								 * page.FaceK() + 10 * u);
+		double y = H - rowH - hintH - 40 * u;
+
+		PDA_Chrome.Panel(lx - 18 * u, y - 14 * u, lane + 36 * u,
+						 rowH + hintH + 28 * u, u, page.skin, 1.0);
+
+		// ONE row, at the top of a viewport one row tall, with the offset
+		// forced flat - there is nothing to scroll past. `rowY` is left
+		// holding the LIST's offsets so coming back out restores it; RowAt
+		// answers `cursor` directly while the strip is up.
+		scroll.scroll = 0;
+
+		double vTop = scroll.Begin(lx, y, lane, rowH);
+
+		let item = Cur();
+
+		if(item)
+			DrawRow(f, item, RowLeft(u), ValueRight(u), vTop, u, true,
+					cursor);
+
+		scroll.End(rowH);
+
+		double hy = y + rowH + 6 * u;
+
+		DrawHint(f, lx, hy, u, HintFor(f, u, Cur()) .. "   UP DOWN - ANOTHER");
+		DrawPeek(f, lx + lane, hy, u, true);
+	}
+
 	private void DrawHint(Font f, double left, double y, double u, String hint)
 	{
 		String msg = notice;
@@ -2662,40 +2930,40 @@ class PDA_TabSettings : PDA_SharedTab
 		switch(ShapeKind(item, f, u))
 		{
 			case KIND_SLIDER:
-				return "LEFT RIGHT ADJUSTS   ENTER TYPES A NUMBER   "
-					   "DRAG THE BAR";
+				return "LEFT RIGHT - ADJUST   ENTER - TYPE A VALUE   "
+					   "DRAG - THE BAR";
 
 			case KIND_TOGGLE:
-				return "ENTER FLIPS IT";
+				return "ENTER - TOGGLE";
 
 			case KIND_SEGMENTS:
-				return "LEFT RIGHT CHOOSES   OR CLICK ONE";
+				return "LEFT RIGHT - CHOOSE   CLICK - A SEGMENT";
 
 			case KIND_OPTION:
-				return "LEFT RIGHT CHOOSES   ENTER CYCLES";
+				return "LEFT RIGHT - CHOOSE   ENTER - CYCLE";
 
 			case KIND_BIND:
-				return "ENTER TAKES A KEY   DEL UNBINDS";
+				return "ENTER - BIND   DEL - UNBIND";
 
 			case KIND_COLOUR:
-				return "ENTER OPENS THE COLOUR";
+				return "ENTER - COLOUR";
 
 			case KIND_TEXT:
-				return "ENTER EDITS THE TEXT";
+				return "ENTER - EDIT";
 
 			case KIND_NUMBER:
-				return "LEFT RIGHT ADJUSTS";
+				return "LEFT RIGHT - ADJUST";
 
 			case KIND_SAFECMD:
-				return "ENTER ASKS FIRST";
+				return "ENTER - RUN   CONFIRMS FIRST";
 
 			case KIND_COMMAND:
-				return "ENTER RUNS IT";
+				return "ENTER - RUN";
 
 			case KIND_DOOR:
 				return CanHost(item.GetAction())
-					 ? "ENTER OPENS IT   ESC COMES BACK"
-					 : "ENTER OPENS THE ENGINE'S OWN SCREEN   ESC COMES BACK";
+					 ? "ENTER - FORWARD   ESC - BACK"
+					 : "ENTER - THE ENGINE'S OWN SCREEN   ESC - BACK";
 
 			case KIND_OTHER:
 				// An item class from a mod that this screen has no case for.
@@ -2768,9 +3036,9 @@ class PDA_TabSettings : PDA_SharedTab
 
 		DrawHint(f, left, hintY, u,
 				 paintRow == PAINT_RESET
-				 ? "ENTER RESTORES THE DEFAULT   ESC GOES BACK"
-				 : "LEFT RIGHT ADJUSTS   ENTER TYPES A NUMBER   "
-				   "DEL RESETS   ESC GOES BACK");
+				 ? "ENTER - RESTORE THE DEFAULT   ESC - BACK"
+				 : "LEFT RIGHT - ADJUST   ENTER - TYPE A VALUE   "
+				   "DEL - RESET   ESC - BACK");
 
 		// The viewport is still the scroll's, because the meters are
 		// positioned from ViewLeft/ViewWidth the same way the list's are and

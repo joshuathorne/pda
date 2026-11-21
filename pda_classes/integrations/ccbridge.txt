@@ -101,11 +101,13 @@ class PDA_CCBridge : StaticEventHandler
 		}
 	}
 
-	// A level change invalidates nothing by itself - the deck persists - but
-	// the first tick of a new map is when a new card has just been added, so
-	// the next snapshot is taken immediately rather than up to a second late.
+	// A level change invalidates nothing - the deck persists - but the first
+	// tick of a new map is when a new card has just been added, so the next
+	// snapshot is taken soon rather than up to a second late. A PERIOD IN,
+	// never at tic zero: Corruption Cards is still building its game state
+	// there. See acs_source/pda_ccb.acs for what that costs.
 	override void WorldLoaded(WorldEvent e)
 	{
-		next = 0;
+		next = EVERY;
 	}
 }

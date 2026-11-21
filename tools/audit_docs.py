@@ -35,14 +35,14 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
-ZS = os.path.join(ROOT, "zscript")
+ZS = os.path.join(ROOT, "pda_classes")
 # Everything a developer reads before typing. The example is checked WHOLE
 # rather than for fenced blocks, because it is the one that gets copied.
 DOCS = ["DEVELOPING.md", "README.md", "example_service.txt"]
 
 
 def sources():
-    """Every source under zscript/, AT ANY DEPTH - see audit_discipline.files
+    """Every source under pda_classes/, AT ANY DEPTH - see audit_discipline.files
     for why the flat listdir this replaced was a hole rather than a shortcut.
     """
     root = pathlib.Path(ZS)
@@ -141,7 +141,7 @@ def main(argv):
             checked += 1
 
             if cls not in decl:
-                bad.append((cls, member, "no such class in zscript/"))
+                bad.append((cls, member, "no such class in pda_classes/"))
                 continue
             if member not in decl[cls]:
                 bad.append((cls, member, "%s has no member %s" % (cls, member)))
