@@ -157,7 +157,7 @@ on the first intermission.
   file12=...GAMEPLAY/satans_recall.pk3     file12=...GAMEPLAY/temporal_teleportation.pk3
   file13=...GAMEPLAY/temporal_telep....    file13=...GAMEPLAY/joshs_arcade_doom.pk3
   file14=...GAMEPLAY/joshs_arcade_doom     file14=...GAMEPLAY/pda.pk3
-  file15=...GAMEPLAY/parry_cancel.pk3      file15=...GAMEPLAY/parry_cancel.pk3   (unchanged)
+  file15=...GAMEPLAY/parry.pk3      file15=...GAMEPLAY/parry.pk3   (unchanged)
 ```
 
 Nothing else moves, and nothing else is affected:
@@ -165,7 +165,7 @@ Nothing else moves, and nothing else is affected:
 - **ZScript does not care.** Classes resolve globally once every archive is
   loaded, and neither of these two names a class of the other's any more.
 - **Nothing loading between them binds the PDA.** Checked, not assumed:
-  `satans_recall`, `temporal_teleportation` and `parry_cancel` mention
+  `satans_recall`, `temporal_teleportation` and `parry` mention
   `PDA_Guide` in COMMENTS only — all three reach the device through `Service`,
   which is a runtime lookup by string. `thermal` names nothing of the PDA's at
   all.
