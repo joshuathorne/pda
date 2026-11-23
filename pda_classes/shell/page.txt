@@ -57,6 +57,11 @@ class PDA_Page : GenericMenu
 	Array<PDA_Tab> tabs;
 	int active;
 
+	// Where this open LANDED. Back returns here before it leaves, and the
+	// landing destination is the only index that means anything to a player:
+	// it is the one they were looking at when the device came up.
+	int homeTab;
+
 	// ---------------------------------------------------------------- clock
 	// pageTic runs while the page is open - and it must, because an open menu
 	// holds the engine's `paused` and the screen job's ticker does not run
@@ -426,6 +431,7 @@ class PDA_Page : GenericMenu
 		// in this context. RestoreTab answers 0 - the first entry - when there
 		// is nothing to go back to.
 		active = (dead >= 0) ? dead : RestoreTab();
+		homeTab = active;
 		if(rail) rail.active = active;
 
 		if(tabs.Size() > 0) tabs[active].OnEnter();
@@ -1270,15 +1276,17 @@ class PDA_Page : GenericMenu
 				let t = ActiveTab();
 				if(t && t.Back()) return true;
 
-				// Then BACK MEANS BACK. Anywhere but the first destination it
-				// returns there, which is what Esc means in every other menu
-				// in the game - and it is the difference between a device you
-				// can explore and one where a wrong key costs you the screen.
+				// THEN BACK GOES WHERE THE PAGE OPENED. The rail is a row of
+				// SIBLINGS, so the first entry is no more "up" from BESTIARY
+				// than any other - and on a rail whose first entry is NEW GAME
+				// it is somewhere a player leaving a finished map must not be
+				// sent, which is the same reason RestoreTab refuses to land
+				// there.
 				//
-				// From the first there is nowhere further back, so it leaves.
-				// There is therefore never a state this page can be in with no
-				// way out of it.
-				if(active != 0) { Focus(0); return true; }
+				// The landing destination has nowhere further back, so it
+				// leaves. There is therefore never a state this page can be in
+				// with no way out of it.
+				if(active != homeTab) { Focus(homeTab); return true; }
 
 				return Leave();
 			}

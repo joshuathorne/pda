@@ -1088,7 +1088,7 @@ anything.
 | `Drag(dx, dy)` | pixels travelled since last frame while the button is held |
 | `Activate()` | Enter, or a click — which is the button going DOWN |
 | `TypedChar(ch)` / `TypedKey(k)` | raw keystrokes, before the page acts on them |
-| `Back()` | Esc. Return true to consume it and unwind one step of your own |
+| `Back()` | Esc. Return true to consume it and unwind one step of your own. Return false and the page goes to the destination it OPENED on, and leaves from there |
 | `Remove()` | DEL, and a controller's `MKEY_Clear` |
 | `TextEntered(s)` / `TextAborted()` / `Confirmed()` | the page's own `TextEnterMenu` and `StartMessage` answering |
 | `Answered(mkey, fromcontroller)` | a Menu the TAB opened answering, which the page did not open |

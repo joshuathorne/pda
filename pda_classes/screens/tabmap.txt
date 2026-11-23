@@ -263,6 +263,11 @@ class PDA_TabMap : PDA_SharedTab
 	private double yaw, pitch, dist, camZ;
 	private bool orbitSet;			// false asks the next Draw to frame it
 
+	// Whether the PLAYER has moved the view, which is not what camSet and
+	// orbitSet answer: those say the DRAW has framed it, and both stay false
+	// on a map with nothing to draw.
+	private bool viewMoved;
+
 	// The basis, resolved once per frame by SetupCamera and read by ToCam.
 	// Held as nine doubles rather than three Vector3s because the projection
 	// needs the components individually and ZScript's `dot` is a reserved
@@ -895,6 +900,7 @@ class PDA_TabMap : PDA_SharedTab
 		camY += (-dx * rgY + dy * fhY) * k;
 
 		camSet = true;
+		viewMoved = true;
 		ClampFocus();
 	}
 
@@ -919,10 +925,15 @@ class PDA_TabMap : PDA_SharedTab
 	// next one - the same contract PDA_Pager.Home() has.
 	bool ResetView()
 	{
-		bool moved = !camSet || zoomMul != ZOOM_MIN || !orbitSet;
+		// WHAT THE PLAYER MOVED, never what the draw has framed. `!camSet ||
+		// !orbitSet` reads as "moved" on a map DrawBody returns early from -
+		// the first seconds of a level, where it says NOTHING MAPPED YET - so
+		// this answered true forever and Esc never got past this destination.
+		bool moved = viewMoved || zoomMul != ZOOM_MIN;
 
 		zoomMul = ZOOM_MIN;
 		camSet = false;
+		viewMoved = false;
 
 		// BOTH views, whichever one is showing. They share a focus, so
 		// resetting one and leaving the other framed somewhere else is how
@@ -949,6 +960,7 @@ class PDA_TabMap : PDA_SharedTab
 			double wasD = dist;
 
 			dist /= ZOOM_STEP ** steps;
+			viewMoved = true;
 			ClampOrbit();
 
 			if(dist != wasD) Menu.MenuSound("intermission/tick");
@@ -960,6 +972,8 @@ class PDA_TabMap : PDA_SharedTab
 		zoomMul = clamp(zoomMul * (ZOOM_STEP ** steps), ZOOM_MIN, ZOOM_MAX);
 
 		if(zoomMul == was) return;
+
+		viewMoved = true;
 
 		Menu.MenuSound("intermission/tick");
 
@@ -1172,6 +1186,7 @@ class PDA_TabMap : PDA_SharedTab
 		{
 			yaw += dx * KEY_ORBIT;
 			pitch -= dy * KEY_ORBIT;
+			viewMoved = true;
 
 			ClampOrbit();
 			return;
@@ -1183,6 +1198,7 @@ class PDA_TabMap : PDA_SharedTab
 		camY -= dy * PAN_STEP * vh / drawS;
 
 		camSet = true;
+		viewMoved = true;
 		ClampCam();
 	}
 
@@ -1228,6 +1244,7 @@ class PDA_TabMap : PDA_SharedTab
 		camY += sy / drawS;
 
 		camSet = true;
+		viewMoved = true;
 		ClampCam();
 		return true;
 	}
@@ -1258,6 +1275,7 @@ class PDA_TabMap : PDA_SharedTab
 
 			yaw -= dx * DRAG_YAW;
 			pitch += dy * DRAG_PITCH;
+			viewMoved = true;
 
 			ClampOrbit();
 			return;
@@ -1269,6 +1287,7 @@ class PDA_TabMap : PDA_SharedTab
 		camY += dy / drawS;
 
 		camSet = true;
+		viewMoved = true;
 		ClampCam();
 	}
 
@@ -2327,6 +2346,7 @@ class PDA_TabMap : PDA_SharedTab
 		if(r > 0.5) yaw = atan2(-dy, dx) - 180.0;
 
 		pitch = PITCH_MIN + (PITCH_MAX - PITCH_MIN) * clamp(r / gizR, 0.0, 1.0);
+		viewMoved = true;
 
 		ClampOrbit();
 	}
