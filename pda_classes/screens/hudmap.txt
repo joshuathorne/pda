@@ -479,20 +479,28 @@ class PDA_HudMap
 			.Anchor(0.5, 0.0)
 			.Sized("csh_threat_scale", 1.0));
 
-		// CENTRED on its position, which is the default anchor: CSHSBS
-		// .DrawImage passes DTA_CenterOffsetRel with a half-size
-		// LeftOffset/TopOffset (sbs_base.zsc:124-150), so the coordinate is
-		// the middle of the graphic. Its canvas is 1920x1080 mapped with
-		// DTA_KeepRatio - a linear map onto the whole screen - so the slope is
-		// one canvas pixel per cvar unit.
+		// THE ARCADE'S SCORE CARD, whose anchor is not a constant.
 		//
-		// The box is the LIT AREA. The art is a 200-unit square with its band
-		// centred (CSH_Effect_Callout_GFX) drawn at the 1.55-2.1 the spawners
-		// ask for, which comes to about 0.22 x 0.08 of the screen.
-		Add(PDA_HudElem.Make("ARCADE CALLOUT",
-			"csh_callout_x", 0.0, 1.0 / 1920.0,
-			"csh_callout_y", 0.0, 1.0 / 1080.0, 0.22, 0.08)
-			.Sized("csh_callout_scale", 1.0));
+		// `csh_score_hudside` picks which way the rows align, so x names the
+		// card's RIGHT edge right-handed and its LEFT edge left-handed; and a
+		// card below the middle grows upward, so y names its BOTTOM rather
+		// than its top (score_hud.zsc). Both are read here rather than fixed,
+		// because Seed runs from Build on every OnEnter - so the box agrees
+		// with the card the moment this tab is opened.
+		//
+		// The callouts have no entry. They are chrome with a fixed anchor and
+		// nothing to place - see CSH_Feedback.PopupPos.
+		let sc = CVar.FindCVar("csh_score_hudside");
+		let sy = CVar.FindCVar("csh_score_y");
+
+		double cardAX = (!sc || sc.GetInt() == 0) ? 1.0 : 0.0;
+		double cardAY = (sy && sy.GetInt() > 540) ? 1.0 : 0.0;
+
+		Add(PDA_HudElem.Make("ARCADE SCORE CARD",
+			"csh_score_x", 0.0, 1.0 / 1920.0,
+			"csh_score_y", 0.0, 1.0 / 1080.0, 0.17, 0.30)
+			.Anchor(cardAX, cardAY)
+			.Sized("csh_score_hudscale", 1.0));
 
 		// GEARBOX - the weapon blocks, and the labels beside them.
 		//
