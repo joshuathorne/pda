@@ -191,7 +191,12 @@ server int  pda_palette  = 3;	// 0 console, 1 brutal, 2 plain, 3 UAC station
 server bool pda_chrome_on   = true;
 
 // Does the device stand in front of the stock main menu?
-server bool pda_mainmenu = false;
+//
+// `nosave`, NOT `server`: a SERVERINFO write is queued until a world tic
+// (c_cvars.cpp:291-293), so handing the screen back in the same breath hands
+// it to a menu that still reads `true` and takes it straight back. Archived
+// either way, in ConfigOnlyVariables rather than LocalServerInfo.
+nosave bool pda_mainmenu = false;
 
 // HOW DARK THE GROUND UNDER THE DEVICE IS. 0 leaves what is behind it alone;
 // 1 is a flat card. See PDA_Page.Dim.
@@ -346,3 +351,11 @@ nosave string pda_title_quiet_stash = "";
 // source - so a seed that is corrected later still reaches a player who
 // never placed that element.
 nosave string pda_hudmap = "";
+
+// A layout is being looked at, so a mod whose HUD element only appears on an
+// event can draw a SAMPLE of it. Set by PDA_TabHudMap while the boxes are
+// laid out over the game, and cleared on the way out.
+//
+// `noarchive` with it: this is a mode, not a setting, and one left true in an
+// ini would show sample HUD during play.
+nosave noarchive bool pda_hudmap_preview = false;

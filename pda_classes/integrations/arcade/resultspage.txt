@@ -1,0 +1,349 @@
+// ============================================================================
+//  CSH_ResultsPage - this mod's PDA, which is POLICY and nothing else
+// ============================================================================
+//
+// This file was 2,887 lines. It was the whole device: the chrome, the rail,
+// the reveal clock, the input plumbing, the save screen, and eight
+// destinations dispatched by a `gridView` enum. All of that is now either
+// framework (Addons/CUSTOM/pda) or a PDA_Tab of its own, and what is left is
+// the only part that was ever a DECISION rather than a mechanism - which look,
+// which font, which cues, and when the player is allowed to leave.
+//
+// Everything below is an override. If this class ever grows a method that is
+// not one, that method belongs in the framework or in a tab.
+//
+// ---------------------------------------------------------------------------
+// WHERE THE DESTINATIONS WENT
+//
+// Nowhere this file names. They are PDA_Tab subclasses under csh_classes/tabs,
+// and the page finds them by walking AllClasses for anything deriving from
+// TabBase() with a label. THERE IS NO LIST HERE TO KEEP IN STEP - that was the
+// point of the move. Adding a destination is adding a file.
+//
+// The seven: THIS MAP, PROGRESS, BESTIARY, ARMORY, EQUIPMENT, SKILLS and MAP,
+// plus the framework's own SAVE and LOAD, which arrive as PDA_SharedTabs and
+// are not this mod's code at all.
+class CSH_ResultsPage : PDA_Page
+{
+	// This mod's destinations and nobody else's. A second mod's PDA tabs
+	// derive from its own base and land on its own rail.
+	override class<PDA_Tab> TabBase() { return "CSH_Tab"; }
+
+	// ------------------------------------------------------------- the look
+
+	// The arcade face, with BigFont as the fallback so a missing fontdef costs
+	// the look and not the screen.
+	override Font PageFont()
+	{
+		let f = Font.FindFont("CSHARCADE");
+
+		return f ? f : BigFont;
+	}
+
+	// The device's palette, with the parts of it the player can set.
+	//
+	// A palette is a whole FACTORY rather than a field, which is why choosing
+	// one is a switch and not a list of overrides.
+	//
+	// `dim` is applied afterwards so it survives whichever is picked. It is a
+	// skin field precisely so this is the whole wiring: at a fixed 0.88
+	// the intermission behind the page was technically still there and might
+	// as well not have been, and every figure on the page is outlined, so a
+	// lighter ground costs no legibility.
+	// The framework's three destinations, in this mod's icon set.
+	//
+	// By CLASS and not by label: a label is text that could be localised or
+	// reworded, and this has to keep matching after either. Naming a PDA class
+	// here is safe where naming an optional mod's would not be - this mod does
+	// not load without the framework at all.
+	override String IconFor(PDA_Tab t)
+	{
+		if(t is "PDA_TabSave")     return "Graphics/cshicon/csh_tab_save.png";
+		if(t is "PDA_TabLoad")     return "Graphics/cshicon/csh_tab_load.png";
+		if(t is "PDA_TabSettings") return "Graphics/cshicon/csh_tab_settings.png";
+
+		// NOTHING HERE FOR CARDS, ENCOUNTERS OR THE COMPENDIA. Each of those
+		// ships its own icon now - the framework's with the framework, and
+		// the two contributed ones through `pda.tab`'s fourth field - so a
+		// bare rail and anyone else's consumer get them too. Claiming them
+		// here would silently win: the page is asked before the tab.
+
+		return "";
+	}
+
+	override PDA_Skin MakeSkin()
+	{
+		return SkinFor(pda_palette);
+	}
+
+	// THE DEVICE'S PALETTE, WEARING THIS MOD'S ART.
+	//
+	// The four palettes and the backdrop are PDA_Skin.ByIndex's. What this
+	// adds is the part that is ours, and that the framework ships none of on
+	// purpose: an emblem, the nine-slice art and a face.
+	//
+	// Static because it is wanted outside a page.
+	static PDA_Skin SkinFor(int which)
+	{
+		PDA_Skin s = PDA_Skin.ByIndex(which);
+
+		// The watermark is the CONSUMER'S to supply: the framework ships no
+		// art on purpose, so PDA_Skin.Station() resolves no file and a
+		// framework-only load gets the palette and no mark. This is the one
+		// line that makes it ours.
+		//
+		// A PATH, never a bare name - see tools/audit_art_names.py for why
+		// that invariant is load-bearing and silent when broken. SetEmblem
+		// checks the texture resolves AND has a size, so a build that drops
+		// the file loses the mark and keeps the screen.
+		if (which == SKIN_STATION)
+		{
+			s.SetEmblem("Graphics/cshicon/csh_emblem.png");
+
+			// NINE-SLICE ART for the two structural surfaces. The insets are
+			// in the ART'S pixels and are the one thing here that nothing
+			// would catch if it were wrong - a border would simply stretch
+			// at the wrong place - so tools/make_ui_slices.py prints this
+			// exact pair of calls at the end of a run. Re-run it after
+			// changing the art and paste what it prints.
+			//
+			// Either line can be deleted: PDA_Chrome falls back to the
+			// rectangles it draws for every other skin.
+			// THE FACE. Generated by tools/make_mono_font.py at CSHARCADE's
+			// own 65-unit height precisely so no scale and no line advance
+			// in this mod has to change - see PDA_Page.FaceK for what
+			// happens when a face does not match.
+			//
+			// Guarded, because FindFont returns null for a font that is not
+			// loaded and a null face means "keep the page's own".
+			let mono = Font.FindFont("CSHMONO");
+			if (mono) s.face = mono;
+
+			s.SetPanelArt("Graphics/cshui/csh_panel9.png", 28, 28, 28, 28);
+			s.SetPlateArt("Graphics/cshui/csh_plate9.png", 6, 23, 30, 23);
+		}
+
+		return s;
+	}
+
+	// ------------------------------------------------------------ the pacing
+
+	// ------------------------------------------------------------- the voice
+	//
+	// The framework is deliberately silent - it would otherwise be shipping a
+	// consumer's sndinfo - so every cue on the page is wired here.
+
+	// A tick while the count runs. Every fourth tic: the rate is policy, which
+	// is why the framework hands over every tic and lets this decide.
+	override void RevealTick(int tic)
+	{
+		if(!(tic & 3)) Cue("intermission/tick");
+	}
+
+	override void RevealDone() { Cue("intermission/nextstage"); }
+
+	// Moving destination. Under the PB palette this borrows PB's OWN PDA
+	// sounds, which ship as `PDAOPEN`/`PDABACK`/`PDAMOUSEOVER` in its SNDINFO
+	// (SOUNDS/PDA/*.ogg) - the one part of its dormant screen that is still
+	// wired up and still audible.
+	//
+	// BY NAME, so this degrades: S_StartSound on an unresolved name is
+	// silent, which is exactly what should happen when the palette is not
+	// PB's or PB is not loaded. There is no class reference and no test for
+	// one.
+	override void FocusChanged()
+	{
+		Cue(pda_palette == SKIN_BRUTAL ? "PDAOPEN"
+										: "intermission/nextstage");
+	}
+
+	// Which palette is which. The switch in MakeSkin and the cue above both
+	// read it, and two bare 1s in two files is how a magic number starts.
+	const SKIN_BRUTAL  = 1;
+	const SKIN_PLAIN   = 2;
+	const SKIN_STATION = 3;
+
+	// StatusScreen.PlaySound is not reachable from a Menu; this is the same
+	// call it made (statscreen.zs:783), so every cue sounds as it did.
+	private static void Cue(Sound snd)
+	{
+		S_StartSound(snd, CHAN_VOICE, CHANF_MAYBE_LOCAL | CHANF_UI, 1,
+					 ATTN_NONE);
+	}
+
+	// ------------------------------------------------------------- the words
+
+	// WHAT IS LOADED, in the header - so which run this is stays on screen
+	// whichever destination is open.
+	//
+	// The pack and the map, live. Reading field 0 of
+	// `csh_last_summary`, which is the lump of the map that last ENDED: in a
+	// level the header named the previous map until this one finished, and on
+	// the first map of a session it named nothing.
+	//
+	// Both halves are published by CSH_MapIdent on WorldLoaded, so this costs
+	// two cvar reads at frame rate rather than a lump pass.
+	override String HeaderText()
+	{
+		return MapLine();
+	}
+
+	// "DOOM 2: HELL ON EARTH   MAP01   ENTRYWAY", or as much of it as is
+	// known. At the title it is the PACK ALONE: there is no map to name, and
+	// PDA_MapName.Line() would answer with the last one played - the
+	// loaded-map cvars are published on WorldLoaded and nothing clears them.
+	private String MapLine()
+	{
+		if(context != PDA_Page.CTX_TITLE)
+		{
+			String pack = PDA_MapName.Pack();
+			String line = PDA_MapName.Line();
+
+			if(pack.Length() == 0) return line;
+			if(line.Length() == 0) return pack;
+
+			return pack .. "   " .. line;
+		}
+
+		// WORKED OUT ONCE. PackLine costs a lump lookup and an 18 KB table,
+		// and this runs from the header every frame; the answer cannot change
+		// while the device is open, because loading anything closes it.
+		if(!titlePackKnown)
+		{
+			titlePackKnown = true;
+
+			titlePack = (AllEpisodes.Size() > 0)
+					  ? PDA_MapName.PackLine(AllEpisodes[0].mEpisodeMap)
+					  : PDA_MapName.IWadPack();
+		}
+
+		return titlePack;
+	}
+
+	// The pack name with no map loaded, and whether it has been asked for.
+	private String titlePack;
+	private bool titlePackKnown;
+
+	// WHERE THE DEVICE LANDS, said rather than sorted. The framework falls
+	// back to the first tab on the rail, and NEW GAME at Order 5 holds that
+	// place - so a finished map would open on an offer to start another one.
+	//
+	// AN INTERMISSION lands on THIS MAP, which exists only there and is what
+	// just happened, so it overrides the remembered slot. IN A LEVEL the
+	// player's own last destination wins and PROGRESS is only the no-history
+	// default: forcing PROGRESS every time made PDA_Bridge.lastTabLevel dead
+	// state, and took away opening the device repeatedly to read the MAP.
+	//
+	// By CLASS - a label can be localised or reworded.
+	override int RestoreTab()
+	{
+		if(context == PDA_Page.CTX_INTERMISSION)
+			return TabNamed('CSH_TabResults');
+
+		// `lastTabLevel` is 'None' until the player has left a destination,
+		// and that is the only thing that distinguishes "no history" from
+		// "the history says the first entry" - Super answers 0 for both.
+		if(context == PDA_Page.CTX_LEVEL)
+		{
+			let br = PDA_Bridge.Get();
+			if(!br || br.lastTabLevel == 'None')
+				return TabNamed('CSH_TabProgress');
+		}
+
+		return Super.RestoreTab();
+	}
+
+	// That destination's index, or whatever the framework would have chosen.
+	private int TabNamed(Name want)
+	{
+		for(int i = 0; i < tabs.Size(); i++)
+			if(tabs[i].GetClassName() == want) return i;
+
+		return Super.RestoreTab();
+	}
+
+	// ------------------------------------------------------- leaving the page
+	//
+	// A short hold after the reveal settles, so the keypress that SKIPPED the
+	// animation cannot also carry off the screen it just revealed. Without it
+	// a player who mashes through the count never sees their score.
+	//
+	// Only ever consulted for a deliberate leave. The status screen's own
+	// exits - autoadvance, intermissioncounter - do not come through here, so
+	// this cannot strand anybody.
+	override bool CanLeave()
+	{
+		if(!pageFull) return true;	// still counting: a press finishes it
+
+		return fullTic < 0 || pageTic - fullTic >= max(0, pda_reveal_hold);
+	}
+
+	// ----------------------------------------------- the device owns the title
+	//
+	// AT THE TITLE THERE IS NO WAY BACK, because there is nothing behind the
+	// device except the stock menu it stands in for. Whether it was reached
+	// through `pda_mainmenu` or through the entry on that menu, once it is
+	// up it IS the menu - so Esc stays here and the footer is a way FORWARD.
+	//
+	// The ways out are the ones a main menu has: start a game, load one, or
+	// QUIT - which is why csh_classes/tabs/quit.txt exists. Taking the back
+	// door away without putting the front one in is a trap.
+	//
+	// In a level and at an intermission the device is a GUEST: the thing
+	// behind it is the game, and the framework's own leave is right.
+	override bool Leave()
+	{
+		if(context == PDA_Page.CTX_TITLE) return true;
+
+		return Super.Leave();
+	}
+
+	// CLOSE is the wrong word on both of the screens this page appears on.
+	//
+	// At the title it named the one thing the button must not do. In a level
+	// the button does go back to the game, which is what CONTINUE has meant
+	// in every menu since there were menus - and the mapset IS in progress
+	// behind it.
+	override String FooterLabel()
+	{
+		if(context != PDA_Page.CTX_TITLE) return "CONTINUE";
+
+		// NOT ON THE DESTINATION IT LEADS TO. A button in the corner saying
+		// NEW GAME, on the new game screen, next to the one that actually
+		// starts one, is two controls claiming the same job - and this one
+		// would have done nothing. An empty label is no footer (page.txt).
+		return (ActiveTab() is "PDA_TabNewGame") ? "" : "NEW GAME";
+	}
+
+	// THE MAP, BESIDE THE WAY BACK TO IT.
+	//
+	// The footer is CONTINUE in a level and at an intermission, and what it
+	// continues is worth naming next to it.
+	//
+	// It goes in the band between the bottom chassis rule and the plate -
+	// the strip PDA_Layout reserves so that no destination may draw there,
+	// which is what makes this safe over every tab rather than over the ones
+	// that happen to end short. 24 design units against a 14-unit line.
+	override void DrawFooter(Font f)
+	{
+		Super.DrawFooter(f);
+
+		String line = MapLine();
+		if(line.Length() == 0) return;
+
+		let r = lay.Region(PDA_Layout.REG_FOOTER);
+		if(!r || r.Empty()) return;
+
+		double scl = 0.22 * u;
+		double w = f.StringWidth(line) * scl;
+		double h = f.GetHeight() * scl;
+
+		// Right-aligned on the plate, which is the edge the eye is already
+		// on; a line drawn from the left margin would run INTO the button at
+		// a narrow aspect.
+		double y = max(lay.bandBot, lay.bandBot + (r.y - lay.bandBot - h) * 0.5);
+
+		PText(f, line, r.Right() - w, y, Font.CR_DARKGRAY, scl, false, 1.0);
+	}
+
+}

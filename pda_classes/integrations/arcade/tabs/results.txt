@@ -1,0 +1,618 @@
+// ============================================================================
+//  CSH_TabResults - THIS MAP: the run that just ended
+// ============================================================================
+//
+// The destination the whole screen started as. Everything a single run of a
+// single map produced: the score and the grade, a column of figures, the
+// roster of what died here, and three strips along the foot - damage sources,
+// hit zones, elements.
+//
+// It is the LAST of the eight to move onto PDA_Tab and it is the one that made
+// the framework necessary: one page holding this body AND the other seven,
+// dispatched by a `gridView` enum, so adding a destination meant touching an
+// enum, a switch, a Built() table and two per-view save arrays. This file is
+// that enum's last branch, and deleting the switch is what the move was for.
+//
+// ---------------------------------------------------------------------------
+// WHERE THE DATA COMES FROM, AND WHY TWO PLACES
+//
+// THIS MOD'S figures come from `csh_last_summary`: one positional, pipe-joined
+// string banked by score.txt at map end. Positional means the reader checks
+// `sum.Size()` before every late field, because a summary written by an older
+// build simply stops early - which is the whole reason fields were only ever
+// APPENDED. Field 9 is dead (it carried NEW RECORD, which is gone) and stays
+// dead rather than being removed, because removing it would shift 10-26 and
+// every index below.
+//
+// THE ENGINE'S figures - MONSTERS, ITEMS, SECRETS, TIME, PAR - come through
+// PDA_Bridge, never off `wbs`/`Plrs`. A Menu is ui scope and cannot read them;
+// the status screen can, and publishes. That indirection is not a workaround,
+// it is the contract that let this body become a tab at all: a tab has no
+// access to an intermission's state and does not need any.
+//
+// ---------------------------------------------------------------------------
+// WHY INTERMISSION ONLY
+//
+// This is the one context where every figure on the screen is true at once.
+// `csh_last_summary` is banked at map END, so anywhere else - in a level, at
+// the title screen - it describes the PREVIOUS map and the label becomes a
+// lie; and the bridge is only valid while the intermission it was published
+// from is up.
+//
+// When the main-menu entry lands, the surface it wants is a LAST RUN
+// destination, which is a different label over much of this body - not this
+// tab with its context widened. Note for whoever writes it: PDA_Page.Discover
+// calls Label() BEFORE it assigns `page`, so a label cannot read the context.
+// Either that assignment moves up, or it is a second class.
+class CSH_TabResults : CSH_Tab
+{
+	override String Label() { return "THIS MAP"; }
+	override String Icon() { return "Graphics/cshicon/csh_tab_results.png"; }
+
+	// First on the rail: it is what the screen opens on.
+	override int Order() { return 10; }
+
+	override int Contexts() { return PDA_Page.CTX_INTERMISSION; }
+
+	// OFF THE RAIL WITH NO ARCADE. This destination is about that mod's
+	// figures and draws with its art, so without it there is nothing here to
+	// come to - see PDA_ArcData.
+	override bool Listed() { return PDA_ArcData.Present(); }
+
+	// This map's tally, in the shared row format. The SAME columns as the
+	// bestiary's, so the two roster destinations differ by which cvar is
+	// opened and by nothing else - which is why one renderer serves both.
+	private String Rows() const
+	{
+		return PDA_Table.Open('csh_last_tally',
+							  "SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS").PackRows();
+	}
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page) return;
+
+		Array<String> sum;
+		PDA_ArcData.Str('csh_last_summary').Split(sum, "|");
+
+		// Built and empty. CSH_StatusScreen.HasContent already stops the page
+		// opening on a map with no run, so this is the belt to that braces -
+		// but a destination that cannot draw says so rather than drawing
+		// nothing, because a blank panel reads as a bug.
+		if(sum.Size() < 10)
+		{
+			DrawEmpty(f, left, right, top + 40 * u, u,
+					  "NO RUN RECORDED FOR THIS MAP");
+			return;
+		}
+
+		double H = Screen.GetHeight();
+		double cx = page.cx;
+		double y = top;
+
+		// ----------------------------------------------------------- heading
+		// Label, figure, sub-line: the same three lines every destination
+		// leads with, because it is one device showing a different page.
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+
+		page.PText(f, sum[0], cx, y, Font.CR_GRAY, 0.44 * u, true,
+				   page.LabelAlpha(p));
+		y += f.GetHeight() * 0.44 * u + 10 * u;
+
+		// The score is the point of the screen, so it is the biggest thing on
+		// it, nothing else repeats it, and it gets the longest count.
+		p = page.Reveal(PDA_Page.ROW_STEP * 3);
+
+		page.PText(f, page.Count(sum[1].ToInt(), p), cx, y, Font.CR_GOLD,
+				   1.15 * u, true, page.LabelAlpha(p));
+		y += f.GetHeight() * 1.15 * u + 6 * u;
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+
+		String grade = "GRADE " .. sum[3] .. "   PAR " .. sum[2];
+
+		// Completion is not inside the grade, so it has to be visible here or
+		// a partial map would look identical to a cleared one.
+		if(sum.Size() >= 21) grade = grade .. "   CLEARED " .. sum[20] .. "%";
+
+		page.PText(f, grade, cx, y, Font.CR_WHITE, 0.40 * u, true,
+				   page.LabelAlpha(p));
+		y += f.GetHeight() * 0.40 * u + 8 * u;
+
+		y += 16 * u;
+
+		Screen.Dim(Sk().divider, 0.5,
+				   int(left), int(y), int(right - left), max(1, int(2 * u)));
+		y += 20 * u;
+
+		// ------------------------------------------- left column: the figures
+		if(leftFit <= 0) leftFit = 1.0;
+
+		double rowScl = 0.34 * u * leftFit;
+		double lh = (f.GetHeight() * rowScl + 7 * u) * leftFit;
+		double colSplit = cx - 40 * u;
+		double ly = y;
+
+		// The grid reveals in PARALLEL with this column, not after it.
+		//
+		// Reveal() hands out slots from one running cursor in draw order and
+		// the figures are drawn first, so a shared counter makes every cell wait
+	// for every
+		// row to arrive before the first monster appeared - on a map with the
+		// engine block and all the optional rows that is most of a second of
+		// watching an empty grid. The cursor is rewound to here before the
+		// grid draws and the two tracks are merged afterwards, so both start
+		// together and pageSpan still covers whichever finishes last.
+		int colStart = page.revealAt;
+
+		ly = DrawEngineFigures(f, left, colSplit, ly, lh, rowScl);
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+		ly = Fig(f, left, colSplit, ly, lh, rowScl, "KILLS",
+				 page.Count(sum[4].ToInt(), p), Font.CR_WHITE, p);
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+		ly = Fig(f, left, colSplit, ly, lh, rowScl, "HEADSHOTS",
+				 page.Count(sum[5].ToInt(), p), Font.CR_WHITE, p);
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+		ly = Fig(f, left, colSplit, ly, lh, rowScl, "SPECIALS",
+				 page.Count(sum[6].ToInt(), p), Font.CR_WHITE, p);
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+		ly = Fig(f, left, colSplit, ly, lh, rowScl, "BEST CHAIN",
+				 "X" .. page.Count(sum[7].ToInt(), p), Font.CR_GOLD, p);
+
+		if(sum[8].ToInt() > 0)
+		{
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			ly = Fig(f, left, colSplit, ly, lh, rowScl, "GLORY CHAIN",
+					 page.Count(sum[8].ToInt(), p), Font.CR_ORANGE, p);
+		}
+
+		// Field 14, appended after the mapset block, so an older summary
+		// written before it existed simply has no style row.
+		if(sum.Size() >= 15 && sum[14].ToInt() > 0)
+		{
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			ly = Fig(f, left, colSplit, ly, lh, rowScl, "STYLE",
+					 page.Count(sum[14].ToInt(), p), Font.CR_PURPLE, p);
+		}
+
+		// Fields 16/17: the source that finished the most monsters here. The
+		// breakdown behind it is DAMAGE SOURCES, at the foot of this column.
+		if(sum.Size() >= 18 && sum[16].Length() > 0 && sum[17].ToInt() > 0)
+		{
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			ly = Fig(f, left, colSplit, ly, lh, rowScl, "DEADLIEST",
+					 sum[16] .. " " .. page.Count(sum[17].ToInt(), p),
+					 Font.CR_ICE, p);
+		}
+
+		// Fields 21/22: damage the cancels prevented.
+		//
+		// Only shown when there is some. The intent chain has to have watched
+		// an attack land before it knows what that attack costs, so on a short
+		// map, or with the chain off, this is legitimately zero - and a row
+		// reading DENIED 0 says nothing except that a feature exists.
+		if(sum.Size() >= 23 && sum[21].ToInt() > 0)
+		{
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			ly = Fig(f, left, colSplit, ly, lh, rowScl, "DAMAGE DENIED",
+					 page.Count(sum[21].ToInt(), p), Font.CR_SAPPHIRE, p);
+
+			// The single biggest one, which is the story the total cannot
+			// tell: cancelling one cyberdemon rocket is not the same run as
+			// cancelling thirty zombie punches.
+			if(sum[22].ToInt() > 0)
+			{
+				p = page.Reveal(PDA_Page.ROW_STEP);
+				ly = Fig(f, left, colSplit, ly, lh, rowScl, "BIGGEST SAVE",
+						 page.Count(sum[22].ToInt(), p), Font.CR_SAPPHIRE, p);
+			}
+		}
+
+		// Field 25: monsters that killed each other.
+		//
+		// Shown whenever there were any, like DAMAGE DENIED - a map with no
+		// infighting reading INFIGHTING 0 would only be telling you a cancel
+		// exists. It sits with the arcade figures rather than the engine block
+		// because it is this mod's measurement, not one the engine keeps.
+		if(sum.Size() >= 26 && sum[25].ToInt() > 0)
+		{
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			ly = Fig(f, left, colSplit, ly, lh, rowScl, "INFIGHTING",
+					 page.Count(sum[25].ToInt(), p), Font.CR_GREEN, p);
+		}
+
+		// Field 26: the deaths nobody is credited with.
+		//
+		// This completes the attribution. KILLS, INFIGHTING and ENVIRONMENT
+		// are the three things that can happen to a monster that dies,
+		// resolved from a single source so they cannot overlap
+		// (score.txt SlayerOf), and together they are every monster that died.
+		// That is the sum a player can check, and it is the one that used not
+		// to work: crusher and slime deaths were counted as KILLS, so the
+		// figures nearly agreed and never quite did.
+		//
+		// There is deliberately no SPAWNED or LEFT ALIVE row to total them
+		// against. Field 27 carries the real population, but how many monsters
+		// are left standing is already on this page as the engine's
+		// MONSTERS n / total, and saying it twice in two different words is
+		// the mistake 6e is about.
+		if(sum.Size() >= 27 && sum[26].ToInt() > 0)
+		{
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			ly = Fig(f, left, colSplit, ly, lh, rowScl, "ENVIRONMENT",
+					 page.Count(sum[26].ToInt(), p), Font.CR_DARKGRAY, p);
+		}
+
+		// Field 15. Only shown when earned - a FLAWLESS row reading "NO" on
+		// every other map would be noise, not information.
+		if(sum.Size() >= 16 && sum[15].ToInt() != 0)
+		{
+			ly += lh * 0.3;
+
+			p = page.Reveal(PDA_Page.ROW_STEP * 2);
+
+			page.PText(f, "FLAWLESS", left, ly, Font.CR_FIRE, rowScl * 1.15,
+					   false, page.LabelAlpha(p));
+			ly += lh;
+		}
+
+		ly = DrawSetFigures(f, left, colSplit, ly, lh, rowScl, sum);
+
+		// The breakdown behind the DEADLIEST row above. At the foot of the
+		// figures because it answers the same question in more detail, and it
+		// returns its own y so it simply takes the room it needs.
+		ly = DrawSources(f, left, colSplit, ly + lh * 0.6, u);
+
+		// What the column actually cost, against the footer it must clear.
+		// Only ever TIGHTENS within a page: a row arriving late in the reveal
+		// must not be able to spring the layout back open under the reader.
+		double floorY = H - 186 * u;
+
+		if(ly > floorY && y < floorY)
+			leftFit = min(leftFit, (floorY - y) / max(1.0, ly - y));
+
+		// -------------------------------------------- right column: the dead
+		int colEnd = page.revealAt;
+		page.revealAt = colStart;
+
+		DrawRoster(f, cx + 40 * u, right, y, u,
+				   "KILLED  " .. page.Count(sum[4].ToInt(), p), Rows());
+
+		page.revealAt = max(page.revealAt, colEnd);
+
+		// -------------------------------------------------------- the strips
+		DrawZones(f, left, H - 186 * u, u);
+		DrawElements(f, left, H - 112 * u, u);
+
+		String set = MapsetContext();
+
+		if(set.Length() > 0)
+			page.PText(f, set, left, H - 54 * u, Font.CR_DARKGRAY, 0.26 * u,
+					   false, 1.0);
+	}
+
+	// ------------------------------------------------- the engine's figures
+	//
+	// MONSTERS, ITEMS, SECRETS, TIME, PAR, TOTAL - the stock tally's own
+	// numbers, read through PDA_Bridge rather than off wbs/Plrs. See the
+	// header: the indirection is what let this body leave the status screen.
+	//
+	// ONLY in mode 1, where this page REPLACES the level tally and nothing
+	// else will show them. In modes 2 and 3 the engine's screen still runs and
+	// printing them here too would put every figure on screen twice - the
+	// exact mistake the second version of this screen made (6e).
+	private double DrawEngineFigures(Font f, double lx, double rx, double y,
+									 double lh, double scl)
+	{
+		if(PDA_ArcData.Int('csh_tally_page') != 1) return y;
+
+		let br = PDA_Bridge.Get();
+		if(!br || !br.valid) return y;
+
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+		y = Fig(f, lx, rx, y, lh, scl, "MONSTERS",
+				page.Ratio(br.skills, br.maxkills, p), Font.CR_WHITE, p);
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+		y = Fig(f, lx, rx, y, lh, scl, "ITEMS",
+				page.Ratio(br.sitems, br.maxitems, p), Font.CR_WHITE, p);
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+		y = Fig(f, lx, rx, y, lh, scl, "SECRETS",
+				page.Ratio(br.ssecret, br.maxsecret, p), Font.CR_WHITE, p);
+
+		int mine = Thinker.Tics2Seconds(br.stime);
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+		y = Fig(f, lx, rx, y, lh, scl, "TIME", page.ClockCount(mine, p),
+				Font.CR_WHITE, p);
+
+		// Par is the engine's own; a map with none declared gets no row rather
+		// than a row reading 0:00.
+		if(br.partime > 0)
+		{
+			int par = br.partime / GameTicRate;
+
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			y = Fig(f, lx, rx, y, lh, scl, "LEVEL PAR", page.ClockCount(par, p),
+					mine <= par ? Font.CR_GREEN : Font.CR_BRICK, p);
+		}
+
+		if(br.totaltime > 0)
+		{
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			y = Fig(f, lx, rx, y, lh, scl, "TOTAL",
+					page.ClockCount(Thinker.Tics2Seconds(br.totaltime), p),
+					Font.CR_GRAY, p);
+		}
+
+		return y + lh * 0.45;
+	}
+
+	// --------------------------------------------------- the mapset figures
+	//
+	// Fields 10-13 and 18/19: where this map sits in its set. All of it needs
+	// the set key, so missing is NORMAL and gets no rows rather than rows
+	// reading zero. PROGRESS is the destination that is about the set; these
+	// four are the glance from inside one of its maps.
+	private double DrawSetFigures(Font f, double lx, double rx, double y,
+								  double lh, double scl, in Array<String> sum)
+	{
+		if(sum.Size() < 14 || sum[10] == "-" || sum[12].ToInt() <= 0) return y;
+
+		y += lh * 0.4;
+
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+		y = Fig(f, lx, rx, y, lh, scl, "SET TOTAL",
+				page.Count(sum[11].ToInt(), p), Font.CR_GOLD, p);
+
+		int done = sum[12].ToInt();
+		int all = sum[13].ToInt();
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+		y = Fig(f, lx, rx, y, lh, scl, "SET MAPS",
+				all > 0 ? String.Format("%d / %d", done, all)
+						: String.Format("%d", done),
+				Font.CR_WHITE, p);
+
+		// Fields 18/19: the campaign grades, worked out from the per-map table
+		// rather than stored, so they cannot drift from it.
+		if(sum.Size() < 20) return y;
+
+		int sbest = sum[18].ToInt();
+		int savg = sum[19].ToInt();
+
+		if(sbest > 0)
+		{
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			y = Fig(f, lx, rx, y, lh, scl, "SET BEST",
+					PDA_ArcData.RankName(sbest), Font.CR_GOLD, p);
+		}
+
+		if(savg > 0)
+		{
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			y = Fig(f, lx, rx, y, lh, scl, "SET AVERAGE",
+					PDA_ArcData.RankName(savg), Font.CR_WHITE, p);
+		}
+
+		return y;
+	}
+
+	// -------------------------------------------------------- damage sources
+	//
+	// What finished the monsters here, as a bar chart. Returns its own y, so
+	// the caller does not have to know how many rows fitted.
+	private double DrawSources(Font f, double lx, double rx, double y, double u)
+	{
+		if(PDA_ArcData.Str('csh_last_sources').Length() == 0) return y;
+
+		Array<String> rows;
+		PDA_ArcData.Str('csh_last_sources').Split(rows, "|");
+		if(rows.Size() == 0) return y;
+
+		// Scaled against the BIGGEST BAR, not against the total: the question
+		// is how the sources compare with each other, and against a total
+		// every bar on a map killed mostly one way would be a stub.
+		int top = 0;
+
+		for(int i = 0; i < rows.Size(); i++)
+		{
+			Array<String> kv;
+			rows[i].Split(kv, ";");
+
+			if(kv.Size() == 2) top = max(top, kv[1].ToInt());
+		}
+
+		if(top <= 0) return y;
+
+		double scl = 0.26 * u;
+		double lh = f.GetHeight() * scl + 9 * u;
+
+		// Never into the footer, which holds the zone and element strips.
+		double limit = Screen.GetHeight() - 200 * u;
+		if(y + lh * 2 > limit) return y;
+
+		double hp = page.Reveal(PDA_Page.ROW_STEP);
+
+		page.PText(f, "DAMAGE SOURCES", lx, y, Font.CR_GRAY, 0.28 * u, false,
+				   page.LabelAlpha(hp));
+		y += f.GetHeight() * 0.28 * u + 12 * u;
+
+		double nameW = 150 * u;
+		double numW = 60 * u;
+		double barMax = max(40 * u, (rx - lx) - nameW - numW);
+
+		for(int i = 0; i < rows.Size(); i++)
+		{
+			if(rows[i].Length() == 0) continue;
+			if(y + lh > limit) break;
+
+			Array<String> kv;
+			rows[i].Split(kv, ";");
+			if(kv.Size() != 2) continue;
+
+			int n = kv[1].ToInt();
+			if(n <= 0) continue;
+
+			double p = page.Reveal(CELL_STEP);
+			double a = page.LabelAlpha(p);
+
+			page.PText(f, kv[0], lx, y, Font.CR_WHITE, scl, false, a);
+
+			// The bar fills as the number counts, so the two arrive together
+			// rather than the chart appearing finished beside a rolling figure.
+			double w = barMax * (double(n) / top) * clamp(p, 0.0, 1.0);
+			double bh = max(2.0, f.GetHeight() * scl * 0.46);
+			double by = y + f.GetHeight() * scl * 0.28;
+
+			// `accent` is the role a filled quantity wears - the same one the
+			// scrollbar thumb and the active marker use. See PDA_Skin.
+			if(w >= 1.0 && a > 0.01)
+				Screen.Dim(Sk().accent, 0.6 * a, int(lx + nameW), int(by),
+						   max(1, int(w)), max(1, int(bh)));
+
+			page.PText(f, page.Count(n, p), lx + nameW + barMax + 10 * u, y,
+					   Font.CR_GOLD, scl, false, a);
+
+			y += lh;
+		}
+
+		return y;
+	}
+
+	// ------------------------------------------------------------- hit zones
+	//
+	// Project Brutality's own verdict on where each shot landed, as a labelled
+	// strip.
+	//
+	// Four categories and no more, so a chart would weigh more than the data.
+	// There is deliberately no TORSO entry: PB only renames the damage type
+	// when a hit lands on the head or a limb, so a body shot is
+	// indistinguishable from any other hit and a bar for it would be invented.
+	private void DrawZones(Font f, double lx, double y, double u)
+	{
+		if(PDA_ArcData.Str('csh_last_zones').Length() == 0) return;
+
+		Array<String> zs;
+		PDA_ArcData.Str('csh_last_zones').Split(zs, "|");
+		if(zs.Size() == 0) return;
+
+		double hp = page.Reveal(PDA_Page.ROW_STEP);
+
+		page.PText(f, "HIT ZONES", lx, y, Font.CR_GRAY, 0.24 * u, false,
+				   page.LabelAlpha(hp));
+
+		double scl = 0.28 * u;
+		double ty = y + f.GetHeight() * 0.24 * u + 6 * u;
+		double x = lx;
+
+		for(int i = 0; i < zs.Size(); i++)
+		{
+			if(zs[i].Length() == 0) continue;
+
+			Array<String> kv;
+			zs[i].Split(kv, "=");
+			if(kv.Size() != 2) continue;
+
+			// Resolved through CSH_Zones rather than a second table of names
+			// here, so the strip cannot drift from what the play side counted.
+			int z = ZoneIndex(kv[0]);
+			if(z < 0) continue;
+
+			double p = page.Reveal(CELL_STEP);
+
+			String lab = kv[0] .. " " .. page.Count(kv[1].ToInt(), p);
+
+			page.PText(f, lab, x, ty, PDA_ArcData.ZoneColor(z), scl, false,
+					   page.LabelAlpha(p));
+
+			x += f.StringWidth(lab) * scl + 34 * u;
+		}
+	}
+
+	private static int ZoneIndex(String label)
+	{
+		for(int z = 0; z < PDA_ArcData.ZONE_COUNT; z++)
+		{
+			if(PDA_ArcData.ZoneName(z) == label) return z;
+		}
+
+		return -1;
+	}
+
+	// -------------------------------------------------------------- elements
+	//
+	// The elemental damage as a strip of the SAME icons that floated over the
+	// monsters, rather than a second list of words.
+	private void DrawElements(Font f, double lx, double y, double u)
+	{
+		if(PDA_ArcData.Str('csh_last_elements').Length() == 0) return;
+
+		Array<String> els;
+		PDA_ArcData.Str('csh_last_elements').Split(els, "|");
+
+		double x = lx;
+		double icon = 44 * u;
+
+		for(int i = 0; i < els.Size(); i++)
+		{
+			if(els[i].Length() == 0) continue;
+
+			Array<String> kv;
+			els[i].Split(kv, "=");
+			if(kv.Size() != 2) continue;
+
+			// Resolved through CSH_Elements rather than a second table of
+			// names here, so the strip cannot drift from the pips.
+			int e = ElemIndex(kv[0]);
+			if(e < 0) continue;
+
+			TextureID tex = TexMan.CheckForTexture(PDA_ArcData.ElementIcon(e, false),
+												   TexMan.Type_Any);
+
+			double ep = page.Reveal(CELL_STEP);
+
+			if(tex.IsValid())
+				Screen.DrawTexture(tex, false, x, y,
+								   DTA_DestWidth, int(icon),
+								   DTA_DestHeight, int(icon),
+								   DTA_KeepRatio, true,
+								   DTA_Alpha, page.LabelAlpha(ep));
+
+			page.PText(f, page.Count(kv[1].ToInt(), ep), x + icon + 8 * u,
+					   y + icon * 0.28, Font.CR_WHITE, 0.28 * u, false,
+					   page.LabelAlpha(ep));
+
+			x += icon + 20 * u + f.StringWidth(kv[1]) * 0.28 * u + 40 * u;
+		}
+	}
+
+	private static int ElemIndex(String label)
+	{
+		for(int e = 0; e < PDA_ArcData.EL_COUNT; e++)
+		{
+			if(PDA_ArcData.ElementLabel(e) == label) return e;
+		}
+
+		return -1;
+	}
+
+	// "SET 1A2B - 32 MAPS", or empty when the set could not be fingerprinted.
+	//
+	// PDA_MapName reads the two cvars CSH_MapIdent publishes, which is how a
+	// ui-scope tab reaches a figure settled in play scope.
+	private static String MapsetContext()
+	{
+		int key = PDA_MapName.SetKey();
+		int count = PDA_MapName.MapCount();
+
+		if(key == 0 || count <= 0) return "";
+
+		return String.Format("SET %04X - %d MAPS", key, count);
+	}
+}

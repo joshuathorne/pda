@@ -118,10 +118,10 @@ class PDA_LoadoutSets
 	bool StripAt(int i) const { return Valid(i) && strips[i] != 0; }
 	bool HardAt(int i) const { return Valid(i) && hards[i] != 0; }
 
-	// ONE OF THE THREE THE DEVICE SEEDS. A label and a sort key, nothing
-	// more: a default is editable, renameable and deletable like any other,
-	// because a row that behaves differently from the row under it is a
-	// second set of rules to learn for no gain.
+	// ONE OF THE THREE THE DEVICE SEEDS, and a label, a sort key and a LOCK.
+	// This object still lets anything edit a default - the rule is the
+	// loadout screen's, where the sets column skips them so the cursor and
+	// the pointer cannot reach one. NEW GAME still offers them.
 	bool BuiltinAt(int i) const { return Valid(i) && dooms[i] != 0; }
 
 	// WHERE THE DEFAULTS END, which is the row a screen draws its group

@@ -19,22 +19,76 @@
 // something is shooting at you.
 class PDA_HudElem
 {
+	// A BOX is an element at a position. A FRAME is the rectangle a whole
+	// HUD is confined to by a DEADZONE - PB gives a margin per axis, applied
+	// inward from whichever edge each of its clusters is anchored to
+	// (PB_Hud.zs:665-682), so there is no position to drag, only an inset.
+	enum EKind
+	{
+		KIND_BOX,
+		KIND_FRAME,
+	}
+
 	String label;
+	int kind;
 
 	// Either may be empty - an element that only moves on one axis.
 	String xcv, ycv;
 
+	// Optional size. `sbase` is the value the drawn box was measured at, so
+	// the box grows and shrinks with the real thing.
+	String scv;
+	double sbase;
+
+	// FRAME only: the virtual canvas its insets are counted in.
+	double vw, vh;
+
 	double xoff, xscl;
 	double yoff, yscl;
+
+	// An offset that MOVES WITH THE SIZE, as a fraction of the axis per unit
+	// of `scv`. The minimap's centre sits 131*size_mod pixels from the left
+	// edge, and size_mod is a function of ucm_mapsize (ucm_minimap.zsc:268,
+	// :201) - so no constant offset can describe where it is.
+	double xoffPerSize, yoffPerSize;
 
 	// The element's own size, as fractions of the screen. Approximate on
 	// purpose: it exists to show what would collide, not to be a hitbox.
 	double w, h;
 
-	// The last placement, for the second one to fit a slope against. -1 is
-	// "never placed". See PDA_TabHudMap.Place.
+	// The placement in progress. -1 is "not being placed".
 	double calFX, calFY;
-	double calVX, calVY;
+
+	// The last COMMITTED placement, which a second one fits a slope against:
+	// the cvar values then, and the frac with the size term taken out.
+	//
+	// A FLAG, because no sentinel value is available: ucm_xoffset ships at
+	// -1 and the size term can exceed the frac, so a negative value and a
+	// negative frac are both legitimate here.
+	bool fitted;
+	double fitVX, fitVY;
+	double fitFX, fitFY;
+
+	// The seeded line a calibration was fitted against. See SeedId.
+	String sid;
+
+	// WHERE THE BOX WAS ASKED TO GO, which is not always where the cvar
+	// reads back from.
+	//
+	// A CVAR_SERVERINFO write is QUEUED and applied on a world tic
+	// (c_cvars.cpp:291-293), and a menu pauses the ticker - so nudging one
+	// of those from a layout wrote, read back the old value, and the box
+	// never moved. Reported as the arrow keys doing nothing.
+	//
+	// The REAL element still waits for the menu to close. This is the box
+	// telling the truth about what was asked for.
+	double wantFX, wantFY;
+	bool wanted;
+
+	// Where in the box the mapped point sits: 0 is its left/top edge, 0.5
+	// its middle, 1 its right/bottom. A mod anchors where it likes and the
+	// box has to agree, or it sits beside the thing it describes.
+	double ax, ay;
 
 	static PDA_HudElem Make(String label, String xcv, double xoff, double xscl,
 							String ycv, double yoff, double yscl,
@@ -47,8 +101,175 @@ class PDA_HudElem
 		e.ycv = ycv; e.yoff = yoff; e.yscl = yscl;
 		e.w = w; e.h = h;
 		e.calFX = -1; e.calFY = -1;
+		e.kind = KIND_BOX;
+		e.sbase = 1.0;
+		e.ax = 0.5; e.ay = 0.5;
 
 		return e;
+	}
+
+	// Where the mod anchors it. Chained onto Make so the seeds stay readable.
+	PDA_HudElem Anchor(double x, double y)
+	{
+		ax = x; ay = y;
+
+		return self;
+	}
+
+	// A whole HUD held off the screen edges. `vw`/`vh` are the space the
+	// insets are counted in - PB's own SetSize(0, 320, 540).
+	static PDA_HudElem Frame(String label, String xcv, String ycv,
+							 double vw, double vh)
+	{
+		let e = new("PDA_HudElem");
+
+		e.label = label;
+		e.kind = KIND_FRAME;
+		e.xcv = xcv; e.ycv = ycv;
+		e.vw = vw; e.vh = vh;
+		e.sbase = 1.0;
+		e.calFX = -1; e.calFY = -1;
+
+		return e;
+	}
+
+	// The inset rectangle, as fractions. FRAME only.
+	double, double, double, double Inset() const
+	{
+		double ix = vw > 0 ? Read(xcv) / vw : 0;
+		double iy = vh > 0 ? Read(ycv) / vh : 0;
+
+		ix = clamp(ix, 0.0, 0.45);
+		iy = clamp(iy, 0.0, 0.45);
+
+		return ix, iy, 1.0 - ix * 2.0, 1.0 - iy * 2.0;
+	}
+
+	// How much bigger the element is drawn than the box was measured at. On a
+	// ladder it is as much bigger as the canvas is smaller, against rung 0.
+	double SizeMul() const
+	{
+		int i = RungAt();
+		if(i >= 0) return rungH[0] / rungH[i];
+
+		if(scv.Length() == 0 || sbase <= 0) return 1.0;
+
+		return max(0.05, Read(scv) / sbase);
+	}
+
+	// Give it a size cvar. Separate from Make so the seeds stay readable.
+	PDA_HudElem Sized(String cv, double base)
+	{
+		scv = cv;
+		sbase = base;
+
+		return self;
+	}
+
+	// WHAT THE SIZE WAS ASKED TO BE, for the same reason wantFX exists: a
+	// CVAR_SERVERINFO write is queued and reads back stale
+	// (c_cvars.cpp:291-293), so a second step would start from the value
+	// before last and the size would stall.
+	double wantSize;
+	bool sizeWanted;
+
+	// The size cvar's value, which the per-size offset is counted in.
+	double SizeValue() const
+	{
+		if(sizeWanted) return wantSize;
+
+		return scv.Length() > 0 ? Read(scv) : 0.0;
+	}
+
+	// Whether that cvar stores a WHOLE NUMBER, which a step has to be or it
+	// rounds away to the value already there.
+	bool SizeIsWhole() const
+	{
+		return IsWhole(scv.Length() > 0 ? CVar.FindCVar(scv) : null);
+	}
+
+	// Put the size there, in the cvar's own type, and hold what was asked.
+	void SetSize(double v)
+	{
+		wantSize = v;
+		sizeWanted = true;
+
+		let c = scv.Length() > 0 ? CVar.FindCVar(scv) : null;
+		if(!c) return;
+
+		if(SizeIsWhole()) c.SetInt(int(floor(v + 0.5)));
+		else              c.SetFloat(v);
+	}
+
+	// Drop that hold, so the box reads the cvar again.
+	void SettleSize() { sizeWanted = false; }
+
+	// A CANVAS LADDER, for a mod that switches virtual canvas on a cvar
+	// instead of scaling - GK picks 1024x768, 800x600 or 640x480 off
+	// sv_fuelhud_size (GloryHUD.acs:26-39). That moves the SLOPE and the
+	// drawn size together, so both come off the ladder rather than being
+	// stored. `rungH[i]` is the canvas height at a size value of i.
+	Array<double> rungH;
+
+	// One rung, in the order the size cvar numbers them.
+	PDA_HudElem Rung(double canvasH)
+	{
+		rungH.Push(canvasH);
+
+		return self;
+	}
+
+	int RungCount() const { return rungH.Size(); }
+
+	// Which rung the size cvar selects. Bounds-checked: a console can set any
+	// value and an out-of-range read aborts the VM.
+	private int RungAt() const
+	{
+		int n = rungH.Size();
+		if(n == 0) return -1;
+
+		return clamp(int(SizeValue()), 0, n - 1);
+	}
+
+	// The slope per axis: a stored constant, or on a ladder the canvas it
+	// selects. That canvas fits the screen's HEIGHT, so the vertical slope is
+	// 1/canvas and the horizontal one carries the aspect.
+	double, double Slope() const
+	{
+		int i = RungAt();
+		if(i < 0) return xscl, yscl;
+
+		double sw = max(1.0, Screen.GetWidth());
+		double sh = max(1.0, Screen.GetHeight());
+
+		return (sh / rungH[i]) / sw, 1.0 / rungH[i];
+	}
+
+	// A derived slope is not a fitted one, so PLACE solves the offset and
+	// leaves the ladder alone.
+	bool SlopeFixed() const { return rungH.Size() > 0; }
+
+	// An offset that grows with that value. Chained for the same reason.
+	PDA_HudElem SizeOffset(double xPer, double yPer)
+	{
+		xoffPerSize = xPer; yoffPerSize = yPer;
+
+		return self;
+	}
+
+	// Everything the mapping is made of, as one string. A calibration is only
+	// valid against the seed it was fitted to - correcting a seed changes the
+	// question it was the answer to - and `xscl` is 1/screenWidth, so a
+	// different resolution changes it too.
+	String SeedId() const
+	{
+		String lad = "";
+		for(int i = 0; i < rungH.Size(); i++)
+			lad = lad .. String.Format(":%.0f", rungH[i]);
+
+		return String.Format("%.8f/%.8f/%.8f/%.8f/%.8f/%.8f%s",
+							 xoff, xscl, yoff, yscl,
+							 xoffPerSize, yoffPerSize, lad);
 	}
 
 	// Is the mod that owns this loaded at all? A missing cvar means no mod,
@@ -70,11 +291,22 @@ class PDA_HudElem
 	// Where the box sits now, from the cvars.
 	double, double Frac() const
 	{
-		double fx = xcv.Length() > 0 ? xoff + xscl * Read(xcv) : xoff;
-		double fy = ycv.Length() > 0 ? yoff + yscl * Read(ycv) : yoff;
+		if(wanted) return wantFX, wantFY;
+
+		double sz = SizeValue();
+		double mx, my;
+		[mx, my] = Slope();
+
+		double fx = (xcv.Length() > 0 ? xoff + mx * Read(xcv) : xoff)
+				  + xoffPerSize * sz;
+		double fy = (ycv.Length() > 0 ? yoff + my * Read(ycv) : yoff)
+				  + yoffPerSize * sz;
 
 		return fx, fy;
 	}
+
+	// Drop the held position, so the box reads the cvars again.
+	void Settle() { wanted = false; }
 
 	// Put it there, by writing the cvars the line was fitted against.
 	//
@@ -82,17 +314,71 @@ class PDA_HudElem
 	// send the element somewhere nobody asked for.
 	void SetFrac(double fx, double fy)
 	{
-		if(xcv.Length() > 0 && xscl != 0)
-		{
-			let c = CVar.FindCVar(xcv);
-			if(c) c.SetFloat((fx - xoff) / xscl);
-		}
+		wanted = true;
 
-		if(ycv.Length() > 0 && yscl != 0)
-		{
-			let c = CVar.FindCVar(ycv);
-			if(c) c.SetFloat((fy - yoff) / yscl);
-		}
+		double sz = SizeValue();
+		double mx, my;
+		[mx, my] = Slope();
+
+		// SNAPPED TO WHAT WAS STORED. A cvar holding a whole number rounds,
+		// and a box held at the frac that was ASKED for would drift away
+		// from the element by up to half a unit as it was nudged.
+		if(xcv.Length() > 0 && mx != 0)
+			fx = xoff + xoffPerSize * sz
+			   + mx * PutValue(xcv, (fx - xoff - xoffPerSize * sz) / mx);
+
+		if(ycv.Length() > 0 && my != 0)
+			fy = yoff + yoffPerSize * sz
+			   + my * PutValue(ycv, (fy - yoff - yoffPerSize * sz) / my);
+
+		wantFX = fx; wantFY = fy;
+	}
+
+	// Put a value into a cvar in the cvar's own type, and answer with what it
+	// will hold. A whole-number cvar rounds, and what it rounds to is where
+	// the element really goes.
+	private static double PutValue(String name, double v)
+	{
+		let c = name.Length() > 0 ? CVar.FindCVar(name) : null;
+		if(!c) return v;
+
+		if(!IsWhole(c)) { c.SetFloat(v); return v; }
+
+		int next = int(floor(v + 0.5));
+		c.SetInt(next);
+
+		return next;
+	}
+
+	// Whether a cvar stores a whole number. A step finer than that moves the
+	// box and not the element, which reads as the arrows doing nothing -
+	// bt_counter_horizontal_offset counts in whole percent and one nudge is
+	// 0.4% of the screen.
+	private static bool IsWhole(CVar c)
+	{
+		if(!c) return false;
+
+		int k = c.GetRealType();
+
+		return k == CVar.CVAR_Int || k == CVar.CVAR_Bool;
+	}
+
+	// How far one nudge travels on each axis: the step asked for, or one
+	// whole cvar unit where that is coarser.
+	double, double NudgeStep(double want) const
+	{
+		double mx, my;
+		[mx, my] = Slope();
+
+		double sx = want, sy = want;
+
+		if(IsWhole(xcv.Length() > 0 ? CVar.FindCVar(xcv) : null))
+			sx = max(want, abs(mx));
+
+		if(IsWhole(ycv.Length() > 0 ? CVar.FindCVar(ycv) : null))
+			sy = max(want, abs(my));
+
+		return sx, sy;
 	}
 
 	double ValueX() const { return Read(xcv); }
@@ -123,29 +409,120 @@ class PDA_HudMap
 		double sw = max(1.0, Screen.GetWidth());
 		double sh = max(1.0, Screen.GetHeight());
 
+		// GK PICKS A CANVAS, it does not scale: SetHudSize(1024x768 /
+		// 800x600 / 640x480) off sv_fuelhud_size, five chips at canvas
+		// offsets 0,21,43,83,123 from canvas/2 + value (GloryHUD.acs:26-39,
+		// 82-117). A HudMessage coordinate with no fractional part is CENTRED
+		// on it (hudmessages.cpp:406-420), and DTA_VirtualWidth with no
+		// DTA_KeepRatio fits the canvas to the screen's height, which cancels
+		// out of x:
+		//
+		//     fracX = 0.5 + value * (screenH/canvasH) / screenW
+		//     fracY = 0.5 + value / canvasH
+		//
+		// Measured at 2560x1377 and 1584x861: the row centre landed within
+		// 2px both times, the strip is 175 canvas units wide and 34 tall,
+		// and chip one's centre is 24 units in.
+		double gkCanvas = 768.0;
+		double gkScale = sh / gkCanvas;
+
 		Add(PDA_HudElem.Make("GLORY HUD",
-			"sv_fuelhud_x", 0.5, 1.0 / 1024.0,
-			"sv_fuelhud_y", 0.5, 1.0 / 768.0,  0.15, 0.05));
+			"sv_fuelhud_x", 0.5, gkScale / sw,
+			"sv_fuelhud_y", 0.5, 1.0 / gkCanvas,
+			175.0 * gkScale / sw, 34.0 / gkCanvas)
+			.Anchor(24.0 / 175.0, 0.5)
+			.Sized("sv_fuelhud_size", 1.0)
+			.Rung(768.0).Rung(600.0).Rung(480.0));
+
+		// FOLLOWED THROUGH TO THE DRAW, because every intermediate lies.
+		//
+		//   dp           = RotateVector((0,0), ..) == (0,0)          (:267)
+		//   baseoffs.x   = 25*size_mod - useroffs.x                  (:246)
+		//   map_middle.x = dp.x - baseoffs.x + 156*size_mod          (:268)
+		//                = useroffs.x + 131*size_mod
+		//   map_middle.y = useroffs.y + 115*size_mod
+		//   size_mod     = ucm_mapsize * (screenW/1920) / 128   (:201, :231)
+		//
+		// So the slope is one pixel per unit of offset - `baseoffs` carries
+		// the opposite sign, and only :268 settles it - and THE REST OF THE
+		// POSITION IS THE SIZE. The screen cancels out of that term as a
+		// fraction of width; as a fraction of height it does not, because
+		// size_mod is derived from the width alone.
+		double mapbase = 170.0;
+		double mapr = mapbase * (sw / 1920.0) + 4.0;	// radar radius, px (:277)
 
 		Add(PDA_HudElem.Make("MINIMAP",
 			"ucm_xoffset", 0.0, 1.0 / sw,
-			"ucm_yoffset", 0.0, 1.0 / sh,      0.17, 0.30));
+			"ucm_yoffset", 0.0, 1.0 / sh,
+			2.0 * mapr / sw, 2.0 * mapr / sh)
+			.Anchor(0.5, 0.5)
+			.Sized("ucm_mapsize", mapbase)
+			.SizeOffset(131.0 / (1920.0 * 128.0),
+						115.0 / (1920.0 * 128.0) * (sw / sh)));
 
 		Add(PDA_HudElem.Make("BULLET TIME",
 			"bt_counter_horizontal_offset", 0.0, 0.01,
-			"bt_counter_vertical_offset",   0.0, 0.01,  0.08, 0.22));
+			"bt_counter_vertical_offset",   0.0, 0.01,  0.08, 0.22)
+			.Sized("bt_counter_scale", 7.0));
 
+		// Drawn from (2,2) plus the offset, top-left down (WT_UI.zsc:138-143).
 		Add(PDA_HudElem.Make("WAR TROPHIES",
 			"wt_lite_offset_x", 0.0, 1.0,
-			"wt_lite_offset_y", 0.0, 1.0,      0.20, 0.12));
+			"wt_lite_offset_y", 0.0, 1.0,      0.20, 0.12)
+			.Anchor(0.0, 0.0)
+			.Sized("wt_lite_scale", 1.0));
 
+		// Centred on its x, stacking DOWN from its y (threat.txt).
 		Add(PDA_HudElem.Make("THREAT PANEL",
 			"csh_threat_x", 0.0, 1.0 / 1920.0,
-			"csh_threat_y", 0.0, 1.0 / 1080.0, 0.18, 0.14));
+			"csh_threat_y", 0.0, 1.0 / 1080.0, 0.18, 0.14)
+			.Anchor(0.5, 0.0)
+			.Sized("csh_threat_scale", 1.0));
 
+		// CENTRED on its position, which is the default anchor: CSHSBS
+		// .DrawImage passes DTA_CenterOffsetRel with a half-size
+		// LeftOffset/TopOffset (sbs_base.zsc:124-150), so the coordinate is
+		// the middle of the graphic. Its canvas is 1920x1080 mapped with
+		// DTA_KeepRatio - a linear map onto the whole screen - so the slope is
+		// one canvas pixel per cvar unit.
+		//
+		// The box is the LIT AREA. The art is a 200-unit square with its band
+		// centred (CSH_Effect_Callout_GFX) drawn at the 1.55-2.1 the spawners
+		// ask for, which comes to about 0.22 x 0.08 of the screen.
 		Add(PDA_HudElem.Make("ARCADE CALLOUT",
 			"csh_callout_x", 0.0, 1.0 / 1920.0,
-			"csh_callout_y", 0.0, 1.0 / 1080.0, 0.22, 0.08));
+			"csh_callout_y", 0.0, 1.0 / 1080.0, 0.22, 0.08)
+			.Sized("csh_callout_scale", 1.0));
+
+		// GEARBOX - the weapon blocks, and the labels beside them.
+		//
+		// Its position is a FRACTION of the screen and names the TOP-LEFT:
+		// startX = BORDER + (screenW - BORDER) * position.x, clamped so the
+		// block still fits (blocky_view.zs:64-68).
+		Add(PDA_HudElem.Make("WEAPON WHEEL BLOCKS",
+			"gb_blocks_position_x", 0.0, 1.0,
+			"gb_blocks_position_y", 0.0, 1.0,  0.30, 0.16)
+			.Anchor(0.0, 0.0)
+			.Sized("gb_scale", 1.0));
+
+		// The weapon NAME that prints beside the blocks. Both of these only
+		// appear while the weapon wheel is open, so the box is all there is
+		// to go on until it is.
+		Add(PDA_HudElem.Make("WEAPON WHEEL NAME",
+			"gb_text_position_x", 0.0, 1.0,
+			"gb_text_position_y", 0.0, 1.0,    0.22, 0.06)
+			.Anchor(0.0, 0.0)
+			.Sized("gb_text_scale", 1.0));
+
+		// PB'S WHOLE HUD, as the rectangle its deadzone holds it inside.
+		//
+		// Its own slider stops at 50, which on a 320-wide HUD space
+		// (PB_Hud.zs:137) is 15.6% a side - not enough to gather the HUD
+		// into the middle of a triple-wide screen. The CODE only floors the
+		// value (`max(cvar, -9)`, PB_Hud.zs:174-175) and never caps it, so
+		// the frame can go further than the menu allows.
+		Add(PDA_HudElem.Frame("PB HUD DEADZONE",
+			"pb_hudxmargin", "pb_hudymargin", 320.0, 540.0));
 	}
 
 	private void Add(PDA_HudElem e)
@@ -158,9 +535,17 @@ class PDA_HudMap
 		let m = new("PDA_HudMap");
 
 		m.Seed();
+		m.Stamp();
 		m.Restore();
 
 		return m;
+	}
+
+	// The seed IS the identity of a calibration. Taken before Restore, which
+	// overwrites the line with whatever the player fitted on top of it.
+	private void Stamp()
+	{
+		for(int i = 0; i < items.Size(); i++) items[i].sid = items[i].SeedId();
 	}
 
 	private PDA_HudElem ByCvar(String xcv)
@@ -178,18 +563,27 @@ class PDA_HudMap
 	// framework's nesting rule - see PDA_LoadoutSets.
 	private void Restore()
 	{
+		// Through the handle, not the bare identifier: this is a plain
+		// data-scope class and the identifier does not resolve to a String
+		// here - "Unknown function Split".
+		let c = CVar.FindCVar("pda_hudmap");
+		if(!c) return;
+
 		Array<String> recs;
-		pda_hudmap.Split(recs, "|", TOK_SKIPEMPTY);
+		String packed = c.GetString();
+		packed.Split(recs, "|", TOK_SKIPEMPTY);
 
 		for(int i = 0; i < recs.Size(); i++)
 		{
 			Array<String> f;
 			recs[i].Split(f, ";");
 
-			if(f.Size() < 7) continue;
+			if(f.Size() < 8) continue;
 
+			// A record fitted against a seed this build no longer has is
+			// that old seed saved, so the live one stands instead.
 			let e = ByCvar(f[0]);
-			if(!e) continue;
+			if(!e || e.sid != f[7]) continue;
 
 			e.xoff = f[1].ToDouble(); e.xscl = f[2].ToDouble();
 			e.yoff = f[3].ToDouble(); e.yscl = f[4].ToDouble();
@@ -206,9 +600,9 @@ class PDA_HudMap
 			let e = items[i];
 
 			packed = packed .. (packed.Length() > 0 ? "|" : "")
-				.. String.Format("%s;%.8f;%.8f;%.8f;%.8f;%.4f;%.4f",
+				.. String.Format("%s;%.8f;%.8f;%.8f;%.8f;%.4f;%.4f;%s",
 								 e.xcv, e.xoff, e.xscl, e.yoff, e.yscl,
-								 e.w, e.h);
+								 e.w, e.h, e.sid);
 		}
 
 		let c = CVar.FindCVar("pda_hudmap");
@@ -232,11 +626,22 @@ class PDA_TabHudMap : PDA_SharedTab
 {
 	override String Label() { return "HUD MAP"; }
 	override int Order() { return 820; }
+
+	// U+F5CB vector-square - a rectangle with a node at each corner, which
+	// is what this does. Generated by tools/make_tabicons.py, which
+	// reproduces the shipped set exactly so the rail reads as one.
+	override String Icon() { return "graphics/pdaicon/pda_tab_hudmap.png"; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// Nothing to position at the title screen - every element it could show
-	// is one the device has just put away. See PDA_TitleQuiet.
-	override bool Listed() { return gamestate == GS_LEVEL; }
+	// THE TITLE SCREEN IS THE BETTER PLACE TO DO THIS. Nothing is moving and
+	// nothing is shooting, so a position chosen there is chosen calmly - and
+	// the one thing that would stop it, the device putting those HUDs away,
+	// is undone for as long as a layout is open. PB's own HUD is the
+	// exception: it is a statusbar and there is none at a title screen.
+	override bool Listed()
+	{
+		return gamestate == GS_LEVEL || gamestate == GS_TITLELEVEL;
+	}
 
 	override bool Bare() { return laying; }
 
@@ -245,9 +650,14 @@ class PDA_TabHudMap : PDA_SharedTab
 	private bool laying;
 	private bool placing;
 
+	// The boxes annotate the real HUD rather than replace it - everything
+	// that draws unconditionally is ALREADY on screen behind them. Off,
+	// there is nothing between the player and the thing they are moving.
+	private bool boxes;
+
 	// The plates at the foot of the strip, and whether the pointer is on one.
-	private double p1x, p1y, p1w, p1h, p2x, p2w;
-	private bool p1hot, p2hot;
+	private double p1x, p1y, p1w, p1h, p2x, p2w, p3x, p3w, p4x, p4w, p5x, p5w;
+	private bool p1hot, p2hot, p3hot, p4hot, p5hot;
 
 	// Where the pointer was when a drag began, as a fraction. -1 is "no drag
 	// in progress" - Drag carries travel, so the anchor is ours to keep.
@@ -261,7 +671,10 @@ class PDA_TabHudMap : PDA_SharedTab
 
 		laying = false;
 		placing = false;
+		boxes = true;
 		dragFX = -1;
+
+		Announce(false);
 	}
 
 	override void OnLeave()
@@ -271,7 +684,15 @@ class PDA_TabHudMap : PDA_SharedTab
 		laying = false;
 		placing = false;
 
-		if(reg) reg.Save();
+		if(reg)
+		{
+			for(int i = 0; i < reg.items.Size(); i++)
+			{
+				reg.items[i].Settle();
+				reg.items[i].SettleSize();
+			}
+			reg.Save();
+		}
 	}
 
 	private PDA_HudElem Cur() const
@@ -290,7 +711,54 @@ class PDA_TabHudMap : PDA_SharedTab
 		placing = false;
 		dragFX = -1;
 
+		Announce(laying);
+
 		Menu.MenuSound("menu/choose");
+	}
+
+	// In and out of placing, and the commit on the way out. Public for the
+	// same reason TogglePeek is: the strip names it, and a probe has to be
+	// able to drive the one path a pointer cannot be aimed at reliably.
+	// Where the selected box sits, for a probe to read back.
+	double, double SelFrac() const
+	{
+		let e = Cur();
+		if(!e) return -1, -1;
+
+		double fx, fy;
+		[fx, fy] = e.Frac();
+
+		return fx, fy;
+	}
+
+	// And which element that is. The strip's own caption says the same thing,
+	// so a probe knowing what it is driving costs nothing.
+	String SelLabel() const
+	{
+		let e = Cur();
+		return e ? e.label : "";
+	}
+
+	void PlaceToggle()
+	{
+		if(placing) Commit();
+		else        placing = true;
+	}
+
+	// Tell anyone who cares that a layout is being looked at, so a mod with
+	// an element that only appears on an event can show a sample of it.
+	//
+	// A CVAR, named and nothing else - the same contract the rest of this
+	// file keeps with mods it cannot link to. Ours read it; a mod that does
+	// not simply contributes its box.
+	private void Announce(bool on)
+	{
+		let c = CVar.FindCVar("pda_hudmap_preview");
+		if(c) c.SetBool(on);
+
+		// And give back anything the device put away, or a layout at the
+		// title screen is laid out against an empty screen.
+		if(on) PDA_TitleQuiet.ShowAll();
 	}
 
 	override bool Back()
@@ -317,11 +785,101 @@ class PDA_TabHudMap : PDA_SharedTab
 		let e = Cur();
 		if(!e) return;
 
+		// PAGE UP and PAGE DOWN arrive as a big dy (page.txt:978-979), and
+		// there is no spare key in the GUI set - so a travel that large is
+		// the size rather than the position.
+		if(abs(dy) >= 50) { Resize(e, dy > 0 ? -1 : 1); return; }
+
+		// PLACING MOVES THE BOX, NOT THE ELEMENT.
+		//
+		// On the arrows as well as on a drag, because placing is the one
+		// gesture that has to be precise: it is what teaches the device
+		// where the thing actually is, and a seed read out of somebody
+		// else's source has twice been wrong about that.
+		if(placing)
+		{
+			double px, py;
+			[px, py] = PlacedFrac(e);
+
+			e.calFX = clamp(px + dx * STEP, 0.0, 1.0);
+			e.calFY = clamp(py + dy * STEP, 0.0, 1.0);
+			return;
+		}
+
+		if(e.kind == PDA_HudElem.KIND_FRAME) { Inset(e, dx, dy); return; }
+
 		double fx, fy;
 		[fx, fy] = e.Frac();
 
-		e.SetFrac(clamp(fx + dx * STEP, 0.0, 1.0),
-				  clamp(fy + dy * STEP, 0.0, 1.0));
+		double sx, sy;
+		[sx, sy] = e.NudgeStep(STEP);
+
+		e.SetFrac(clamp(fx + dx * sx, 0.0, 1.0),
+				  clamp(fy + dy * sy, 0.0, 1.0));
+	}
+
+	// A frame's axes are its two insets, counted in the HUD's own space.
+	private void Inset(PDA_HudElem e, int dx, int dy)
+	{
+		Bump(e.xcv, dx, e.vw * 0.45);
+		Bump(e.ycv, dy, e.vh * 0.45);
+	}
+
+	private void Bump(String name, int by, double ceiling)
+	{
+		if(by == 0 || name.Length() == 0) return;
+
+		let c = CVar.FindCVar(name);
+		if(!c) return;
+
+		c.SetInt(int(clamp(c.GetInt() + by, -9.0, ceiling)));
+	}
+
+	// One size step, as a tenth of whatever the element calls its base - or
+	// a whole one, where the cvar holds an integer. `bt_counter_scale` is
+	// `server int` and a tenth of 7 wrote 4.7, which stored as the 4 already
+	// there, so the counter never changed size however often it was pressed.
+	private void Resize(PDA_HudElem e, int by)
+	{
+		if(!e || e.scv.Length() == 0) return;
+
+		double now = e.SizeValue();
+
+		// A ladder is a list of canvases, so one step is one rung and the
+		// ends of the list are the ends.
+		if(e.RungCount() > 0)
+		{
+			e.Settle();
+			e.SetSize(clamp(int(now) + by, 0, e.RungCount() - 1));
+			return;
+		}
+
+		double step = max(0.05, e.sbase * 0.1);
+		if(e.SizeIsWhole()) step = max(1.0, floor(step + 0.5));
+
+		// The held position is where the player put the box, and the size is
+		// part of where that is - so the size moving releases the hold, or
+		// the box sits still while the thing it describes grows.
+		e.Settle();
+		e.SetSize(max(step, now + by * step));
+
+		if(pda_dev)
+			Console.Printf("hudmap: SIZE %s [%s] %.3f -> %.3f (step %.3f%s)",
+						   e.label, e.scv, now, e.SizeValue(), step,
+						   e.SizeIsWhole() ? ", whole" : "");
+	}
+
+	// The middle of a SIZE plate, or 0,0 while sizing is not offered. For a
+	// probe that has to aim at it, so the aim and the drawing cannot
+	// disagree - the same door PeekCentre opens on the settings strip.
+	int, int SizePlateCentre(bool plus) const
+	{
+		double pw = plus ? p5w : p4w;
+		double px = plus ? p5x : p4x;
+
+		if(pw <= 0) return 0, 0;
+
+		return int(px + pw * 0.5), int(p1y + p1h * 0.5);
 	}
 
 	override void Wheel(int step)
@@ -337,11 +895,34 @@ class PDA_TabHudMap : PDA_SharedTab
 
 		p2hot = p2w > 0 && mx >= p2x && mx <= p2x + p2w
 			 && my >= p1y && my <= p1y + p1h;
+
+		p3hot = p3w > 0 && mx >= p3x && mx <= p3x + p3w
+			 && my >= p1y && my <= p1y + p1h;
+
+		p4hot = p4w > 0 && mx >= p4x && mx <= p4x + p4w
+			 && my >= p1y && my <= p1y + p1h;
+
+		p5hot = p5w > 0 && mx >= p5x && mx <= p5x + p5w
+			 && my >= p1y && my <= p1y + p1h;
 	}
 
 	override void Activate()
 	{
-		if(p1hot) { placing = !placing; Menu.MenuSound("menu/choose"); return; }
+		// SIZE ON THE CLICK PATH as well as on PAGE UP and PAGE DOWN.
+		// Reported as the keys not scaling, and a click is the one route
+		// through this device that has been driven end to end.
+		if(p4hot) { Resize(Cur(), -1); Menu.MenuSound("menu/cursor"); return; }
+		if(p5hot) { Resize(Cur(),  1); Menu.MenuSound("menu/cursor"); return; }
+
+		if(p3hot) { boxes = !boxes; Menu.MenuSound("menu/choose"); return; }
+		if(p1hot)
+		{
+			// Leaving PLACE commits it: the box is where the player put it,
+			// and that is the whole answer.
+			PlaceToggle();
+			Menu.MenuSound("menu/choose");
+			return;
+		}
 		if(p2hot) { Toggled(); return; }
 
 		if(!laying) { Toggled(); return; }
@@ -362,13 +943,17 @@ class PDA_TabHudMap : PDA_SharedTab
 		if(!laying) return;
 
 		let e = Cur();
-		if(!e) return;
+		if(!e || e.kind == PDA_HudElem.KIND_FRAME) return;
 
 		double w = max(1.0, Screen.GetWidth());
 		double h = max(1.0, Screen.GetHeight());
 
+		// A ternary is not a function call, and a multi-assignment needs
+		// one - "Right side of multi-assignment must be a function call".
 		double fx, fy;
-		[fx, fy] = placing ? PlacedFrac(e) : e.Frac();
+
+		if(placing) [fx, fy] = PlacedFrac(e);
+		else        [fx, fy] = e.Frac();
 
 		fx = clamp(fx + dx / w, 0.0, 1.0);
 		fy = clamp(fy + dy / h, 0.0, 1.0);
@@ -384,7 +969,11 @@ class PDA_TabHudMap : PDA_SharedTab
 	{
 		if(e.calFX >= 0) return e.calFX, e.calFY;
 
-		return e.Frac();
+		// A two-value return cannot be forwarded from a call.
+		double fx, fy;
+		[fx, fy] = e.Frac();
+
+		return fx, fy;
 	}
 
 	// Commit a placement: solve the line for its offset, keeping the slope.
@@ -399,18 +988,37 @@ class PDA_TabHudMap : PDA_SharedTab
 		if(!e || e.calFX < 0) return;
 
 		double vx = e.ValueX(), vy = e.ValueY();
+		double sz = e.SizeValue();
 
-		if(e.calVX >= 0 && e.calVX != vx && e.xscl != 0)
-			e.xscl = (e.calFX - e.xoff) / (vx - e.calVX);
+		// The line is fitted in the part of the frac the SIZE does not
+		// account for, so a placement made at one map size still fits
+		// against one made at another.
+		double fx = e.calFX - e.xoffPerSize * sz;
+		double fy = e.calFY - e.yoffPerSize * sz;
 
-		if(e.calVY >= 0 && e.calVY != vy && e.yscl != 0)
-			e.yscl = (e.calFY - e.yoff) / (vy - e.calVY);
+		// Two samples give the slope, and both terms are the FRACS those
+		// values were placed at - a slope is the ratio between those. An
+		// element on a canvas ladder derives its slope, so only the offset
+		// is the player's to move.
+		if(!e.SlopeFixed())
+		{
+			if(e.fitted && vx != e.fitVX && e.xscl != 0)
+				e.xscl = (fx - e.fitFX) / (vx - e.fitVX);
 
-		e.xoff = e.calFX - e.xscl * vx;
-		e.yoff = e.calFY - e.yscl * vy;
+			if(e.fitted && vy != e.fitVY && e.yscl != 0)
+				e.yscl = (fy - e.fitFY) / (vy - e.fitVY);
+		}
 
-		e.calVX = vx;
-		e.calVY = vy;
+		double mx, my;
+		[mx, my] = e.Slope();
+
+		e.xoff = fx - mx * vx;
+		e.yoff = fy - my * vy;
+
+		e.fitVX = vx; e.fitVY = vy;
+		e.fitFX = fx; e.fitFY = fy;
+		e.fitted = true;
+
 		e.calFX = -1;
 		e.calFY = -1;
 
@@ -439,12 +1047,24 @@ class PDA_TabHudMap : PDA_SharedTab
 	{
 		double sw = Screen.GetWidth(), sh = Screen.GetHeight();
 
+		// A frame is not at a position: it IS the rectangle.
+		if(e.kind == PDA_HudElem.KIND_FRAME)
+		{
+			double ix, iy, iw, ih;
+			[ix, iy, iw, ih] = e.Inset();
+
+			return ix * sw, iy * sh, iw * sw, ih * sh;
+		}
+
 		double fx, fy;
-		[fx, fy] = (placing && e == Cur()) ? PlacedFrac(e) : e.Frac();
 
-		double w = e.w * sw, h = e.h * sh;
+		if(placing && e == Cur()) [fx, fy] = PlacedFrac(e);
+		else                      [fx, fy] = e.Frac();
 
-		return fx * sw - w * 0.5, fy * sh - h * 0.5, w, h;
+		double m = e.SizeMul();
+		double w = e.w * sw * m, h = e.h * sh * m;
+
+		return fx * sw - w * e.ax, fy * sh - h * e.ay, w, h;
 	}
 
 	private int BoxAt(double mx, double my) const
@@ -484,9 +1104,130 @@ class PDA_TabHudMap : PDA_SharedTab
 		Screen.Dim(edge, on ? 0.95 : 0.50, int(x + w - t), int(y),
 				   max(1, int(t)), max(1, int(h)));
 
-		page.PText(f, e.label, x + w * 0.5, y + h * 0.5 - 8 * u,
+		// The box keeps its true position even when that is half off the
+		// screen - an element anchored at a corner really is there. Only the
+		// caption is pulled back in, or it cannot be read at all.
+		//
+		// A FRAME is labelled at its top edge rather than its middle: its
+		// middle is the middle of the screen, where every centred box also
+		// wants to put its caption.
+		bool frame = (e.kind == PDA_HudElem.KIND_FRAME);
+
+		double lx = clamp(x + w * 0.5, 80.0 * u, Screen.GetWidth() - 80.0 * u);
+		double ly = frame ? y + 8 * u : y + h * 0.5 - 8 * u;
+
+		ly = clamp(ly, 8.0 * u, Screen.GetHeight() - 40.0 * u);
+
+		page.PText(f, e.label, lx, ly,
 				   on ? Font.CR_WHITE : Font.CR_GRAY, 0.20 * u, true,
 				   on ? 1.0 : 0.75);
+
+		// PB'S HUD IS A STATUSBAR AND THERE IS NO STATUSBAR AT A TITLE
+		// SCREEN. The engine runs the statusbar block for GS_TITLELEVEL
+		// (d_main.cpp:1000), which is why everything else here draws - but
+		// PB has nothing to run in it, so the clusters are all there can be.
+		// Unsaid, that reads as PB's HUD being broken.
+		if(frame && gamestate == GS_TITLELEVEL)
+			page.PText(f, "A STATUSBAR - THE ENGINE DRAWS NONE AT A TITLE "
+						  "SCREEN.  LAY IT OUT IN A MAP TO SEE THE REAL ONE",
+					   lx, ly + f.GetHeight() * 0.20 * u + 6 * u,
+					   Font.CR_WHITE, 0.17 * u, true, on ? 0.95 : 0.70);
+
+		if(frame) Clusters(f, x, y, w, h, u, on);
+	}
+
+	// WHAT A DEADZONE IS ACTUALLY HOLDING. PB anchors its HUD in the four
+	// corners and insets each from the edge it sits on (PB_Hud.zs:665-682),
+	// so the frame on its own says where the HUD may go and nothing about
+	// where it IS. These four stand in for the clusters.
+	//
+	// Proportions, not art: the point is to see what the deadzone does to
+	// them, and whether they would collide with something else.
+	private void Clusters(Font f, double x, double y, double w, double h,
+						  double u, bool on)
+	{
+		let sk = page.skin;
+
+		double sw = Screen.GetWidth(), sh = Screen.GetHeight();
+		double t = max(2.0, PDA_Chrome.RuleT(sk, u) * 2.0);
+		Color edge = on ? sk.accent : sk.ink;
+
+		for(int i = 0; i < 4; i++)
+		{
+			bool bottom = (i & 2) == 0;
+			bool right = (i & 1) != 0;
+
+			// INSET FROM THE FRAME'S corner, not the screen's: PB insets each
+			// cluster from the edge it is anchored to (PB_Hud.zs:665-682).
+			// The size stays, because the margin does not scale the HUD.
+			double ix, iy, cw, ch;
+			[ix, iy, cw, ch] = ClusterRect(i);
+
+			cw *= sw; ch *= sh;
+
+			double cx = right  ? x + w - ix * sw - cw : x + ix * sw;
+			double cy = bottom ? y + h - iy * sh - ch : y + iy * sh;
+
+			// SOLID, and boxed on all four sides. At the title screen there
+			// is no statusbar to see, so these ARE PB's HUD as far as the
+			// player can tell - drawn as faintly as the frame they sit in,
+			// they read as nothing at all.
+			Screen.Dim(sk.well, on ? 0.72 : 0.55,
+					   int(cx), int(cy), max(1, int(cw)), max(1, int(ch)));
+
+			Screen.Dim(edge, on ? 0.95 : 0.80, int(cx), int(cy),
+					   max(1, int(cw)), max(1, int(t)));
+			Screen.Dim(edge, on ? 0.95 : 0.80, int(cx), int(cy + ch - t),
+					   max(1, int(cw)), max(1, int(t)));
+			Screen.Dim(edge, on ? 0.95 : 0.80, int(cx), int(cy),
+					   max(1, int(t)), max(1, int(ch)));
+			Screen.Dim(edge, on ? 0.95 : 0.80, int(cx + cw - t), int(cy),
+					   max(1, int(t)), max(1, int(ch)));
+
+			// NAMED, or four dark rectangles in the corners are not legible
+			// as PB's HUD at all. Labelled on the edge facing the middle of
+			// the screen: the bottom pair's own middle is under this strip.
+			double lh = f.GetHeight() * 0.17 * u;
+
+			page.PText(f, ClusterName(i), cx + cw * 0.5,
+					   bottom ? cy + 8 * u : cy + ch - 8 * u - lh,
+					   on ? Font.CR_WHITE : Font.CR_GRAY, 0.17 * u, true,
+					   on ? 0.95 : 0.70);
+		}
+	}
+
+	// WHERE PB'S HUD REALLY IS: screenblocks 12 turns DrawFullScreenStuff
+	// off and 11 leaves it on, both fullscreen, so diffing the two leaves
+	// exactly its own pixels. Over three window sizes the INSETS agreed to
+	// within 0.002 of the screen; the sizes vary with content - the stats box
+	// is as wide as its longest number - so each is the largest seen.
+	// Returned as an inset from this cluster's own corner, plus a size.
+	private double, double, double, double ClusterRect(int i) const
+	{
+		switch(i)
+		{
+			case 0:  return 0.0232, 0.0264, 0.2128, 0.0835;	// health, armour
+			case 1:  return 0.0057, 0.0140, 0.2643, 0.2084;	// ammo
+			case 2:  return 0.0182, 0.0310, 0.0413, 0.0821;	// level stats
+			default: return 0.0426, 0.0368, 0.0703, 0.0349;	// keys
+		}
+	}
+
+	// What PB actually puts in each corner, read off its own draw calls: the
+	// level stats box at LEFT_TOP (PB_Hud.zs:1354-1369), the keycards at
+	// RIGHT_TOP (:1347), health, armour and the mugshot at LEFT_BOTTOM
+	// (:1230-1315) and the ammo column at RIGHT_BOTTOM.
+	private String ClusterName(int i) const
+	{
+		switch(i)
+		{
+			case 0: return "HEALTH  ARMOUR";
+			case 1: return "AMMO";
+			case 2: return "LEVEL STATS";
+			case 3: return "KEYS";
+		}
+
+		return "";
 	}
 
 	override void Draw(Font f, double left, double right, double top, double u)
@@ -556,28 +1297,52 @@ class PDA_TabHudMap : PDA_SharedTab
 	{
 		double sw = Screen.GetWidth(), sh = Screen.GetHeight();
 
-		for(int i = 0; i < reg.items.Size(); i++)
-			if(i != sel) Box(f, reg.items[i], false, u);
-
-		// The selected one last, so its edge is never under another's.
 		let e = Cur();
-		if(e) Box(f, e, true, u);
 
-		double barH = max(46.0 * u, f.GetHeight() * 0.24 * u + 18 * u);
-		double y = sh - barH - 22 * u;
+		if(boxes)
+		{
+			for(int i = 0; i < reg.items.Size(); i++)
+				if(i != sel) Box(f, reg.items[i], false, u);
+
+			// The selected one last, so its edge is never under another's.
+			if(e) Box(f, e, true, u);
+		}
+
+		// TWO LINES, so the height comes from the two faces rather than a
+		// constant: the second line was clipped by the panel's own edge.
+		double l1 = f.GetHeight() * 0.26 * u;
+		double l2 = f.GetHeight() * 0.20 * u;
+		double barH = l1 + l2 + 22 * u;
+		double y = sh - barH - 26 * u;
 
 		PDA_Chrome.Panel(60 * u, y - 10 * u, sw - 120 * u, barH + 20 * u, u,
 						 page.skin, 1.0);
 
+		// THE LINE NAMES WHAT THIS ELEMENT OFFERS. Three of the seeds have no
+		// size cvar and a frame has no position, so one fixed line promising
+		// PGUP and DRAG reads as those being broken rather than as the
+		// element not having them.
+		bool frame = e && e.kind == PDA_HudElem.KIND_FRAME;
+		bool sizable = e && e.scv.Length() > 0;
+
 		String what = e ? e.label : "NOTHING TO PLACE";
 
-		if(e && placing) what = what .. "   DROP IT ON THE REAL ONE";
+		if(e && placing)
+			what = what .. "   PUT THE BOX ON THE REAL ONE, THEN PLACE AGAIN";
+		else if(e && !sizable && !frame)
+			what = what .. "   NO SIZE SETTING";
 
 		page.PText(f, what, 86 * u, y + 10 * u, Font.CR_WHITE, 0.26 * u,
 				   false, 1.0);
 
-		page.PText(f, "ARROWS NUDGE   DRAG MOVES   WHEEL PICKS",
-				   86 * u, y + 10 * u + f.GetHeight() * 0.26 * u + 4 * u,
+		String hint;
+
+		if(frame)        hint = "ARROWS INSET   WHEEL PICKS";
+		else if(sizable) hint = "ARROWS NUDGE   PGUP PGDN SIZE   "
+								"DRAG MOVES   WHEEL PICKS";
+		else             hint = "ARROWS NUDGE   DRAG MOVES   WHEEL PICKS";
+
+		page.PText(f, hint, 86 * u, y + 10 * u + l1 + 4 * u,
 				   Font.CR_DARKGRAY, 0.20 * u, false, 1.0);
 
 		// The two plates, right to left.
@@ -592,6 +1357,25 @@ class PDA_TabHudMap : PDA_SharedTab
 		p1w = f.StringWidth(s1) * 0.20 * u * page.FaceK() + 26 * u;
 		p1x = p2x - p1w - 14 * u;
 
+		String s3 = boxes ? "BOXES ON" : "BOXES OFF";
+		p3w = f.StringWidth(s3) * 0.20 * u * page.FaceK() + 26 * u;
+		p3x = p1x - p3w - 14 * u;
+
+		String s4 = "SIZE -", s5 = "SIZE +";
+		p4w = f.StringWidth(s4) * 0.20 * u * page.FaceK() + 22 * u;
+		p5w = f.StringWidth(s5) * 0.20 * u * page.FaceK() + 22 * u;
+		p5x = p3x - p5w - 14 * u;
+		p4x = p5x - p4w - 8 * u;
+
+		if(sizable)
+		{
+			PDA_Chrome.Plate(f, page, s4, p4x, p1y, p4w, p1h, u, p4hot, 0.20);
+			PDA_Chrome.Plate(f, page, s5, p5x, p1y, p5w, p1h, u, p5hot, 0.20);
+		}
+		else { p4w = 0; p5w = 0; }
+
+		PDA_Chrome.Plate(f, page, s3, p3x, p1y, p3w, p1h, u,
+						 p3hot || !boxes, 0.20);
 		PDA_Chrome.Plate(f, page, s1, p1x, p1y, p1w, p1h, u,
 						 p1hot || placing, 0.20);
 		PDA_Chrome.Plate(f, page, s2, p2x, p1y, p2w, p1h, u, p2hot, 0.20);

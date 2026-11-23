@@ -59,6 +59,49 @@ class PDA_TitleQuiet : StaticEventHandler
 		Unpark();
 	}
 
+	// Hand everything back NOW, whoever is asking.
+	//
+	// The HUD map calls this: laying a HUD out at the title screen is the
+	// quiet, still place to do it, and every element it could show is one
+	// this class has just put away.
+	//
+	// `clearscope static` because the caller is a MENU. It touches cvars and
+	// nothing else, which is the only reason that is allowed.
+	clearscope static void ShowAll()
+	{
+		Array<String> names; Array<int> quiet;
+		Targets(names, quiet);
+
+		Array<String> stash;
+		pda_title_quiet_stash.Split(stash, ";");
+
+		while(stash.Size() < names.Size()) stash.Push("");
+
+		String packed = "";
+		bool any = false;
+
+		for(int i = 0; i < names.Size(); i++)
+		{
+			let cv = CVar.FindCVar(names[i]);
+
+			if(cv && stash[i].Length() > 0)
+			{
+				int want = stash[i].ToInt();
+
+				if(cv.GetInt() == quiet[i]) cv.SetInt(want);
+
+				if(cv.GetInt() == want) { stash[i] = ""; any = true; }
+			}
+
+			packed = packed .. (i > 0 ? ";" : "") .. stash[i];
+		}
+
+		if(!any) return;
+
+		let keep = CVar.FindCVar("pda_title_quiet_stash");
+		if(keep) keep.SetString(packed);
+	}
+
 	// Give every parked value back and empty the stash. The same path the
 	// next map load takes, so the two cannot drift.
 	private void Unpark()

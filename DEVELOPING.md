@@ -123,8 +123,8 @@ class MyMod_TabRelics : PDA_Tab
 ```
 
 Add input by overriding `NavGrid()`, `Activate()`, `Back()`, `TypedChar()` —
-see **How a tab takes input** in `README.md`, and `csh_classes/tabs/` in
-Arcade Doom for worked ones.
+see **How a tab takes input** in `README.md`, and
+`pda_classes/integrations/arcade/tabs/` for nine worked ones.
 
 Override `HeaderText()` to put your own line in the device's title bar while
 your destination is open; `""` (the default) leaves the page's there.

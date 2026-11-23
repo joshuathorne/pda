@@ -27,14 +27,13 @@
 //                                     runtime binding, and PDA_CCBridge uses
 //                                     them. See acs_source/pda_ccb.acs.
 //
-//   NOT PUBLISHED AT ALL              WHICH cards are permanent. There is no
-//                                     per-card flag in the accessor set:
+//   DERIVED FROM THE DECK ORDER     WHICH cards are permanent. The accessor
+//                                     set carries no per-card flag -
 //                                     `IsPermanentChoice` is one bool about
-//                                     the NEXT choice, and `permacount` is a
-//                                     countdown on a Thinker. So the screen
-//                                     states the cadence and whether the next
-//                                     choice is permanent, and does not
-//                                     pretend to a list.
+//                                     the NEXT choice and `permacount` lives
+//                                     on a Thinker - so the answer comes off
+//                                     the order their own code reads it off.
+//                                     See PermAt().
 //
 // ---------------------------------------------------------------------------
 // THE COMPENDIUM IS THEIRS AND STAYS THEIRS
@@ -466,6 +465,40 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return doorY + doorH + SECTION * u;
 	}
 
+	// WHICH CARDS ARE PERMANENT, derived from the DECK'S ORDER, which is where
+	// Corruption Cards' own listing code reads it:
+	//
+	//     if(i == publicdeck.Size()-1 && !permanentChoice)   // main.zscript:498
+	//
+	// `publicdeck` is `global.collection` - the permanently chosen cards -
+	// copied and then appended with this level's pick (main.zscript:839-840,
+	// then :475). So every entry but the last is carried over, and the last is
+	// permanent exactly when `IsPermanentChoice()` is true, which already
+	// arrives as the fifth field of the snapshot.
+
+	// THE CAVEAT: a revisited map runs Start() without GenerateCards
+	// (main.zscript:862-866), so the deck is the collection with nothing
+	// appended and its last entry reads as this level's. Their accessors
+	// publish nothing that tells those two cases apart.
+	private bool PermAt(int i) const
+	{
+		if(i < 0 || i >= deck.Size()) return false;
+
+		if(i < deck.Size() - 1) return true;
+
+		return Field(STATE_PERMA) == "1";
+	}
+
+	private int PermCount() const
+	{
+		int n = 0;
+
+		for(int i = 0; i < deck.Size(); i++)
+			if(PermAt(i)) n++;
+
+		return n;
+	}
+
 	// THE CARDS IN EFFECT RIGHT NOW, read through PDA_CCBridge's snapshot.
 	//
 	// Their own wording for this set is "cards currently in effect"
@@ -473,7 +506,26 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	private double DrawActive(Font f, double left, double right, double y,
 							  double u)
 	{
-		y = Head(f, "ACTIVE CARDS", left, right, y, u);
+		// THE SPLIT IN THE HEADING, which is what makes a short deck legible.
+		//
+		// A card lasts ONE level unless it was chosen permanently: CCards_Game
+		// is a per-level EventHandler and its deck is rebuilt at WorldLoaded
+		// from the permanent collection alone (main.zscript:839-840). The
+		// cadence is one permanent card every `ccards_permaprogression + 1`
+		// levels, so in standard mode the first arrives on the third choice
+		// and a run several levels in legitimately shows one card. The two
+		// numbers say which of those is on screen.
+		String head = "ACTIVE CARDS";
+
+		if(deck.Size() > 0)
+		{
+			int perm = PermCount();
+
+			head = head .. String.Format("    %d PERMANENT  %d THIS LEVEL",
+										 perm, deck.Size() - perm);
+		}
+
+		y = Head(f, head, left, right, y, u);
 
 		if(deck.Size() == 0)
 		{
@@ -507,7 +559,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 			int row = i / CARD_COLS;
 
 			Card(f, deck[i], left + col * (colW + gap),
-				 y + row * cardRowH, colW, u, i == cardHot);
+				 y + row * cardRowH, colW, u, i == cardHot, PermAt(i));
 		}
 
 		int rows = (deck.Size() + CARD_COLS - 1) / CARD_COLS;
@@ -714,7 +766,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 	// ONE CARD: their own composite, then its name and what it does.
 	private void Card(Font f, String rec, double x, double y, double colW,
-					  double u, bool hot)
+					  double u, bool hot, bool perm)
 	{
 		Array<String> bits;
 		rec.Split(bits, ";");
@@ -771,6 +823,25 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 			Pip(f, tier, cx + cw - 20 * u, y + 5 * u, 17 * u, u);
 
 		Face(CARD_FRAME, cx, y, cw, ch, true);
+
+		// HOW LONG THIS ONE LASTS, banded across the bottom of the face.
+		//
+		// On the card, where it costs no layout: the block beneath is the name
+		// and the prose, and its height is one sum the pointer's hit test
+		// shares (see CellH).
+		//
+		// Both states carry a word, so each card states its own answer.
+		double bh = max(9.0, 15.0 * u);
+		double by = y + ch - bh;
+		double bs = PDA_Text.Scale(f, 11.0, u);
+
+		Screen.Dim(perm ? page.skin.accent : page.skin.ground,
+				   perm ? 0.55 : 0.70,
+				   int(cx), int(by), max(1, int(cw)), max(1, int(bh)));
+
+		PDA_Text.Draw(f, perm ? "PERMANENT" : "THIS LEVEL",
+					  cx + cw * 0.5, by + (bh - f.GetHeight() * bs) * 0.5,
+					  perm ? Font.CR_GOLD : Font.CR_GRAY, bs, true, 1.0);
 
 		// BENEATH THE CARD, centred on the cell, which is where a card
 		// carries its name.
@@ -930,12 +1001,23 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 				String.Format("%d", Num('ccards_cardamount', 1)),
 				left, right, y, u, Font.CR_GOLD);
 
-		int perma = Num('ccards_permaprogression', 2);
+		// THE CADENCE IS THE SETTING PLUS ONE, and zero means every level.
+		//
+		// `permacount` starts at `permaProgression + 1` and is decremented
+		// once per level, firing at zero (functions.zscript:409,
+		// main.zscript:869-878) - so a setting of 2 banks the THIRD choice,
+		// and a setting of 0 banks every one.
+		//
+		// The cvar governs a CUSTOM game. The named modes carry their own
+		// figure in rules.zscript - standard is 2, and hardcore, chaos,
+		// collector, daily and master are all 0 - which is why a hardcore run
+		// keeps every card and a standard run of three levels shows one.
+		int perma = Num('ccards_permaprogression', 2) + 1;
 
 		y = Row(f, "PERMANENT CARD",
-				Flag('ccards_alwaysperma') ? "EVERY LEVEL"
-				: perma > 0 ? String.Format("EVERY %d LEVELS", perma)
-							: "NEVER",
+				(Flag('ccards_alwaysperma') || perma <= 1)
+					? "EVERY LEVEL"
+					: String.Format("EVERY %d LEVELS", perma),
 				left, right, y, u, Font.CR_GOLD);
 
 		y = Row(f, "WILDCARDS", Flag('ccards_nowildcards') ? "OFF" : "ON",

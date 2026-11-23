@@ -1,0 +1,41 @@
+// ============================================================================
+//  CSH_StatusScreen - this mod's end screen is the PDA's, with arcade policy
+// ============================================================================
+//
+// The screen itself is PDA_StatusScreen, in the pda mod: the two-object split,
+// the PDA_Bridge publish at initStats, the three page modes and their three
+// different ways of ending an intermission all live there, because none of it
+// is about this mod. Read that file's header for the mechanism and UI.md for
+// the contract.
+//
+// What is left here is the only part that was ever arcade's: which page to
+// open, and the three cvars that decide whether and when. That is the whole
+// seam - a consumer says what the page IS and adds information to it.
+//
+// csh_tally_page: 0 off, 1 INSTEAD of the level tally (default), 2 after it,
+// 3 before it.
+//
+// 1 had its meaning swapped a second time, for the same reason it was swapped
+// the first: the cvar is archived and already reads 1 in the user's config, so
+// a new default would never reach them. The displaced behaviour of 1 - the page,
+// then the engine tally - is now 3. See 6e.
+class CSH_StatusScreen : PDA_StatusScreen
+{
+	override Name PageClassName() { return 'CSH_ResultsPage'; }
+
+	override int PageMode() { return PDA_ArcData.Int('csh_tally_page'); }
+
+	override bool Animate() { return pda_reveal; }
+
+	override bool HasContent() { return HasRun(); }
+
+	// A map exited with no score has no page, and the intermission should then
+	// behave exactly as stock.
+	static bool HasRun()
+	{
+		Array<String> sum;
+		PDA_ArcData.Str('csh_last_summary').Split(sum, "|");
+
+		return sum.Size() >= 10 && sum[1].ToInt() > 0;
+	}
+}

@@ -137,14 +137,23 @@ class PDA_TabMap : PDA_SharedTab
 
 	// THE MARKS, in design pixels across. See Mark() for the shapes.
 	//
-	// Drawing `max(2.0, 3.0 * u)` as a square is TWO
-	// PIXELS at 1600x900 - measured off a capture, and reported from play as
-	// unreadable. The floor is what keeps a mark legible on a small window;
-	// the base is what it grows to on a large one.
-	const MARK_BASE  = 9.0;
-	const MARK_MIN   = 6.0;
+	// THE SIZE IS WHAT CARRIES THE SHAPE. A triangle, a cross and a square
+	// are only told apart once there is enough glyph to tell apart: at 9
+	// design units a mark is 18px on a 2560-wide window and the three read as
+	// one blob, which in 3D is a field of identical heads on identical
+	// stalks. 14 is where the three separate; the floor is what keeps them
+	// legible on a small window.
+	const MARK_BASE  = 14.0;
+	const MARK_MIN   =  9.0;
 	const MARK_KEY   = 1.3;		// keys, which are the mark worth finding
 	const MARK_STALK = 36.0;	// how tall a 3D mark stands off the floor
+
+	// THE STALK IS CONTEXT AND THE HEAD IS IDENTITY, so the stalk is drawn
+	// well under it. Forty of them at the head's own weight is the "field of
+	// little arrows" the 3D view came to - every mark the same vertical
+	// stroke, with the part that differs riding on top too small to see.
+	const STALK_ALPHA = 0.38;
+	const STALK_T     = 1.3;	// against the head's own 2.0
 
 	// THE VIEW TOOLS, in design units: the two-cell view picker and the orbit
 	// dial beside it, in the map's own bottom-left corner. See DrawTools.
@@ -761,6 +770,30 @@ class PDA_TabMap : PDA_SharedTab
 			Diagonal()));
 	}
 
+	// WHERE THE CAMERA IS LOOKING, on change. `pda_map_debug 1`.
+	//
+	// Separate from the report above, which rides on the thing rebuild and so
+	// only fires every THING_TICS with an actor layer on. A pan has to be
+	// readable with every layer off.
+	private void ReportCam()
+	{
+		if(!pda_map_debug) return;
+
+		String now = String.Format(
+			"CAM %s  focus %.0f %.0f  extent %.0f..%.0f %.0f..%.0f  "
+			.. "yaw %.0f  dist %.0f",
+			view3d ? "3D" : "2D", camX, camY, minX, maxX, minY, maxY,
+			yaw, dist);
+
+		if(now == camSaid) return;
+
+		camSaid = now;
+		Report(now);
+	}
+
+	// The last line ReportCam printed, so a still camera says nothing.
+	private String camSaid;
+
 	// What this screen actually read, for a player who can see the layer is
 	// empty and cannot see why. `pda_map_debug 1`.
 	//
@@ -824,6 +857,61 @@ class PDA_TabMap : PDA_SharedTab
 
 		if(maxY - minY <= hy * 2) camY = (minY + maxY) * 0.5;
 		else camY = clamp(camY, minY + hy, maxY - hy);
+	}
+
+	// ---------------------------------------------------------------- panning
+
+	// MOVE THE FOCUS, in screen pixels, in the 3D view.
+	//
+	// WASD is the only thing that calls this: the mouse keeps the orbit it
+	// had, and the one control the 3D view never carried was a pan. The
+	// arguments are in DRAG terms, which is what PanKey converts to.
+	//
+	// SCREEN PIXELS TO MAP UNITS, in the camera's own basis. `(rgX, rgY)` is
+	// screen-right along the ground - rgZ is zero, since the cross product
+	// that builds it is with world up - and the horizontal part of `fw` is
+	// screen-up projected onto the floor, which is "further away" on a map
+	// seen from above. One map unit at the focus covers `focal / dist` pixels.
+	private void Pan3D(double dx, double dy)
+	{
+		if(focal <= 0 || dist <= 0) return;
+
+		// The forward vector's ground part, normalised. Degenerate looking
+		// straight down, where `fw` is all z and there is no "away" - the
+		// yaw's own heading is the answer there, which is what SetupCamera
+		// falls back to for `right` in the same case.
+		double fhX = fwX, fhY = fwY;
+		double fl = sqrt(fhX * fhX + fhY * fhY);
+
+		if(fl < 0.0001) { fhX = cos(yaw); fhY = sin(yaw); }
+		else            { fhX /= fl; fhY /= fl; }
+
+		double k = dist / focal;
+
+		// Dragging right brings what was LEFT of centre to the centre, so the
+		// focus travels against the right vector; dragging down brings what
+		// was above it, which is further along the heading.
+		camX += (-dx * rgX + dy * fhX) * k;
+		camY += (-dx * rgY + dy * fhY) * k;
+
+		camSet = true;
+		ClampFocus();
+	}
+
+	// THE FOCUS STAYS ON THE LEVEL - the orbit's clamp, beside ClampCam's.
+	//
+	// ClampCam bounds the 2D VIEWPORT in terms of `drawS`, the flat scale. In
+	// perspective a pixel covers a different distance across the frame, so
+	// what this bounds is the point being looked AT, and the quarter-extent
+	// margin is what lets a corner of the level reach the middle of the
+	// screen.
+	private void ClampFocus()
+	{
+		double mx = max(1.0, (maxX - minX) * 0.25);
+		double my = max(1.0, (maxY - minY) * 0.25);
+
+		camX = clamp(camX, minX - mx, maxX + mx);
+		camY = clamp(camY, minY - my, maxY + my);
 	}
 
 	// Back to the whole of what you have explored. Returns whether it moved,
@@ -1098,6 +1186,52 @@ class PDA_TabMap : PDA_SharedTab
 		ClampCam();
 	}
 
+	// WASD PANS, IN BOTH VIEWS, and it is the only thing that pans the orbit.
+	// The mouse keeps what it had - a drag orbits in 3D and pans in 2D, the
+	// dial turns the orbit - so the keyboard gains the one control the 3D
+	// view never carried. Named on the key line.
+
+	// WASD MOVES THE CAMERA, which is the opposite sign to a DRAG: a drag
+	// takes hold of the map and the content follows the hand, while W walks
+	// the viewer forward and the content comes back past them. `cdx`/`cdy`
+	// are the camera's own motion - right and forward positive.
+	//
+	// The step is a fraction of the viewport, the same one the arrows take in
+	// 2D. Returns whether it took the key.
+	private bool PanKey(int ch)
+	{
+		double cdx = 0, cdy = 0;
+
+		switch(ch)
+		{
+			case 65: case 97:   cdx = -1; break;	// A
+			case 68: case 100:  cdx =  1; break;	// D
+			case 87: case 119:  cdy =  1; break;	// W
+			case 83: case 115:  cdy = -1; break;	// S
+			default: return false;
+		}
+
+		double sx = cdx * PAN_STEP * vw;
+		double sy = cdy * PAN_STEP * vh;
+
+		if(view3d)
+		{
+			// Pan3D speaks drag, so the x is negated and the y is not: a drag
+			// DOWN and a step FORWARD both move the focus along the heading.
+			Pan3D(-sx, sy);
+			return true;
+		}
+
+		if(drawS <= 0) return true;
+
+		camX += sx / drawS;
+		camY += sy / drawS;
+
+		camSet = true;
+		ClampCam();
+		return true;
+	}
+
 	override void Wheel(int step)
 	{
 		// wheelNet is DOWN-positive, matching ScrollView, and down is out.
@@ -1113,7 +1247,7 @@ class PDA_TabMap : PDA_SharedTab
 		// In 3D a drag ORBITS. Dragging right swings the camera the way the
 		// map turns under the pointer, which is the convention every 3D
 		// viewer uses and the opposite of what moving a camera by its own
-		// heading would do.
+		// heading would do. WASD is what pans this view - see PanKey.
 		if(view3d)
 		{
 			// On the dial it is ABSOLUTE: the knob goes where the pointer is.
@@ -1197,6 +1331,8 @@ class PDA_TabMap : PDA_SharedTab
 			ToggleLayer(chipBit[ch - 49]);
 			return true;
 		}
+
+		if(PanKey(ch)) return true;
 
 		switch(ch)
 		{
@@ -1401,7 +1537,14 @@ class PDA_TabMap : PDA_SharedTab
 			camSet = true;
 		}
 
-		ClampCam();
+		// WHICHEVER CLAMP THE VIEW ON SCREEN USES.
+		//
+		// ClampCam is the 2D viewport's, and at zoom 1 the fit guarantees the
+		// extent is no bigger than the viewport on either axis - so its first
+		// branch RE-CENTRES the focus every frame. The orbit gets ClampFocus,
+		// or a pan would be undone on the frame that made it.
+		if(view3d) ClampFocus();
+		else ClampCam();
 
 		// The orbit frames the same focus. Done here and not at the keypress
 		// because the extent is only known after a Build, and the distance is
@@ -1419,6 +1562,8 @@ class PDA_TabMap : PDA_SharedTab
 
 		if(WantThings() && (thTic < 0 || Tic() - thTic >= THING_TICS))
 			BuildThings();
+
+		ReportCam();
 
 		if(view3d) DrawLines3D(u);
 		else DrawLines(u);
@@ -1825,14 +1970,21 @@ class PDA_TabMap : PDA_SharedTab
 
 				if(ClipSeg(cx1, cy1, cx2, cy2))
 					Screen.DrawThickLine(int(cx1), int(cy1), int(cx2),
-										 int(cy2), max(1.0, 2.0 * u), col,
-										 int(0.7 * fade * 255));
+										 int(cy2), max(1.0, STALK_T * u), col,
+										 int(STALK_ALPHA * fade * 255));
 
 				// SCREEN SIZE, like the 2D player arrow and for its reason: a
-				// marker that shrinks with the map is a marker you lose. The
-				// depth is carried by the fade and by where the stalk stands.
+				// marker that shrinks with the map is a marker you lose.
+				//
+				// THE HEAD KEEPS A FLOOR THE GEOMETRY DOES NOT. DepthFade
+				// bottoms out at 0.22, which is depth cueing on a wall and a
+				// mark you cannot read on the far side of a room - and the
+				// far side of the room is where an overlay of what you left
+				// alive is for. Depth still reads, off the stalk and off the
+				// perspective.
 				if(InViewport(hx, hy))
-					Mark(thKind[i], hx, hy, col, mm, 0.95 * fade);
+					Mark(thKind[i], hx, hy, col, mm,
+						 max(0.6, 0.95 * fade));
 
 				continue;
 			}
@@ -1851,6 +2003,24 @@ class PDA_TabMap : PDA_SharedTab
 	// A triangle built in SCREEN space from one projected point, so it keeps
 	// its size at every zoom - a marker that shrinks with the map is a marker
 	// you lose. The angle is negated because ScrY flipped the world.
+
+	// WHAT MAKES IT LEGIBLE, in a wireframe of several thousand lines:
+	//
+	//   GROUND   a hole punched in the map under it first, the same device
+	//            every Mark() uses, so no line runs through the arrow.
+	//   OUTLINE  the arrow drawn twice - dark and fat, then white and
+	//            thinner inside it - which is how a stroke-only renderer
+	//            gets a shape that reads against any background.
+	//   COLOUR   literal white. The secrets' red and green are literal for
+	//            the same reason (see LineLook): white is the one ink on
+	//            this screen nothing else uses.
+	//   SIZE     `pda_map_markscale`, so the marker setting reaches it too.
+
+	// The silhouette is shared with the MONSTER mark, a filled amber
+	// triangle; the outline, the white and the size separate them.
+	const YOU_ARM = 12.0;		// design units, tip to centre
+	const YOU_MIN =  8.0;
+
 	private void DrawPlayer(double u)
 	{
 		if(consoleplayer < 0 || consoleplayer >= MAXPLAYERS) return;
@@ -1859,16 +2029,19 @@ class PDA_TabMap : PDA_SharedTab
 		let pm = players[consoleplayer].mo;
 		if(!pm) return;
 
-		Color pc = Sk().ink;
+		// Literal, like LineLook's secret colours.
+		Color pc = Color(255, 255, 255);
+
+		double scl = clamp(pda_map_markscale, 0.4, 3.0);
 
 		if(view3d)
 		{
-			// The arrow built in WORLD space and projected, not drawn flat on
-			// the screen: a marker that ignores the camera is the one thing
-			// on a 3D view that says the 3D is a picture rather than a place.
-			// 28 map units is about a player's own radius.
+			// The arrow built in WORLD space and projected, so it lies on the
+			// floor you are standing on and turns with the camera - a marker
+			// that ignored the camera would say the 3D is a picture rather
+			// than a place. 28 map units is about a player's own radius.
 			double pa = pm.angle;
-			double rad = 28.0;
+			double rad = 28.0 * scl;
 			double pz = pm.pos.z + 2.0;
 
 			double tx = pm.pos.x + cos(pa) * rad;
@@ -1879,11 +2052,49 @@ class PDA_TabMap : PDA_SharedTab
 			double rx3 = pm.pos.x + cos(pa - 140) * rad * 0.8;
 			double ry3 = pm.pos.y + sin(pa - 140) * rad * 0.8;
 
-			double pt = max(1.0, 2.0 * u);
+			double pt = max(1.5, 2.6 * u);
 
-			Stroke3D(tx, ty, pz, lx3, ly3, pz, pc, 0.9, pt);
-			Stroke3D(tx, ty, pz, rx3, ry3, pz, pc, 0.9, pt);
-			Stroke3D(lx3, ly3, pz, rx3, ry3, pz, pc, 0.6, pt);
+			// A PIP AT THE FEET, in SCREEN space, before anything else.
+			//
+			// The wireframe is drawn in the same light ink as this arrow at
+			// roughly the same stroke weight, so an outline alone is one more
+			// line among the walls. A filled block has no equivalent anywhere
+			// else on the screen, and Dim is the only primitive that fills -
+			// which means screen space, so this is also the one part of the
+			// marker that keeps its size at every distance.
+			//
+			// The stalk's own projection supplies the foot, taken BEFORE the
+			// clip, which moves the ends it trims.
+			double fx, fy, hx, hy, depth;
+
+			bool got = Seg3D(pm.pos.x, pm.pos.y, pz,
+							 pm.pos.x, pm.pos.y, pz + MARK_STALK,
+							 fx, fy, hx, hy, depth);
+
+			if(got && InViewport(fx, fy))
+			{
+				double ps = max(5.0, 7.0 * u * scl);
+
+				Screen.Dim(Sk().ground, 0.8, int(fx - ps), int(fy - ps),
+						   max(1, int(ps * 2)), max(1, int(ps * 2)));
+				Screen.Dim(pc, 0.95, int(fx - ps * 0.6), int(fy - ps * 0.6),
+						   max(1, int(ps * 1.2)), max(1, int(ps * 1.2)));
+			}
+
+			// A STALK, the device the thing marks use in this view: it lifts
+			// the mark off a floor seen from above, and its foot says which
+			// storey you are standing on.
+			Stroke3D(pm.pos.x, pm.pos.y, pz,
+					 pm.pos.x, pm.pos.y, pz + MARK_STALK, pc, 0.55, pt);
+
+			// The dark pass first, fat, as an outline.
+			Stroke3D(tx, ty, pz, lx3, ly3, pz, Sk().ground, 0.8, pt * 2.6);
+			Stroke3D(tx, ty, pz, rx3, ry3, pz, Sk().ground, 0.8, pt * 2.6);
+			Stroke3D(lx3, ly3, pz, rx3, ry3, pz, Sk().ground, 0.8, pt * 2.6);
+
+			Stroke3D(tx, ty, pz, lx3, ly3, pz, pc, 1.0, pt);
+			Stroke3D(tx, ty, pz, rx3, ry3, pz, pc, 1.0, pt);
+			Stroke3D(lx3, ly3, pz, rx3, ry3, pz, pc, 0.75, pt);
 			return;
 		}
 
@@ -1892,7 +2103,7 @@ class PDA_TabMap : PDA_SharedTab
 
 		if(!InViewport(sx, sy)) return;
 
-		double arm = max(4.0, 7.0 * u);
+		double arm = max(YOU_MIN, YOU_ARM * u * scl);
 		double ang = -pm.angle;
 
 		// Degrees, which is what ZScript's trig takes.
@@ -1904,11 +2115,26 @@ class PDA_TabMap : PDA_SharedTab
 		double rx = sx + cos(ang - 140) * arm * 0.8;
 		double ry = sy + sin(ang - 140) * arm * 0.8;
 
-		double t = max(1.0, 2.0 * u);
+		double t = max(1.5, 2.6 * u);
 
-		Screen.DrawThickLine(int(tipX), int(tipY), int(lx), int(ly), t, pc, 230);
-		Screen.DrawThickLine(int(tipX), int(tipY), int(rx), int(ry), t, pc, 230);
-		Screen.DrawThickLine(int(lx), int(ly), int(rx), int(ry), t, pc, 150);
+		// THE GROUND UNDER IT, clearing the wireframe out from behind the
+		// arrow. Square and generous, because the shape rotates and Dim is
+		// the only primitive that fills.
+		double h = arm * 1.05;
+
+		Screen.Dim(Sk().ground, 0.72, int(sx - h), int(sy - h),
+				   max(1, int(h * 2)), max(1, int(h * 2)));
+
+		Screen.DrawThickLine(int(tipX), int(tipY), int(lx), int(ly),
+							 t * 2.2, Sk().ground, 230);
+		Screen.DrawThickLine(int(tipX), int(tipY), int(rx), int(ry),
+							 t * 2.2, Sk().ground, 230);
+		Screen.DrawThickLine(int(lx), int(ly), int(rx), int(ry),
+							 t * 2.2, Sk().ground, 230);
+
+		Screen.DrawThickLine(int(tipX), int(tipY), int(lx), int(ly), t, pc, 255);
+		Screen.DrawThickLine(int(tipX), int(tipY), int(rx), int(ry), t, pc, 255);
+		Screen.DrawThickLine(int(lx), int(ly), int(rx), int(ry), t, pc, 190);
 	}
 
 	// ---------------------------------------------------------- the view tools
@@ -2313,9 +2539,10 @@ class PDA_TabMap : PDA_SharedTab
 		// pan, the zoom and the fit reads as the complete set.
 		String keys = hintOwn.Length() > 0 ? hintOwn
 					: view3d
-					? "V - FLAT   DRAG OR ARROWS - ORBIT   "
+					? "V - FLAT   WASD - PAN   "
+					  .. "DRAG ARROWS OR THE DIAL - ORBIT   "
 					  .. "WHEEL - PUSH IN   0 - FIT"
-					: "V - 3D   DRAG OR ARROWS - PAN   "
+					: "V - 3D   DRAG ARROWS OR WASD - PAN   "
 					  .. "WHEEL OR MINUS PLUS - ZOOM   0 - FIT";
 
 		double nw = f.StringWidth(note) * noteScl;
@@ -2328,8 +2555,9 @@ class PDA_TabMap : PDA_SharedTab
 		// cannot work out by trying things.
 		if(kw + nw + 20 * u > right - left)
 		{
-			keys = view3d ? "V - FLAT   DRAG - ORBIT   WHEEL - IN   0 - FIT"
-						  : "V - 3D   DRAG - PAN   WHEEL - ZOOM   0 - FIT";
+			keys = view3d
+				 ? "V - FLAT   WASD - PAN   DRAG - ORBIT   0 - FIT"
+				 : "V - 3D   DRAG - PAN   WHEEL - ZOOM   0 - FIT";
 
 			kw = f.StringWidth(keys) * noteScl;
 		}

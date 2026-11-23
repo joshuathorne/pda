@@ -121,3 +121,37 @@ ListMenu "ParryRangePicker"
 {
 	Class "ParryRange_Picker"
 }
+
+// ============================================================================
+//  The PDA on the main menu
+// ============================================================================
+//
+// NO SHIM AND NO DESCRIPTOR. The action below is a CLASS NAME, not a menu
+// name, and that is a documented path rather than a trick: M_SetMenu looks for
+// a MENUDEF descriptor first, and when there is none it falls through to
+// PClass::FindClass and instantiates the result directly IF it descends from
+// GenericMenu (common/menu/menu.cpp:571-585). CSH_ResultsPage is a PDA_Page,
+// which is a GenericMenu, so it opens with its own Init and nothing in
+// between.
+//
+// That matters because the alternatives are all worse: a ListMenu subclass
+// whose only job is to replace itself, or a CCMD the player has to bind. This
+// is one line and the engine's own dispatch.
+//
+// `Class` WITH AN UNKNOWN CLASS IS A FATAL PARSE ERROR - sc.ScriptError,
+// menudef.cpp:313-316 - so this block has to leave with CSH_MainMenu whenever
+// that class stops existing, rather than failing softly.
+//
+// The page reads its own context at Init, so opened from here it knows it is
+// at the title screen - PDA_Page.ResolveContext - and the destinations that
+// make no sense there are simply absent from the rail.
+AddListMenu "MainMenu"
+	{
+	TextItem "$CSH_PDA_ENTRY", "p", "CSH_ResultsPage"
+
+	// The takeover gate. Setting Class on an ADDED block changes the class of
+	// the EXISTING descriptor and leaves its items alone (menudef.cpp:843-853),
+	// so the stock main menu is intact underneath and the option can be turned
+	// off again with nothing to restore.
+	Class "CSH_MainMenu"
+	}

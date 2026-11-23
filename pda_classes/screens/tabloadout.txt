@@ -107,6 +107,11 @@ class PDA_TabLoadout : PDA_SharedTab
 		if(!sets) sets = PDA_LoadoutSets.Open();
 		sets.Refresh();
 
+		// The defaults come first in the list and cannot be landed on, so
+		// arriving puts the cursor on the first row that can.
+		let g = col[COL_SETS];
+		if(g) g.cursor = NextOpen(g.cursor, 1);
+
 		Sync();
 	}
 
@@ -121,6 +126,33 @@ class PDA_TabLoadout : PDA_SharedTab
 	{
 		let g = col[COL_SETS];
 		return g && g.cursor >= SetRows() - 1;
+	}
+
+	// A DOOM DEFAULT IS A REFERENCE, NOT A SET TO EDIT. The cursor cannot
+	// land on one and a click cannot pick one, so nothing that renames,
+	// deletes or toggles a set can reach one either.
+	private bool Locked(int row) const
+	{
+		return sets && row >= 0 && row < sets.Size() && sets.BuiltinAt(row);
+	}
+
+	// The nearest row from `from` travelling `by` that can be landed on. The
+	// NEW row always can, so this terminates.
+	private int NextOpen(int from, int by) const
+	{
+		int n = SetRows();
+		int at = clamp(from, 0, max(0, n - 1));
+		int step = by < 0 ? -1 : 1;
+
+		for(int i = 0; i < n; i++)
+		{
+			if(at < 0 || at >= n) break;
+			if(!Locked(at)) return at;
+
+			at += step;
+		}
+
+		return max(0, n - 1);
 	}
 
 	// Keep `editing` on whatever the sets cursor is over, and the nav grid on
@@ -167,7 +199,27 @@ class PDA_TabLoadout : PDA_SharedTab
 
 		DrawSets(f, top, floorY, u, a);
 		DrawItems(f, top, floorY, u, a);
+
+		// WHICH COLUMN THE WHEEL WOULD MOVE, for a player who can see it
+		// moving the wrong one. `pda_dev 1`, and on change, because this is a
+		// Drawer - a line per frame buries the one where something moved.
+		if(PDA_Report.On())
+		{
+			String now = String.Format(
+				"LOADOUT focus=%d ptrCol=%d  sets(cur %d scroll %d of %d)  "
+				.. "items(cur %d scroll %d of %d)",
+				focus, ptrCol,
+				col[COL_SETS].cursor, col[COL_SETS].scroll,
+				col[COL_SETS].maxScroll,
+				col[COL_ITEMS].cursor, col[COL_ITEMS].scroll,
+				col[COL_ITEMS].maxScroll);
+
+			if(now != said) { said = now; PDA_Report.Note(now); }
+		}
 	}
+
+	// The last diagnostic line, so the one above fires on change.
+	private String said;
 
 	private void DrawSets(Font f, double top, double floorY, double u, double a)
 	{
@@ -222,8 +274,12 @@ class PDA_TabLoadout : PDA_SharedTab
 			if(typing)
 				lab = page.EntryText().MakeUpper() .. "_";
 
-			page.PText(f, lab, lx + 10 * u, cy + 7 * u,
-					   (sel || typing) ? Font.CR_WHITE : Font.CR_GRAY,
+			int ink = Font.CR_GRAY;
+
+			if(sel || typing)   ink = Font.CR_WHITE;
+			else if(Locked(i))  ink = Font.CR_DARKGRAY;
+
+			page.PText(f, lab, lx + 10 * u, cy + 7 * u, ink,
 					   NAME_SCL * u, false, a);
 
 			if(isNew) continue;
@@ -412,12 +468,21 @@ class PDA_TabLoadout : PDA_SharedTab
 		let g = col[focus];
 		if(g) g.MoveCursor(0, dy);
 
+		if(g && focus == COL_SETS) g.cursor = NextOpen(g.cursor, dy);
+
 		Sync();
 	}
 
+	// THE COLUMN UNDER THE POINTER, falling back to the focused one when the
+	// pointer is elsewhere - the same policy Activate() below uses, and the
+	// one PDA_TabNewGame's wheel states.
 	override void Wheel(int step)
 	{
-		let g = col[focus];
+		int c = (ptrCol >= 0) ? ptrCol : focus;
+
+		if(c < 0 || c >= COL_COUNT || c >= col.Size()) return;
+
+		let g = col[c];
 		if(g) g.ScrollView(step);
 	}
 
@@ -431,6 +496,10 @@ class PDA_TabLoadout : PDA_SharedTab
 			if(!g) continue;
 
 			int cell = g.CellAt(mx, my);
+
+			// A locked row is not hovered, so Activate cannot pick it up.
+			if(i == COL_SETS && Locked(cell)) cell = -1;
+
 			g.hover = cell;
 
 			if(cell >= 0) ptrCol = i;

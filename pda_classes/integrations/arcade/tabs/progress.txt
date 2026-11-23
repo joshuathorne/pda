@@ -1,0 +1,761 @@
+// ============================================================================
+//  CSH_TabProgress - PROGRESS: the campaign, as cards you page through
+// ============================================================================
+//
+// ONE MAP PER PAGE, as a full stat card: the score, the grade, meters for
+// how much of it was cleared, and the roster of what was killed there. A
+// card is a thing you READ, and what a player wants from a campaign screen
+// is mostly "how did MAP07 go".
+//
+// It PAGES rather than scrolls. A scrolling list has no shape - you cannot
+// tell at a glance how much campaign is left, the rows under the fold are
+// invisible until you drag something, and where you are is a number on a
+// gutter. Pages have a count and a position, and each one is whole.
+//
+// LEFT and RIGHT page the maps; UP and DOWN walk the roster, which is the
+// same grid BESTIARY and SKILLS use and now behaves the same way here.
+//
+// The paging is PDA_Pager and the meters are PDA_Chrome.Meter, both in the
+// framework, so the next tab that wants either gets it for nothing. What
+// lives here is what goes ON a page.
+//
+// ---------------------------------------------------------------------------
+// WHERE THE FIGURES COME FROM
+//
+// CSH_SetRecords, which parses `csh_score_table` once per mapset. The engine
+// columns - KILLS, MAXKILLS, ITEMS, SECRETS, TIME, PAR - are banked off
+// `level` by CSH_Records.RecordHighScore when the record is set, so a card
+// describes the run that HOLDS the record rather than the last one played.
+//
+// Read csh_classes/progress.txt before changing any figure here: that header
+// says why this board is not in savegames, that it is capped, and why a map
+// you have not played has no card at all.
+class CSH_TabProgress : CSH_Tab
+{
+	override String Label() { return "PROGRESS"; }
+	override String Icon() { return "Graphics/cshicon/csh_tab_progress.png"; }
+	override int Order() { return 20; }
+
+	// IN A GAME ONLY. Valid at an intermission as much as mid-level, but it
+	// is about a RUN - and at CTX_ALL it drew the titlemap's pawn as though
+	// it were yours, a board describing a game nobody is playing.
+	override int Contexts()
+	{
+		return PDA_Page.CTX_LEVEL | PDA_Page.CTX_INTERMISSION;
+	}
+
+	private CSH_SetRecords set;
+	private PDA_Pager pager;
+
+	// The card view's viewport. A map with forty species and every optional
+	// figure is taller than any screen, and the alternative to scrolling it is
+	// hiding part of it - which is what this replaced.
+	private PDA_Scroll scroll;
+
+	// Whether the view has been opened at the player's own map yet. Once per
+	// visit, or paging away from it would snap straight back.
+	private bool located;
+
+	override void OnAttach()
+	{
+		Super.OnAttach();
+
+		set = CSH_SetRecords.Create();
+		pager = PDA_Pager.Create();
+		scroll = PDA_Scroll.Create();
+	}
+
+	override void OnEnter()
+	{
+		Super.OnEnter();
+
+		located = false;
+	}
+
+	// ---------------------------------------------------------------- input
+	//
+	// CSH_Tab's hooks drive a PDA_Grid and there is no grid here, so these are
+	// the pager's. Travel in, state owned by the widget - the same contract, a
+	// different widget.
+
+	// THE ROSTER'S OWN GRID, so CSH_Tab's hooks drive it here exactly as they
+	// drive BESTIARY and SKILLS. Returning null left `grid.cursor` pinned at
+	// zero while DrawRoster kept reading it, so the card under the roster
+	// described the first species and no other.
+	override PDA_Grid NavGrid() { return grid; }
+
+	// THE ROSTER DRAWS EVERY ROW. It lives inside this screen's scroll region,
+	// and that region owns the only scrollbar here - see
+	// CSH_Tab.RosterUnbounded and PDA_Scroll's header on nesting.
+	override bool RosterUnbounded() { return true; }
+
+	override void Nav(int dx, int dy)
+	{
+		// LEFT and RIGHT page the MAPS; the roster owns up and down.
+		if(dx != 0)
+		{
+			if(pager && pager.Move(dx)) CSH_Tab.Tick_();
+			return;
+		}
+
+		if(dy == 0) return;
+
+		// The grid first: the cursor walks the roster and the region follows
+		// it, so one key reaches the whole card.
+		let g = NavGrid();
+		int was = g ? g.cursor : 0;
+
+		Super.Nav(0, dy);
+
+		if(g && g.cursor != was) { RevealCursor(); return; }
+
+		if(scroll && scroll.Scrollable()) scroll.Move(dy * 40);
+	}
+
+	// BRING THE SELECTED CELL INTO THE VIEWPORT. The region is what follows
+	// the cursor here, since the unbounded grid keeps no scroll of its own.
+	//
+	// The cell's box comes from the widget in SCREEN pixels as the last frame
+	// drew it, and the region converts. One frame late, like everything else
+	// measured-on-draw in this framework.
+	private void RevealCursor()
+	{
+		let g = NavGrid();
+		if(!g || !scroll || !scroll.Scrollable()) return;
+
+		double top = g.CellTop(g.cursor);
+
+		scroll.RevealScreen(top, top + g.cellH);
+	}
+
+	// The wheel SCROLLS the card and PAGES the board.
+	//
+	// Different because the two views are different shapes: a board page is a
+	// screenful by construction and has nothing to scroll, while a card is one
+	// map in full and is routinely taller than the viewport. A wheel that
+	// paged away from a card you were halfway down would be the opposite of
+	// what the hand expects.
+	override void Wheel(int step)
+	{
+		if(scroll && scroll.Scrollable())
+		{
+			scroll.Move(step * 48);
+			return;
+		}
+
+		Super.Wheel(step);
+	}
+
+	override void Hover(double mx, double my, bool moved)
+	{
+		if(pager) pager.hover = pager.PageAt(mx, my);
+
+		// THE CELLS ONLY INSIDE THE REGION. The clip governs drawing alone, so
+		// the grid's hit test answers for rows scrolled up behind the pager
+		// strip, and a click there picks a species that is off screen.
+		if(scroll && !scroll.Inside(mx, my))
+		{
+			if(grid) grid.hover = -1;
+			return;
+		}
+
+		Super.Hover(mx, my, moved);
+	}
+
+	// A click on the pager strip goes to that page; anywhere else picks the
+	// roster cell under the pointer.
+	override void Activate()
+	{
+		if(pager && pager.hover >= 0)
+		{
+			if(pager.Go(pager.hover)) CSH_Tab.Tick_();
+			return;
+		}
+
+		Super.Activate();
+	}
+
+	// Esc unwinds one step at a time: back to the top of a scrolled card, then
+	// back to the first page, then out. Each of those is a place the player
+	// got to on purpose, so each is a place Esc should return from.
+	override bool Back()
+	{
+		if(scroll && scroll.Home()) return true;
+
+		return pager ? pager.Home() : false;
+	}
+
+	// OFF THE RAIL UNTIL THERE IS A CAMPAIGN. A progress screen with no maps
+	// recorded is a row that leads to a sentence saying so - and on a fresh
+	// profile that is every visit. The records are read here rather than
+	// cached because discovery runs once per page and a map finished since
+	// the last one should bring the row back.
+	override bool Listed()
+	{
+		// The arcade first, and not only as an optimisation: with it absent
+		// the records cvar does not exist, Sync walks nothing, and the answer
+		// would be the same one arrived at the long way.
+		if(!PDA_ArcData.Present()) return false;
+
+		let r = CSH_SetRecords.Create();
+
+		if(!r) return false;
+
+		r.Sync();
+
+		return r.Rows() > 0;
+	}
+
+	// ----------------------------------------------------------------- draw
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page || !set || !pager) return;
+
+		set.Sync();
+
+		if(set.Rows() == 0)
+		{
+			pager.SetCount(0);
+
+			DrawEmpty(f, left, right, top + 40 * u, u,
+					  "NO MAPS RECORDED FOR THIS SET YET");
+			return;
+		}
+
+		double H = Screen.GetHeight();
+		double cx = page.cx;
+		double y = top;
+
+		// ----------------------------------------------------------- heading
+		// The same three lines every destination leads with - label, figure,
+		// sub-line - because it is one device showing a different page.
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+
+		page.PText(f, "PROGRESS", cx, y, Font.CR_GRAY, 0.44 * u, true,
+				   page.LabelAlpha(p));
+		y += f.GetHeight() * 0.44 * u + 10 * u;
+
+		// The set's total, which is what both views are a breakdown of.
+		p = page.Reveal(PDA_Page.ROW_STEP * 3);
+
+		page.PText(f, page.Count(set.Total(), p), cx, y, Font.CR_GOLD,
+				   1.15 * u, true, page.LabelAlpha(p));
+		y += f.GetHeight() * 1.15 * u + 6 * u;
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+
+		page.PText(f, SubLine(p), cx, y, Font.CR_WHITE, 0.40 * u, true,
+				   page.LabelAlpha(p));
+		y += f.GetHeight() * 0.40 * u + 10 * u;
+
+		// -------------------------------------------------------- the paging
+		//
+		// What a page IS depends on the view, so the count does too. The strip
+		// is pinned to the footer band, so the room below the heading is
+		// everything between here and it.
+		double stripY = H - 150 * u;
+
+		pager.SetCount(set.Rows());
+
+		// Open where the player actually is. A 113-map library that always
+		// opens at page one makes them page to where they already are before
+		// the screen has told them anything.
+		if(!located)
+		{
+			located = true;
+
+			int here = set.IndexOf(PDA_ArcData.MapNameNow());
+
+			if(here >= 0) pager.Go(here);
+		}
+
+		DrawCard(f, left, right, y, u, stripY);
+
+		// ---------------------------------------------------------- the strip
+		pager.Layout(cx, stripY, u);
+		pager.Draw(f, Sk(), page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
+
+		page.PText(f, "LEFT RIGHT - MAPS   WHEEL OR ARROWS - KILLS",
+				   left, H - 54 * u, Font.CR_DARKGRAY, 0.26 * u, false, 1.0);
+	}
+
+	// "9 / 32 MAPS   BEST SLAYER   AVG S"
+	private String SubLine(double p)
+	{
+		String s = page.Count(set.Done(), p);
+
+		if(set.Count() > 0) s = s .. " / " .. String.Format("%d", set.Count());
+
+		s = s .. " MAPS";
+
+		if(set.Best() > 0)
+			s = s .. "   BEST " .. PDA_ArcData.RankName(set.Best());
+
+		if(set.Average() > 0)
+			s = s .. "   AVG " .. PDA_ArcData.RankName(set.Average());
+
+		return s;
+	}
+
+	// ========================================================================
+	//  THE CARD - one map, in full
+	// ========================================================================
+	//
+	// A panel with four bands: who, what it scored, how much of it you
+	// cleared, and how long it took. Laid out from the panel's own rectangle
+	// rather than from the screen, so it is one object that can be moved.
+	// The card, and what died on the map, SIDE BY SIDE inside a scroll region.
+	//
+	// Side by side because that is the comprehensive overview - one look tells
+	// you the result and what you fought - and stacked was strictly worse: it
+	// pushed the grid off the bottom and then declined to draw it.
+	//
+	// Inside a scroll region because on a narrow screen there is no room for
+	// two columns, and the fallback has to be "scroll to it", never "lose it".
+	private void DrawCard(Font f, double left, double right, double y,
+						  double u, double floorY)
+	{
+		int i = pager.page;
+
+		// Everything below draws into the viewport, offset by the scroll.
+		double vh = max(120 * u, floorY - y - 10 * u);
+		double top = scroll.Begin(left, y, right - left, vh);
+
+		double used = DrawCardBody(f, left, right, top, u, i);
+
+		scroll.End(used);
+		scroll.Draw(f, Sk(), u, 1.0);
+
+		// HOW MANY BARS ARE ON SCREEN, for a player who can see one too many.
+		// `pda_dev 1`. The grid's figure is the one that has to stay at zero.
+		//
+		// On CHANGE, because this is a Drawer: a line per frame buries the one
+		// frame where a figure moved.
+		if(PDA_Report.On())
+		{
+			String now = String.Format(
+				"PROGRESS bars: region=%d (at %d of %d)  grid=%d "
+				.. "(cells %d vis %d maxScroll %d)",
+				scroll.Scrollable() ? 1 : 0, scroll.scroll,
+				scroll.MaxScroll(), grid.Scrollable() ? 1 : 0,
+				grid.cells, grid.visRows, grid.maxScroll);
+
+			if(now != said) { said = now; PDA_Report.Note(now); }
+		}
+	}
+
+	// The last diagnostic line, so the one above fires on change.
+	private String said;
+
+	// Returns the height the body came to, which is what the scroll region
+	// needs and the only number this routine knows.
+	private double DrawCardBody(Font f, double left, double right, double y,
+								double u, int i)
+	{
+
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+		double a = page.LabelAlpha(p);
+
+		// TWO COLUMNS when there is room for two, one when there is not.
+		//
+		// The grid needs a workable width or its cells wrap to one per row, so
+		// the split only happens on a content column wide enough for both. On
+		// 4:3 - where the content is barely half what it is on 16:9 - the card
+		// takes the full width and the grid goes under it, and the scroll
+		// region is what makes that survivable.
+		double full = right - left;
+		bool twoCol = full >= 1500 * u;
+
+		double cw = twoCol ? min(full * 0.52, 900 * u) : min(full, 900 * u);
+		double x0 = twoCol ? left : (left + right - cw) * 0.5;
+
+		// SIZED TO ITS CONTENT, not capped by the room available.
+		//
+		// The cap was what made the card hide things: clamped to the viewport,
+		// a long card lost its last rows with nothing to say they existed. It
+		// is as tall as what is in it now, and the scroll region reaches the
+		// part that does not fit.
+		double ch = CardHeight(f, u);
+
+		PDA_Chrome.Panel(x0, y, cw, ch, u, Sk(), 0.95 * max(a, 0.01));
+
+		double pad = 28 * u;
+		double lx = x0 + pad;
+		double rx = x0 + cw - pad;
+		double cy = y + pad;
+
+		// ------------------------------------------------------- band 1: who
+		String name = set.MapName(i);
+		String title = set.Title(i);
+
+		// The map you are ON, said rather than merely coloured: the card fills
+		// the screen, so there is no neighbouring row to contrast it with.
+		bool here = name == PDA_ArcData.MapNameNow();
+
+		page.PText(f, name, lx, cy, here ? Font.CR_GOLD : Font.CR_WHITE,
+				   0.52 * u, false, a);
+
+		double nameW = f.StringWidth(name) * 0.52 * u + 16 * u;
+
+		if(title.Length() > 0)
+			page.PText(f, title, lx + nameW, cy + 6 * u, Font.CR_GRAY,
+					   0.34 * u, false, a);
+
+		if(here)
+		{
+			String tag = "CURRENT MAP";
+
+			page.PText(f, tag, rx - f.StringWidth(tag) * 0.26 * u,
+					   cy + 8 * u, Font.CR_GOLD, 0.26 * u, false, a);
+		}
+
+		cy += f.GetHeight() * 0.52 * u + 14 * u;
+
+		Screen.Dim(Sk().divider, 0.45 * a,
+				   int(lx), int(cy), int(rx - lx), max(1, int(1 * u)));
+		cy += 22 * u;
+
+		// ----------------------------------------------- band 2: the verdict
+		//
+		// Score left, grade right, both big. They are the two things a card is
+		// looked at for, so nothing else on it competes for size.
+		p = page.Reveal(PDA_Page.ROW_STEP * 3);
+		a = page.LabelAlpha(p);
+
+		page.PText(f, page.Count(set.Score(i), p), lx, cy, Font.CR_GOLD,
+				   0.86 * u, false, a);
+
+		page.PText(f, "SCORE", lx, cy + f.GetHeight() * 0.86 * u + 2 * u,
+				   Font.CR_DARKGRAY, 0.24 * u, false, a);
+
+		String rank = set.Rank(i);
+
+		if(rank.Length() > 0)
+		{
+			double rs = 0.70 * u;
+			double rw = f.StringWidth(rank) * rs;
+
+			page.PText(f, rank, rx - rw, cy, Font.CR_WHITE, rs, false, a);
+
+			String lab = "GRADE";
+
+			page.PText(f, lab, rx - f.StringWidth(lab) * 0.24 * u,
+					   cy + f.GetHeight() * rs + 2 * u, Font.CR_DARKGRAY,
+					   0.24 * u, false, a);
+		}
+
+		cy += f.GetHeight() * 0.86 * u + 34 * u;
+
+		// -------------------------------------------- band 3: what you found
+		//
+		// Meters rather than figures alone. "41 / 47" is a fact; a bar four
+		// fifths full is the same fact readable at a glance, which is the
+		// whole reason this view exists beside the board.
+		cy = Meter(f, lx, rx, cy, u, "MONSTERS",
+				   set.Kills(i), set.MaxKills(i));
+		cy = Meter(f, lx, rx, cy, u, "ITEMS",
+				   set.Items(i), set.MaxItems(i));
+		cy = Meter(f, lx, rx, cy, u, "SECRETS",
+				   set.Secrets(i), set.MaxSecrets(i));
+
+		// ------------------------------------------------- band 4: the clock
+		int t = set.Time(i), par = set.Par(i);
+
+		// A record with no time banked stops here - the card is still its full
+		// height, so the grid goes in the same place either way.
+		if(t <= 0) return Killed(f, left, right, x0, cw, y, ch, u, i, twoCol);
+
+		cy += 10 * u;
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+		a = page.LabelAlpha(p);
+
+		page.PText(f, "TIME", lx, cy, Font.CR_DARKGRAY, 0.26 * u, false, a);
+
+		String clk = PDA_Page.Clock(t);
+
+		page.PText(f, clk, lx + 120 * u, cy,
+				   par <= 0 ? Font.CR_WHITE
+							: (t <= par ? Font.CR_GREEN : Font.CR_BRICK),
+				   0.34 * u, false, a);
+
+		// Par, and the gap to it. The gap is the useful half - "PAR 0:30" on
+		// its own leaves the player doing arithmetic on their own screen.
+		if(par <= 0)
+			return Killed(f, left, right, x0, cw, y, ch, u, i, twoCol);
+
+		String ps = "PAR " .. PDA_Page.Clock(par);
+
+		page.PText(f, ps, lx + 300 * u, cy + 2 * u, Font.CR_GRAY, 0.28 * u,
+				   false, a);
+
+		int gap = t - par;
+		String gs = (gap <= 0 ? "-" : "+") .. PDA_Page.Clock(abs(gap));
+
+		page.PText(f, gs, rx - f.StringWidth(gs) * 0.28 * u, cy + 2 * u,
+				   gap <= 0 ? Font.CR_GREEN : Font.CR_BRICK, 0.28 * u, false,
+				   a);
+
+		return Killed(f, left, right, x0, cw, y, ch, u, i, twoCol);
+	}
+
+	// What died on this map, BESIDE the card where there is room and under it
+	// where there is not. Returns the height the whole body came to.
+	//
+	// The SAME cell renderer THIS MAP and BESTIARY draw through - the rows
+	// come back from CSH_SetRecords.SpeciesRows in the shared format, so a
+	// species looks identical wherever you meet it and the animated preview
+	// comes along for free.
+	//
+	// It is NEVER skipped for want of room. The previous version declined to
+	// draw below a threshold, which is how a screen quietly loses data; the
+	// scroll region this sits in is the answer instead.
+	// The full stat table for this map, under the card.
+	//
+	// The same fields THIS MAP draws, from the same banked summary - so a map
+	// you played last week reads exactly as it did on its own results screen.
+	// A record from before these columns existed has an empty summary and
+	// simply gets no table, which is why every read is guarded on size.
+	//
+	// Positional, like the summary itself: field 4 is KILLS because that is
+	// where score.txt put it. The indices are the ones documented in
+	// tabs/results.txt - read that before changing any of them.
+	private double DetailTable(Font f, double lx, double rx, double y,
+							   double u, int i)
+	{
+		Array<String> sum;
+		set.SummaryFor(i).Split(sum, "|");
+
+		if(sum.Size() < 10) return y;
+
+		double scl = 0.30 * u;
+		double lh = f.GetHeight() * scl + 7 * u;
+		double split = rx - 20 * u;
+
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+
+		page.PText(f, "DETAIL", lx, y, Font.CR_DARKGRAY, 0.24 * u, false,
+				   page.LabelAlpha(p));
+		y += f.GetHeight() * 0.24 * u + 8 * u;
+
+		y = Stat(f, lx, split, y, lh, scl, "KILLS", sum[4], Font.CR_WHITE);
+		y = Stat(f, lx, split, y, lh, scl, "HEADSHOTS", sum[5], Font.CR_WHITE);
+		y = Stat(f, lx, split, y, lh, scl, "SPECIALS", sum[6], Font.CR_WHITE);
+		y = Stat(f, lx, split, y, lh, scl, "BEST CHAIN", "X" .. sum[7],
+				 Font.CR_GOLD);
+
+		if(sum[8].ToInt() > 0)
+			y = Stat(f, lx, split, y, lh, scl, "GLORY CHAIN", sum[8],
+					 Font.CR_ORANGE);
+
+		// Everything past field 9 was APPENDED over time, so each block is
+		// guarded on the length the summary actually has.
+		if(sum.Size() >= 15 && sum[14].ToInt() > 0)
+			y = Stat(f, lx, split, y, lh, scl, "STYLE", sum[14],
+					 Font.CR_PURPLE);
+
+		if(sum.Size() >= 18 && sum[16].Length() > 0 && sum[17].ToInt() > 0)
+			y = Stat(f, lx, split, y, lh, scl, "DEADLIEST",
+					 sum[16] .. " " .. sum[17], Font.CR_ICE);
+
+		if(sum.Size() >= 23 && sum[21].ToInt() > 0)
+		{
+			y = Stat(f, lx, split, y, lh, scl, "DAMAGE DENIED", sum[21],
+					 Font.CR_SAPPHIRE);
+
+			if(sum[22].ToInt() > 0)
+				y = Stat(f, lx, split, y, lh, scl, "BIGGEST SAVE", sum[22],
+						 Font.CR_SAPPHIRE);
+		}
+
+		if(sum.Size() >= 26 && sum[25].ToInt() > 0)
+			y = Stat(f, lx, split, y, lh, scl, "INFIGHTING", sum[25],
+					 Font.CR_GREEN);
+
+		if(sum.Size() >= 27 && sum[26].ToInt() > 0)
+			y = Stat(f, lx, split, y, lh, scl, "ENVIRONMENT", sum[26],
+					 Font.CR_DARKGRAY);
+
+		if(sum.Size() >= 16 && sum[15].ToInt() != 0)
+		{
+			p = page.Reveal(PDA_Page.ROW_STEP);
+
+			page.PText(f, "FLAWLESS", lx, y + 4 * u, Font.CR_FIRE, scl * 1.1,
+					   false, page.LabelAlpha(p));
+			y += lh + 4 * u;
+		}
+
+		// The two strips, in the same shape THIS MAP draws them.
+		y = Strip(f, lx, rx, y + 8 * u, u, "HIT ZONES", set.ZonesFor(i));
+		y = Strip(f, lx, rx, y + 4 * u, u, "ELEMENTS", set.ElementsFor(i));
+
+		return y;
+	}
+
+	// One "LABEL        value" row, the value right-aligned so a column of
+	// them lines up - the same shape CSH_Tab.Fig draws on the roster screens.
+	private double Stat(Font f, double lx, double rx, double y, double lh,
+						double scl, String label, String value, int col)
+	{
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+		double a = page.LabelAlpha(p);
+
+		page.PText(f, label, lx, y, Font.CR_GRAY, scl, false, a);
+
+		page.PText(f, value, rx - f.StringWidth(value) * scl, y, col, scl,
+				   false, a);
+
+		return y + lh;
+	}
+
+	// A "NAME n   NAME n" strip, for the pipe-joined key=value lists.
+	//
+	// Drawn as text rather than as the icons THIS MAP uses: this is a
+	// secondary readout on a card that already has a grid beside it, and a
+	// row of icons here would compete with the monsters for attention.
+	private double Strip(Font f, double lx, double rx, double y, double u,
+						 String head, String packed)
+	{
+		if(packed.Length() == 0) return y;
+
+		Array<String> ents;
+		packed.Split(ents, "|");
+		if(ents.Size() == 0) return y;
+
+		double scl = 0.26 * u;
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+		double a = page.LabelAlpha(p);
+
+		page.PText(f, head, lx, y, Font.CR_DARKGRAY, 0.22 * u, false, a);
+		y += f.GetHeight() * 0.22 * u + 5 * u;
+
+		double x = lx;
+
+		for(int e = 0; e < ents.Size(); e++)
+		{
+			Array<String> kv;
+			ents[e].Split(kv, "=");
+			if(kv.Size() != 2) continue;
+
+			String s = kv[0] .. " " .. kv[1];
+			double w = f.StringWidth(s) * scl;
+
+			// Wraps rather than running off the column - the number of
+			// elements is not fixed and a monster pack can add more.
+			if(x + w > rx && x > lx)
+			{
+				x = lx;
+				y += f.GetHeight() * scl + 4 * u;
+			}
+
+			page.PText(f, s, x, y, Font.CR_WHITE, scl, false, a);
+
+			x += w + 22 * u;
+		}
+
+		return y + f.GetHeight() * scl + 6 * u;
+	}
+
+	private double Killed(Font f, double left, double right, double x0,
+						  double cw, double y, double ch, double u, int i,
+						  bool twoCol)
+	{
+		String rows = set.SpeciesRows(i);
+
+		double gx = twoCol ? x0 + cw + 24 * u : x0;
+		double gr = twoCol ? right : x0 + cw;
+		double gy = twoCol ? y : y + ch + 18 * u;
+
+		// The grid reports what it used, so a body with a tall grid beside a
+		// short card is as tall as the grid - and the scroll region gets the
+		// right extent either way.
+		double gh = rows.Length() > 0
+				  ? DrawRoster(f, gx, gr, gy, u, "KILLED HERE", rows)
+				  : gy;
+
+		// The detail table goes under the CARD, in the card's own column, so
+		// it does not fight the grid for width.
+		double dy = twoCol ? y + ch + 18 * u : gh + 18 * u;
+		double db = DetailTable(f, x0 + 8 * u, x0 + cw - 8 * u, dy, u, i);
+
+		double left_h = max(ch, db - y);
+		double right_h = gh - y;
+
+		return twoCol ? max(left_h, right_h) : (db - y);
+	}
+
+	// How tall the card has to be.
+	//
+	// MIRRORS DrawCard's bands, in the same order, and that duplication is
+	// deliberate: the alternative is a measure pass that draws nothing, and a
+	// pass that draws nothing is a second copy of the layout nobody notices
+	// has gone stale. Kept adjacent so a band added there is obviously missing
+	// here.
+	private double CardHeight(Font f, double u)
+	{
+		double h = 28 * u;							// top padding
+
+		h += f.GetHeight() * 0.52 * u + 14 * u;		// the map name
+		h += 22 * u;								// the divider under it
+
+		// The verdict band: the big score, plus the small label under it.
+		h += f.GetHeight() * 0.86 * u + 34 * u;
+		h += f.GetHeight() * 0.24 * u;
+
+		h += METER_H * u * 3;						// monsters, items, secrets
+
+		// The clock band, and the bottom padding.
+		h += 10 * u + f.GetHeight() * 0.34 * u + 28 * u;
+
+		return h;
+	}
+
+	// One meter's full row height, design units. Shared by the drawing and the
+	// measuring, so the two cannot disagree.
+	const METER_H = 34.0;
+
+	// One labelled meter, and the figures beside it. Returns the next y.
+	//
+	// A total of zero means the record predates these columns, and a bar at
+	// zero would read as a map with nothing in it - so that case gets a dash
+	// and no bar at all.
+	private double Meter(Font f, double lx, double rx, double y, double u,
+						 String label, int have, int total)
+	{
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+		double a = page.LabelAlpha(p);
+
+		double labW = 150 * u;
+		double numW = 150 * u;
+		double barX = lx + labW;
+		double barW = max(40 * u, (rx - lx) - labW - numW);
+		double h = 14 * u;
+
+		page.PText(f, label, lx, y, Font.CR_GRAY, 0.28 * u, false, a);
+
+		if(total <= 0)
+		{
+			page.PText(f, "NOT RECORDED", barX, y, Font.CR_DARKGRAY, 0.24 * u,
+					   false, a);
+
+			return y + METER_H * u;
+		}
+
+		double frac = double(have) / total;
+		bool full = have >= total;
+
+		// The bar fills AS the figure counts, so the two arrive together
+		// rather than a finished bar sitting beside a rolling number.
+		PDA_Chrome.Meter(barX, y + 4 * u, barW, h, Sk(),
+						 frac * clamp(p, 0.0, 1.0),
+						 full ? Sk().accent : Sk().ink, a);
+
+		String fig = String.Format("%d / %d", have, total);
+
+		page.PText(f, fig, barX + barW + 14 * u, y,
+				   full ? Font.CR_GREEN : Font.CR_WHITE, 0.28 * u, false, a);
+
+		return y + METER_H * u;
+	}
+}

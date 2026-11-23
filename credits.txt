@@ -4,8 +4,10 @@ The PDA — credits
 Almost everything this archive ships is written into it by its own `tools/`
 and is the mod's to give away: the training range map (`make_range.py`), that
 room's surfaces (`make_rangetex.py`), its monster table (`make_rangelist.py`),
-the IWAD name table (`make_iwadnames.py`) and the compiled ACS (`acc` over
-`acs_source/`). What follows is everything else.
+the IWAD name table (`make_iwadnames.py`), the rail icons
+(`make_tabicons.py`, which reproduces the vendored set exactly before adding
+to it) and the compiled ACS (`acc` over `acs_source/`). What follows is
+everything else.
 
 
 Font Awesome 6 Free Solid — the rail icons
@@ -36,6 +38,11 @@ treatment, so the rail reads as one set:
   graphics/pdaicon/pda_tab_loadoutH.png   U+F0AE  list-check, hot
   graphics/pdaicon/pda_tab_loadout_r.png  U+F0AE  list-check, 1-bit
   graphics/pdaicon/pda_tab_loadoutH_r.png U+F0AE  list-check, 1-bit hot
+
+  graphics/pdaicon/pda_tab_hudmap.png     U+F5CB  vector-square
+  graphics/pdaicon/pda_tab_hudmapH.png    U+F5CB  vector-square, hot
+  graphics/pdaicon/pda_tab_hudmap_r.png   U+F5CB  vector-square, 1-bit
+  graphics/pdaicon/pda_tab_hudmapH_r.png  U+F5CB  vector-square, 1-bit hot
 
 The `_r` pair is the second set the UAC Station skin asks for through
 `PDA_Skin.iconSuffix`, drawn on an 18-pixel grid in one colour with no

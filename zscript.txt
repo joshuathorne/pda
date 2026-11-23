@@ -71,6 +71,15 @@ version "4.12"
 #include "pda_classes/widgets/grid.txt"
 #include "pda_classes/widgets/pager.txt"
 #include "pda_classes/widgets/scroll.txt"
+
+// A cvar holding rows, read back as columns. Read only: a writer
+// belongs to whoever owns the data, and the device is a reader of
+// other people's tables.
+#include "pda_classes/widgets/table.txt"
+
+// Which texture an actor, a state or a sprite base actually draws.
+// Four traps, each measured - see the header.
+#include "pda_classes/widgets/spriteframe.txt"
 #include "pda_classes/widgets/tabs.txt"
 
 // A short horizontal row of icon-and-label choices - a weapon's fire modes.
@@ -131,6 +140,7 @@ version "4.12"
 // itself - so one can be placed against the others while the game runs.
 // After tab.txt, whose PDA_SharedTab it extends.
 #include "pda_classes/screens/hudmap.txt"
+#include "pda_classes/screens/tabreplaceui.txt"
 
 // Settings, as a destination any page gets for free: the ENGINE'S OWN option
 // rows, borrowed out of MENUDEF rather than reimplemented, with a live search
@@ -159,6 +169,56 @@ version "4.12"
 // name, open menus by name, and answer PDA_Tab.Listed() with whether the mod
 // is there at all - so with it absent there is simply no destination.
 #include "pda_classes/integrations/ccbridge.txt"
+
+// ---------------------------------------------------------------- Arcade Doom
+//
+// The whole device half of Arcade Doom: its data readers, its nine
+// destinations, its results page, its main-menu gate and its status screen.
+// It lives here rather than in that mod because a PDA_Tab subclass binds this
+// framework at compile time, and the arcade has to load without it.
+//
+// NOTHING HERE NAMES AN ARCADE CLASS. Figures come from cvars the arcade
+// publishes (PDA_ArcData), the species roster comes over Service
+// (PDA_ArcRoster), and every destination's Listed() asks whether the arcade
+// is loaded at all - so with it absent there is simply no destination.
+#include "pda_classes/integrations/arcade/data.txt"
+#include "pda_classes/integrations/arcade/roster.txt"
+
+// The data readers. Engine and PB readers, all of them: what records exist
+// per mapset, every weapon the player class can hold, and everything carried
+// that is not a weapon.
+#include "pda_classes/integrations/arcade/progress.txt"
+#include "pda_classes/integrations/arcade/armory.txt"
+#include "pda_classes/integrations/arcade/weapons.txt"
+#include "pda_classes/integrations/arcade/kit.txt"
+
+// What the loaded stack IS, for the save stamp. Found by walking AllClasses,
+// so it needs no registration here.
+#include "pda_classes/integrations/arcade/stamp.txt"
+
+// The destinations. Each is a PDA_Tab subclass and is found by being DECLARED
+// - there is no register call and no list to keep in step. The shared base
+// owns the sprite-grid renderer that three of them draw through.
+#include "pda_classes/integrations/arcade/tabs/base.txt"
+#include "pda_classes/integrations/arcade/tabs/panel.txt"
+#include "pda_classes/integrations/arcade/tabs/results.txt"
+#include "pda_classes/integrations/arcade/tabs/progress.txt"
+#include "pda_classes/integrations/arcade/tabs/armory.txt"
+#include "pda_classes/integrations/arcade/tabs/equipment.txt"
+#include "pda_classes/integrations/arcade/tabs/bestiary.txt"
+#include "pda_classes/integrations/arcade/tabs/skills.txt"
+#include "pda_classes/integrations/arcade/tabs/quit.txt"
+
+#include "pda_classes/integrations/arcade/resultspage.txt"
+
+// The main-menu gate: the device takes over the menu when the player asks it
+// to, and the stock menu stays intact underneath either way.
+#include "pda_classes/integrations/arcade/mainmenu.txt"
+
+// The arcade's own end screen, which drives this device. After statscreen.txt,
+// whose PDA_StatusScreen it extends.
+#include "pda_classes/integrations/arcade/statscreen.txt"
+
 #include "pda_classes/integrations/corruptioncards.txt"
 
 // The training range. The room is the framework's (see mapinfo.txt);

@@ -1,0 +1,115 @@
+// ============================================================================
+//  PDA_Board / CSH_TabPanel - a destination that is a scrolling board
+// ============================================================================
+//
+// PROGRESS and ARMORY are the same screen twice: a heading, a big figure, a
+// sub-line, a rule, and a scrolling list of rows that the panel draws itself.
+// They had TWO copies of all of it - including their own Nav, Wheel and Hover,
+// which differed only in which list they named.
+//
+// WHAT A BOARD IS is the framework's - PDA_Board, a grid and five virtuals.
+// What is left here is what a board DESTINATION is: the heading, the rule,
+// the layout call and the draw, once. A subclass says which board to build
+// and what the three lines of heading read.
+//
+// Input comes free. CSH_Tab's hooks work against a virtual NavGrid(), so
+// returning the panel's list is the entire wiring - see CSH_Tab.
+// A destination that shows one board.
+class CSH_TabPanel : CSH_Tab
+{
+	// Built in OnAttach by MakePanel(), so a subclass is a factory and a few
+	// strings.
+	PDA_Board panel;
+
+	// ------------------------------------------------------ what to override
+
+	virtual PDA_Board MakePanel() { return null; }
+
+	// The three lines of heading. `p` is the reveal progress for the figure,
+	// so a subclass can count it up with page.Count().
+	virtual String Heading() { return Label(); }
+	virtual String SubLine(double p) { return ""; }
+
+	// What to say when the board has no rows at all. Built and empty is a
+	// different state from not built - see CSH_Tab.DrawEmpty.
+	virtual String EmptyText() { return "NOTHING RECORDED YET"; }
+
+	// ------------------------------------------------------------- lifecycle
+
+	override void OnAttach()
+	{
+		Super.OnAttach();
+
+		panel = MakePanel();
+	}
+
+	// The input hooks are CSH_Tab's and are written once; all they needed was
+	// to be told WHICH grid. That is this.
+	override PDA_Grid NavGrid()
+	{
+		return panel ? panel.list : null;
+	}
+
+	// A board works out its own rows, so it hit-tests itself.
+	override void HitTest(double mx, double my)
+	{
+		if(panel) panel.Hover(mx, my);
+	}
+
+	// ----------------------------------------------------------------- draw
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page || !panel) return;
+
+		double H = Screen.GetHeight();
+		double cx = page.cx;
+		double y = top;
+
+		panel.Sync();
+
+		if(panel.Rows() == 0)
+		{
+			DrawEmpty(f, left, right, y + 40 * u, u, EmptyText());
+			return;
+		}
+
+		// The same shape as every other destination - label, figure, sub-line
+		// - because it is the same device showing a different page, and a
+		// second layout would read as a second program.
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+
+		page.PText(f, Heading(), cx, y, Font.CR_GRAY, 0.44 * u, true,
+				   page.LabelAlpha(p));
+		y += f.GetHeight() * 0.44 * u + 10 * u;
+
+		p = page.Reveal(PDA_Page.ROW_STEP * 3);
+
+		page.PText(f, page.Count(panel.Total(), p), cx, y, Font.CR_GOLD,
+				   1.15 * u, true, page.LabelAlpha(p));
+		y += f.GetHeight() * 1.15 * u + 6 * u;
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+
+		String sub = SubLine(p);
+
+		if(sub.Length() > 0)
+		{
+			page.PText(f, sub, cx, y, Font.CR_WHITE, 0.40 * u, true,
+					   page.LabelAlpha(p));
+			y += f.GetHeight() * 0.40 * u + 8 * u;
+		}
+
+		y += 16 * u;
+
+		Screen.Dim(Sk().divider, 0.5,
+				   int(left), int(y), int(right - left), max(1, int(2 * u)));
+		y += 20 * u;
+
+		// The board itself. The floor clears the page's own footer band.
+		panel.Layout(left, right, y, H - 150 * u, u);
+
+		panel.skin = Sk();
+		panel.Draw(f, page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
+	}
+}

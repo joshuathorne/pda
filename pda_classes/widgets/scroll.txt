@@ -130,6 +130,30 @@ class PDA_Scroll ui
 			scroll = clamp(int(y1 - vh), 0, MaxScroll());
 	}
 
+	// The same, for a band a hosted widget reports in SCREEN pixels -
+	// PDA_Grid.CellTop answers in the space Begin() put it in.
+	void RevealScreen(double sy0, double sy1)
+	{
+		Reveal(Content(sy0), Content(sy1));
+	}
+
+	// A screen y as a distance from the top of the body. Begin() drew the body
+	// from `vy - scroll`, so this is that arithmetic run backwards.
+	double Content(double screenY) const
+	{
+		return screenY - vy + scroll;
+	}
+
+	// Whether a pointer is in the viewport.
+	//
+	// THE CLIP GOVERNS DRAWING AND NOTHING ELSE, so a hosted widget's hit test
+	// still answers for rows that have scrolled up behind the header. A caller
+	// that puts a grid in here asks this first.
+	bool Inside(double mx, double my) const
+	{
+		return mx >= vx && mx <= vx + vw && my >= vy && my <= vy + vh;
+	}
+
 	// ------------------------------------------------------------- the frame
 
 	// Start drawing. Returns the y to draw the TOP of the body at.

@@ -50,7 +50,13 @@ ZS = os.path.join(HERE, "..", "pda_classes")
 #                    the file says so where it picks them: "no palette should
 #                    be able to swap them". A key is a meaning, not a style,
 #                    and a skin that recoloured it would make the map lie.
-COLOUR_OK = {"keycap.txt", "skinservice.txt", "tabmap.txt"}
+#   equipment.txt    a LOW AMMO gauge. Red under a quarter and amber under a
+#                    half is the same kind of fact tabmap's legend is - the
+#                    file picks them where it says why ("the bottom quarter
+#                    goes red without the player comparing two numbers"), and
+#                    a skin that recoloured a warning would remove the
+#                    warning. The accent above those thresholds IS the skin's.
+COLOUR_OK = {"keycap.txt", "skinservice.txt", "tabmap.txt", "equipment.txt"}
 
 # Naming a face is allowed only where the choice IS the decision, and each of
 # these carries its reason in the source:
@@ -67,7 +73,11 @@ COLOUR_OK = {"keycap.txt", "skinservice.txt", "tabmap.txt"}
 # It no longer names a face at all - it asks PDA_Page.ReadFace, which is the
 # one place that decision lives. A dead exemption is a hole waiting for the
 # next edit, so it comes off rather than being left as a courtesy.
-FONT_OK = {"skin.txt", "page.txt", "picker.txt", "guide.txt",
+#   resultspage.txt  PageFont() again, for a consumer's page: it resolves the
+#                    arcade face and falls back to BigFont so a missing
+#                    fontdef costs the look and not the screen. The same role
+#                    page.txt is exempted for, one archive further out.
+FONT_OK = {"skin.txt", "page.txt", "picker.txt", "guide.txt", "resultspage.txt",
            "mapoverlay.txt"}
 
 # The canvas lives here and the clip helper lives here.

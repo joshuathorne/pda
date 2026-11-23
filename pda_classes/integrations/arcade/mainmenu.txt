@@ -1,0 +1,83 @@
+// ============================================================================
+//  CSH_MainMenu - the PDA takes over the main menu, when asked to
+// ============================================================================
+//
+// The stock main menu with one extra behaviour: if the player has asked for
+// the PDA to replace the engine's UI, opening the menu opens the PDA instead.
+//
+// ---------------------------------------------------------------------------
+// WHY A ListMenu SUBCLASS AND NOT A REPLACEMENT MENU
+//
+// `AddListMenu "MainMenu" { Class "CSH_MainMenu" }` sets the class on the
+// EXISTING descriptor without touching its items (menudef.cpp:843-853 parses
+// the body against the old descriptor, and DoParseListMenuBody:310 handles
+// Class). So the stock main menu is intact underneath: turn the option off and
+// NEW GAME, LOAD, OPTIONS and QUIT are exactly where they were, because they
+// never moved.
+//
+// It has to BE a ListMenu. M_SetMenu instantiates a list descriptor's class
+// and then calls Init through `IFVIRTUALPTRNAME(newmenu, "ListMenu", Init)`
+// (menu.cpp:529-534) - hand it a class that is not one and the virtual lookup
+// fails, Init never runs, and the menu comes up uninitialised.
+//
+// ---------------------------------------------------------------------------
+// WHY THE HANDOFF IS IN Ticker AND NOT Init
+//
+// M_SetMenu calls Init and THEN M_ActivateMenu (menu.cpp:528-536). Opening the
+// PDA from inside Init would activate it first and then stack this menu on top
+// of it - the opposite of what is wanted. One tic later the order is settled.
+//
+// ---------------------------------------------------------------------------
+// THE LOOP THIS AVOIDS
+//
+// Hand off, let the player press Esc, and the PDA closes back to THIS menu -
+// whose Ticker hands off again, forever. The flag on PDA_Bridge is what breaks
+// it: set here when the handoff happens, read by PDA_Page.Leave, which clears
+// the whole menu stack instead of closing one level. That is also the right
+// behaviour on its own terms - Esc at the main menu has always meant "put the
+// menu away", not "go up one".
+class CSH_MainMenu : ListMenu
+{
+	private bool handed;
+
+	// Which page this hands off to. A virtual so a consumer can point the gate
+	// at its own, and a Name RETURNED rather than written inline - see the
+	// note on the lookup below.
+	virtual Name PageClassName() { return 'CSH_ResultsPage'; }
+
+	override void Ticker()
+	{
+		Super.Ticker();
+
+		if(handed || !pda_mainmenu) return;
+
+		// THE NAME GOES THROUGH A VARIABLE, NEVER A LITERAL.
+		//
+		// Measured in this exact spot:
+		//
+		//   (class<Menu>)('CSH_ResultsPage')  ->  NULL
+		//   Name n = 'CSH_ResultsPage';
+		//   (class<Menu>)(n)                  ->  the class
+		//
+		// A Name literal inside a class cast is resolved at COMPILE time; only
+		// a variable is a runtime lookup. The literal form compiles clean and
+		// silently hands back null, so the gate simply never fired and the
+		// stock menu came up as though the option did nothing.
+		//
+		// The same rule, from the other side: a literal naming a class that is
+		// NOT loaded fails the whole archive with "Unknown class name" rather
+		// than returning null - which is why every optional-mod check in this
+		// tree goes through a function too.
+		Name want = PageClassName();
+
+		class<Menu> page = (class<Menu>)(want);
+		if(!page) return;
+
+		handed = true;
+
+		let br = PDA_Bridge.Get();
+		if(br) br.mainMenuTakeover = true;
+
+		Menu.SetMenu(want);
+	}
+}

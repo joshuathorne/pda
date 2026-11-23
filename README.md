@@ -40,10 +40,10 @@ one thing this framework used to be bad at.
 
 ## Install
 
-**Load it BEFORE any mod that uses it.**
+**Load it BEFORE any mod that subclasses one of its classes.**
 
 ```
-uzdoom.exe -iwad DOOM2.WAD -file pda.pk3 joshs_arcade_doom.pk3
+uzdoom.exe -iwad DOOM2.WAD -file pda.pk3 your_mod.pk3
 ```
 
 This is not a preference. ZScript resolves a type only against archives that
@@ -51,13 +51,21 @@ are already loaded, so a consumer loaded first fails like this — measured with
 the order reversed, not assumed:
 
 ```
-csh_classes/progress.txt,    line 54:  Unable to resolve PDA_Grid as a type.
-csh_classes/armory.txt,      line 26:  Unable to resolve PDA_Grid as a type.
-csh_classes/resultspage.txt, line 105: Unable to resolve PDA_Grid as a type.
-csh_classes/progress.txt,    line 47:  Unable to resolve all fields for class CSH_ProgressPanel
+your_classes/panel.txt,  line 54:  Unable to resolve PDA_Grid as a type.
+your_classes/board.txt,  line 26:  Unable to resolve PDA_Grid as a type.
+your_classes/panel.txt,  line 47:  Unable to resolve all fields for class YourPanel
 ...
 9 errors, 0 warnings
 ```
+
+**Josh's Arcade Doom is the exception, and loads BEFORE this mod.** It
+subclasses nothing here — its device screens live in this archive, under
+`pda_classes/integrations/arcade/` — so ZScript has no opinion. What decides
+it instead is that both archives set `statscreen_single` in MAPINFO: that key
+is a plain assignment and every MAPINFO is parsed in load order, so the LAST
+one wins. The arcade names its own device-free end screen; this mod names the
+one that drives the device. Put the arcade first and you get the plain screen
+with a device installed — it says so in the console when it happens.
 
 Not one of those nine lines mentions load order, which is why this section
 exists. The two failures look different and mean different things — both

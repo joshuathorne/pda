@@ -1,0 +1,141 @@
+// ============================================================================
+//  PDA_SpriteFrame - which texture an actor or a state actually draws
+// ============================================================================
+//
+// Every grid in this device shows actors as pictures, and a picture is a
+// SPRITE NAME the renderer can resolve. Getting from a class, a state or a
+// four-character base to a name that exists is four separate traps, and
+// three screens here had already written parts of it differently.
+
+// THE TRAPS, each one measured rather than reasoned about:
+//
+//   A STATE CAN NAME A FRAME THAT IS NOT THERE. `ValidateSpriteFrame` is a
+//   bounds check and nothing more - literally `Frame < sprites[sprite]
+//   .numframes` (p_states.cpp:1166) - which is what catches a frame letter
+//   whose lump was deleted out from under the state.
+//
+//   A MISSING SPRITE RESOLVES TO TNT1A0, which draws an empty cell rather
+//   than failing, so the name has to be rejected by hand.
+
+//   A BASE DOES NOT PROMISE FRAME A. PB's ammo sprite switch hands back
+//   "FATB", whose only sprite in the archive is FATBD0 - so "<base>A0"
+//   resolves to nothing and the letters have to be tried in order.
+//
+//   A CHAIN LOOPS BY DESIGN, so a walk along one is bounded. A `goto` is
+//   resolved into the preceding state's NextState at load and is followed
+//   for free; an `A_Jump` cannot be followed, but every jump frame on PB is
+//   a zero-tic TNT1, so the walk carries on into whatever is physically
+//   next - normally one of the animations the jump was choosing between.
+class PDA_SpriteFrame
+{
+	// The texture a single state draws front-on, or "".
+	clearscope static String FromState(State s)
+	{
+		if(!s || !s.ValidateSpriteFrame()) return "";
+
+		TextureID tex = s.GetSpriteTexture(0);
+		if(!tex.IsValid()) return "";
+
+		String n = TexMan.GetName(tex);
+		if(n.Length() == 0 || n.MakeUpper() == "TNT1A0") return "";
+
+		return n;
+	}
+
+	// A four-character sprite BASE to a real frame, or "".
+	clearscope static String FrameOf(String base)
+	{
+		if(base.Length() == 0) return "";
+
+		// A local String, not a `static const` array: ZScript reports
+		// `Unknown identifier` for one of those read from a static function,
+		// and Mid() needs no array at all.
+		String letters = "ABCDEFGH";
+		int n = letters.Length();	// int, or the compare is signed/unsigned
+
+		for(int i = 0; i < n; i++)
+		{
+			String s = base .. letters.Mid(i, 1) .. "0";
+
+			if(TexMan.CheckForTexture(s, TexMan.Type_Any).IsValid())
+				return s;
+		}
+
+		return "";
+	}
+
+	// Walk a chain for the first frame that draws something.
+	//
+	// `ownBlock` stops where the label's own run stops, for a caller that
+	// wants the actor's own art rather than the first frame it can find.
+	// InStateSequence walks from the base while each successor is
+	// MEMORY-CONTIGUOUS with the last (`thisstate == basestate+1`,
+	// p_mobj.cpp:458-471), which is exactly "still inside the block this
+	// label opened" - so a chain whose label is a bare `goto` into a base
+	// class leaves on the first step, and what it would have found there
+	// belongs to the base and to everything that inherits it.
+	clearscope static String FromChain(State s, int limit, bool ownBlock = false)
+	{
+		State base = s;
+
+		for(int i = 0; i < limit && s; i++, s = s.NextState)
+		{
+			if(ownBlock && !s.InStateSequence(base)) return "";
+
+			String n = FromState(s);
+			if(n.Length() > 0) return n;
+		}
+
+		return "";
+	}
+
+	// What the actor is drawing right now. Only meaningful while it is alive;
+	// a corpse would hand the grid a gib frame.
+	clearscope static String FromLive(Actor mo)
+	{
+		if(!mo || mo.health <= 0 || mo.bCORPSE) return "";
+
+		return FromState(mo.CurState);
+	}
+
+	// Resolve from the class alone.
+	//
+	// `stage` is how much of the search to do, so a caller sweeping for
+	// coverage can compare a narrow search against a wide one in one pass:
+	//   0  the first Spawn frame only, with no walk
+	//   1  the whole Spawn chain
+	//   2  + See         - the walking animation, and the best portrait
+	//   3  + Missile, Melee, Pain
+	//   4  + Raise, Death - a corpse frame, but a corpse beats a word
+	//
+	// Each label is tried as its own walk rather than one long one: a chain
+	// that ends in `Stop` or loops would otherwise strand the search inside a
+	// branch with no art in it.
+	clearscope static String FromClass(class<Actor> cls, int stage = 4)
+	{
+		let def = GetDefaultByType(cls);
+		if(!def) return "";
+
+		if(stage < 1) return FromState(def.FindState('Spawn'));
+
+		String n = FromChain(def.FindState('Spawn'), 24);
+		if(n.Length() > 0 || stage < 2) return n;
+
+		n = FromChain(def.FindState('See'), 24);
+		if(n.Length() > 0 || stage < 3) return n;
+
+		n = FromChain(def.FindState('Missile'), 24);
+		if(n.Length() > 0) return n;
+
+		n = FromChain(def.FindState('Melee'), 24);
+		if(n.Length() > 0) return n;
+
+		n = FromChain(def.FindState('Pain'), 24);
+		if(n.Length() > 0 || stage < 4) return n;
+
+		n = FromChain(def.FindState('Raise'), 24);
+		if(n.Length() > 0) return n;
+
+		return FromChain(def.FindState('Death'), 24);
+	}
+}

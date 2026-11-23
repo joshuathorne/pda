@@ -370,6 +370,75 @@ class PDA_SavePanel ui
 		return "";
 	}
 
+	// AN AUTOSAVE SLOT IS RECLAIMED, whatever it ends up called - said on its
+	// own line rather than through SlotFault, which is drawn as a fault and
+	// this is a fact about the file.
+	//
+	// `G_DoAutoSave` writes `auto%02d` at `(autosavenum + 1) % autosavecount`
+	// and steps that cursor every time (g_game.cpp:2254-2270), so after that
+	// many more autosaves this file is gone. Renaming it changes the TITLE
+	// and keeps the FILENAME, which is the part the rotation indexes.
+	String SlotNote() const
+	{
+		if(shown < 0 || shown >= mgr.SavegameCount()) return "";
+		if(IsNewSlot(shown)) return "";
+
+		let n = mgr.GetSavegame(shown);
+
+		if(!IsAutoSlot(n)) return "";
+
+		// ZERO IS NOT "ONE", AND IT IS NOT MISSING EITHER. `autosavecount 0`
+		// turns the engine's autosaves OFF - the gate is in DEM_CHECKAUTOSAVE
+		// (d_net.cpp:2500), before G_DoAutoSave is reached - so this file is
+		// not in a rotation at all. A missing cvar is a different answer and
+		// takes the engine's own default.
+		int slots = AutoSlots();
+
+		if(slots <= 0) return "AUTOSAVE SLOT - AUTOSAVES ARE OFF";
+
+		return String.Format("AUTOSAVE SLOT - REUSED AFTER %d MORE", slots);
+	}
+
+	// Whether a node is one of the engine's own rotating autosaves.
+	//
+	// BY FILENAME, because the title is not reliable: `Autosave <timestamp>`
+	// is only what the engine wrote, and this screen lets the player replace
+	// it. `G_BuildSaveName` builds `auto%02d` in the savegames folder
+	// (g_game.cpp:2264).
+	//
+	// MATCHED ON THE TAIL, which needs no path separator: a backslash cannot
+	// be written in a ZScript literal at all - `"\\"` fails to lex and the
+	// error lands lines away on something innocent - and the quickest way
+	// past that is to need neither separator. RightIndexOf, never
+	// LastIndexOf: that native is deprecated and answers wrongly.
+	static bool IsAutoSlot(SaveGameNode n)
+	{
+		if(!n) return false;
+
+		String f = n.Filename.MakeLower();
+		int at = f.RightIndexOf("auto");
+
+		if(at < 0) return false;
+
+		// The last "auto" has to BE the basename, so a folder called
+		// "autosaves" holding "save03.zds" is not one of these. `auto00.zds`
+		// is ten characters, which bounds it whichever separator the path
+		// uses.
+		String tail = f.Mid(at);
+
+		return tail.Length() <= 12
+			&& tail.IndexOf("/") < 0 && tail.IndexOf(":") < 0;
+	}
+
+	// How many slots the rotation cycles through, or 0 for "autosaves are
+	// off". 4 is the engine's own default (g_game.cpp:2230) and is what a
+	// missing cvar answers.
+	static int AutoSlots()
+	{
+		let c = CVar.FindCVar('autosavecount');
+		return c ? c.GetInt() : 4;
+	}
+
 	// WHY LOADING THE SHOWN SLOT IS A QUESTION, in words, or "" when it is
 	// not. The engine checks the IWAD and the map's wad and nothing else, so
 	// this is the only warning a changed stack ever gets - see
@@ -408,15 +477,27 @@ class PDA_SavePanel ui
 	// publishes the answer; FindCVar returns null without it, so the framework
 	// still loads alone and simply offers the lump name on its own rather than
 	// a name that might not be the map's.
+	// THE MAPSET LEADS, because the engine SORTS the list by this string
+	// (`InsertSaveNode`, savegamemanager.cpp:137-143) - so putting the pack
+	// first groups a profile's saves by what it is playing, and the map
+	// orders within it.
+
+	// `PDA_MapName.Pack()` is published to a cvar by the handler: resolving it
+	// costs a lump lookup and an 18 KB table. It answers for the IWAD too -
+	// "DOOM 2: Hell on Earth   MAP01 - Entryway", measured - which is what
+	// tells a Doom 2 save from a Plutonia one. A long title clips to its row.
 	static String NewSaveName()
 	{
 		String lump = Level.MapName.MakeUpper();
 
 		let c = CVar.FindCVar('pda_map_title');
-		if(!c) return lump;
+		String title = c ? c.GetString() : "";
 
-		String title = c.GetString();
-		return title.Length() > 0 ? (lump .. " - " .. title) : lump;
+		String s = title.Length() > 0 ? (lump .. " - " .. title) : lump;
+
+		String pack = PDA_MapName.Pack();
+
+		return pack.Length() > 0 ? (pack .. "   " .. s) : s;
 	}
 
 	// The new-save row in save mode is index 0 and is not a file.
@@ -477,7 +558,19 @@ class PDA_SavePanel ui
 			let n = mgr.GetSavegame(sel);
 			if(!n) return ACT_DENIED;
 
-			inputSeed = IsNewSlot(sel) ? NewSaveName() : n.SaveTitle;
+			// AN ENGINE AUTOSAVE SEEDS THE CURRENT CHAPTER, not its own title.
+			//
+			// Its title is `Autosave <timestamp>` and nothing else - built in
+			// C++ with no hook (`G_DoAutoSave`, g_game.cpp:2277-2279) - so
+			// offering it back is offering a name nobody would keep. The
+			// overwrite DOES rename it: DoSave on an existing node rewrites
+			// that file in place and NotifyNewSave replaces SaveTitle
+			// (savegamemanager.cpp:236-240, 155-200).
+			//
+			// The FILE stays `autoNN.zds` either way, which is what SlotFault
+			// warns about - the rotation reclaims that index.
+			inputSeed = (IsNewSlot(sel) || IsAutoSlot(n))
+					  ? NewSaveName() : n.SaveTitle;
 
 			// The slot is decided HERE, where it was just validated.
 			pendingSlot = sel;
@@ -826,26 +919,65 @@ class PDA_SavePanel ui
 			cy += f.GetHeight() * PDA_Text.Scale(f, LABEL_PX, u) + 10 * u;
 		}
 
-		// WHAT IT WAS MADE WITH, when that is known and different. Said as
-		// the two stacks rather than as a verdict: "different" is useless
-		// without the difference, and the player is the one who knows which
-		// of the two they want.
+		// WHAT THE SLOT ITSELF IS, when that is worth knowing.
+		String slotNote = SlotNote();
+
+		if(slotNote.Length() > 0)
+		{
+			double ns = PDA_Text.Scale(f, LABEL_PX, u);
+
+			PDA_Text.Draw(f, slotNote, px, cy, Font.CR_GOLD, ns, false, alpha);
+			cy += f.GetHeight() * ns + 10 * u;
+		}
+
+		// WHAT IT WAS MADE WITH, on every slot that has a record.
+		//
+		// Three states, each stated: no record, a match, a difference. The
+		// difference keeps the colour and a second line, because that is the
+		// case where the player has a decision to make and "different" is
+		// useless without the difference. The other two are facts about the
+		// slot, and a row that stays silent for them makes "recorded and
+		// fine" and "recorded nothing" look the same.
 		String was = (shown >= 0 && shown < mgr.SavegameCount()
 					  && !IsNewSlot(shown))
 				   ? PDA_SaveStamp.StampFor(mgr.GetSavegame(shown).Filename)
 				   : "";
 
-		if(was.Length() > 0 && was != PDA_SaveStamp.Current())
+		bool realSlot = shown >= 0 && shown < mgr.SavegameCount()
+					 && !IsNewSlot(shown);
+
+		if(realSlot)
 		{
 			double ls = PDA_Text.Scale(f, LABEL_PX, u);
 
-			PDA_Text.Draw(f, "SAVED WITH  " .. was, px, cy,
-						  Font.CR_ORANGE, ls, false, alpha);
-			cy += f.GetHeight() * ls + 4 * u;
+			if(was.Length() == 0)
+			{
+				// Quiet, because this is ordinary: the engine raises no save
+				// event, so the index holds what went through this screen and
+				// a file from elsewhere or from before it simply has no row.
+				PDA_Text.Draw(f, "STACK NOT RECORDED", px, cy,
+							  Font.CR_DARKGRAY, ls, false, alpha);
+				cy += f.GetHeight() * ls + 10 * u;
+			}
+			else if(was == PDA_SaveStamp.Current())
+			{
+				// ONE LINE when it matches: the colour carries the verdict,
+				// and this row shares its space with the engine's own comment
+				// below the picture.
+				PDA_Text.Draw(f, "SAVED WITH  " .. was, px, cy,
+							  Font.CR_GRAY, ls, false, alpha);
+				cy += f.GetHeight() * ls + 10 * u;
+			}
+			else
+			{
+				PDA_Text.Draw(f, "SAVED WITH  " .. was, px, cy,
+							  Font.CR_ORANGE, ls, false, alpha);
+				cy += f.GetHeight() * ls + 4 * u;
 
-			PDA_Text.Draw(f, "LOADED NOW  " .. PDA_SaveStamp.Current(),
-						  px, cy, Font.CR_DARKGRAY, ls, false, alpha);
-			cy += f.GetHeight() * ls + 10 * u;
+				PDA_Text.Draw(f, "LOADED NOW  " .. PDA_SaveStamp.Current(),
+							  px, cy, Font.CR_DARKGRAY, ls, false, alpha);
+				cy += f.GetHeight() * ls + 10 * u;
+			}
 		}
 
 		// WHAT IT WAS FOR, when whoever wrote it said so. Above the engine's

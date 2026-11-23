@@ -1,0 +1,230 @@
+// ============================================================================
+//  CSH_ArmoryPanel - the PDA's weapon board
+// ============================================================================
+//
+// Lifetime kills per damage source, with each one's share of the total.
+//
+// A LIST, not a grid, which is the one real difference from SKILLS. A
+// technique has a piece of callout art and reads as a cell; a weapon has
+// nothing to draw. Resolving a weapon class to a sprite is not possible from
+// here either - this is ui scope at the intermission, where there are no
+// actors to ask (UI.md) - and it would have to be captured at the kill like
+// the monster tally does. A grid of empty boxes would be the worse screen, so
+// the share bar is the picture instead: it is the figure a weapon board is
+// actually read for.
+//
+// Reads `csh_armory`, which CSH_ScoreHandler.MergeArmory banks. That cvar is
+// `nosave`, so like every other lifetime table here it lives in the config and
+// not in savegames - see csh_classes/progress.txt for what that means.
+class CSH_ArmoryPanel : PDA_Board
+{
+	const ROW_H   = 42.0;
+	const NAME_W  = 420.0;		// the weapon-name column
+	const BAR_MIN = 220.0;		// the share bar's floor on a narrow screen
+	const BAR_GAP =  40.0;		// clear air between the bar and the count
+
+
+	private Array<String> names;
+	private Array<int> kills;
+
+	// NOT `total` and `top`: ZScript matches a field against a method name
+	// case-insensitively, so a field called `total` collides with Total() and
+	// a field called `top` collides with the Layout parameter. Both are
+	// compile errors that read as redefinitions.
+	private int killTotal;
+	private int topKills;		// the biggest single count, which scales the bars
+	private bool built;
+
+	private double lx, ly, lw, lh, u;
+
+	static CSH_ArmoryPanel Create()
+	{
+		let p = new("CSH_ArmoryPanel");
+		p.list = PDA_Grid.CreateList(ROW_H);
+		return p;
+	}
+
+	override int Rows() const  { return names.Size(); }
+	override int Total() const { return killTotal; }
+
+	// Rebuilt when the table changes, which at the intermission means once.
+	//
+	// Keyed on the raw string rather than on a tic count: the cvar is written
+	// by the play side on its own clock, and comparing what was parsed against
+	// what is there now is the only honest test of "has this changed".
+	private String builtFrom;
+
+	override void Sync()
+	{
+		let c = CVar.FindCVar('csh_armory');
+		String now = c ? c.GetString() : "";
+
+		if(built && builtFrom == now) return;
+
+		built = true;
+		builtFrom = now;
+
+		Build(now);
+
+		list.cursor = 0;
+		list.scroll = 0;
+	}
+
+	private void Build(String src)
+	{
+		names.Clear();
+		kills.Clear();
+		killTotal = 0;
+		topKills = 0;
+
+		// Through PDA_Table, the same way CSH_ScoreHandler.MergeArmory writes
+		// it - one parser, so the reader cannot drift from the writer. See
+		// csh_classes/store.txt.
+		let t = PDA_Table.Open('csh_armory', "NAME;KILLS");
+
+		int cName = t.ColOf("NAME");
+		int cKills = t.ColOf("KILLS");
+
+		for(int i = 0; i < t.Rows(); i++)
+		{
+			int n = t.GetInt(i, cKills);
+			if(n <= 0) continue;
+
+			// Sorted here as well as on write. The table arrives sorted, but a
+			// reader that depends on the writer's order is a reader that
+			// breaks the day something else writes the table.
+			Insert(t.Get(i, cName), n);
+
+			killTotal += n;
+			if(n > topKills) topKills = n;
+		}
+	}
+
+	// Insertion sort by count, descending. The most used weapon is the answer
+	// to the question this board is opened to ask.
+	private void Insert(String name, int n)
+	{
+		int at = names.Size();
+
+		for(int i = 0; i < kills.Size(); i++)
+		{
+			if(n > kills[i]) { at = i; break; }
+		}
+
+		names.Insert(at, name);
+		kills.Insert(at, n);
+	}
+
+	// ----------------------------------------------------------------- draw
+
+	override void Layout(double left, double right, double top, double floorY,
+				double unit)
+	{
+		u = unit;
+		lx = left;
+		ly = top;
+		lw = right - left;
+		lh = max(ROW_H * u, floorY - top);
+
+		list.Layout(lx, lx + lw, ly, ly + lh, u, names.Size());
+	}
+
+	override void Hover(double mx, double my)
+	{
+		list.hover = list.CellAt(mx, my);
+	}
+
+	override void Draw(Font f, double alpha)
+	{
+		if(!skin) return;
+
+		PDA_Chrome.Panel(lx, ly, lw, lh, u, skin, alpha);
+
+		double rowH = ROW_H * u;
+		double scl = 0.28 * u;
+		double pad = 16 * u;
+
+		// Clears the scrollbar gutter, not just the panel edge - PDA_Grid
+		// reserves that gutter in its own arithmetic but text drawn to the
+		// full width ignores it.
+		double gutter = PDA_Grid.BAR_W * u;
+
+		double nameX = lx + pad;
+		double barX  = nameX + NAME_W * u;
+		double killR = lx + lw - pad - gutter;
+
+		// The bar takes whatever is left between the name and the count,
+		// rather than a fixed width. Fixed, it stopped two thirds of the way
+		// across and left a dead strip the width of the bar itself - and on a
+		// narrow screen the same constant would have run through the count.
+		double barW = max(BAR_MIN * u,
+						  killR - barX - KILLS_W(f, scl) - BAR_GAP * u);
+
+		for(int i = list.FirstVisible(); i < list.LastVisible(); i++)
+		{
+			double ry = list.CellTop(i);
+			bool on = (i == list.cursor);
+			bool hot = (i == list.hover);
+
+			RowGround(lx, ry, lw, rowH - 2 * u, alpha, on, hot);
+
+			double ty = ry + (rowH - f.GetHeight() * scl) * 0.5;
+
+			PDA_Text.Draw(f, names[i], nameX, ty,
+						  on ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
+						  alpha);
+
+			// Scaled against the BIGGEST row, not against the total: against
+			// the total a board with thirty sources is thirty slivers, and the
+			// comparison a weapon board is for is between the weapons.
+			if(topKills > 0 && barW > 0)
+			{
+				ShareBar(barX, ry + rowH * 0.3, barW, rowH * 0.34,
+						 double(kills[i]) / topKills, alpha, on);
+			}
+
+			String n = String.Format("%d", kills[i]);
+
+			PDA_Text.Draw(f, n, killR - f.StringWidth(n) * scl, ty,
+						  Font.CR_GOLD, scl, false, alpha);
+		}
+
+		DrawBar(alpha);
+	}
+
+	// How much room the count column needs, measured rather than reserved: the
+	// widest count on the board decides it, so a six-figure lifetime total
+	// does not grow under the bar.
+	private double KILLS_W(Font f, double scl) const
+	{
+		double w = 0;
+
+		for(int i = 0; i < kills.Size(); i++)
+			w = max(w, f.StringWidth(String.Format("%d", kills[i])) * scl);
+
+		return w;
+	}
+
+	private void DrawBar(double alpha)
+	{
+		if(!skin || !list.Scrollable()) return;
+
+		double bw = PDA_Grid.BAR_W * u;
+		double bx = lx + lw - bw * 0.5;
+
+		// The track and the thumb, from the skin - the same two roles the
+		// framework's own scrollbar uses (widgets/scroll.txt). The alphas
+		// are this board's, because its track sits on a lighter ground.
+		Screen.Dim(skin.inkDim, 0.45 * alpha,
+				   int(bx), int(ly), max(1, int(3 * u)), int(lh));
+
+		double frac = double(list.visRows) / max(1, list.visRows + list.maxScroll);
+		double tall = max(16 * u, lh * frac);
+		double at = (list.maxScroll > 0)
+					? (lh - tall) * (double(list.scroll) / list.maxScroll)
+					: 0.0;
+
+		Screen.Dim(skin.ink, 0.85 * alpha,
+				   int(bx), int(ly + at), max(1, int(3 * u)), int(tall));
+	}
+}

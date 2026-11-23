@@ -117,10 +117,21 @@ class PDA_Page : GenericMenu
 	// REG_FOOTER. All that is left here is whether the pointer is on it.
 	private bool footHot;
 
-	// The text entry a tab asked for, held HERE because TextEnterMenu needs a
-	// Menu as its parent and sends MKEY_Input back to that parent - so the
-	// page is the only thing that can own it.
-	private TextEnterMenu entry;
+	// The text entry a tab asked for. THE DEVICE'S OWN, not the engine's:
+	// see OpenEntry for what asking the engine for one costs.
+	private String entryBuf;
+	private bool entryOn;
+
+	const ENTRY_MAX = 64;
+
+	// A yes/no question, also the device's own. See Confirm.
+	private String askBuf;
+	private bool askOn;
+	private bool askNo;			// which row is marked; false is YES
+
+	// Resolved by DrawAsk, read by the pointer tests, so what is clicked and
+	// what is drawn cannot disagree.
+	private double askX, askW, askYesY, askNoY, askRowH;
 
 	// ------------------------------------------------------ what to override
 
@@ -404,13 +415,43 @@ class PDA_Page : GenericMenu
 		seenView  = inp ? inp.viewSeq  : 0;
 		if(inp) inp.Rearm();
 
+		// A DEAD PLAYER LANDS ON LOAD, outranking the remembered slot.
+		//
+		// Resolved here, above the virtual, so it holds for every consumer:
+		// this is a fact about the GAME, and the stock menu acts on the same
+		// one with SAVEDEAD a screen earlier (doommenu.cpp:247).
+		int dead = DeadTab();
+
 		// BACK WHERE THE PLAYER LEFT IT, if that destination is on this rail
 		// in this context. RestoreTab answers 0 - the first entry - when there
 		// is nothing to go back to.
-		active = RestoreTab();
+		active = (dead >= 0) ? dead : RestoreTab();
 		if(rail) rail.active = active;
 
 		if(tabs.Size() > 0) tabs[active].OnEnter();
+	}
+
+	// LOAD's index when the console player is dead, or -1.
+	//
+	// HEALTH IS WHAT SAYS IT. A dead player is still GS_LEVEL, which is why
+	// G_SaveGame refuses silently there (g_game.cpp:2193-2217, and
+	// PDA_SavePanel). `ui` may read play state freely.
+	//
+	// The title screen has no pawn, where `health` reads zero on its own, so
+	// it is answered before the test. A rail without PDA_TabLoad gets -1 and
+	// keeps the remembered slot.
+	protected int DeadTab() const
+	{
+		if(context == CTX_TITLE) return -1;
+
+		if(consoleplayer < 0 || consoleplayer >= MAXPLAYERS) return -1;
+		if(!playeringame[consoleplayer]) return -1;
+		if(players[consoleplayer].health > 0) return -1;
+
+		for(int i = 0; i < tabs.Size(); i++)
+			if(tabs[i] is "PDA_TabLoad") return i;
+
+		return -1;
 	}
 
 	// Which destination this open should land on.
@@ -722,27 +763,80 @@ class PDA_Page : GenericMenu
 
 	// ------------------------------------------- services only a Menu can give
 
-	// Take a name from the player. The answer arrives as MKEY_Input and is
-	// routed to the tab that asked.
+	// Take a name from the player, WITHOUT handing the screen to the engine.
+	//
+	// This opened a `TextEnterMenu`, which costs more than it looks: it
+	// becomes the current menu, draws nothing of its own, and takes every
+	// key and click - reported from play as the controls going dead with
+	// nothing on screen to say why. It also does not override OnUIEvent, so
+	// the engine's `MouseEventBack` stayed live in the screen corner behind
+	// it (menu.zs:191-213), firing MKEY_Back from a spot with no icon on it.
+	//
+	// The row being typed into is the tab's to draw, which it already did,
+	// and the keys are taken in MenuEvent and OnUIEvent below.
 	void OpenEntry(String seed)
 	{
-		entry = TextEnterMenu.OpenTextEnter(self, Menu.OptionFont(), seed, -1,
-											false);
-		if(entry) entry.ActivateMenu();
+		entryBuf = seed;
+		entryOn = true;
 	}
 
-	// A keyboard TextEnterMenu draws nothing of its own - it forwards to the
-	// parent's Drawer (textentermenu.zs:301-303) - so the row being typed into
-	// is the tab's to draw, and this is how it knows.
-	bool Entering() const { return entry != null; }
+	bool Entering() const { return entryOn; }
 
-	String EntryText() const { return entry ? entry.GetText() : ""; }
+	String EntryText() const { return entryBuf; }
 
-	// Put a yes/no question. The answer arrives as MKEY_MBYes and is routed to
-	// the tab that asked.
+	// Hand the answer back to whoever asked, and let the keyboard go.
+	private void CloseEntry(bool committed)
+	{
+		String txt = entryBuf;
+
+		entryOn = false;
+		entryBuf = "";
+
+		let t = ActiveTab();
+		if(!t) return;
+
+		if(committed) t.TextEntered(txt);
+		else          t.TextAborted();
+	}
+
+	// Put a yes/no question, WITHOUT handing the screen to the engine.
+	//
+	// This called `StartMessage`, which opens an engine message box: visible,
+	// unlike the text entry, but the engine's back-button hotspot is live in
+	// the corner behind it just the same. The keys are the ones the engine's
+	// box uses (messagebox.zs:200-276), because every question in this device
+	// was written for that box and still ends in "$PRESSYN".
 	void Confirm(String question)
 	{
-		StartMessage(question, 0);
+		askBuf = question;
+		askNo = false;
+		askOn = true;
+	}
+
+	bool Asking() const { return askOn; }
+
+	// Only YES is reported. A message box sent MKEY_MBYes and nothing at all
+	// for no, so no tab has ever had somewhere to put one.
+	private void CloseAsk(bool yes)
+	{
+		askOn = false;
+		askBuf = "";
+
+		let t = ActiveTab();
+		if(t && yes) t.Confirmed();
+
+		Menu.MenuSound(yes ? "menu/choose" : "menu/backup");
+	}
+
+	// Which row the pointer is on: 0 YES, 1 NO, -1 neither.
+	private int AskRowAt(double mx, double my) const
+	{
+		if(askW <= 0 || mx < askX || mx > askX + askW) return -1;
+
+		if(my >= askYesY && my < askYesY + askRowH) return 0;
+		if(my >= askNoY && my < askNoY + askRowH) return 1;
+
+		return -1;
 	}
 
 	void Focus(int i)
@@ -849,6 +943,31 @@ class PDA_Page : GenericMenu
 		return true;
 	}
 
+	// GIVE THE SCREEN BACK TO THE ENGINE'S MENU, now. Opened AS the main
+	// menu, closing one level is enough - the stock descriptor is intact
+	// underneath and the consumer's gate will not fire again with the
+	// setting off. Opened over a level, the stack goes and the menu is
+	// asked for by name.
+	void HandBack()
+	{
+		let br = PDA_Bridge.Get();
+		bool stoodIn = br && br.mainMenuTakeover;
+
+		if(br) br.mainMenuTakeover = false;
+
+		if(stoodIn) { Close(); return; }
+
+		let m = Menu.GetCurrentMenu();
+
+		while(m)
+		{
+			m.Close();
+			m = Menu.GetCurrentMenu();
+		}
+
+		Menu.SetMenu('Mainmenu');
+	}
+
 	// ---------------------------------------------------------------- input
 	//
 	// Written from this menu's own event overrides into PDA_Input, drained
@@ -871,6 +990,60 @@ class PDA_Page : GenericMenu
 
 	override bool OnUIEvent(UIEvent ev)
 	{
+		// A QUESTION IS MODAL, so nothing under it sees an event at all -
+		// not the wheel, not a click, not a drag.
+		if(askOn)
+		{
+			if(ev.Type == UIEvent.Type_Char)
+			{
+				int ch = ev.KeyChar;
+
+				// The engine's own letters (messagebox.zs:207-220), space
+				// included, so the habit carries over.
+				if(ch == 121 || ch == 89)                  CloseAsk(true);
+				else if(ch == 110 || ch == 78 || ch == 32) CloseAsk(false);
+
+				return true;
+			}
+
+			if(ev.Type == UIEvent.Type_MouseMove)
+			{
+				int row = AskRowAt(ev.MouseX, ev.MouseY);
+				if(row >= 0) askNo = (row == 1);
+
+				return true;
+			}
+
+			if(ev.Type == UIEvent.Type_LButtonDown)
+			{
+				int row = AskRowAt(ev.MouseX, ev.MouseY);
+				if(row >= 0) CloseAsk(row == 0);
+
+				return true;
+			}
+
+			return true;
+		}
+
+		// AN OPEN ENTRY TAKES THE CHARACTERS, ahead of the tab: a tab with a
+		// field of its own stands down while one is open, and the settings
+		// strip already tests Entering() for exactly that.
+		if(entryOn)
+		{
+			if(ev.Type == UIEvent.Type_Char)
+			{
+				// Printable only. A control code typed into a save title is
+				// a lump name the engine cannot write.
+				if(ev.KeyChar >= 32 && ev.KeyChar != 127
+				   && entryBuf.Length() < ENTRY_MAX)
+					entryBuf = entryBuf .. String.Format("%c", ev.KeyChar);
+
+				return true;
+			}
+
+			if(ev.Type == UIEvent.Type_KeyDown) return true;
+		}
+
 		// THE ACTIVE TAB GETS FIRST REFUSAL ON TYPING, ahead of this class
 		// claims anything. A tab with a live text field has to be able to
 		// take a literal "d" rather than have the page read it as a key
@@ -977,6 +1150,38 @@ class PDA_Page : GenericMenu
 
 	override bool MenuEvent(int mkey, bool fromcontroller)
 	{
+		// A QUESTION OWNS THE KEYBOARD, the way the engine's box did: up and
+		// down walk YES and NO, Enter takes the marked one, Esc is no.
+		if(askOn)
+		{
+			if(mkey == MKEY_Up || mkey == MKEY_Down)
+			{
+				askNo = !askNo;
+				Menu.MenuSound("menu/cursor");
+				return true;
+			}
+
+			if(mkey == MKEY_Enter) { CloseAsk(!askNo); return true; }
+			if(mkey == MKEY_Back)  { CloseAsk(false);  return true; }
+
+			return true;
+		}
+
+		// A TEXT ENTRY OWNS THE KEYBOARD while it is open, including the
+		// travel keys: without that, typing a name walked the list under it.
+		// Enter commits, Esc abandons, Backspace arrives here rather than at
+		// OnUIEvent (menu.cpp:670).
+		if(entryOn)
+		{
+			if(mkey == MKEY_Enter) { CloseEntry(true);  return true; }
+			if(mkey == MKEY_Back)  { CloseEntry(false); return true; }
+
+			if(mkey == MKEY_Clear && entryBuf.Length() > 0)
+				entryBuf = entryBuf.Left(entryBuf.Length() - 1);
+
+			return true;
+		}
+
 		let p = PDA_Input.Get();
 		if(!p) return Super.MenuEvent(mkey, fromcontroller);
 
@@ -1022,40 +1227,27 @@ class PDA_Page : GenericMenu
 			case MKEY_Input:
 			case MKEY_Abort:
 			{
+				// NEVER OURS. This page opens no engine menu, so both mkeys
+				// can only come from a helper menu a BORROWED engine row
+				// opened for itself - EnterKey for a key binding
+				// (optionmenuitems.zs:463-473). Spending those on a text
+				// entry is how every binding row in the settings tab stuck
+				// on PRESS A KEY and never bound.
 				let t = ActiveTab();
+				if(t && t.Answered(mkey, fromcontroller)) return true;
 
-				// NOT OURS WHEN NO ENTRY IS OPEN, and that is the only test
-				// there is: both mkeys name a Menu that has finished, and the
-				// page is the parent of every Menu anything on it opened.
-				//
-				// A tab that borrows an engine row gets helper menus it did
-				// not ask for and which answer with these - EnterKey for a
-				// key binding (optionmenuitems.zs:463-473). Spending those on
-				// a text entry that was never opened is how every binding row
-				// in the settings tab stuck on PRESS A KEY and never bound.
-				if(!entry)
-				{
-					if(t && t.Answered(mkey, fromcontroller)) return true;
-
-					break;
-				}
-
-				String txt = mkey == MKEY_Input ? EntryText() : "";
-				entry = null;
-
-				if(!t) return true;
-
-				if(mkey == MKEY_Input) t.TextEntered(txt);
-				else                   t.TextAborted();
-
-				return true;
+				break;
 			}
 
 			case MKEY_MBYes:
 			{
+				// NEVER OURS EITHER, for the same reason MKEY_Input is not:
+				// this page opens no message box. A borrowed engine row that
+				// opens one for itself is the only thing that can send this.
 				let t = ActiveTab();
-				if(t) t.Confirmed();
-				return true;
+				if(t && t.Answered(mkey, fromcontroller)) return true;
+
+				break;
 			}
 
 			case MKEY_Enter:
@@ -1358,6 +1550,21 @@ class PDA_Page : GenericMenu
 			return;
 		}
 
+		// THE ENGINE'S BACK BUTTON NEVER DRAWS OVER THE DEVICE.
+		//
+		// OnUIEvent below declines to chain for the three mouse events, so
+		// this page cannot raise it - but an engine menu the device OPENS
+		// can: `TextEnterMenu` does not override OnUIEvent, so a mouse move
+		// while renaming sets BackbuttonTime (menu.zs:240), and its Drawer
+		// ends in Super.Drawer() (textentermenu.zs:376), which paints
+		// M_BACK_D in whichever corner m_show_backbutton names. On this page
+		// that is the top of the rail. Photographed over LOADOUT.
+		//
+		// Here because that same Drawer calls the PARENT's first, so zeroing
+		// it on this line lands before the engine looks at it.
+		BackbuttonTime = 0;
+		BackbuttonAlpha = 0;
+
 		// THE PREVIOUS FRAME'S CLICK, in the same slot and for the same two
 		// reasons. It RETURNS for the third: the footer's click closes the
 		// device, and everything below draws into a destroyed page.
@@ -1486,13 +1693,77 @@ class PDA_Page : GenericMenu
 
 		if(pageFull && !bare) DrawFooter(f);
 
+		if(askOn) DrawAsk(f, u, H);
+
 		// LAST, so every hit rectangle on screen was computed from this
-		// frame's pointer - see DispatchClick.
-		DispatchClick();
+		// frame's pointer - see DispatchClick. Not while a question is up:
+		// the click that answered it must not also reach what it covers.
+		if(!askOn) DispatchClick();
 
 		// How long the whole reveal takes. Worked out here rather than up
 		// front because it depends on how much the active body had to show.
 		pageSpan = revealAt;
+	}
+
+	// The question itself. Centred on the GLASS rather than the screen, so it
+	// lands on the device and not beside it on a triple-wide monitor.
+	private void DrawAsk(Font f, double u, double h)
+	{
+		if(!skin) return;
+
+		Array<String> lines;
+		askBuf.Split(lines, "
+");
+
+		// THROUGH FaceK, because PText scales by it and a height measured
+		// without it stacked the answers on top of the question.
+		double scl = 0.30 * u;
+		double lh = max(1.0, f.GetHeight() * scl * FaceK());
+		double pad = 44 * u;
+
+		double w = 260 * u;
+		for(int i = 0; i < lines.Size(); i++)
+			w = max(w, f.StringWidth(lines[i]) * scl * FaceK());
+
+		w += pad * 2;
+
+		double bh = lh * (lines.Size() + 4) + pad * 2;
+		double bx = glassX + glassW * 0.5 - w * 0.5;
+		double by = h * 0.5 - bh * 0.5;
+
+		// Everything under it goes quiet, or a question on a busy page reads
+		// as one more thing drawn rather than something waiting on an answer.
+		Screen.Dim(skin.glass, 0.78, int(glassX), 0, int(glassW), int(h));
+
+		PDA_Chrome.Panel(bx, by, w, bh, u, skin, 1.0);
+
+		double ty = by + pad;
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			PText(f, lines[i], bx + w * 0.5, ty, Font.CR_WHITE, scl, true, 1.0);
+			ty += lh;
+		}
+
+		// FROM THE PANEL'S FOOT, not from where the question happened to
+		// end: Split keeps or drops a blank line depending on the question,
+		// and an accumulated y put the answers on top of the last one.
+		askX = bx; askW = w; askRowH = lh;
+		askNoY = by + bh - pad - lh;
+		askYesY = askNoY - lh;
+
+		// MARKED WITH A BAR, not with a colour: $TXT_YES and $TXT_NO carry
+		// their own colour codes in this stack - green and red - and a text
+		// colour passed underneath them is simply not seen.
+		Screen.Dim(skin.select, 0.85, int(bx + pad * 0.5),
+				   int(askNo ? askNoY : askYesY),
+				   max(1, int(w - pad)), max(1, int(lh)));
+
+		PText(f, Stringtable.Localize("$TXT_YES"), bx + w * 0.5, askYesY,
+			  Font.CR_WHITE, scl, true, 1.0);
+
+		PText(f, Stringtable.Localize("$TXT_NO"), bx + w * 0.5, askNoY,
+			  Font.CR_WHITE, scl, true, 1.0);
 	}
 
 	// ------------------------------------------------------ the regions
