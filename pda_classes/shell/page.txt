@@ -1077,6 +1077,19 @@ class PDA_Page : GenericMenu
 			if(ev.Type == UIEvent.Type_WheelUp)   p.wheelNet--;
 			if(ev.Type == UIEvent.Type_WheelDown) p.wheelNet++;
 
+			// A bare move reaches MouseEvent only when m_use_mouse is 1 or a
+			// button is held (menu.zs:241). At 2, the Windows default, the
+			// pointer was learned on click alone, so hover and the wheel's
+			// column followed the last click. Taken here in exactly that case.
+			if(ev.Type == UIEvent.Type_MouseMove && !mMouseCapture
+			   && m_use_mouse != 1)
+			{
+				p.curX = ev.MouseX;
+				p.curY = ev.MouseY;
+				p.live = true;
+				p.moveSeq++;
+			}
+
 			// TAB cycles destinations. Taken here because MenuEvent only sees
 			// the handful of keys the menu system maps to MKEY_*.
 			if(ev.Type == UIEvent.Type_KeyDown && ev.KeyChar == UIEvent.Key_Tab)

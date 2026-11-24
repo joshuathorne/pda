@@ -14,24 +14,47 @@
 //   NAME so nothing here is a compile-time reference and the roster is simply
 //   shorter without PB. Eight on this stack.
 //
+// A TREE, flattened in display order: each weapon is followed by its
+// upgrades, one level in. `pda_loadout_tree.txt` says which entry upgrades
+// which - generated from PB's source by tools/make_loadout_tree.py, because
+// the link is a PB property (`PB_WeaponBase.Downgrade`) that ZScript cannot
+// read off another mod's class without naming it.
+//
 // `ui`, because the screen that builds it is. It reads play state and never
 // writes any - which is allowed, and is the whole reason a title-screen menu
 // can show the player's own slot table.
 class PDA_LoadoutRoster ui
 {
-	// Parallel arrays in slot order, weapons first then upgrades.
+	// Parallel arrays in display order.
 	private Array<String> cls;		// the class to give
 	private Array<String> tags;		// what to call it on screen
-	private Array<int> slots;		// 1-9, or 0 for an upgrade
+	private Array<int> slots;		// 1-9, or 0 for an upgrade outside the tree
 	private Array<int> kinds;
+	private Array<int> depths;		// 0 for a weapon, 1 for its upgrade
+	private Array<int> parents;		// row of the weapon it upgrades, or -1
+	private Array<TextureID> icons;	// the floor pickup's picture
+	private Array<bool> duals;		// two can be held, which PB dual-wields
+	private Array<String> dualNames;	// the table's `dual` rows
 
 	enum EKind
 	{
 		K_WEAPON,
-		K_UPGRADE,
+		K_UPGRADE,		// a PB_UpgradeItem pickup
+		K_REPLACES,		// a weapon that takes its parent away when it arrives
+		K_HEADING,		// a group title; names no class and cannot be picked
 	}
 
+	bool HeadingAt(int i) const { return Valid(i) && kinds[i] == K_HEADING; }
+
 	private bool built;
+
+	const TREE_LUMP = "pda_loadout_tree.txt";
+	const FORBIDDEN_LUMP = "pda_loadout_forbidden.txt";
+
+	// The forbidden group's slot, past the nine real ones.
+	const FORBIDDEN_SLOT = 10;
+
+	bool ForbiddenAt(int i) const { return Valid(i) && slots[i] == FORBIDDEN_SLOT; }
 
 	static PDA_LoadoutRoster Create()
 	{
@@ -44,7 +67,28 @@ class PDA_LoadoutRoster ui
 	String ClassAt(int i) const { return Valid(i) ? cls[i] : ""; }
 	String TagAt(int i) const { return Valid(i) ? tags[i] : ""; }
 	int SlotAt(int i) const { return Valid(i) ? slots[i] : 0; }
-	bool IsUpgradeAt(int i) const { return Valid(i) && kinds[i] == K_UPGRADE; }
+	int KindAt(int i) const { return Valid(i) ? kinds[i] : K_WEAPON; }
+	int DepthAt(int i) const { return Valid(i) ? depths[i] : 0; }
+	int ParentAt(int i) const { return Valid(i) ? parents[i] : -1; }
+	bool IsUpgradeAt(int i) const
+	{
+		return Valid(i) && (kinds[i] == K_UPGRADE || kinds[i] == K_REPLACES);
+	}
+	bool DualAt(int i) const { return Valid(i) && duals[i]; }
+
+	TextureID IconAt(int i) const
+	{
+		TextureID none;
+		return Valid(i) ? icons[i] : none;
+	}
+
+	// The first row of a slot group, where the list draws its divider.
+	bool GroupStartAt(int i) const
+	{
+		if(!Valid(i) || depths[i] != 0) return false;
+		if(i > 0 && kinds[i - 1] == K_HEADING) return false;	// the heading is the break
+		return i == 0 || slots[i] != slots[i - 1] || kinds[i] != kinds[i - 1];
+	}
 
 	// ----------------------------------------------------- the default sets
 	//
@@ -213,6 +257,14 @@ class PDA_LoadoutRoster ui
 		tags.Clear();
 		slots.Clear();
 		kinds.Clear();
+		depths.Clear();
+		parents.Clear();
+		icons.Clear();
+		duals.Clear();
+
+		// The slot table, in the stack's own order.
+		Array<String> slotCls;
+		Array<int> slotNum;
 
 		for(int sl = 1; sl <= 9; sl++)
 		{
@@ -223,14 +275,225 @@ class PDA_LoadoutRoster ui
 				class<Weapon> w = players[consoleplayer].weapons.GetWeapon(sl, k);
 				if(!w) continue;
 
-				cls.Push(String.Format("%s", w.GetClassName()));
-				tags.Push(TagOf(w));
-				slots.Push(sl);
-				kinds.Push(K_WEAPON);
+				slotCls.Push(String.Format("%s", w.GetClassName()));
+				slotNum.Push(sl);
 			}
 		}
 
-		AddUpgrades();
+		Array<String> base, child;
+		Array<int> how;
+		LoadTree(base, child, how, dualNames);
+
+		Array<String> forbidden;
+		ForbiddenClasses(forbidden);
+
+		// A weapon that upgrades another slotted weapon is drawn under it,
+		// and a forbidden one in its own group, so both skip the top level.
+		for(int i = 0; i < slotCls.Size(); i++)
+		{
+			int link = LinkOf(child, slotCls[i]);
+			if(link >= 0 && IndexOf(slotCls, base[link]) >= 0) continue;
+			if(IndexOf(forbidden, slotCls[i]) >= 0) continue;
+
+			Emit(slotCls[i], slotNum[i], K_WEAPON, 0, -1, base, child, how, slotCls, slotNum);
+		}
+
+		AddLooseUpgrades();
+
+		// Last, under their own heading. A class this stack does not load is
+		// skipped by Emit, and a heading with nothing under it is taken back.
+		int head = cls.Size();
+		PushRow("", "FORBIDDEN WEAPONS", FORBIDDEN_SLOT, K_HEADING, 0, -1);
+
+		for(int i = 0; i < forbidden.Size(); i++)
+			Emit(forbidden[i], FORBIDDEN_SLOT, K_WEAPON, 0, -1, base, child, how,
+				 slotCls, slotNum);
+
+		if(cls.Size() == head + 1) PopRow();
+	}
+
+	private void PushRow(String cn, String tag, int slot, int kind, int depth,
+						 int parent)
+	{
+		TextureID none;
+
+		cls.Push(cn);
+		tags.Push(tag);
+		slots.Push(slot);
+		kinds.Push(kind);
+		depths.Push(depth);
+		parents.Push(parent);
+		icons.Push(none);
+		duals.Push(false);
+	}
+
+	private void PopRow()
+	{
+		int last = cls.Size() - 1;
+		if(last < 0) return;
+
+		cls.Delete(last);
+		tags.Delete(last);
+		slots.Delete(last);
+		kinds.Delete(last);
+		depths.Delete(last);
+		parents.Delete(last);
+		icons.Delete(last);
+		duals.Delete(last);
+	}
+
+	// One row, then every upgrade the tree hangs under it.
+	private void Emit(String cn, int slot, int kind, int depth, int parent,
+					  in Array<String> base, in Array<String> child,
+					  in Array<int> how, in Array<String> slotCls,
+					  in Array<int> slotNum)
+	{
+		class<Actor> c = cn;
+		if(!c || Has(cn)) return;
+
+		int row = cls.Size();
+
+		cls.Push(cn);
+		tags.Push(parent >= 0 ? UpgradeTag(c, tags[parent]) : TagOf(c));
+		slots.Push(slot);
+		kinds.Push(kind);
+		depths.Push(depth);
+		parents.Push(parent);
+		icons.Push(IconOf(c));
+		duals.Push(kind != K_UPGRADE && Dual(c));
+
+		if(depth >= 2) return;
+
+		// Replacing weapons first, then pickups: a gun reads before a part.
+		for(int pass = 0; pass < 2; pass++)
+			for(int k = 0; k < child.Size(); k++)
+			{
+				if(!(base[k] ~== cn)) continue;
+
+				bool repl = how[k] == K_REPLACES;
+				if(repl != (pass == 0)) continue;
+
+				int at = IndexOf(slotCls, child[k]);
+				Emit(child[k], at >= 0 ? slotNum[at] : slot, how[k],
+					 depth + 1, row, base, child, how, slotCls, slotNum);
+			}
+	}
+
+	// The generated table: BASE;UPGRADE;KIND. A missing lump leaves a flat list.
+	private static void LoadTree(out Array<String> base, out Array<String> child,
+								 out Array<int> how, out Array<String> dual)
+	{
+		base.Clear();
+		child.Clear();
+		how.Clear();
+		dual.Clear();
+
+		int lump = Wads.CheckNumForFullName(TREE_LUMP);
+		if(lump < 0) return;
+
+		Array<String> lines;
+		Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			String l = lines[i];
+			l.Replace("\r", "");
+			if(l.Length() == 0 || l.Left(1) == "#") continue;
+
+			Array<String> f;
+			l.Split(f, ";");
+			if(f.Size() < 3) continue;
+
+			if(f[2] ~== "dual")
+			{
+				dual.Push(f[0]);
+				continue;
+			}
+
+			base.Push(f[0]);
+			child.Push(f[1]);
+			how.Push(f[2] ~== "replaces" ? K_REPLACES : K_UPGRADE);
+		}
+	}
+
+	// pda_loadout_forbidden.txt: one class per line, hand-kept. The ARMORY
+	// reads it too, to put these last.
+	static void ForbiddenClasses(out Array<String> list)
+	{
+		list.Clear();
+
+		int lump = Wads.CheckNumForFullName(FORBIDDEN_LUMP);
+		if(lump < 0) return;
+
+		Array<String> lines;
+		Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			String l = lines[i];
+			l.Replace("\r", "");
+			l.Replace(" ", "");
+			if(l.Length() > 0 && l.Left(1) != "#") list.Push(l);
+		}
+	}
+
+	// Case-folded, because PB spells the autoshotgun two ways.
+	private static int LinkOf(in Array<String> child, String cn)
+	{
+		for(int i = 0; i < child.Size(); i++)
+			if(child[i] ~== cn) return i;
+		return -1;
+	}
+
+	private static int IndexOf(in Array<String> list, String cn)
+	{
+		for(int i = 0; i < list.Size(); i++)
+			if(list[i] ~== cn) return i;
+		return -1;
+	}
+
+	private bool Has(String cn) const
+	{
+		for(int i = 0; i < cls.Size(); i++)
+			if(cls[i] ~== cn) return true;
+		return false;
+	}
+
+	// A `dual` row in the table, and room for a second copy: PB dual-wields
+	// when two are held (PB_CanDualWield is `invoker.amount > 1`).
+	private bool Dual(class<Actor> c) const
+	{
+		let w = (class<Weapon>)(c);
+		if(!w || GetDefaultByType(w).MaxAmount < 2) return false;
+
+		return IndexOf(dualNames, String.Format("%s", c.GetClassName())) >= 0;
+	}
+
+	// PB tags PB_FlamethrowerUpgrade "UAC-M3 Flamethrower", the gun's own
+	// name. Its pickup message names the part ("Flamethrower Fuel Hose (Slot
+	// 8, Upgrade)"), so that is used, minus the bracket, when the tag repeats.
+	private static String UpgradeTag(class<Actor> c, String parentTag)
+	{
+		String t = TagOf(c);
+		if(!(t ~== parentTag)) return t;
+
+		let inv = (class<Inventory>)(c);
+		if(!inv) return t;
+
+		String m = StringTable.Localize(GetDefaultByType(inv).PickupMsg);
+		int cut = m.IndexOf(" (");
+		if(cut > 0) m = m.Left(cut);
+
+		return m.Length() > 0 ? m : t;
+	}
+
+	// The floor pickup's frame, which is the picture a player knows a gun by.
+	private static TextureID IconOf(class<Actor> c)
+	{
+		String n = PDA_SpriteFrame.Pickup(c);
+		if(n.Length() == 0) n = PDA_SpriteFrame.FromClass(c, 1);
+
+		return TexMan.CheckForTexture(n, TexMan.Type_Any);
 	}
 
 	// A fresh build next time. The slot table is the player CLASS's, so it
@@ -238,7 +501,9 @@ class PDA_LoadoutRoster ui
 	// that outlives a stack change would otherwise keep the old roster.
 	void Invalidate() { built = false; }
 
-	private void AddUpgrades()
+	// PB_UpgradeItems the tree does not place - a newer PB than the table, or
+	// an upgrade for a weapon outside the slots - grouped at the end.
+	private void AddLooseUpgrades()
 	{
 		Name base = 'PB_UpgradeItem';
 
@@ -252,10 +517,17 @@ class PDA_LoadoutRoster ui
 			let inv = (class<Inventory>)(AllClasses[i]);
 			if(!inv) continue;
 
-			cls.Push(String.Format("%s", inv.GetClassName()));
+			String cn = String.Format("%s", inv.GetClassName());
+			if(Has(cn)) continue;
+
+			cls.Push(cn);
 			tags.Push(TagOf(inv));
 			slots.Push(0);
 			kinds.Push(K_UPGRADE);
+			depths.Push(0);
+			parents.Push(-1);
+			icons.Push(IconOf(inv));
+			duals.Push(false);
 		}
 	}
 

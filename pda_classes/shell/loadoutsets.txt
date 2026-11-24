@@ -156,9 +156,75 @@ class PDA_LoadoutSets
 		lists[i].Split(p, ",", TOK_SKIPEMPTY);
 
 		for(int k = 0; k < p.Size(); k++)
-			if(p[k] == cls) return true;
+			if(BareName(p[k]) == cls) return true;
 
 		return false;
+	}
+
+	// ---------------------------------------------------------- dual wield
+	//
+	// A set entry `CLASS*2` gives the weapon twice. PB dual-wields exactly
+	// when two are held (PB_CanDualWield is `invoker.amount > 1`,
+	// BaseWeapon_Functions.zsc).
+	const DOUBLE_MARK = "*2";
+
+	clearscope static bool IsDouble(String entry)
+	{
+		int n = entry.Length();
+		return n > 2 && entry.Mid(n - 2) == DOUBLE_MARK;
+	}
+
+	clearscope static String BareName(String entry)
+	{
+		return IsDouble(entry) ? entry.Left(entry.Length() - 2) : entry;
+	}
+
+	bool DoubleAt(int i, String cls) const
+	{
+		if(!Valid(i) || cls.Length() == 0) return false;
+
+		Array<String> p;
+		p.Clear();
+		lists[i].Split(p, ",", TOK_SKIPEMPTY);
+
+		for(int k = 0; k < p.Size(); k++)
+			if(p[k] == cls .. DOUBLE_MARK) return true;
+
+		return false;
+	}
+
+	// Ticking x2 on a weapon the set lacks adds the weapon too.
+	void SetDoubleAt(int i, String cls, bool on)
+	{
+		if(!Valid(i)) return;
+
+		cls = Clean(cls);
+		if(cls.Length() == 0) return;
+
+		Array<String> p;
+		p.Clear();
+		lists[i].Split(p, ",", TOK_SKIPEMPTY);
+
+		String want = on ? cls .. DOUBLE_MARK : cls;
+		bool found;
+
+		for(int k = 0; k < p.Size(); k++)
+			if(BareName(p[k]) == cls) { p[k] = want; found = true; }
+
+		if(!found) p.Push(want);
+
+		Join(i, p);
+	}
+
+	private void Join(int i, in Array<String> p)
+	{
+		// `joined`, because `out` is the parameter qualifier and a local of
+		// that name dies at its own declaration with "Unexpected 'out'".
+		String joined;
+		for(int k = 0; k < p.Size(); k++)
+			joined = joined .. (k > 0 ? "," : "") .. p[k];
+
+		lists[i] = joined;
 	}
 
 	// ------------------------------------------------------------ the edits
@@ -176,18 +242,12 @@ class PDA_LoadoutSets
 
 		int found = -1;
 		for(int k = 0; k < p.Size(); k++)
-			if(p[k] == cls) { found = k; break; }
+			if(BareName(p[k]) == cls) { found = k; break; }
 
 		if(found >= 0) p.Delete(found);
 		else p.Push(cls);
 
-		// `joined`, because `out` is the parameter qualifier and a local of
-		// that name dies at its own declaration with "Unexpected 'out'".
-		String joined;
-		for(int k = 0; k < p.Size(); k++)
-			joined = joined .. (k > 0 ? "," : "") .. p[k];
-
-		lists[i] = joined;
+		Join(i, p);
 	}
 
 	void SetStripAt(int i, bool on)

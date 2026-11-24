@@ -692,11 +692,6 @@ class CSH_TabArmory : CSH_Tab
 					   int(midX - artH * 0.3), int(cy + 8 * u + artH * 0.2),
 					   max(1, int(artH * 0.6)), max(1, int(artH * 0.6)));
 
-		// The slot, which is the key the player presses - the one fact worth
-		// carrying on a cell this small.
-		page.PText(f, String.Format("%d", rack.SlotAt(i)),
-				   cx + 6 * u, cy + 4 * u, Font.CR_GOLD, 0.22 * u, false, a);
-
 		String lab = known ? rack.NameAt(i) : "???";
 
 		double ls = 0.20 * u;

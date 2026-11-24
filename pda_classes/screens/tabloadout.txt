@@ -71,6 +71,15 @@ class PDA_TabLoadout : PDA_SharedTab
 	private int asked;
 
 	const ROW_H     = 34.0;
+	const ITEM_H    = 48.0;	// tall enough for a pickup picture
+	const ICON_W    = 84.0;
+	const INDENT    = 30.0;	// one tree level
+	const X2_COL    = 230.0;	// the x2 box's distance in from the right edge
+
+	// The x2 box: whether the keyboard is on it, whether the pointer is, and
+	// where it was drawn last frame.
+	private bool onX2, ptrX2;
+	private double x2L, x2R;	// largest enlargement of a pickup sprite, per design unit
 	const HEAD_SCL  = 0.26;
 	const NAME_SCL  = 0.30;
 	const TITLE_SCL = 0.44;
@@ -84,8 +93,8 @@ class PDA_TabLoadout : PDA_SharedTab
 		sets = PDA_LoadoutSets.Open();
 
 		col.Clear();
-		for(int i = 0; i < COL_COUNT; i++)
-			col.Push(PDA_Grid.CreateList(ROW_H));
+		col.Push(PDA_Grid.CreateList(ROW_H));
+		col.Push(PDA_Grid.CreateList(ITEM_H));
 
 		grid = col[COL_SETS];
 	}
@@ -386,30 +395,119 @@ class PDA_TabLoadout : PDA_SharedTab
 				continue;
 			}
 
-			int k = i - RULE_ROWS;
-			bool on = sets.HasAt(editing, roster.ClassAt(k));
-
-			// The framework's own mark, so a reskin reaches it.
-			PDA_Chrome.Radio(lx + 8 * u, cy + 8 * u, 14 * u, Sk(), on, false, a);
-
-			page.PText(f, roster.TagAt(k).MakeUpper(), lx + 32 * u, cy + 7 * u,
-					   on ? Font.CR_WHITE : Font.CR_GRAY, NAME_SCL * u,
-					   false, a);
-
-			// SLOT, or UPG for a pickup that changes a weapon you hold.
-			String side = roster.IsUpgradeAt(k)
-						? "UPG"
-						: String.Format("%d", roster.SlotAt(k));
-
-			page.PText(f, side, RightOf(f, side, rx - 12 * u, HEAD_SCL * u),
-					   cy + 7 * u, Font.CR_DARKGRAY, HEAD_SCL * u, false, a,
-					   Sk().accentDim);
+			DrawItemRow(f, i - RULE_ROWS, lx, rx, cy, g.cellH, u, a,
+						i > g.FirstVisible());
 		}
 
 		if(g.Scrollable())
 			page.PText(f, String.Format("%d / %d", g.cursor + 1, ItemRows()),
 					   (lx + rx) * 0.5, floorY + 6 * u, Font.CR_DARKGRAY,
 					   HEAD_SCL * u, true, a);
+	}
+
+	// One roster row: tick, picture, name, and what it is. An upgrade sits one
+	// INDENT in, joined to its weapon by an elbow.
+	private void DrawItemRow(Font f, int k, double lx, double rx, double cy,
+							 double cellH, double u, double a, bool divider)
+	{
+		bool on = sets.HasAt(editing, roster.ClassAt(k));
+		int depth = roster.DepthAt(k);
+		double x = lx + 8 * u + depth * INDENT * u;
+		double mid = cy + cellH * 0.5;
+		double lineT = max(1, int(PDA_Chrome.RuleT(Sk(), u)));
+
+		// A rule above each slot group, never against the list's top edge.
+		if(divider && roster.GroupStartAt(k))
+			Screen.Dim(Sk().rule, 0.5 * a, int(lx), int(cy - 1 * u),
+					   max(1, int(rx - lx)), int(lineT));
+
+		if(roster.HeadingAt(k))
+		{
+			double hy = cy + cellH - f.GetHeight() * HEAD_SCL * u - 8 * u;
+			page.PText(f, roster.TagAt(k), lx + 8 * u, hy, Font.CR_RED,
+					   HEAD_SCL * u, false, a);
+			Screen.Dim(Sk().accent, 0.6 * a, int(lx), int(cy + cellH - 3 * u),
+					   max(1, int(rx - lx)), int(lineT));
+			return;
+		}
+
+		if(depth > 0)
+		{
+			double ex = x - INDENT * u * 0.55;
+			bool lastChild = roster.ParentAt(k + 1) != roster.ParentAt(k)
+						  || roster.DepthAt(k + 1) != depth;
+			double bottom = lastChild ? mid : cy + cellH;
+
+			Screen.Dim(Sk().rule, 0.8 * a, int(ex), int(cy),
+					   int(lineT), max(1, int(bottom - cy)));
+			Screen.Dim(Sk().rule, 0.8 * a, int(ex), int(mid),
+					   max(1, int(x - ex - 4 * u)), int(lineT));
+		}
+
+		PDA_Chrome.Radio(x, mid - 7 * u, 14 * u, Sk(), on, false, a);
+
+		// The pickup picture, fitted into a fixed box so names line up.
+		double ix = x + 22 * u;
+		let box = PDA_Rect.Make(ix, cy + 4 * u, ICON_W * u, cellH - 8 * u);
+		PDA_Viewport.Draw(box, roster.IconAt(k), null, (on ? 1.0 : 0.55) * a);
+
+		double ty = mid - f.GetHeight() * NAME_SCL * u * 0.5;
+
+		page.PText(f, roster.TagAt(k).MakeUpper(), ix + (ICON_W + 10) * u, ty,
+				   on ? Font.CR_WHITE : Font.CR_GRAY, NAME_SCL * u, false, a);
+
+		String side = SideFor(k);
+		double sy = mid - f.GetHeight() * HEAD_SCL * u * 0.5;
+
+		// X2, the dual-wield pair, in a fixed column so the boxes line up.
+		x2L = rx - X2_COL * u;
+		x2R = x2L + 48 * u;
+
+		if(roster.DualAt(k))
+		{
+			bool dbl = sets.DoubleAt(editing, roster.ClassAt(k));
+			bool live = onX2 && focus == COL_ITEMS
+					 && col[COL_ITEMS].cursor == k + RULE_ROWS;
+
+			if(live)
+				Screen.Dim(Sk().select, 0.9 * a, int(x2L - 6 * u), int(cy + 3 * u),
+						   int(x2R - x2L + 6 * u), max(1, int(cellH - 6 * u)));
+
+			PDA_Chrome.Radio(x2L, mid - 7 * u, 14 * u, Sk(), dbl, !on, a);
+			page.PText(f, "X2", x2L + 20 * u, sy,
+					   dbl ? Font.CR_WHITE : Font.CR_DARKGRAY, HEAD_SCL * u,
+					   false, a);
+		}
+
+		page.PText(f, side, RightOf(f, side, rx - 12 * u, HEAD_SCL * u), sy,
+				   Font.CR_DARKGRAY, HEAD_SCL * u, false, a, Sk().accentDim);
+	}
+
+	// What the row is, in the fewest words that explain the nesting.
+	private String SideFor(int k)
+	{
+		int parent = roster.ParentAt(k);
+
+		switch(roster.KindAt(k))
+		{
+			case PDA_LoadoutRoster.K_REPLACES:
+				return "REPLACES IT";
+
+			case PDA_LoadoutRoster.K_UPGRADE:
+				return parent >= 0 ? "UPGRADE" : "LOOSE UPGRADE";
+		}
+
+		// The group's heading already says what these are.
+		if(roster.ForbiddenAt(k)) return "";
+
+		// A weapon whose replacement is also ticked will be taken in play.
+		for(int c = k + 1; c < roster.Size() && roster.ParentAt(c) == k; c++)
+			if(roster.KindAt(c) == PDA_LoadoutRoster.K_REPLACES
+			   && sets.HasAt(editing, roster.ClassAt(c))
+			   && sets.HasAt(editing, roster.ClassAt(k)))
+				return "REPLACED";
+
+		return String.Format("SLOT %d", roster.SlotAt(k));
 	}
 
 	// The two rule rows, then one per roster entry.
@@ -460,6 +558,15 @@ class PDA_TabLoadout : PDA_SharedTab
 
 		if(dx != 0)
 		{
+			// Inside the contents, right steps onto a row's x2 box and left
+			// steps off it before it leaves the column.
+			if(focus == COL_ITEMS)
+			{
+				if(dx > 0 && !onX2 && CursorDual()) { onX2 = true; return; }
+				if(dx < 0 && onX2) { onX2 = false; return; }
+			}
+
+			onX2 = false;
 			focus = clamp(focus + dx, 0, COL_COUNT - 1);
 			Sync();
 			return;
@@ -467,6 +574,16 @@ class PDA_TabLoadout : PDA_SharedTab
 
 		let g = col[focus];
 		if(g) g.MoveCursor(0, dy);
+
+		// A heading is a label, so the cursor steps over it.
+		if(g && focus == COL_ITEMS && OnHeading(g.cursor))
+		{
+			int was = g.cursor;
+			g.MoveCursor(0, dy > 0 ? 1 : -1);
+			if(g.cursor == was) g.MoveCursor(0, dy > 0 ? -1 : 1);
+		}
+
+		if(onX2 && !CursorDual()) onX2 = false;
 
 		if(g && focus == COL_SETS) g.cursor = NextOpen(g.cursor, dy);
 
@@ -486,9 +603,31 @@ class PDA_TabLoadout : PDA_SharedTab
 		if(g) g.ScrollView(step);
 	}
 
+	private bool OnHeading(int row) const
+	{
+		return roster && roster.HeadingAt(row - RULE_ROWS);
+	}
+
+	// Is the contents cursor on a weapon that can be held twice?
+	private bool CursorDual() const
+	{
+		let g = col[COL_ITEMS];
+		return g && roster && roster.DualAt(g.cursor - RULE_ROWS);
+	}
+
 	override void Hover(double mx, double my, bool moved)
 	{
 		ptrCol = -1;
+		ptrX2 = false;
+
+		let items = col[COL_ITEMS];
+		if(items && roster)
+		{
+			int cell = items.CellAt(mx, my);
+			ptrX2 = roster.DualAt(cell - RULE_ROWS)
+				 && mx >= x2L - (x2R - x2L) * 0.15
+				 && mx <= x2R;
+		}
 
 		for(int i = 0; i < COL_COUNT && i < col.Size(); i++)
 		{
@@ -499,6 +638,7 @@ class PDA_TabLoadout : PDA_SharedTab
 
 			// A locked row is not hovered, so Activate cannot pick it up.
 			if(i == COL_SETS && Locked(cell)) cell = -1;
+			if(i == COL_ITEMS && OnHeading(cell)) cell = -1;
 
 			g.hover = cell;
 
@@ -522,6 +662,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		{
 			focus = c;
 			g.cursor = g.hover;
+			onX2 = (c == COL_ITEMS) && ptrX2;
 			Sync();
 		}
 
@@ -553,10 +694,17 @@ class PDA_TabLoadout : PDA_SharedTab
 
 		if(!sets || sets.Size() == 0) return;
 
+		if(OnHeading(g.cursor)) return;
+
 		if(g.cursor == MODE_ROW)
 			sets.SetStripAt(editing, !sets.StripAt(editing));
 		else if(g.cursor == HARD_ROW)
 			sets.SetHardAt(editing, !sets.HardAt(editing));
+		else if(onX2 && CursorDual())
+		{
+			String cn = roster.ClassAt(g.cursor - RULE_ROWS);
+			sets.SetDoubleAt(editing, cn, !sets.DoubleAt(editing, cn));
+		}
 		else
 			sets.ToggleAt(editing, roster.ClassAt(g.cursor - RULE_ROWS));
 
@@ -629,6 +777,7 @@ class PDA_TabLoadout : PDA_SharedTab
 	{
 		if(focus == COL_ITEMS)
 		{
+			onX2 = false;
 			focus = COL_SETS;
 			Sync();
 			return true;

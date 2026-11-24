@@ -89,6 +89,82 @@ class PDA_SpriteFrame
 		return "";
 	}
 
+	// THE PICTURE A PICKUP IS KNOWN BY, or "".
+	//
+	// AltHUDIcon first: PB declares the pickup sprite there, and its Spawn
+	// chains open on a zero-tic voxel hand-off whose sprite is a placeholder
+	// (`VGN2 A 0` on the SSG, `VLAS A 0` on the M1 Plasma). Then the first
+	// Spawn frame of the class's own block that lasts.
+	clearscope static String Pickup(class<Actor> cls)
+	{
+		if(!cls) return "";
+
+		String chosen = ArtOverride(String.Format("%s", cls.GetClassName()));
+		if(chosen.Length() > 0) return chosen;
+
+		let inv = (class<Inventory>)(cls);
+
+		if(inv)
+		{
+			TextureID t = GetDefaultByType(inv).AltHUDIcon;
+
+			if(t.IsValid())
+			{
+				vector2 sz = TexMan.GetScaledSize(t);
+				String n = TexMan.GetName(t);
+
+				if(sz.x >= 2 && sz.y >= 2 && n.Length() > 0
+				   && n.MakeUpper() != "TNT1A0")
+					return n;
+			}
+		}
+
+		let def = GetDefaultByType(cls);
+		if(!def) return "";
+
+		State s = def.FindState('Spawn');
+		State base = s;
+
+		for(int i = 0; i < 24 && s; i++, s = s.NextState)
+		{
+			if(!s.InStateSequence(base)) break;
+			if(s.Tics == 0) continue;
+
+			String n = FromState(s);
+			if(n.Length() > 0) return n;
+		}
+
+		return "";
+	}
+
+	// pda_weapon_art.txt, CLASS;SPRITE: a hand-picked frame for a class whose
+	// own pickup sprite is the wrong picture. Only a frame that exists counts.
+	private clearscope static String ArtOverride(String cn)
+	{
+		int lump = Wads.CheckNumForFullName("pda_weapon_art.txt");
+		if(lump < 0) return "";
+
+		Array<String> lines;
+		Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			String l = lines[i];
+			l.Replace("\r", "");
+			l.Replace(" ", "");
+			if(l.Length() == 0 || l.Left(1) == "#") continue;
+
+			Array<String> f;
+			l.Split(f, ";");
+
+			if(f.Size() >= 2 && f[0] ~== cn
+			   && TexMan.CheckForTexture(f[1], TexMan.Type_Any).IsValid())
+				return f[1];
+		}
+
+		return "";
+	}
+
 	// What the actor is drawing right now. Only meaningful while it is alive;
 	// a corpse would hand the grid a gib frame.
 	clearscope static String FromLive(Actor mo)

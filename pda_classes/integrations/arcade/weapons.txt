@@ -690,8 +690,12 @@ class CSH_Armoury ui
 
 		int found;
 
-		// Slot 0 is the engine's "no slot" bucket, so this starts at 1 - the
-		// keys a player actually presses.
+		Array<String> late;
+		PDA_LoadoutRoster.ForbiddenClasses(late);
+
+		// The forbidden weapons on a second pass, so they rack last. Slot 0 is
+		// the engine's "no slot" bucket, so the slots start at 1.
+		for(int pass = 0; pass < 2; pass++)
 		for(int sl = 1; sl <= 9; sl++)
 		{
 			String list = String.Format("%s", pm.Slot[sl]);
@@ -705,6 +709,8 @@ class CSH_Armoury ui
 
 			for(int k = 0; k < want.Size(); k++)
 			{
+				if(Listed(late, want[k]) != (pass == 1)) continue;
+
 				let w = WeaponNamed(want[k]);
 
 				if(w)
@@ -722,13 +728,30 @@ class CSH_Armoury ui
 	// its own.
 	private void FromSlots()
 	{
+		Array<String> late;
+		PDA_LoadoutRoster.ForbiddenClasses(late);
+
+		for(int pass = 0; pass < 2; pass++)
 		for(int sl = 1; sl <= 9; sl++)
 		{
 			int n = players[consoleplayer].weapons.SlotSize(sl);
 
 			for(int k = 0; k < n; k++)
-				AddWeapon(sl, players[consoleplayer].weapons.GetWeapon(sl, k));
+			{
+				let w = players[consoleplayer].weapons.GetWeapon(sl, k);
+				if(!w) continue;
+
+				String cn = String.Format("%s", w.GetClassName());
+				if(Listed(late, cn) == (pass == 1)) AddWeapon(sl, w);
+			}
 		}
+	}
+
+	private static bool Listed(in Array<String> list, String cn)
+	{
+		for(int i = 0; i < list.Size(); i++)
+			if(list[i] ~== cn) return true;
+		return false;
 	}
 
 	// A weapon class by name. The runtime lookup CLAUDE.md requires: a
@@ -1149,7 +1172,7 @@ class CSH_Armoury ui
 		// A pickup is a single `XXXX A -1`, so the bound costs the correct
 		// cases nothing. A weapon with no art of its own now draws the honest
 		// grey box.
-		String a = PDA_SpriteFrame.FromChain(def.FindState('Spawn'), 24, true);
+		String a = PDA_SpriteFrame.Pickup(w);
 		if(a.Length() > 0) return a, true;
 
 		a = PDA_SpriteFrame.FromChain(def.FindState('Ready'), 24, true);

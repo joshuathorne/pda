@@ -465,12 +465,28 @@ class PDA_NewGameGrants : StaticEventHandler
 		{
 			String nm = want[i];
 			nm.Replace(" ", "");
+
+			// `CLASS*2` is a dual-wield pair; the strip below keeps it by its
+			// bare name.
+			bool pair = PDA_LoadoutSets.IsDouble(nm);
+			nm = PDA_LoadoutSets.BareName(nm);
+			want[i] = nm;
 			if(nm.Length() == 0) continue;
 
 			let inv = FindInv(nm);
 			if(!inv) continue;
 
 			pm.GiveInventoryType(inv);
+
+			// The second copy raises Amount through Inventory.HandlePickup
+			// when MaxAmount > 1 (weapons.zs:609-611); re-applying after a
+			// death finds the pair already held and adds nothing.
+			if(pair)
+			{
+				let held = pm.FindInventory(inv);
+				if(held && held.Amount < 2) pm.GiveInventoryType(inv);
+			}
+
 			FillFor(pm, inv);
 		}
 

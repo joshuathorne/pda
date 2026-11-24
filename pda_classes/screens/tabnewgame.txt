@@ -1518,7 +1518,10 @@ class PDA_TabNewGame : PDA_SharedTab
 
 			for(int n = 0; n < show; n++)
 			{
-				lines.Push(PDA_LoadoutRoster.TagForName(p[n]));
+				String tg = PDA_LoadoutRoster.TagForName(
+					PDA_LoadoutSets.BareName(p[n]));
+
+				lines.Push(PDA_LoadoutSets.IsDouble(p[n]) ? tg .. " x2" : tg);
 				rule.Push(0);
 			}
 
