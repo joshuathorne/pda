@@ -1,5 +1,8 @@
 """Prove this mod's colliding graphic names are safe, and stay safe.
 
+Copied from joshs_arcade_doom/tools/audit_art_names.py when the device's
+art moved here; the numbers below are that mod's.
+
 48 files under graphics/ shorten to a name another file also shortens to:
 csh_overkill.png and csh_overload.png both become the lump CSH_OVER, and the
 element pips collide with their own highlight variants. The engine really does
@@ -34,15 +37,8 @@ LINE_COMMENT = re.compile(r"//[^\n]*")
 BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
 STRING_LIT = re.compile(r'"([^"\n]*)"')
 
-# THE DEVICE SCREENS ARE IN THE PDA ARCHIVE and still draw this mod's art, so
-# this walk has to reach across into it. That is 25 references, and they are
-# the ones that most need the gate: all forty csh_tab_*.png share the lump
-# CSH_TAB_. The art itself lives here, so only the SOURCE list is split.
-PDA_ARC = os.path.normpath(os.path.join(MOD, "..", "pda",
-                                        "pda_classes", "integrations", "arcade"))
-
 SRC = []
-for sub in (os.path.join(MOD, "csh_classes"), PDA_ARC):
+for sub in (os.path.join(MOD, "pda_classes"),):
     if not os.path.isdir(sub):
         continue
     for dp, dn, fn in os.walk(sub):
@@ -50,7 +46,7 @@ for sub in (os.path.join(MOD, "csh_classes"), PDA_ARC):
         for f in fn:
             if f.lower().endswith((".txt", ".zsc", ".zs")):
                 SRC.append(os.path.join(dp, f))
-for root in ("zscript.txt", "menudef.txt", "fontdefs.txt", "language.txt"):
+for root in ("zscript.txt", "MENUDEF.txt", "fontdefs.txt", "LANGUAGE.txt", "TEXTURES.txt"):
     p = os.path.join(MOD, root)
     if os.path.isfile(p):
         SRC.append(p)
@@ -61,7 +57,7 @@ for root in ("zscript.txt", "menudef.txt", "fontdefs.txt", "language.txt"):
 # csh_style.png, which this reported as a violation on its first run.
 # fontdefs.txt stays in, because its glyph names ARE bare lump references and
 # a glyph over 8 characters is a genuine fault.
-NO_BARE = {"menudef.txt", "language.txt"}
+NO_BARE = {"MENUDEF.txt", "LANGUAGE.txt"}
 
 
 def short(stem):
