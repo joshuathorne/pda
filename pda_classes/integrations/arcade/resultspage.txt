@@ -31,13 +31,13 @@ class CSH_ResultsPage : PDA_Page
 
 	// ------------------------------------------------------------- the look
 
-	// The arcade face, with BigFont as the fallback so a missing fontdef costs
-	// the look and not the screen.
+	// The arcade face when the arcade is loaded, else the device's own copy
+	// of it, so the page keeps its size with or without the arcade.
 	override Font PageFont()
 	{
 		let f = Font.FindFont("CSHARCADE");
 
-		return f ? f : BigFont;
+		return f ? f : Super.PageFont();
 	}
 
 	// The device's palette, with the parts of it the player can set.
@@ -58,9 +58,9 @@ class CSH_ResultsPage : PDA_Page
 	// not load without the framework at all.
 	override String IconFor(PDA_Tab t)
 	{
-		if(t is "PDA_TabSave")     return "Graphics/cshicon/csh_tab_save.png";
-		if(t is "PDA_TabLoad")     return "Graphics/cshicon/csh_tab_load.png";
-		if(t is "PDA_TabSettings") return "Graphics/cshicon/csh_tab_settings.png";
+		if(t is "PDA_TabSave")     return "Graphics/pdaicon/csh_tab_save.png";
+		if(t is "PDA_TabLoad")     return "Graphics/pdaicon/csh_tab_load.png";
+		if(t is "PDA_TabSettings") return "Graphics/pdaicon/csh_tab_settings.png";
 
 		// NOTHING HERE FOR CARDS, ENCOUNTERS OR THE COMPENDIA. Each of those
 		// ships its own icon now - the framework's with the framework, and
@@ -98,7 +98,7 @@ class CSH_ResultsPage : PDA_Page
 		// the file loses the mark and keeps the screen.
 		if (which == SKIN_STATION)
 		{
-			s.SetEmblem("Graphics/cshicon/csh_emblem.png");
+			s.SetEmblem("Graphics/pdaui/pda_emblem.png");
 
 			// NINE-SLICE ART for the two structural surfaces. The insets are
 			// in the ART'S pixels and are the one thing here that nothing
@@ -117,10 +117,11 @@ class CSH_ResultsPage : PDA_Page
 			// Guarded, because FindFont returns null for a font that is not
 			// loaded and a null face means "keep the page's own".
 			let mono = Font.FindFont("CSHMONO");
+			if (!mono) mono = Font.FindFont("PDAMONO");
 			if (mono) s.face = mono;
 
-			s.SetPanelArt("Graphics/cshui/csh_panel9.png", 28, 28, 28, 28);
-			s.SetPlateArt("Graphics/cshui/csh_plate9.png", 6, 23, 30, 23);
+			s.SetPanelArt("Graphics/pdaui/pda_panel9.png", 28, 28, 28, 28);
+			s.SetPlateArt("Graphics/pdaui/pda_plate9.png", 6, 23, 30, 23);
 		}
 
 		return s;

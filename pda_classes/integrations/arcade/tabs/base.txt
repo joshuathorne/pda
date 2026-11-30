@@ -774,10 +774,10 @@ class CSH_Tab : PDA_Tab
 				   int(cx - w * 0.5), int(thumbY), max(1, int(w)),
 				   max(1, int(thumbH)));
 
-		Caret(cx, by + caret * 0.5, caret, "Graphics/cshicon/csh_caretup.png",
+		Caret(cx, by + caret * 0.5, caret, "Graphics/pdaicon/csh_caretup.png",
 			  grid.scroll > 0);
 		Caret(cx, by + h - caret * 0.5, caret,
-			  "Graphics/cshicon/csh_caretdn.png", grid.scroll < grid.maxScroll);
+			  "Graphics/pdaicon/csh_caretdn.png", grid.scroll < grid.maxScroll);
 
 		// Where you are, and how to move. Under the bar rather than beside it -
 		// there is no room beside it, and this is the one place on the page a

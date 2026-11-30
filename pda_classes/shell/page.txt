@@ -226,8 +226,15 @@ class PDA_Page : GenericMenu
 	// skin, so one object carries the whole look.
 	double Dim() const { return skin ? skin.dim : 0.72; }
 
-	// The face font.
-	virtual Font PageFont() { return BigFont; }
+	// The face font: the device's own 65-unit display face (fontdefs.txt),
+	// the height every raw text scale in the framework is tuned against.
+	// BigFont only if that lump is missing from the build.
+	virtual Font PageFont()
+	{
+		let f = Font.FindFont("PDAFACE");
+
+		return f ? f : BigFont;
+	}
 
 	// What the header says on the right: the map, the set, whatever names what
 	// is being looked at.
