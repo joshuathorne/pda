@@ -1,32 +1,7 @@
 #!/usr/bin/env python3
-"""Check that the docs' code samples name things that exist.
+"""Fail when a PDA_*.Member( call in the docs' zscript samples names no declared member or passes too many args.
 
-WHY THIS EXISTS
----------------
-Writing the widget section on 2026-11-16 produced six calls that looked right
-and were not: `grid.SetCount`, `grid.First`, `grid.Last` and `view.Load` never
-existed, `Meter` was missing an argument, and `DrawView`'s last parameter is a
-rotation rather than a zoom. All six were caught by reading the source
-afterwards, which is a check a person does once and a script does every time.
-
-Documentation that lies is worse than none: a reader who types what it says
-gets a compile error and has to go read the source anyway, having first
-decided the docs are untrustworthy.
-
-WHAT IT CHECKS
---------------
-Every `PDA_Something.Member(` in a ```zscript block must exist as a declared
-member of that class.
-
-It also follows LOCALS, which is where the real mistakes were: a sample that
-writes `grid = PDA_Grid.Create()` has told us what `grid` is, so every later
-`grid.Member(` in that block is checkable too. Four of the six errors this was
-written for were that form. A variable the block never binds is skipped rather
-than guessed at.
-
-It also checks the reverse for ARITY, loosely: a documented call must not pass
-more arguments than the declaration accepts. Fewer is fine, since trailing
-parameters are usually defaulted.
+Run: python tools/audit_docs.py. Exit 1 on a mismatch, 0 otherwise.
 """
 import os
 import pathlib
@@ -36,15 +11,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 ZS = os.path.join(ROOT, "pda_classes")
-# Everything a developer reads before typing. The example is checked WHOLE
-# rather than for fenced blocks, because it is the one that gets copied.
+# .md files: ```zscript blocks only. .txt files: checked whole.
 DOCS = ["DEVELOPING.md", "README.md", "example_service.txt"]
 
 
 def sources():
-    """Every source under pda_classes/, AT ANY DEPTH - see audit_discipline.files
-    for why the flat listdir this replaced was a hole rather than a shortcut.
-    """
+    """Return {relative path: source} for every .txt/.zs under pda_classes/, recursively."""
     root = pathlib.Path(ZS)
     out = {}
 
@@ -56,7 +28,7 @@ def sources():
 
 
 def declarations(src_by_file):
-    """class -> {member: max args}, from declarations across every file."""
+    """Return class -> {member: max args}; 99 means unbounded."""
     decl = {}
     for name, src in src_by_file.items():
         cls = None
@@ -68,15 +40,13 @@ def declarations(src_by_file):
                 continue
             if cls is None:
                 continue
-            # A member declaration: ... Name( args )  -- or a bare field.
+            # Method: [type] Name(args
             m = re.match(r"\s+(?:[A-Za-z_][\w<>,\s]*?\s+)?"
                          r"([A-Za-z_]\w*)\s*\((.*)$", line)
             if m and not re.match(r"\s*(if|for|while|return|switch)\b", line):
                 args = m.group(2)
                 n = 0 if args.strip() in ("", ")") else args.count(",") + 1
-                # A wrapped parameter list keeps counting on the next lines;
-                # treat an unclosed one as "at least this many" and let the
-                # over-count check stay lenient.
+                # An unclosed (wrapped) parameter list counts as unbounded.
                 prev = decl[cls].get(m.group(1), 0)
                 decl[cls][m.group(1)] = max(prev, n if ")" in args else 99)
             m = re.match(r"\s+(?:static\s+)?[A-Za-z_][\w<>]*\s+"
@@ -102,8 +72,6 @@ def main(argv):
 
         doc = open(p, encoding="utf-8").read()
 
-        # example_service.txt is ZScript throughout rather than fenced, and it
-        # is the one a developer copies wholesale - so it is checked whole.
         if name.endswith(".txt"):
             blocks.append(doc)
         else:
@@ -119,9 +87,7 @@ def main(argv):
     for b in blocks:
         b = re.sub(r"//[^\n]*", "", b)
 
-        # What the block itself says its locals are. `grid = PDA_Grid.Create()`
-        # has told us what `grid` is; a name the block never binds is skipped
-        # rather than guessed at.
+        # Locals bound in the block to a PDA_ class; unbound names are skipped.
         local = {}
         for m in re.finditer(r"\b([a-z]\w*)\s*=\s*(PDA_[A-Za-z0-9_]+)\s*\.", b):
             local[m.group(1)] = m.group(2)

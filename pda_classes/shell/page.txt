@@ -1,47 +1,18 @@
-// ============================================================================
-//  PDA_Page - the device. The shell every PDA destination is drawn inside.
-// ============================================================================
+// PDA_Page: the device shell. Owns tab discovery, context, the reveal clock,
+// chrome/header/rail/footer, input dispatch to the active tab, and the
+// PDA_Bridge handshake. Never names a destination class.
 //
-// Read UI.md, then PDA_Tab. This owns everything that is the same whatever
-// destination you are looking at:
-//
-//   discovery   finds its tabs by declaration, builds the rail, orders it
-//   context     intermission / in a level / at the title, and which tabs make
-//               sense in each
-//   the clock   the reveal, which must run while the engine is paused
-//   the shell   chrome, the UAC header, the rail, the footer band
-//   input       ONE place reads PDA_Input and hands TRAVEL to the active tab
-//   handshake   the four PDA_Bridge booleans, when there is an intermission to
-//               hand back to
-//
-// It owns no content. A destination is a PDA_Tab subclass in whatever mod
-// wants one, and this class never names one.
-//
-// ---------------------------------------------------------------------------
-// WHY A GenericMenu
-//
-// A Menu is the only surface that can be pointed at - see PDA_Input's header
-// for the engine rule that forces that, and PDA_StatusScreen's for what a
-// StatusScreen can still do that a Menu cannot. GenericMenu specifically,
-// because `Menu.Init` is NOT virtual (menu.zs:152) and GenericMenu exists for
-// no other reason than to introduce a virtual one (menu.zs:376).
+// A GenericMenu because only a Menu receives pointer input (see PDA_Input)
+// and Menu.Init is non-virtual (menu.zs:152); GenericMenu adds a virtual one
+// (menu.zs:376).
 class PDA_Page : GenericMenu
 {
-	// ---------------------------------------------------------------- design
-	//
-	// The canvas and the content width live in PDA_Layout - they are LAYOUT,
-	// and a second copy here is duplication. What stays is pacing, which is
-	// timing. The bounds audit reads the same constants out of layout.txt, so
-	// the check and the code cannot drift apart.
-	//
-	// Reveal pacing: a row arrives every ROW_STEP tics, a figure counts up
-	// over COUNT_TICS.
+	// Reveal pacing in tics: one row per ROW_STEP, each figure counts over
+	// COUNT_TICS. Canvas and widths live in PDA_Layout.
 	const ROW_STEP   =  6;
 	const COUNT_TICS = 18;
 
-	// --------------------------------------------------------------- context
-	// Where the device is being looked at. A bitfield, because a tab declares
-	// the set of places it belongs in.
+	// Context bitfield; tabs declare the set they belong in.
 	enum EPDAContext
 	{
 		CTX_INTERMISSION = 1,
@@ -52,139 +23,94 @@ class PDA_Page : GenericMenu
 
 	int context;
 
-	// -------------------------------------------------------------- the rail
+	// Rail
 	PDA_Tabs rail;
 	Array<PDA_Tab> tabs;
 	int active;
 
-	// Where this open LANDED. Back returns here before it leaves, and the
-	// landing destination is the only index that means anything to a player:
-	// it is the one they were looking at when the device came up.
+	// Tab this open landed on. Back returns here before leaving.
 	int homeTab;
 
-	// ---------------------------------------------------------------- clock
-	// pageTic runs while the page is open - and it must, because an open menu
-	// holds the engine's `paused` and the screen job's ticker does not run
-	// while it is held (screenjob.zs:478). Menu.Ticker() runs regardless.
+	// Page tics. Menu.Ticker runs while paused; the screen job ticker does not
+	// (screenjob.zs:478).
 	int pageTic;
-	int pageSpan;		// how long the reveal takes, measured while drawing
-	int revealAt;		// the reveal cursor, rebuilt every frame
+		int pageSpan;		// reveal length, measured while drawing
+		int revealAt;		// reveal cursor, rebuilt every frame
 	bool pageFull;
 	int fullTic;
 
-	// When the destination last changed, in page tics. -1 is "never".
+	// Page tic of the last destination change; -1 = never.
 	int viewFlareTic;
 
-	// ----------------------------------------------------- input bookkeeping
-	// Seeded from PDA_Input rather than zeroed: its cancels outlive the page,
-	// so starting at 0 reads the whole of the previous page's travel as a
-	// delta on the first frame.
+	// Seeded from PDA_Input at Init: its counters outlive the page.
 	int seenMove, seenClick, seenWheel, seenView;
 
-	// Where the pointer was last frame while the button was down, and whether
-	// it was down at all. The drag delta is the DIFFERENCE of two positions
-	// rather than a cancel, so a dropped frame costs nothing: the next one
-	// still measures the whole distance travelled.
+	// Last pointer position while the button was down. The drag delta is a
+	// position difference, so dropped frames lose nothing.
 	int dragX, dragY;
 	bool dragging;
 
 	// Resolved by the shell each frame; tabs read them through `page`.
 	double u, left, right, cx, top, glassX;
 
-	// The palette, as ROLES. Built once at Init from MakeSkin() and handed to
-	// every helper that draws - there is no global to read it from, because
-	// ZScript has no mutable statics, and that is the better design anyway:
-	// two pages open in one session can wear different skins.
-	//
-	// Tabs reach it as `page.skin`.
+	// Palette roles, built at Init by BuildSkin. Tabs read `page.skin`.
 	PDA_Skin skin;
 
-	// What SkinKey() answered when `skin` was built. Not `skinKey`:
-	// ZScript identifiers are case-insensitive, so a field and a method
-	// differing only in case are a redefinition error.
+	// SkinKey() at build time. Named skinStamp: identifiers are
+	// case-insensitive, so `skinKey` would collide with SkinKey().
 	private int skinStamp;
 
-	// What PDA_SkinService.Chosen() answered when `skin` was built. A
-	// contributed theme is picked by NAME in a cvar, so the consumer's own
-	// SkinKey cannot see that one change.
+	// PDA_SkinService.Chosen() at build time; a contributed theme is selected
+	// by name, which SkinKey cannot see.
 	private String chosen;
 
-	// Where the regions sit. The skin's sibling - one says what things look
-	// like, this says where they are. Tabs reach it as `page.lay`.
+	// Region positions. Tabs read `page.lay`.
 	PDA_Layout lay;
 
-	// The glass: the part of the screen the device's display occupies, once
-	// the rail has taken its edge. Two values rather than one, because the
-	// rail can be on either side.
+	// Display width once the rail has taken its edge.
 	double glassW;
 
-	// The footer's rectangle lives in the layout like every other region -
-	// REG_FOOTER. All that is left here is whether the pointer is on it.
+	// Pointer is over REG_FOOTER.
 	private bool footHot;
 
-	// The text entry a tab asked for. THE DEVICE'S OWN, not the engine's:
-	// see OpenEntry for what asking the engine for one costs.
+	// Device-drawn text entry; see OpenEntry.
 	private String entryBuf;
 	private bool entryOn;
 
 	const ENTRY_MAX = 64;
 
-	// A yes/no question, also the device's own. See Confirm.
+	// Device-drawn yes/no prompt; see Confirm.
 	private String askBuf;
 	private bool askOn;
-	private bool askNo;			// which row is marked; false is YES
+		private bool askNo;			// marked row; false = YES
 
-	// Resolved by DrawAsk, read by the pointer tests, so what is clicked and
-	// what is drawn cannot disagree.
+	// Set by DrawAsk, read by pointer tests.
 	private double askX, askW, askYesY, askNoY, askRowH;
 
-	// ------------------------------------------------------ what to override
+	// Overridables
 
-	// The base class this page's tabs derive from. Discovery keeps only
-	// classes that `is` this, so two consumers never share a rail.
+	// Discovery keeps only subclasses of this, so consumers never share a rail.
 	virtual class<PDA_Tab> TabBase() { return "PDA_Tab"; }
 
-	// A last word on any candidate discovery found, including the framework's
-	// own PDA_SharedTabs. Return false to keep it off this rail - a page that
-	// does not want SAVE, say, because its consumer has its own.
+	// Final filter on every discovered tab, PDA_SharedTabs included.
 	virtual bool Accepts(PDA_Tab t) { return true; }
 
-	// The device's look. A consumer wires these to its own cvars - there are
-	// deliberately none here, because a consumer already has a config file and
-	// a player who has configured it.
-	// THE PLAYER'S, through the device's own cvars. A consumer overrides one
-	// only to take the choice away, which is a thing it should have to say.
+	// Read from the device's cvars. Override only to force a value.
 	virtual bool Chrome() { return pda_chrome_on; }
 	virtual bool Animate() { return pda_reveal; }
 
-	// The palette. Override to reskin the whole device - including screens
-	// written by somebody else, because every one of them draws through the
-	// same roles. PDA_Skin.Plain() is a greyscale one for a consumer that
-	// wants the behaviour without the look.
+	// Palette for every screen on the device. PDA_Skin.Plain() is greyscale.
 	virtual PDA_Skin MakeSkin() { return PDA_Skin.ByIndex(pda_palette); }
 
-	// A number that CHANGES when MakeSkin would answer differently.
-	//
-	// The palette is built once - rebuilding it every frame would allocate
-	// every frame - and that made the theme look broken: the one place a
-	// player changes it is this device's own settings destination, with the
-	// page already open, so the change did not show until the PDA was closed
-	// and reopened. A consumer returns its own cvar here and the page
-	// notices. 0 never changes, which is right for a consumer with no choice
-	// to offer.
+	// Changes whenever MakeSkin would answer differently; the page rebuilds the
+	// skin live when it changes. 0 never changes.
 	virtual int SkinKey() { return pda_palette; }
 
-	// Build the palette. ONE PATH, because there are two callers - Init and
-	// the live rebuild below - and a second copy would drift: the first
-	// version of the rebuild called MakeSkin() alone, which threw away a
-	// contributed skin and lost the console tuning the moment the player
-	// changed theme.
+	// Single skin build path for Init and the live rebuild.
 	private void BuildSkin()
 	{
-		// A SKIN A MOD CONTRIBUTED WINS, because choosing one is the player
-		// saying what they want the device to look like, and a consumer's
-		// MakeSkin is only its preference. Empty cvar and nothing changes,
-		// which is every stack that has not asked for a theme.
+		// A contributed skin chosen by the player overrides MakeSkin. Empty cvar
+		// means none.
 		chosen = PDA_SkinService.Chosen();
 		skin = PDA_SkinService.Named(chosen);
 
@@ -193,42 +119,25 @@ class PDA_Page : GenericMenu
 
 		skinStamp = SkinKey();
 
-		// Last, so console tuning beats everything above it - including a
-		// contributed skin, which is what makes tuning one possible.
+		// Console tuning applies last, contributed skins included.
 		PDA_SkinService.ApplyConsole(skin);
 	}
 
-	// Art for a destination THIS PAGE DID NOT WRITE.
-	//
-	// SAVE, LOAD and SETTINGS are the framework's own, and the framework ships no art FOR THE DEVICE - shipping one would be
-	// shipping a consumer's look, the same call that keeps it silent rather
-	// than carrying an SNDINFO. (The training range's surfaces are the one
-	// exception and are not the device's: nothing here reads them and no
-	// screen draws them - see mapinfo.txt.)
-	// So they draw label-only unless the page says otherwise, and this is
-	// where it says so.
-	//
-	// Return "" to keep whatever the tab itself answers, which is what every
-	// consumer's OWN tabs rely on and what a module's data-driven icon needs.
+	// Icon for a framework tab (SAVE, LOAD, SETTINGS), which ship no art and
+	// draw label-only by default. "" keeps the tab's own Icon().
 	virtual String IconFor(PDA_Tab t) { return ""; }
 
-	// Where the regions sit. Override to REARRANGE - rail on the other edge,
-	// a different content width, the footer in the other corner.
+	// Override to rearrange regions.
 	virtual PDA_Layout MakeLayout() { return PDA_Layout.Default(); }
 
-	// The navigation itself. Override to REPLACE it: return a PDA_Tabs
-	// subclass and the page drives it through that class's virtuals without
-	// knowing what it is. This is the cheap seam - a different rail is one
-	// class, not a layout language.
+	// Override to replace the rail with a PDA_Tabs subclass.
 	virtual PDA_Tabs MakeRail() { return PDA_Tabs.Create(); }
 
-	// How heavily the device sits over whatever is behind it. Comes off the
-	// skin, so one object carries the whole look.
+	// Background dim, from the skin.
 	double Dim() const { return skin ? skin.dim : 0.72; }
 
-	// The face font: the device's own 65-unit display face (fontdefs.txt),
-	// the height every raw text scale in the framework is tuned against.
-	// BigFont only if that lump is missing from the build.
+	// PDAFACE is 65 units tall (fontdefs.txt); every raw text scale is tuned to
+	// it. BigFont if the lump is missing.
 	virtual Font PageFont()
 	{
 		let f = Font.FindFont("PDAFACE");
@@ -236,30 +145,17 @@ class PDA_Page : GenericMenu
 		return f ? f : BigFont;
 	}
 
-	// What the header says on the right: the map, the set, whatever names what
-	// is being looked at.
+	// Right-hand header text.
 	virtual String HeaderText() { return ""; }
 
-	// Whether there is anything to reveal. False opens settled, which is what
-	// every context except the intermission wants - nothing was just earned.
+	// False opens with the reveal already finished.
 	virtual bool Reveals() { return context == CTX_INTERMISSION; }
 
-	// Where this page is being looked at. Resolved once, at Init, into
-	// `context`; a tab reads the FIELD, never calls this.
-	//
-	// THE INTERMISSION IS ASKED, NOT DEDUCED. Measured: at the moment a
-	// status screen opens its page `gamestate` reads 9 - GS_CUTSCENE,
-	// because the intermission is a screen job - and no gamestate means
-	// "intermission and not some other cutscene", so the status screen says
-	// so on the bridge and this reads it. See PDA_Bridge.atIntermission.
-
-	// The gamestate test decides the other two by asking whether a LEVEL IS
-	// LOADED. GS_FINALE and GS_INTERMISSION both have one and name a map, so
-	// they answer CTX_LEVEL; a title map is GS_TITLELEVEL, a value of its
-	// own, so it answers CTX_TITLE with the demo loop and the console.
-	// NOT Context(): identifiers are case-insensitive, so a method of that
-	// name redefines the `context` field above. Third time in this framework -
-	// grid/Grid and unit/Unit were the other two.
+	// Resolved once at Init into `context`. The intermission is read from
+	// PDA_Bridge.atIntermission because gamestate reads GS_CUTSCENE (9) there.
+	// GS_LEVEL, GS_FINALE and GS_INTERMISSION have a map loaded: CTX_LEVEL;
+	// anything else is CTX_TITLE. `Context()` would collide with the `context`
+	// field (case-insensitive identifiers).
 	virtual int ResolveContext()
 	{
 		let br = PDA_Bridge.Get();
@@ -269,14 +165,10 @@ class PDA_Page : GenericMenu
 				|| gamestate == GS_INTERMISSION) ? CTX_LEVEL : CTX_TITLE;
 	}
 
-	// ------------------------------------------------------------- discovery
+	// Discovery
 
-	// Every PDA_Tab subclass that belongs to this page, is available in this
-	// context, and says it is a destination by having a label.
-	//
-	// AllClasses is walked ONCE per page open. A label is the only test - see
-	// PDA_Tab's header for why that beats an abstractness flag on every
-	// subclass.
+	// Collects labelled PDA_Tab subclasses for this page and context. One
+	// AllClasses walk per page open.
 	private void Discover()
 	{
 		class<PDA_Tab> base = TabBase();
@@ -287,47 +179,30 @@ class PDA_Page : GenericMenu
 			class<PDA_Tab> c = (class<PDA_Tab>)(AllClasses[i]);
 			if(!c) continue;
 
-			// This page's own tabs, plus the framework's shared ones. The
-			// scoping is what stops two consumers sharing a rail; the shared
-			// branch is the deliberate exception - see PDA_SharedTab.
+			// This page's tabs plus the framework's PDA_SharedTabs.
 			if(!(c is base) && !(c is "PDA_SharedTab")) continue;
 
 			let t = PDA_Tab(new(c));
 			if(!t) continue;
 
-			// Not a destination: this base, or a consumer's own shared base.
+			// Empty label: an intermediate base.
 			if(t.Label().Length() == 0) continue;
 
-			// Not available here.
 			if((t.Contexts() & context) == 0) continue;
 
-			// Nothing behind it to come to.
 			if(!t.Listed()) continue;
 
-			// The page's last word.
 			if(!Accepts(t)) continue;
 
 			t.page = self;
 			tabs.Push(t);
 		}
 
-		// AND THE MODULES, which are not classes of ours and cannot be.
-		//
-		// A mod that subclasses PDA_Tab cannot load without this framework -
-		// ZScript binds a base class at compile time - so a mod that wants one
-		// screen here either ships a second pk3 or makes us mandatory. A
-		// module contributes through the ENGINE'S `Service` instead and is
-		// bound to nothing of ours. See module.txt.
-		//
-		// After the class walk and before SortTabs, so a module's Order() is
-		// honoured on the same rail as everybody else's rather than landing on
-		// the end.
+		// Service-contributed modules (module.txt), for mods that cannot depend on
+		// this framework at compile time. Added before SortTabs so Order() applies.
 		PDA_ModuleTab.Discover(self, tabs);
 
-		// The context and Accepts tests the loop above applies per class, over
-		// the tabs it just added. Done here rather than inside Discover so
-		// that a module faces exactly the page's own gate and Discover does
-		// not grow a second copy of it.
+		// Apply the same context/Listed/Accepts filter to module tabs.
 		for(int i = int(tabs.Size()) - 1; i >= 0; i--)
 		{
 			let m = PDA_ModuleTab(tabs[i]);
@@ -342,9 +217,7 @@ class PDA_Page : GenericMenu
 		for(int i = 0; i < tabs.Size(); i++) tabs[i].OnAttach();
 	}
 
-	// Ascending Order(), ties on class name so the rail is stable between runs
-	// instead of following AllClasses' order. Selection sort: once per page
-	// open, over a handful of tabs.
+	// Ascending Order(), ties on class name. Selection sort; runs once per open.
 	private void SortTabs()
 	{
 		for(int a = 0; a < int(tabs.Size()) - 1; a++)
@@ -358,8 +231,7 @@ class PDA_Page : GenericMenu
 				if(ob < obest) best = b;
 				else if(ob == obest)
 				{
-					// GetClassName() is a Name, which has no ordering, so the
-					// tie-break goes through Strings.
+					// Name has no ordering; compare as Strings.
 					String nb = String.Format("%s", tabs[b].GetClassName());
 					String nbest = String.Format("%s", tabs[best].GetClassName());
 
@@ -375,14 +247,13 @@ class PDA_Page : GenericMenu
 		}
 	}
 
-	// ------------------------------------------------------------- lifecycle
+	// Lifecycle
 
 	override void Init(Menu parent)
 	{
 		Super.Init(parent);
 
-		// The page is the point; whatever is behind it - the intermission, the
-		// level - must not be greyed out or blurred.
+		// Keep the intermission or level behind the page visible.
 		DontDim = true;
 		DontBlur = true;
 
@@ -401,7 +272,6 @@ class PDA_Page : GenericMenu
 		active = 0;
 		footHot = false;
 
-		// Nothing to count up outside the intermission.
 		pageFull = !Reveals();
 
 		tabs.Clear();
@@ -412,7 +282,6 @@ class PDA_Page : GenericMenu
 		{
 			for(int i = 0; i < tabs.Size(); i++)
 			{
-				// The page first, the tab second - see IconFor.
 				String ico = IconFor(tabs[i]);
 				if(ico.Length() == 0) ico = tabs[i].Icon();
 
@@ -427,16 +296,10 @@ class PDA_Page : GenericMenu
 		seenView  = inp ? inp.viewSeq  : 0;
 		if(inp) inp.Rearm();
 
-		// A DEAD PLAYER LANDS ON LOAD, outranking the remembered slot.
-		//
-		// Resolved here, above the virtual, so it holds for every consumer:
-		// this is a fact about the GAME, and the stock menu acts on the same
-		// one with SAVEDEAD a screen earlier (doommenu.cpp:247).
+		// A dead player opens on LOAD, matching the stock menu's SAVEDEAD handling
+		// (doommenu.cpp:247).
 		int dead = DeadTab();
 
-		// BACK WHERE THE PLAYER LEFT IT, if that destination is on this rail
-		// in this context. RestoreTab answers 0 - the first entry - when there
-		// is nothing to go back to.
 		active = (dead >= 0) ? dead : RestoreTab();
 		homeTab = active;
 		if(rail) rail.active = active;
@@ -444,15 +307,9 @@ class PDA_Page : GenericMenu
 		if(tabs.Size() > 0) tabs[active].OnEnter();
 	}
 
-	// LOAD's index when the console player is dead, or -1.
-	//
-	// HEALTH IS WHAT SAYS IT. A dead player is still GS_LEVEL, which is why
-	// G_SaveGame refuses silently there (g_game.cpp:2193-2217, and
-	// PDA_SavePanel). `ui` may read play state freely.
-	//
-	// The title screen has no pawn, where `health` reads zero on its own, so
-	// it is answered before the test. A rail without PDA_TabLoad gets -1 and
-	// keeps the remembered slot.
+	// LOAD's index when the console player is dead, else -1. G_SaveGame refuses
+	// silently for a dead player (g_game.cpp:2193-2217). The title screen has no
+	// pawn, so it returns -1 before the health test.
 	protected int DeadTab() const
 	{
 		if(context == CTX_TITLE) return -1;
@@ -467,20 +324,14 @@ class PDA_Page : GenericMenu
 		return -1;
 	}
 
-	// Which destination this open should land on.
-	//
-	// The remembered CLASS NAME is matched against this rail rather than
-	// trusted as a position - a tab can be absent here, and a consumer can
-	// have added one since - so a name that is not found simply falls back to
-	// the first entry instead of landing somewhere arbitrary.
-	//
-	// Virtual so a page that opens for a REASON can refuse it outright.
+	// Landing tab: the remembered class name matched against this rail, or 0.
+	// Virtual so a page opened for a specific purpose can override.
 	protected virtual int RestoreTab()
 	{
 		let br = PDA_Bridge.Get();
 		if(!br) return 0;
 
-		// The intermission keeps no slot, so it lands on its tally.
+		// The intermission keeps no slot and lands on its tally.
 		Name want = 'None';
 
 		if(context == CTX_LEVEL)      want = br.lastTabLevel;
@@ -496,12 +347,10 @@ class PDA_Page : GenericMenu
 
 	override void OnDestroy()
 	{
-		// The page is gone; a status screen must not think it is still up.
 		let br = PDA_Bridge.Get();
 		if(br) br.menuGone = true;
 
-		// Every tab, not just the active one: a tab holding engine state has
-		// to give it back whether or not it was the one on screen.
+		// Every tab, so any tab holding engine state releases it.
 		for(int i = 0; i < tabs.Size(); i++)
 			if(tabs[i]) tabs[i].OnLeave();
 
@@ -514,17 +363,11 @@ class PDA_Page : GenericMenu
 
 		pageTic++;
 
-		// The theme, if the consumer offers one and it just changed. One int
-		// compare a tic; the allocation only happens on an actual change.
-		// Either route to a new palette: the consumer's own setting, or a
-		// contributed theme chosen by name. Two cheap compares a tic; the
-		// rebuild only happens on an actual change.
 		if(SkinKey() != skinStamp || PDA_SkinService.Chosen() != chosen)
 			BuildSkin();
 
 		let br = PDA_Bridge.Get();
 
-		// The status screen's half of the bargain: finish NOW.
 		if(br && br.skip) MarkFull();
 
 		if(!pageFull)
@@ -543,9 +386,7 @@ class PDA_Page : GenericMenu
 		for(int i = 0; i < tabs.Size(); i++)
 			if(tabs[i]) tabs[i].Tick();
 
-		// Published every tic rather than once, because MarkFull has several
-		// callers and a flag set in only some of them is how a handshake goes
-		// quietly out of step.
+		// Published every tic because MarkFull has several callers.
 		if(br) br.revealDone = pageFull;
 	}
 
@@ -557,46 +398,22 @@ class PDA_Page : GenericMenu
 		fullTic = pageTic;
 	}
 
-	// ------------------------------------------------- the reveal's own cues
-	//
-	// A tic of the count, and the moment it finishes. BOTH ARE SILENT HERE,
-	// and deliberately: a framework that shipped sounds would be shipping a
-	// consumer's sndinfo, and the one thing every PDA on every mod must not
-	// share is a voice.
-	//
-	// RevealTick runs on EVERY revealing tic rather than on a divisor of its
-	// own, so the rate is the consumer's decision - `if(!(tic & 3))` is a
-	// policy, and policy does not belong in a base class.
-	//
-	// Neither is called once the page is full, so an override cannot keep
-	// ticking over a settled screen.
+	// Reveal cues, silent by default. RevealTick runs every revealing tic;
+	// the consumer picks its own rate. Neither runs after the page is full.
 	protected virtual void RevealTick(int tic) {}
 	protected virtual void RevealDone() {}
 
-	// ---------------------------------------------------- reveal primitives
-	//
-	// Tabs call these through `page`, so one pacing lives in one place and no
-	// body invents its own.
+	// Reveal primitives, called by tabs through `page`.
 
-	// How fast the whole reveal runs. 1.0 is the pacing above; 2.0 halves it.
-	//
-	// A consumer's knob, because a reveal is the one piece of this framework a
-	// player is likely to want to turn down - they have seen it before and
-	// want their score. Clamped by Reveal() rather than here, so an override
-	// cannot stall the page by returning zero.
+	// Reveal speed multiplier; 2.0 halves the duration. Reveal() clamps it to
+	// 0.25-4.0.
 	virtual double RevealSpeed() { return pda_reveal_speed; }
 
-	// Claim the next slot in the reveal and report how far along it is: 0 the
-	// moment before it starts, 1 once it has finished counting.
-	//
-	// Called exactly once per element per frame, in draw order, so the slot is
-	// simply the order things are drawn in. An optional row that is absent
-	// therefore pulls everything after it earlier, which is what you want.
+	// Claims the next reveal slot and returns its progress, 0 to 1. Call once
+	// per element per frame in draw order; absent rows shift later ones earlier.
 	double Reveal(int step)
 	{
-		// Speed scales the GAP between elements and the COUNT ITSELF together,
-		// so turning it up shortens the whole reveal rather than only spacing
-		// it differently.
+		// Speed scales both the gap between elements and the count duration.
 		double sp = clamp(RevealSpeed(), 0.25, 4.0);
 
 		int at = revealAt;
@@ -610,12 +427,8 @@ class PDA_Page : GenericMenu
 					 0.0, 1.0);
 	}
 
-	// How visible CONTENT should be right now, given any transition in flight.
-	//
-	// The flash-away/flash-in on a change of destination. Folded in at this
-	// one point because every piece of content on every page already draws
-	// through LabelAlpha, so the whole body changes together and no call site
-	// has to know a transition exists.
+	// Content opacity during a destination-change transition. Applied through
+	// LabelAlpha, so all content fades together.
 	double ContentAlpha() const
 	{
 		if(!Chrome() || viewFlareTic < 0) return 1.0;
@@ -623,23 +436,17 @@ class PDA_Page : GenericMenu
 		return PDA_Chrome.ContentAlpha(pageTic - viewFlareTic);
 	}
 
-	// A label snaps in AHEAD of its number, so a row does not sit blank while
-	// it counts - and dips with the rest of the content on a tab change.
+	// Labels appear before their numbers finish counting, and dip with content
+	// on a tab change.
 	double LabelAlpha(double p) const
 	{
 		return RevealAlpha(p) * ContentAlpha();
 	}
 
-	// The same arrival curve WITHOUT the transition dip.
-	//
-	// For the chassis - the rail and the header. Those are the device, not
-	// what it is displaying, so they hold steady while the content flashes
-	// away and back. A PDA whose own casing blinks every time you change tab
-	// is a PDA that is rebooting.
+	// Arrival curve without the transition dip, for the rail and header.
 	double RevealAlpha(double p) const { return clamp(p * 5.0, 0.0, 1.0); }
 
-	// A figure counting up toward its real value. Rounded, so it reaches that
-	// value on the tic the count ends rather than one short of it.
+	// Rounded so the final tic shows the exact value.
 	String Count(int value, double p) const
 	{
 		if(p >= 1.0) return String.Format("%d", value);
@@ -648,9 +455,7 @@ class PDA_Page : GenericMenu
 		return String.Format("%d", int(round(value * p)));
 	}
 
-	// "37 / 42", counted up with the rest of the page. A total of zero gets
-	// the figure alone rather than "n / 0", which names a denominator the map
-	// does not have.
+	// "37 / 42". A zero total shows the figure alone.
 	String Ratio(int have, int total, double p) const
 	{
 		if(total <= 0) return Count(have, p);
@@ -658,8 +463,7 @@ class PDA_Page : GenericMenu
 		return Count(have, p) .. " / " .. String.Format("%d", total);
 	}
 
-	// Seconds as m:ss, or h:mm:ss once a run passes an hour - which a TOTAL
-	// across a campaign does, and "67:30" is not a time.
+	// m:ss, or h:mm:ss from one hour.
 	static String Clock(int secs)
 	{
 		if(secs < 0) secs = 0;
@@ -680,25 +484,10 @@ class PDA_Page : GenericMenu
 		return Clock(int(round(secs * clamp(p, 0.0, 1.0))));
 	}
 
-	// Outlined text, the one way every PDA surface draws it.
-	// `tint` overlays a colour on the glyphs, which is how a skin's hover and
-	// press INK reach a label - PDA_Grid.InkFor hands one back. Zero means
-	// none, so every call that predates it is unchanged.
-	// THE COMPENSATION POINT FOR A SKIN-SWAPPED FACE.
-	//
-	// A consumer's text scales are raw multipliers tuned against ITS OWN
-	// face. Josh's Arcade Doom has 153 of them against a 65-unit display
-	// face; hand it a 16-unit console face and every one renders at a
-	// quarter size. Measured - the first build of the monospace skin drew a
-	// perfect header over unreadable content.
-	//
-	// 118 of those 153 come through HERE, so this one multiply fixes them
-	// all without touching a consumer that knows nothing about skins. That
-	// is the whole reason this wrapper is worth having.
-	//
-	// Sites that already size themselves in design units of height call
-	// PDA_Text.Draw directly and must NOT come through here, or they are
-	// compensated twice. See PDA_Text.Scale.
+	// Outlined text for every PDA surface. `tint` overlays a colour (from
+	// PDA_Grid.InkFor); 0 = none. FaceK() rescales raw scales tuned to the
+	// 65-unit face when a skin swaps the face. Sites sized in design units call PDA_Text.Draw
+	// directly; routing them here scales them twice. See PDA_Text.Scale.
 	void PText(Font f, String s, double x, double y, int col, double scl,
 			   bool center, double alpha, Color tint = 0)
 	{
@@ -706,22 +495,9 @@ class PDA_Page : GenericMenu
 					  skin ? skin.ringScale : 1.0);
 	}
 
-	// THE READING FACE: the one to draw text in that may contain lowercase.
-	//
-	// The device's own face when that face can actually render prose, because
-	// a consumer whose face has real lowercase should see THEIR face here and
-	// not the engine's. Otherwise NewSmallFont, which is upright, has real
-	// lowercase, and is always present - the engine builds it at startup and
-	// fatals without the lump (v_font.cpp:876-879), so this needs no fallback
-	// art and cannot be overridden out from under a page by a mod.
-	//
-	// Resolved HERE because the page is what resolves faces - see PageFont and
-	// FaceK. It was a private static in guide.txt, and a save screen that
-	// needed the same answer reached for the console's monospace face instead,
-	// which is the only reason that screen looked like the engine's own.
-	//
-	// Static and taking the face, so a caller with no page instance - the
-	// guide's block loop - can ask too.
+	// Face for text that may contain lowercase: `f` if it has real lowercase,
+	// else NewSmallFont, which the engine always builds (v_font.cpp:876-879).
+	// Static so callers without a page instance can use it.
 	static Font ReadFace(Font f)
 	{
 		if(HasLowercase(f)) return f;
@@ -729,20 +505,11 @@ class PDA_Page : GenericMenu
 		return NewSmallFont ? NewSmallFont : f;
 	}
 
-	// DOES THIS FACE HAVE REAL LOWERCASE?
-	//
-	// A face that folds case returns THE SAME GLYPH for 'a' and 'A':
-	// GetCharCode maps lowercase onto the capital for an allcaps font
-	// (font.cpp:747-790). MEASURED across five faces - SmallFont, BigFont and
-	// a 65-unit display face fold; NewSmallFont and NewConsoleFont do not.
-	//
-	// NOT `Font.CanPrint`, which looks exactly like this test and is not: for
-	// an allcaps face it upper-cases its argument before checking
-	// (font.cpp:907), so it answers YES to "my game" on every face there is.
-	// Measured, on all five.
-	//
-	// NOT `MixedCase` either - the field that actually knows is not exported
-	// to ZScript.
+	// A case-folding font returns the same glyph for 'a' and 'A'
+	// (font.cpp:747-790). Font.CanPrint upper-cases its input for allcaps fonts
+	// (font.cpp:907) and MixedCase is unexported, so neither works. Measured on
+	// five faces: SmallFont, BigFont and a 65-unit display face fold;
+	// NewSmallFont and NewConsoleFont do not.
 	clearscope static bool HasLowercase(Font f)
 	{
 		if(!f) return false;
@@ -756,9 +523,7 @@ class PDA_Page : GenericMenu
 		return lo != up;
 	}
 
-	// What a RAW scale has to be multiplied by for the face actually in use.
-	// 1.0 whenever the skin has not swapped one, so a consumer that never
-	// meets a skinned face is bit-identical.
+	// Multiplier for raw scales when the skin swaps the face; 1.0 otherwise.
 	double FaceK() const
 	{
 		if(!skin || !skin.face) return 1.0;
@@ -767,26 +532,18 @@ class PDA_Page : GenericMenu
 			   / max(1, skin.face.GetHeight());
 	}
 
-	// ----------------------------------------------------------- navigation
+	// Navigation
 
 	PDA_Tab ActiveTab() const
 	{
 		return (active >= 0 && active < tabs.Size()) ? tabs[active] : null;
 	}
 
-	// ------------------------------------------- services only a Menu can give
+	// Menu services
 
-	// Take a name from the player, WITHOUT handing the screen to the engine.
-	//
-	// This opened a `TextEnterMenu`, which costs more than it looks: it
-	// becomes the current menu, draws nothing of its own, and takes every
-	// key and click - reported from play as the controls going dead with
-	// nothing on screen to say why. It also does not override OnUIEvent, so
-	// the engine's `MouseEventBack` stayed live in the screen corner behind
-	// it (menu.zs:191-213), firing MKEY_Back from a spot with no icon on it.
-	//
-	// The row being typed into is the tab's to draw, which it already did,
-	// and the keys are taken in MenuEvent and OnUIEvent below.
+	// Device-drawn text entry. TextEnterMenu draws nothing, takes all input and
+	// leaves MouseEventBack live behind it (menu.zs:191-213). The tab draws the
+	// row; MenuEvent and OnUIEvent take the keys.
 	void OpenEntry(String seed)
 	{
 		entryBuf = seed;
@@ -797,7 +554,7 @@ class PDA_Page : GenericMenu
 
 	String EntryText() const { return entryBuf; }
 
-	// Hand the answer back to whoever asked, and let the keyboard go.
+	// Returns the result to the active tab and releases the keyboard.
 	private void CloseEntry(bool committed)
 	{
 		String txt = entryBuf;
@@ -812,13 +569,9 @@ class PDA_Page : GenericMenu
 		else          t.TextAborted();
 	}
 
-	// Put a yes/no question, WITHOUT handing the screen to the engine.
-	//
-	// This called `StartMessage`, which opens an engine message box: visible,
-	// unlike the text entry, but the engine's back-button hotspot is live in
-	// the corner behind it just the same. The keys are the ones the engine's
-	// box uses (messagebox.zs:200-276), because every question in this device
-	// was written for that box and still ends in "$PRESSYN".
+	// Device-drawn yes/no prompt. StartMessage leaves the engine's back hotspot
+	// live. Keys match the engine message box (messagebox.zs:200-276), since
+	// prompts end in "$PRESSYN".
 	void Confirm(String question)
 	{
 		askBuf = question;
@@ -828,8 +581,7 @@ class PDA_Page : GenericMenu
 
 	bool Asking() const { return askOn; }
 
-	// Only YES is reported. A message box sent MKEY_MBYes and nothing at all
-	// for no, so no tab has ever had somewhere to put one.
+	// Only YES reaches the tab, matching StartMessage's MKEY_MBYes.
 	private void CloseAsk(bool yes)
 	{
 		askOn = false;
@@ -841,7 +593,7 @@ class PDA_Page : GenericMenu
 		Menu.MenuSound(yes ? "menu/choose" : "menu/backup");
 	}
 
-	// Which row the pointer is on: 0 YES, 1 NO, -1 neither.
+	// 0 YES, 1 NO, -1 neither.
 	private int AskRowAt(double mx, double my) const
 	{
 		if(askW <= 0 || mx < askX || mx > askX + askW) return -1;
@@ -866,10 +618,7 @@ class PDA_Page : GenericMenu
 		let now = ActiveTab();
 		if(now) now.OnEnter();
 
-		// Where to come back to next time. Action entries are left out: they
-		// are verbs, and reopening the device onto QUIT would be an odd place
-		// to come back to. The keyboard can still travel to one, which is why
-		// this is asked here rather than assumed.
+		// Remember the tab for the next open. Action tabs are excluded.
 		let br = PDA_Bridge.Get();
 		if(br && now && !now.IsAction())
 		{
@@ -880,24 +629,16 @@ class PDA_Page : GenericMenu
 		FocusChanged();
 	}
 
-	// The destination changed. Silent here for the same reason RevealTick is -
-	// a framework does not own a consumer's voice.
+	// Silent by default.
 	protected virtual void FocusChanged() {}
 
-	// Is the page willing to be left RIGHT NOW?
-	//
-	// True here, because a device the player opened should close when they ask
-	// it to. A consumer with something earned on screen overrides it to hold
-	// the page for a moment after the reveal settles, so the keypress that
-	// skipped the animation cannot also carry off the screen it revealed.
-	//
-	// Only ever consulted for a DELIBERATE leave - the key and the footer. It
-	// cannot strand anybody: the status screen's own exits do not come through
-	// here.
+	// Whether a deliberate leave (key, footer) is allowed now. Consumers
+	// override to hold the page briefly after the reveal. The status screen's
+	// own exits bypass this.
 	protected virtual bool CanLeave() { return true; }
 
-	// How this page goes away. At the intermission it is a handshake, because
-	// the status screen owns the exit; anywhere else it is a menu closing.
+	// At the intermission the status screen owns the exit, so this sets the
+	// dismiss handshake; elsewhere the menu closes.
 	protected virtual bool Leave()
 	{
 		if(!CanLeave()) return true;
@@ -912,35 +653,18 @@ class PDA_Page : GenericMenu
 			return true;
 		}
 
-		// OPENED AS THE MAIN MENU: put the whole menu stack away rather than
-		// closing one level into whatever opened this.
-		//
-		// Closing one level would return to the main menu, which reopens
-		// this page when the device stands in for it. It is also what Esc has always
-		// meant at the main menu, so the player gets the behaviour they
-		// already have.
+		// Opened as the main menu: clear the whole stack. Closing one level returns
+		// to the main menu, which reopens this page.
 		if(br && br.mainMenuTakeover)
 		{
 			br.mainMenuTakeover = false;
 
-			// `M_ClearMenus` is C++ only (menu.cpp:879) - ZScript gets
-			// `SetMenu`, `StartMessage`, `GetCurrentMenu` and an instance
-			// `Close`, and nothing that dismisses the whole stack. So this is
-			// M_ClearMenus' own body: Close() pops to the parent
-			// (menu.cpp:352) and calls M_ClearMenus itself once the chain
-			// empties (menu.cpp:369-372).
-			//
-			// Re-read the current menu every pass - Close() asserts
-			// `CurrentMenu == this` (menu.cpp:351), so it may only ever be
-			// called on the one on top. The loop still terminates when a
-			// transition defers the Destroy, because the pop to the parent
-			// happens BEFORE that early return.
-			//
-			// `SetMenu('CloseMenu')` also clears the stack, and does it by
-			// falling through M_SetMenu's unknown-menu path - printing
-			// "Attempting to open menu of unknown type" to the console on the
-			// way (menu.cpp:588-590). The game registers only Mainmenu,
-			// Episodemenu and Skillmenu as special names (doommenu.cpp:149).
+			// M_ClearMenus is C++ only (menu.cpp:879); this reproduces it. Close() pops
+			// to the parent (menu.cpp:352) and asserts CurrentMenu == this
+			// (menu.cpp:351), so re-read the top each pass. SetMenu('CloseMenu') also
+			// clears but prints an unknown-menu error (menu.cpp:588-590).
+			// Close() pops before any deferred Destroy and clears once the chain
+			// empties (menu.cpp:369-372), so the loop ends.
 			let m = Menu.GetCurrentMenu();
 
 			while(m)
@@ -956,11 +680,8 @@ class PDA_Page : GenericMenu
 		return true;
 	}
 
-	// GIVE THE SCREEN BACK TO THE ENGINE'S MENU, now. Opened AS the main
-	// menu, closing one level is enough - the stock descriptor is intact
-	// underneath and the consumer's gate will not fire again with the
-	// setting off. Opened over a level, the stack goes and the menu is
-	// asked for by name.
+	// Return to the engine's main menu. As the main-menu stand-in, close one
+	// level; over a level, clear the stack and open Mainmenu.
 	void HandBack()
 	{
 		let br = PDA_Bridge.Get();
@@ -981,10 +702,8 @@ class PDA_Page : GenericMenu
 		Menu.SetMenu('Mainmenu');
 	}
 
-	// ---------------------------------------------------------------- input
-	//
-	// Written from this menu's own event overrides into PDA_Input, drained
-	// once per frame, and handed to the active tab as travel.
+	// Input: event overrides write PDA_Input; drained once per frame into
+	// travel for the active tab.
 
 	override bool MouseEvent(int type, int mx, int my)
 	{
@@ -1003,16 +722,14 @@ class PDA_Page : GenericMenu
 
 	override bool OnUIEvent(UIEvent ev)
 	{
-		// A QUESTION IS MODAL, so nothing under it sees an event at all -
-		// not the wheel, not a click, not a drag.
+		// The yes/no prompt is modal: it consumes every event.
 		if(askOn)
 		{
 			if(ev.Type == UIEvent.Type_Char)
 			{
 				int ch = ev.KeyChar;
 
-				// The engine's own letters (messagebox.zs:207-220), space
-				// included, so the habit carries over.
+				// Same letters as the engine's box (messagebox.zs:207-220).
 				if(ch == 121 || ch == 89)                  CloseAsk(true);
 				else if(ch == 110 || ch == 78 || ch == 32) CloseAsk(false);
 
@@ -1038,15 +755,12 @@ class PDA_Page : GenericMenu
 			return true;
 		}
 
-		// AN OPEN ENTRY TAKES THE CHARACTERS, ahead of the tab: a tab with a
-		// field of its own stands down while one is open, and the settings
-		// strip already tests Entering() for exactly that.
+		// An open entry takes typed characters before the tab.
 		if(entryOn)
 		{
 			if(ev.Type == UIEvent.Type_Char)
 			{
-				// Printable only. A control code typed into a save title is
-				// a lump name the engine cannot write.
+				// Printable only; control codes break save titles.
 				if(ev.KeyChar >= 32 && ev.KeyChar != 127
 				   && entryBuf.Length() < ENTRY_MAX)
 					entryBuf = entryBuf .. String.Format("%c", ev.KeyChar);
@@ -1057,13 +771,7 @@ class PDA_Page : GenericMenu
 			if(ev.Type == UIEvent.Type_KeyDown) return true;
 		}
 
-		// THE ACTIVE TAB GETS FIRST REFUSAL ON TYPING, ahead of this class
-		// claims anything. A tab with a live text field has to be able to
-		// take a literal "d" rather than have the page read it as a key
-		// binding, and Tab/Del below would otherwise be unreachable as text.
-		//
-		// A tab that wants neither returns false and nothing changes - that is
-		// why this is safe to run for every destination.
+		// The active tab may consume typing before page key bindings (Tab, Del).
 		let typer = ActiveTab();
 
 		if(typer)
@@ -1079,15 +787,12 @@ class PDA_Page : GenericMenu
 
 		if(p)
 		{
-			// The wheel is not one of the three events Menu.OnUIEvent turns
-			// into a MouseEvent, so it is taken here or nothing scrolls.
+			// Menu.OnUIEvent does not turn the wheel into a MouseEvent.
 			if(ev.Type == UIEvent.Type_WheelUp)   p.wheelNet--;
 			if(ev.Type == UIEvent.Type_WheelDown) p.wheelNet++;
 
-			// A bare move reaches MouseEvent only when m_use_mouse is 1 or a
-			// button is held (menu.zs:241). At 2, the Windows default, the
-			// pointer was learned on click alone, so hover and the wheel's
-			// column followed the last click. Taken here in exactly that case.
+			// At m_use_mouse 2 (Windows default) a bare move reaches MouseEvent only
+			// with a button held (menu.zs:241), so track it here.
 			if(ev.Type == UIEvent.Type_MouseMove && !mMouseCapture
 			   && m_use_mouse != 1)
 			{
@@ -1097,16 +802,14 @@ class PDA_Page : GenericMenu
 				p.moveSeq++;
 			}
 
-			// TAB cycles destinations. Taken here because MenuEvent only sees
-			// the handful of keys the menu system maps to MKEY_*.
+			// TAB cycles destinations; MenuEvent sees only MKEY_* keys.
 			if(ev.Type == UIEvent.Type_KeyDown && ev.KeyChar == UIEvent.Key_Tab)
 			{
 				p.viewSeq++;
 				return true;
 			}
 
-			// DEL, which is where the stock load menu takes it too
-			// (loadsavemenu.zs:456-459) and for the same reason.
+			// DEL, as in the stock load menu (loadsavemenu.zs:456-459).
 			if(ev.Type == UIEvent.Type_KeyDown && ev.KeyChar == UIEvent.Key_DEL)
 			{
 				let t = ActiveTab();
@@ -1114,13 +817,8 @@ class PDA_Page : GenericMenu
 				return true;
 			}
 
-			// SHIFT+ENTER, the destination's own secondary action.
-			//
-			// A MODIFIER ON A KEY THAT ALREADY MEANS "ACT ON THIS ROW",
-			// because the GUI key set has no spare one: ESpecialGUIKeys runs
-			// PgDn..CEscape (inputevents.zs:59-94) with no Insert, and the
-			// F-keys the engine does expose are its own. Plain Enter falls
-			// through to Super and still activates.
+			// SHIFT+ENTER: the tab's secondary action. The GUI key set has no Insert
+			// (inputevents.zs:59-94). Plain Enter falls through to Super.
 			if(ev.Type == UIEvent.Type_KeyDown
 			   && ev.KeyChar == UIEvent.Key_Return && ev.IsShift)
 			{
@@ -1130,22 +828,10 @@ class PDA_Page : GenericMenu
 			}
 		}
 
-		// ------------------------------------------- the mouse, ourselves
-		//
-		// NOT Super for these three. DMenu.OnUIEvent calls MouseEventBack
-		// first (menu.zs:228-258), which makes the engine's menu back button
-		// a live click target at the SCREEN CORNER whenever
-		// `m_show_backbutton >= 0` and `m_use_mouse` - both on by default -
-		// and fires MKEY_Back from it. On this page that corner is the top of
-		// the rail, so a click meant for the first destination left the device
-		// instead; what the player then saw was the PARENT menu drawing that
-		// same button, needing Esc to clear.
-		//
-		// The button is never DRAWN here - Drawer does not chain to Super -
-		// so the hotspot was invisible as well as wrong.
-		//
-		// Everything else below is what DMenu does, kept so the capture
-		// behaviour and the m_use_mouse 1/2 split stay the engine's.
+		// Mouse handling without Super: DMenu.OnUIEvent calls MouseEventBack first
+		// (menu.zs:228-258), which makes the undrawn back button at the screen
+		// corner (the top of the rail) fire MKEY_Back. The rest mirrors DMenu's
+		// capture and m_use_mouse 1/2 handling.
 		if(ev.Type == UIEvent.Type_LButtonDown)
 		{
 			if(MouseEvent(MOUSE_Click, ev.MouseX, ev.MouseY)) SetCapture(true);
@@ -1176,8 +862,7 @@ class PDA_Page : GenericMenu
 
 	override bool MenuEvent(int mkey, bool fromcontroller)
 	{
-		// A QUESTION OWNS THE KEYBOARD, the way the engine's box did: up and
-		// down walk YES and NO, Enter takes the marked one, Esc is no.
+		// Prompt keys: up/down toggle, Enter takes the marked row, Esc is NO.
 		if(askOn)
 		{
 			if(mkey == MKEY_Up || mkey == MKEY_Down)
@@ -1193,10 +878,8 @@ class PDA_Page : GenericMenu
 			return true;
 		}
 
-		// A TEXT ENTRY OWNS THE KEYBOARD while it is open, including the
-		// travel keys: without that, typing a name walked the list under it.
-		// Enter commits, Esc abandons, Backspace arrives here rather than at
-		// OnUIEvent (menu.cpp:670).
+		// An open entry owns all keys, travel included. Backspace arrives as
+		// MKEY_Clear (menu.cpp:670).
 		if(entryOn)
 		{
 			if(mkey == MKEY_Enter) { CloseEntry(true);  return true; }
@@ -1218,20 +901,12 @@ class PDA_Page : GenericMenu
 			case MKEY_Left:  p.navX--; return true;
 			case MKEY_Right: p.navX++; return true;
 
-			// A page is a screenful of rows, which this knows and the mailbox
-			// does not - so it travels a deliberately large number and lets
-			// the widget's clamp decide what that meant.
+			// Large step; the widget clamps it to one page.
 			case MKEY_PageUp:   p.navY -= 99; return true;
 			case MKEY_PageDown: p.navY += 99; return true;
 
-			// BACKSPACE ARRIVES HERE, not at OnUIEvent.
-			//
-			// M_Responder translates GK_BACKSPACE to MKEY_Clear inside its
-			// keyboard switch (menu.cpp:670) and only the switch's `default`
-			// branch forwards to CallResponder - so a tab with a text field
-			// never sees the key as a key. It is offered as a backspace
-			// first, and only a tab that does not want it gets the original
-			// "clear this entry" meaning.
+			// M_Responder maps backspace to MKEY_Clear (menu.cpp:670), so offer it to
+			// the tab as Key_Backspace first.
 			case MKEY_Clear:
 			{
 				let t = ActiveTab();
@@ -1239,26 +914,17 @@ class PDA_Page : GenericMenu
 
 				if(t.TypedKey(UIEvent.Key_Backspace)) return true;
 
-				// The controller's delete. A keyboard DEL comes through
-				// OnUIEvent as Key_DEL and is routed there.
+				// Controller delete. Keyboard DEL arrives in OnUIEvent as Key_DEL.
 				if(fromcontroller) { t.Remove(); return true; }
 
 				break;
 			}
 
-			// The three a tab cannot receive for itself, because each is a
-			// conversation with a Menu and the page is the Menu. A text entry
-			// closed with a name, a text entry abandoned, and a confirmation
-			// answered yes.
 			case MKEY_Input:
 			case MKEY_Abort:
 			{
-				// NEVER OURS. This page opens no engine menu, so both mkeys
-				// can only come from a helper menu a BORROWED engine row
-				// opened for itself - EnterKey for a key binding
-				// (optionmenuitems.zs:463-473). Spending those on a text
-				// entry is how every binding row in the settings tab stuck
-				// on PRESS A KEY and never bound.
+				// The page opens no engine menu, so these come from a helper menu a
+				// borrowed engine row opened, e.g. EnterKey (optionmenuitems.zs:463-473).
 				let t = ActiveTab();
 				if(t && t.Answered(mkey, fromcontroller)) return true;
 
@@ -1267,9 +933,7 @@ class PDA_Page : GenericMenu
 
 			case MKEY_MBYes:
 			{
-				// NEVER OURS EITHER, for the same reason MKEY_Input is not:
-				// this page opens no message box. A borrowed engine row that
-				// opens one for itself is the only thing that can send this.
+				// The page opens no message box; this comes from a borrowed engine row.
 				let t = ActiveTab();
 				if(t && t.Answered(mkey, fromcontroller)) return true;
 
@@ -1278,8 +942,7 @@ class PDA_Page : GenericMenu
 
 			case MKEY_Enter:
 			{
-				// Before the reveal has finished, a press FINISHES it rather
-				// than acting - the engine's own screen behaves this way.
+				// During the reveal, a press finishes it.
 				if(!pageFull) { MarkFull(); return true; }
 
 				let t = ActiveTab();
@@ -1291,21 +954,11 @@ class PDA_Page : GenericMenu
 			{
 				if(!pageFull) { MarkFull(); return true; }
 
-				// The tab gets first refusal, so a destination with its own
-				// state unwinds one step instead of closing the device.
+				// The tab may consume Back to unwind its own state.
 				let t = ActiveTab();
 				if(t && t.Back()) return true;
 
-				// THEN BACK GOES WHERE THE PAGE OPENED. The rail is a row of
-				// SIBLINGS, so the first entry is no more "up" from BESTIARY
-				// than any other - and on a rail whose first entry is NEW GAME
-				// it is somewhere a player leaving a finished map must not be
-				// sent, which is the same reason RestoreTab refuses to land
-				// there.
-				//
-				// The landing destination has nowhere further back, so it
-				// leaves. There is therefore never a state this page can be in
-				// with no way out of it.
+				// Return to the landing tab; from the landing tab, leave.
 				if(active != homeTab) { Focus(homeTab); return true; }
 
 				return Leave();
@@ -1315,39 +968,19 @@ class PDA_Page : GenericMenu
 		return Super.MenuEvent(mkey, fromcontroller);
 	}
 
-	// Drain the mailbox and hand the active tab its travel.
-	//
-	// Called from the Drawer AFTER layout, because the rail and the footer
-	// hit tests need this frame's rectangles.
-	// A click arrived this frame and has not been acted on yet. See
-	// DispatchClick.
+	// Set by DrainInput, consumed by DispatchClick.
 	private bool clickPending;
 
-	// A CONSOLE COMMAND WAITING FOR A CONTEXT THAT MAY RUN ONE.
-	//
-	// The engine fails a CCMD outside menu code with I_FatalError rather than
-	// a VM abort (vmnatives.cpp:1138-1141), and starting a game is gated the
-	// same way (doommenu.cpp:90). `DMenu::InMenu` is set by Drawer,
-	// OnUIEvent, OnInputEvent and MenuEvent, and NOT by Ticker
-	// (measured on this engine) - so a destination that launches from a POINTER
-	// click, which this page performs from its Ticker, cannot call one where
-	// it decides to. It parks the command here and the Drawer runs it.
+	// A CCMD outside menu code is an I_FatalError (vmnatives.cpp:1138-1141), as
+	// is starting a game (doommenu.cpp:90). DMenu::InMenu is set by Drawer,
+	// OnUIEvent, OnInputEvent and MenuEvent but not Ticker (measured), so
+	// commands queued from a click run in the Drawer.
 	private String pendingCmd;
 
-	// WHAT A CLICK DECIDED, waiting for the next frame to carry it out.
-	//
-	// Decided at the BOTTOM of a frame against that frame's rectangles and
-	// performed at the TOP of the next - pendingCmd's slot, for both of its
-	// reasons at once. Acting in place runs a destination's OnLeave inside
-	// the draw pass, and one that hands engine state back frees it with the
-	// frame half drawn: LOAD's picture is a raw FGameTexture* in the 2D list
-	// that the renderer decodes after the menu returns. Measured as an
-	// access violation in the engine's PNG reader, no VM error to name it.
-
-	// NOT the Ticker, which is outside the draw pass and would also satisfy
-	// that, but does not raise `DMenu::InMenu` - and a click landing on a
-	// settings row writes a cvar the engine owns. See PDA_TabSettings.
-	// `clickTab` is latched because DrainInput may move the focus first.
+	// Click action decided at the end of one frame, performed at the top of the
+	// next. Acting mid-draw can free engine textures still in the 2D list
+	// (crashes in the PNG reader); the Ticker lacks DMenu::InMenu for cvar
+	// writes. clickTab is latched because DrainInput may move focus first.
 	private int clickAct;
 	private int clickArg;
 	private int clickTab;
@@ -1355,26 +988,16 @@ class PDA_Page : GenericMenu
 	enum EClickAct
 	{
 		CLK_NONE = 0,
-		CLK_RAIL,			// travel to clickArg
-		CLK_RAILACT,		// run clickArg's action entry where it stands
+				CLK_RAIL,			// focus clickArg
+				CLK_RAILACT,		// activate action tab clickArg without focusing
 		CLK_FOOTER,
 		CLK_FULL,
 		CLK_TAB,
 	}
 
-	// WHETHER THE ACTIVATION A TAB IS HANDLING CAME FROM THE POINTER.
-	//
-	// `Activate()` is called for both a click and MKEY_Enter and carries no
-	// coordinates, so a tab that wants to act on the row under the pointer has
-	// had to infer it from its own hover state. That inference fails at
-	// `m_use_mouse 2`, where the engine sends no MOUSE_Move at all
-	// (menu.zs:242-247) and hover therefore never tracks anything: a click
-	// then acted on whatever row the KEYBOARD was left on. Reported from play
-	// as settings being applied to the highlighted line rather than the
-	// clicked one.
-	//
-	// True only for the duration of a pointer-driven Activate. A tab that
-	// does not read it is unaffected.
+	// True only during a pointer-driven Activate(). At m_use_mouse 2 there is no
+	// MOUSE_Move (menu.zs:242-247), so hover state cannot identify the clicked
+	// row.
 	bool actByPointer;
 
 	private void DrainInput()
@@ -1382,12 +1005,8 @@ class PDA_Page : GenericMenu
 		let p = PDA_Input.Get();
 		if(!p) return;
 
-		// A destination change first, so travel lands on the tab the player is
-		// actually on - and LATCHED, never performed here. This runs partway
-		// down the Drawer with the chrome, the rail and the header already in
-		// the 2D list, and Focus() calls a destination's OnLeave: see the
-		// clickAct fields for what that costs a destination holding engine
-		// state. The top of the next Drawer is where both land.
+		// Tab changes are latched for the top of the next Drawer; Focus() calls
+		// OnLeave, which must not run mid-draw.
 		if(p.wantTab >= 0)
 		{
 			clickAct = CLK_RAIL;
@@ -1422,30 +1041,16 @@ class PDA_Page : GenericMenu
 
 		if(t && p.live) t.Hover(p.curX, p.curY, moved);
 
-		// The button's state, AFTER Hover so a press latches onto the cell
-		// the pointer is on this frame rather than last frame's. The base
-		// PDA_Tab forwards it to NavGrid(), so every destination with a grid
-		// gets press highlighting for free.
-		// `mMouseCapture` and not a flag of our own: see the drag below for
-		// what the mailbox version of this did. Same answer, and it cannot
-		// survive the screen the press happened on.
+		// After Hover, so the press lands on this frame's cell. mMouseCapture is
+		// engine-owned and reset per menu.
 		if(t) t.Press(mMouseCapture && p.live);
 
-		// The drag, AFTER Hover, so a tab that tests where the pointer is
-		// before it pans is testing this frame's position and not last one's.
-		//
-		// GATED ON `mMouseCapture`, WHICH IS THE ENGINE'S OWN. It is set when
-		// this menu's MouseEvent(MOUSE_Click) returned true and cleared on the
-		// release (menu.zs:230-260), and `Menu.Init` clears it for every new
-		// menu (menu.zs:159) - so it cannot survive the screen it was pressed
-		// on. A flag of our own in PDA_Input could and did: a press released
-		// over another screen left it set, and the 3D map orbited for the rest
-		// of the session with nobody touching the mouse.
+		// After Hover. mMouseCapture is set on MOUSE_Click, cleared on release
+		// (menu.zs:230-260) and reset in Menu.Init (menu.zs:159), so it cannot
+		// leak across screens.
 		if(mMouseCapture && p.live)
 		{
-			// The first frame of a press establishes the origin and travels
-			// nothing. Without it the whole distance from wherever the pointer
-			// last rested arrives as one jump.
+			// The first pressed frame sets the origin and moves nothing.
 			if(!dragging) { dragging = true; dragX = p.curX; dragY = p.curY; }
 
 			int ddx = p.curX - dragX;
@@ -1458,22 +1063,13 @@ class PDA_Page : GenericMenu
 		}
 		else dragging = false;
 
-		// THE CLICK IS NOT ACTED ON HERE. It is latched, and DispatchClick
-		// runs it at the END of the frame - see that method for why.
+		// Latched; DispatchClick acts on it after drawing.
 		clickPending = clicks > 0 && p.live;
 	}
 
-	// A CLICK IS DISPATCHED AFTER THE PAGE HAS DRAWN, because a control's hit
-	// rectangle does not exist until the thing is laid out, and layout happens
-	// in Draw. Dispatched from DrainInput - which runs BEFORE the active tab
-	// draws - it tested last frame's rectangle and last frame's `hot` flag.
-	//
-	// At `m_use_mouse 2` the engine delivers NO MouseEvent until a button goes
-	// down (menu.zs:242-247), so the device learns the pointer position FROM
-	// the click: every rect was then positioned against a stale pointer, the
-	// first click only taught the device where the mouse was, and a second was
-	// needed to act. Reported as "I have to click buttons twice"; measured as
-	// one click starting a game here and no click starting one before.
+	// Runs after the page draws so hit rectangles and hover match this frame.
+	// At m_use_mouse 2 the click is also the first pointer position
+	// (menu.zs:242-247), so the hit test needs this frame's layout.
 	private void DispatchClick()
 	{
 		if(!clickPending) return;
@@ -1482,13 +1078,10 @@ class PDA_Page : GenericMenu
 		let p = PDA_Input.Get();
 		if(!p) return;
 
-		// Ownership of a click, in order: the rail, the footer, then the tab.
-		// Decided in ONE place so two of them can never both act on it.
+		// Click ownership in order: rail, footer, tab.
 		int railHit = rail.TabAt(p.curX, p.curY);
 
-		// An ACTION entry takes the click itself rather than being opened -
-		// see PDA_Tab.IsAction. Focus does not move, so the player is left
-		// where they were if whatever it does declines to happen.
+		// Action entries activate without moving focus.
 		if(railHit >= 0 && railHit < tabs.Size()
 		   && tabs[railHit] && tabs[railHit].IsAction())
 		{
@@ -1501,17 +1094,14 @@ class PDA_Page : GenericMenu
 		else if(ActiveTab())    { clickAct = CLK_TAB; clickTab = active; }
 	}
 
-	// Park a console command for the Drawer to run. The ONLY way a
-	// destination should start a game, change a binding or set a cvar: see
-	// pendingCmd for the two engine gates that make it so.
-	//
-	// Last one wins. Two launches in a frame is one launch.
+	// Queue a console command for the Drawer (see pendingCmd). Use for game
+	// starts, bindings and cvar writes. Last call per frame wins.
 	void DeferCommand(String cmd)
 	{
 		pendingCmd = cmd;
 	}
 
-	// On a tic, outside the draw pass. See the fields for why.
+	// Runs at the top of the Drawer, before anything is queued.
 	private void PerformClick()
 	{
 		int act = clickAct;
@@ -1522,7 +1112,7 @@ class PDA_Page : GenericMenu
 
 		if(act == CLK_NONE) return;
 
-		// Every Activate below is the POINTER's. See the field.
+		// Every Activate below is pointer-driven.
 		actByPointer = true;
 
 		switch(act)
@@ -1553,23 +1143,13 @@ class PDA_Page : GenericMenu
 		actByPointer = false;
 	}
 
-	// ----------------------------------------------------------------- draw
+	// Draw
 
 	override void Drawer()
 	{
-		// A LAUNCH RUNS HERE, FIRST, AND NOWHERE ELSE. See DeferCommand.
-		//
-		// This is the only callback that satisfies both rules at once. The
-		// engine refuses a CCMD and a new game unless `DMenu::InMenu` is set
-		// (vmnatives.cpp:1138-1141, doommenu.cpp:90) and only four callbacks
-		// set it - Drawer, OnUIEvent, OnInputEvent, MenuEvent
-		// (measured on this engine). Of those, three need fresh input, so a pointer
-		// click performed from the Ticker can reach none of them.
-		//
-		// FIRST, because nothing of this frame is queued yet at this line -
-		// see the clickAct fields for what acting mid-frame costs. And it
-		// RETURNS, because a command is free to take every menu down and
-		// drawing on would be drawing into a destroyed page.
+		// Queued commands run first: the Drawer has DMenu::InMenu set
+		// (vmnatives.cpp:1138-1141, doommenu.cpp:90) and nothing is queued yet.
+		// Return afterwards; the command may destroy this menu.
 		if(pendingCmd.Length() > 0)
 		{
 			String cmd = pendingCmd;
@@ -1578,24 +1158,13 @@ class PDA_Page : GenericMenu
 			return;
 		}
 
-		// THE ENGINE'S BACK BUTTON NEVER DRAWS OVER THE DEVICE.
-		//
-		// OnUIEvent below declines to chain for the three mouse events, so
-		// this page cannot raise it - but an engine menu the device OPENS
-		// can: `TextEnterMenu` does not override OnUIEvent, so a mouse move
-		// while renaming sets BackbuttonTime (menu.zs:240), and its Drawer
-		// ends in Super.Drawer() (textentermenu.zs:376), which paints
-		// M_BACK_D in whichever corner m_show_backbutton names. On this page
-		// that is the top of the rail. Photographed over LOADOUT.
-		//
-		// Here because that same Drawer calls the PARENT's first, so zeroing
-		// it on this line lands before the engine looks at it.
+		// Suppress the engine back button. TextEnterMenu sets BackbuttonTime on
+		// mouse move (menu.zs:240) and its Drawer draws M_BACK_D via Super.Drawer()
+		// (textentermenu.zs:376) after calling the parent's, so zero it here.
 		BackbuttonTime = 0;
 		BackbuttonAlpha = 0;
 
-		// THE PREVIOUS FRAME'S CLICK, in the same slot and for the same two
-		// reasons. It RETURNS for the third: the footer's click closes the
-		// device, and everything below draws into a destroyed page.
+		// Perform last frame's click. Return if it closed this menu.
 		if(clickAct != CLK_NONE)
 		{
 			PerformClick();
@@ -1603,30 +1172,20 @@ class PDA_Page : GenericMenu
 			if(Menu.GetCurrentMenu() != self) return;
 		}
 
-		// The SKIN'S face if it carries one, else the page's own. One line,
-		// because PageFont() was only ever read here and `f` is handed to
-		// everything from this point down.
 		Font f = (skin && skin.face) ? skin.face : PageFont();
 		if(!f) return;
 
-		// Draw order is the reveal order, so this restarts every frame.
+		// Draw order is reveal order; reset each frame.
 		revealAt = 0;
 
 		double W = Screen.GetWidth();
 		double H = Screen.GetHeight();
 
-		// ------------------------------------------------- resolve the frame
-		//
-		// ONE pass, in the layout, before anything draws. The rail and the
-		// header are ASKED how much they need rather than assumed, which is
-		// what lets either be replaced by something a different size.
-		// The scale first, because the rail and the header are both asked how
-		// much room they need and neither can answer without it.
+		// Resolve layout before drawing. Rail and header report their own size,
+		// which needs the unit scale first.
 		u = lay.UnitFor(W, H);
 
-		// The active destination has asked for the screen. Everything the
-		// device draws of its own is skipped below; the body still gets the
-		// regions, which now cover the whole frame.
+		// Bare tab: skip all device drawing; regions cover the whole frame.
 		let bareTab = ActiveTab();
 		bool bare = bareTab && bareTab.Bare();
 
@@ -1643,8 +1202,6 @@ class PDA_Page : GenericMenu
 		let glass   = lay.Region(PDA_Layout.REG_GLASS);
 		let content = lay.Region(PDA_Layout.REG_CONTENT);
 
-		// The page's own shorthand, for tabs that read `page.left` and friends.
-		// Derived from the regions, never computed twice.
 		glassX = glass.x;
 		glassW = glass.w;
 		left   = content.x;
@@ -1652,10 +1209,6 @@ class PDA_Page : GenericMenu
 		top    = content.y;
 		cx     = glass.MidX();
 
-		// The ground the device sits on. A role, not black by assumption: a
-		// skin may want a tint, and `dim` says how heavily it covers what is
-		// behind it. A bare destination has none: the ground is the thing it
-		// is trying to see.
 		if(!bare)
 			Screen.Dim(skin.ground, clamp(Dim(), 0.0, 1.0), 0, 0,
 					   int(W), int(H));
@@ -1673,23 +1226,15 @@ class PDA_Page : GenericMenu
 			rail.hover = (p && p.live) ? rail.TabAt(p.curX, p.curY) : -1;
 		}
 
-		// After the chrome, so the scanlines stop at the rail's edge instead
-		// of running under it.
+		// After the chrome so scanlines stop at the rail edge.
 		if(!bare)
 		{
 			DrawRail(f, revealA);
 			DrawHeader(f, revealA);
 		}
 
-		// The footer's width is the one thing the layout cannot measure - it
-		// depends on a string - so the component hands it back and the layout
-		// keeps the corner arithmetic.
-		//
-		// AN EMPTY LABEL IS NO FOOTER, the same way an empty `pda.tab`
-		// descriptor is no destination. A zero width makes the region Empty(),
-		// which DrawFooter already declines to draw - and footHot has to go
-		// with it, or the corner keeps taking clicks for a button that is not
-		// there.
+		// The layout cannot measure the footer string, so pass its width. An empty
+		// label gives a zero-width footer: not drawn, not clickable.
 		String foot = bare ? "" : FooterLabel();
 
 		lay.SetFooterWidth(foot.Length() > 0
@@ -1704,17 +1249,14 @@ class PDA_Page : GenericMenu
 
 		let t = ActiveTab();
 
-		// Every destination draws through here and any of them may return
-		// early, which is why the tail below - the transition and the footer -
-		// lives outside rather than being repeated once per body.
+		// Bodies may return early, so the shared tail stays outside.
 		if(t)
 		{
 			if(t.Built()) t.Draw(f, left, right, top, u);
 			else          DrawUnbuilt(f, left, right, top, u);
 		}
 
-		// The seeker lines, over everything. Last, because they are the device
-		// looking rather than part of what it found.
+		// Transition lines draw over everything.
 		if(!bare && Chrome() && viewFlareTic >= 0)
 			PDA_Chrome.Transition(glassX, 0, glassW, H, u,
 								  pageTic - viewFlareTic, skin);
@@ -1723,18 +1265,15 @@ class PDA_Page : GenericMenu
 
 		if(askOn) DrawAsk(f, u, H);
 
-		// LAST, so every hit rectangle on screen was computed from this
-		// frame's pointer - see DispatchClick. Not while a question is up:
-		// the click that answered it must not also reach what it covers.
+		// Last, so hit tests use this frame's rectangles. Skipped while a prompt is
+		// up so the answering click does not pass through.
 		if(!askOn) DispatchClick();
 
-		// How long the whole reveal takes. Worked out here rather than up
-		// front because it depends on how much the active body had to show.
+		// Reveal length depends on what the body drew.
 		pageSpan = revealAt;
 	}
 
-	// The question itself. Centred on the GLASS rather than the screen, so it
-	// lands on the device and not beside it on a triple-wide monitor.
+	// Centred on the glass region.
 	private void DrawAsk(Font f, double u, double h)
 	{
 		if(!skin) return;
@@ -1743,8 +1282,7 @@ class PDA_Page : GenericMenu
 		askBuf.Split(lines, "
 ");
 
-		// THROUGH FaceK, because PText scales by it and a height measured
-		// without it stacked the answers on top of the question.
+		// Heights include FaceK() because PText scales by it.
 		double scl = 0.30 * u;
 		double lh = max(1.0, f.GetHeight() * scl * FaceK());
 		double pad = 44 * u;
@@ -1759,8 +1297,6 @@ class PDA_Page : GenericMenu
 		double bx = glassX + glassW * 0.5 - w * 0.5;
 		double by = h * 0.5 - bh * 0.5;
 
-		// Everything under it goes quiet, or a question on a busy page reads
-		// as one more thing drawn rather than something waiting on an answer.
 		Screen.Dim(skin.glass, 0.78, int(glassX), 0, int(glassW), int(h));
 
 		PDA_Chrome.Panel(bx, by, w, bh, u, skin, 1.0);
@@ -1773,16 +1309,12 @@ class PDA_Page : GenericMenu
 			ty += lh;
 		}
 
-		// FROM THE PANEL'S FOOT, not from where the question happened to
-		// end: Split keeps or drops a blank line depending on the question,
-		// and an accumulated y put the answers on top of the last one.
+		// Rows are placed from the panel bottom; Split's blank-line handling varies.
 		askX = bx; askW = w; askRowH = lh;
 		askNoY = by + bh - pad - lh;
 		askYesY = askNoY - lh;
 
-		// MARKED WITH A BAR, not with a colour: $TXT_YES and $TXT_NO carry
-		// their own colour codes in this stack - green and red - and a text
-		// colour passed underneath them is simply not seen.
+		// Selection is a bar: $TXT_YES and $TXT_NO carry their own colour codes.
 		Screen.Dim(skin.select, 0.85, int(bx + pad * 0.5),
 				   int(askNo ? askNoY : askYesY),
 				   max(1, int(w - pad)), max(1, int(lh)));
@@ -1794,22 +1326,17 @@ class PDA_Page : GenericMenu
 			  Font.CR_WHITE, scl, true, 1.0);
 	}
 
-	// ------------------------------------------------------ the regions
-	//
-	// Each one is a VIRTUAL with a default that draws the stock component.
-	// Override one and that region is redirected - the rest of the device is
-	// untouched and does not know. That is the cheap half of "make it
-	// customisable": REARRANGE is PDA_Layout, REPLACE is one of these.
+	// Regions. Each virtual draws the stock component; override to replace one.
+	// Rearranging is PDA_Layout's job.
 
-	// The console layer, over the whole GLASS.
+	// Chrome over the glass region.
 	protected virtual void DrawChrome()
 	{
 		if(!Chrome()) return;
 
 		let r = lay.Region(PDA_Layout.REG_GLASS);
 
-		// The bands the layout resolved, which are the content region's own
-		// edges - see PDA_Layout.Resolve.
+		// Bands are the content region's edges (PDA_Layout.Resolve).
 		PDA_Chrome.Draw(r.x, r.y, r.w, r.h, u, pageTic, Animate(), skin,
 						lay.bandTop, lay.bandBot);
 	}
@@ -1819,10 +1346,7 @@ class PDA_Page : GenericMenu
 	{
 		if(!rail || lay.railEdge == PDA_Layout.RAIL_NONE) return;
 
-		// The rail's own GROUND, drawn here rather than in PDA_Tabs because
-		// the strip runs the full height of the device and the rail only
-		// knows the box its entries occupy. A skin that asks for none gets
-		// exactly what it got before.
+		// Full-height rail strip; PDA_Tabs knows only its entry box. 0 = none.
 		if(skin.edgeGround > 0.0)
 		{
 			let rr = lay.Region(PDA_Layout.REG_RAIL);
@@ -1835,9 +1359,7 @@ class PDA_Page : GenericMenu
 		rail.Draw(f, skin, alpha);
 	}
 
-	// How tall the title bar is. Asked BEFORE the frame is resolved, because
-	// the content below it starts where this ends - so a replacement that is
-	// taller, shorter or absent needs nothing else changed.
+	// Asked before layout resolves; content starts below it.
 	protected virtual double HeaderHeight(double unit)
 	{
 		if(!Chrome() || !lay.header) return 0;
@@ -1853,8 +1375,6 @@ class PDA_Page : GenericMenu
 		let r = lay.Region(PDA_Layout.REG_HEADER);
 		if(r.Empty()) return;
 
-		// The open destination speaks first, and the page's own line is what
-		// it falls back to - see PDA_Tab.HeaderText.
 		let t = ActiveTab();
 		String head = t ? t.HeaderText() : "";
 
@@ -1863,9 +1383,7 @@ class PDA_Page : GenericMenu
 		PDA_Chrome.Header(f, r.x, r.y, r.w, u, head, skin, alpha, 0, context);
 	}
 
-	// An honest placeholder. A destination on the rail with nothing behind it
-	// yet says so, which is better than a rail that grows entries every few
-	// weeks and never teaches anyone its shape.
+	// Placeholder for a tab whose Built() is false.
 	protected virtual void DrawUnbuilt(Font f, double lx, double rx,
 									   double y, double uu)
 	{
@@ -1880,33 +1398,14 @@ class PDA_Page : GenericMenu
 			  Font.CR_GRAY, 0.26 * uu, true, 1.0);
 	}
 
-	// Leaving is a PLACE, not a key you have to already know.
-	//
-	// NOT the words ENTER OR ESC, which is a hint rather than an
-	// affordance - and with a rail that is actively unsafe, because Esc is
-	// what every other menu uses for "back". Backing out of a destination
-	// should not eject you from the device.
-	// "" IS NO FOOTER AT ALL - no plate, no click target. For a page whose
-	// footer leads somewhere and whose player is already there.
+	// Footer button label. "" removes the footer.
 	protected virtual String FooterLabel()
 	{
 		return (context == CTX_INTERMISSION) ? "CONTINUE" : "CLOSE";
 	}
 
-	// WHAT THE BUTTON DOES, which is not always "leave".
-	//
-	// The default is, because everywhere the device is a GUEST - opened over
-	// a level, or over an intermission - the way out is the only thing the
-	// one button on screen can usefully be. A page that IS the menu has
-	// somewhere to send the player instead, and then a button that closes the
-	// device is a button back to the thing the device replaced.
-	//
-	// True means handled. False falls through to Leave(), so a page that does
-	// not override this is unchanged.
-	// WHAT THE FOOTER BUTTON DOES. The default goes to NEW GAME at the title,
-	// because starting a game is the device's and the title is where you
-	// would. Anywhere else, and with no such destination on the rail, it
-	// falls through to the caller's "leave".
+	// Footer action. True = handled; false falls through to Leave(). Default:
+	// at the title, focus NEW GAME; elsewhere, leave.
 	protected virtual bool FooterAct()
 	{
 		if(context != CTX_TITLE) return false;
@@ -1914,8 +1413,7 @@ class PDA_Page : GenericMenu
 		for(int i = 0; i < tabs.Size(); i++)
 			if(tabs[i] is "PDA_TabNewGame") { Focus(i); return true; }
 
-		// Nothing to go to is still not a reason to close the device: at the
-		// title there is nowhere to close TO. Handled, and nothing happens.
+		// The title has no menu beneath to close to.
 		return true;
 	}
 
@@ -1933,8 +1431,7 @@ class PDA_Page : GenericMenu
 			Screen.Dim(skin.select, 0.85,
 					   int(r.x), int(r.y), int(r.w), int(r.h));
 
-		// PDA_Text.Draw, not PText: `scl` above is already in design units of
-		// height, and PText would compensate it a second time.
+		// `scl` is already in design units; PText would scale it again.
 		PDA_Text.Draw(f, msg, r.MidX(),
 					  r.y + (r.h - f.GetHeight() * scl) * 0.5,
 					  footHot ? Font.CR_WHITE : Font.CR_GRAY, scl, true,

@@ -1,30 +1,22 @@
-// ============================================================================
-//  PDA_LoadoutSets - the library of named loadouts
-// ============================================================================
-//
-// The LOADOUT tab edits this; the NEW GAME chooser arms one. Format is the
-// framework's nesting rule - "|" records, ";" fields, "," inside a field:
+// PDA_LoadoutSets: the named loadout library in cvar pda_loadout_sets.
+// Edited by the LOADOUT tab, armed by the NEW GAME chooser. "|" records, ";" fields, "," lists:
 //
 //   NAME;STRIP;CLASS,CLASS;HARD;DOOM
 //
-// The two flags are APPENDED so a three-field library written before they
-// existed still reads, with both off. Data scope, because the tab writing it
-// is ui and every later reader is play; Open() hands each caller its own
-// object, and a screen that holds one across frames calls Refresh. Split
-// APPENDS, so every Split here clears its target first.
+// HARD and DOOM are optional and default to off. Data scope: written from ui, read from play.
+// Screens that keep an instance across frames call Refresh. Split appends; clear targets first.
 class PDA_LoadoutSets
 {
-	// Parallel arrays. Built DOOM DEFAULTS FIRST and in file order within
-	// each group - see Parse, which is the only place the grouping happens.
+	// Parallel arrays, Doom defaults first, file order within each group (see Parse).
 	private Array<String> names;
-	private Array<String> lists;	// the "," list of class names
+	private Array<String> lists;	// "," list of class names
 	private Array<int> strips;
 	private Array<int> hards;
 	private Array<int> dooms;
 
-	// ------------------------------------------------------------------ open
+	// Open
 
-	// What was parsed, so Refresh can tell whether anything changed.
+	// The parsed string, compared by Refresh.
 	private String src;
 
 	static PDA_LoadoutSets Open()
@@ -34,14 +26,8 @@ class PDA_LoadoutSets
 		return t;
 	}
 
-	// RE-READ ONLY WHEN THE CVAR HAS CHANGED, for a caller that holds one of
-	// these across frames. The string IS the state, so comparing it is the
-	// whole invalidation rule.
-	//
-	// Measured: the parse is 0.0018 ms at three sets and 0.0102 ms at
-	// twenty, while this comparison is 0.0001 ms at both. A screen asks per
-	// visible ROW, so parsing each time costs rows x sets - 0.14 ms a frame
-	// at twenty sets, 2% of a 144 Hz frame for one column.
+	// Re-parses only when the cvar changed. Measured: parse 0.0018 ms (3 sets) to 0.0102 ms
+	// (20 sets); the compare 0.0001 ms. Screens call this per visible row.
 	void Refresh()
 	{
 		String now = Raw();
@@ -56,14 +42,8 @@ class PDA_LoadoutSets
 		return c ? c.GetString() : "";
 	}
 
-	// THE DOOM DEFAULTS COME FIRST, and the grouping lives here rather than
-	// in either screen that draws the list. Both of them index this object,
-	// so an order either one applied for itself would mean row 3 was a
-	// different set depending on which screen was asking.
-	//
-	// Two passes over the same records, which is a stable partition: file
-	// order survives inside each group, so a set does not move because the
-	// one above it was renamed.
+	// Doom defaults first, via a stable two-pass partition. Grouping lives only here so every
+	// screen sees the same row indices.
 	private void Parse(String raw)
 	{
 		src = raw;
@@ -85,16 +65,14 @@ class PDA_LoadoutSets
 				Take(recs[i], pass == 0);
 	}
 
-	// One record, if it belongs to the group being collected.
+	// Adds one record if it belongs to the group being collected.
 	private void Take(String rec, bool wantDoom)
 	{
 		Array<String> f;
 		f.Clear();
 		rec.Split(f, ";", TOK_KEEPEMPTY);
 
-		// A record is three fields. A shorter one is a truncated write and
-		// is dropped rather than half-read; the fourth and fifth were added
-		// later and are off when absent - see the format in the header.
+		// Under three fields is a truncated write; drop it.
 		if(f.Size() < 3) return;
 
 		bool doom = f.Size() > 4 && f[4].ToInt() != 0;
@@ -107,7 +85,7 @@ class PDA_LoadoutSets
 		dooms.Push(doom ? 1 : 0);
 	}
 
-	// ------------------------------------------------------------- the rows
+	// Rows
 
 	int Size() const { return names.Size(); }
 
@@ -118,15 +96,11 @@ class PDA_LoadoutSets
 	bool StripAt(int i) const { return Valid(i) && strips[i] != 0; }
 	bool HardAt(int i) const { return Valid(i) && hards[i] != 0; }
 
-	// ONE OF THE THREE THE DEVICE SEEDS, and a label, a sort key and a LOCK.
-	// This object still lets anything edit a default - the rule is the
-	// loadout screen's, where the sets column skips them so the cursor and
-	// the pointer cannot reach one. NEW GAME still offers them.
+	// A device-seeded Doom default. The loadout screen blocks editing these; NEW GAME offers them.
 	bool BuiltinAt(int i) const { return Valid(i) && dooms[i] != 0; }
 
-	// WHERE THE DEFAULTS END, which is the row a screen draws its group
-	// divider above. Equal to Size() when every set is a default and 0 when
-	// none is, and in both of those cases there is no boundary to draw.
+	// Index of the first custom set, where the group divider is drawn.
+	// Equals Size() when all are defaults, 0 when none are.
 	int FirstCustom() const
 	{
 		for(int i = 0; i < dooms.Size(); i++)
@@ -135,8 +109,6 @@ class PDA_LoadoutSets
 		return dooms.Size();
 	}
 
-	// How many classes a set names. The list is a string, so this is the only
-	// honest way to ask.
 	int CountAt(int i) const
 	{
 		if(!Valid(i) || lists[i].Length() == 0) return 0;
@@ -161,11 +133,8 @@ class PDA_LoadoutSets
 		return false;
 	}
 
-	// ---------------------------------------------------------- dual wield
-	//
-	// A set entry `CLASS*2` gives the weapon twice. PB dual-wields exactly
-	// when two are held (PB_CanDualWield is `invoker.amount > 1`,
-	// BaseWeapon_Functions.zsc).
+	// Dual wield. `CLASS*2` grants the weapon twice; PB dual-wields when amount > 1
+	// (PB_CanDualWield, BaseWeapon_Functions.zsc).
 	const DOUBLE_MARK = "*2";
 
 	clearscope static bool IsDouble(String entry)
@@ -193,7 +162,7 @@ class PDA_LoadoutSets
 		return false;
 	}
 
-	// Ticking x2 on a weapon the set lacks adds the weapon too.
+	// Setting x2 on a weapon the set lacks also adds the weapon.
 	void SetDoubleAt(int i, String cls, bool on)
 	{
 		if(!Valid(i)) return;
@@ -218,8 +187,7 @@ class PDA_LoadoutSets
 
 	private void Join(int i, in Array<String> p)
 	{
-		// `joined`, because `out` is the parameter qualifier and a local of
-		// that name dies at its own declaration with "Unexpected 'out'".
+		// A local named `out` fails to parse ("Unexpected 'out'").
 		String joined;
 		for(int k = 0; k < p.Size(); k++)
 			joined = joined .. (k > 0 ? "," : "") .. p[k];
@@ -227,7 +195,7 @@ class PDA_LoadoutSets
 		lists[i] = joined;
 	}
 
-	// ------------------------------------------------------------ the edits
+	// Edits
 
 	void ToggleAt(int i, String cls)
 	{
@@ -260,14 +228,8 @@ class PDA_LoadoutSets
 		if(Valid(i)) hards[i] = on ? 1 : 0;
 	}
 
-	// MAKE ONE A DOOM DEFAULT, for the migration in PDA_LoadoutRoster. The
-	// row MOVES to the boundary rather than being flagged where it stands,
-	// because the grouping is an invariant of this object and a caller
-	// reading FirstCustom() between the two would get an answer that is
-	// true of neither order.
-	//
-	// Nothing turns the flag off. "A Doom default" is where a set came
-	// from, not a setting, and the device is the only thing that says so.
+	// Marks a set as a Doom default and moves it to the group boundary to keep the grouping.
+	// Used by the PDA_LoadoutRoster migration. The flag is never cleared.
 	void MarkBuiltinAt(int i)
 	{
 		if(!Valid(i) || dooms[i] != 0) return;
@@ -294,12 +256,7 @@ class PDA_LoadoutSets
 		names[i] = nm.Length() > 0 ? nm : "UNNAMED";
 	}
 
-	// Returns the new row's index.
-	//
-	// A DEFAULT GOES IN AT THE BOUNDARY, not on the end, so the grouping
-	// Parse establishes holds for this object too - otherwise FirstCustom()
-	// would answer wrongly for whoever added the set until the cvar was
-	// read back.
+	// Returns the new row's index. A default is inserted at the group boundary.
 	int Add(String nm, bool builtin = false)
 	{
 		nm = Clean(nm);
@@ -327,7 +284,7 @@ class PDA_LoadoutSets
 		dooms.Delete(i);
 	}
 
-	// ------------------------------------------------------------ the writes
+	// Writes
 
 	void Save()
 	{
@@ -344,10 +301,7 @@ class PDA_LoadoutSets
 		src = packed;
 	}
 
-	// MAKE THIS THE ONE IN EFFECT. The chooser's whole job, and the only
-	// place the two formats meet: a set's classes are "," separated by the
-	// nesting rule above and `pda_loadout` is ";" separated, so the swap
-	// happens here rather than in the handler that reads it.
+	// Arms a set for the next new game. Converts the "," class list to pda_loadout's ";" format.
 	void ActivateAt(int i)
 	{
 		String l = ListAt(i);
@@ -358,16 +312,8 @@ class PDA_LoadoutSets
 		PDA_NewGameGrants.SetHardcore(HardAt(i));
 	}
 
-	// WHICH SET IS IN EFFECT, or -1. Derived from what is armed rather than
-	// remembered beside it: a second copy of the answer is a second thing to
-	// keep in step, and this one would drift the moment a set was edited.
-	//
-	// THE KIT AND THE STRIP FLAG IDENTIFY IT, and the hardcore flag does
-	// not. Hardcore is a SERVERINFO cvar and a write to one travels on the
-	// net command stream, so it lands a tic or two after the two cvars above
-	// it - asking it here would answer "no set is armed" for the frames
-	// immediately after a launch. Two sets alike in kit and strip and
-	// differing only in hardcore resolve to the first of them.
+	// Index of the armed set, or -1, derived from the armed cvars. Matches on kit and strip only:
+	// hardcore is SERVERINFO and lands a tic or two later via the net stream. Ties go to the first.
 	int ArmedIndex() const
 	{
 		String armed = PDA_NewGameGrants.Loadout();
@@ -385,11 +331,7 @@ class PDA_LoadoutSets
 		return -1;
 	}
 
-	// NOTHING IN EFFECT, for a launch with no library to choose from. The
-	// chooser offers no row for this - every set in the list is a kit, and a
-	// column whose first row undoes the column was a row players read as
-	// "default" and then could not get back to. A stack with no sets at all
-	// still has to arrive here, which is what this is for.
+	// Clears the armed loadout, for launches with no sets.
 	clearscope static void Deactivate()
 	{
 		PDA_NewGameGrants.SetLoadout("");
@@ -397,8 +339,7 @@ class PDA_LoadoutSets
 		PDA_NewGameGrants.SetHardcore(false);
 	}
 
-	// The three structural characters, and the newlines the ini cannot hold.
-	// Everything else stays legal inside a field.
+	// Replaces the separators and newlines, which the format and the ini cannot hold.
 	clearscope static String Clean(String s)
 	{
 		s.Replace("|", " ");

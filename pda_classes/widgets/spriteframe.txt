@@ -1,34 +1,16 @@
-// ============================================================================
-//  PDA_SpriteFrame - which texture an actor or a state actually draws
-// ============================================================================
+// PDA_SpriteFrame: resolves a class, state or sprite base to a drawable
+// texture name, or "".
 //
-// Every grid in this device shows actors as pictures, and a picture is a
-// SPRITE NAME the renderer can resolve. Getting from a class, a state or a
-// four-character base to a name that exists is four separate traps, and
-// three screens here had already written parts of it differently.
-
-// THE TRAPS, each one measured rather than reasoned about:
-//
-//   A STATE CAN NAME A FRAME THAT IS NOT THERE. `ValidateSpriteFrame` is a
-//   bounds check and nothing more - literally `Frame < sprites[sprite]
-//   .numframes` (p_states.cpp:1166) - which is what catches a frame letter
-//   whose lump was deleted out from under the state.
-//
-//   A MISSING SPRITE RESOLVES TO TNT1A0, which draws an empty cell rather
-//   than failing, so the name has to be rejected by hand.
-
-//   A BASE DOES NOT PROMISE FRAME A. PB's ammo sprite switch hands back
-//   "FATB", whose only sprite in the archive is FATBD0 - so "<base>A0"
-//   resolves to nothing and the letters have to be tried in order.
-//
-//   A CHAIN LOOPS BY DESIGN, so a walk along one is bounded. A `goto` is
-//   resolved into the preceding state's NextState at load and is followed
-//   for free; an `A_Jump` cannot be followed, but every jump frame on PB is
-//   a zero-tic TNT1, so the walk carries on into whatever is physically
-//   next - normally one of the animations the jump was choosing between.
+//   ValidateSpriteFrame is only `Frame < sprites[sprite].numframes`
+//   (p_states.cpp:1166); it catches a frame whose lump is missing.
+//   A missing sprite resolves to TNT1A0, which is rejected explicitly.
+//   A base may lack frame A (PB's "FATB" has only FATBD0); try letters in order.
+//   Chain walks are bounded because chains loop. Gotos are followed via
+//   NextState; A_Jump is not, and PB's jump frames are 0-tic TNT1, so the walk
+//   continues into the next physical state.
 class PDA_SpriteFrame
 {
-	// The texture a single state draws front-on, or "".
+	// Texture a state draws front-on, or "".
 	clearscope static String FromState(State s)
 	{
 		if(!s || !s.ValidateSpriteFrame()) return "";
@@ -42,14 +24,13 @@ class PDA_SpriteFrame
 		return n;
 	}
 
-	// A four-character sprite BASE to a real frame, or "".
+	// First existing frame (A-H, rotation 0) of a four-character sprite base, or "".
 	clearscope static String FrameOf(String base)
 	{
 		if(base.Length() == 0) return "";
 
-		// A local String, not a `static const` array: ZScript reports
-		// `Unknown identifier` for one of those read from a static function,
-		// and Mid() needs no array at all.
+		// A local String: a `static const` array is an `Unknown identifier`
+		// when read from a static function.
 		String letters = "ABCDEFGH";
 		int n = letters.Length();	// int, or the compare is signed/unsigned
 
@@ -64,16 +45,10 @@ class PDA_SpriteFrame
 		return "";
 	}
 
-	// Walk a chain for the first frame that draws something.
-	//
-	// `ownBlock` stops where the label's own run stops, for a caller that
-	// wants the actor's own art rather than the first frame it can find.
-	// InStateSequence walks from the base while each successor is
-	// MEMORY-CONTIGUOUS with the last (`thisstate == basestate+1`,
-	// p_mobj.cpp:458-471), which is exactly "still inside the block this
-	// label opened" - so a chain whose label is a bare `goto` into a base
-	// class leaves on the first step, and what it would have found there
-	// belongs to the base and to everything that inherits it.
+	// First drawable frame along a chain, at most `limit` states.
+	// ownBlock stops at the end of the label's own block: InStateSequence is
+	// true only while states are memory-contiguous (p_mobj.cpp:458-471), so a
+	// label that is a bare `goto` into a base class fails on the first step.
 	clearscope static String FromChain(State s, int limit, bool ownBlock = false)
 	{
 		State base = s;
@@ -89,12 +64,9 @@ class PDA_SpriteFrame
 		return "";
 	}
 
-	// THE PICTURE A PICKUP IS KNOWN BY, or "".
-	//
-	// AltHUDIcon first: PB declares the pickup sprite there, and its Spawn
-	// chains open on a zero-tic voxel hand-off whose sprite is a placeholder
-	// (`VGN2 A 0` on the SSG, `VLAS A 0` on the M1 Plasma). Then the first
-	// Spawn frame of the class's own block that lasts.
+	// Pickup picture, or "". Order: pda_weapon_art.txt override, AltHUDIcon,
+	// then the first non-0-tic Spawn frame in the class's own block. PB's Spawn
+	// opens on a 0-tic voxel placeholder (`VGN2 A 0` SSG, `VLAS A 0` M1 Plasma).
 	clearscope static String Pickup(class<Actor> cls)
 	{
 		if(!cls) return "";
@@ -137,8 +109,7 @@ class PDA_SpriteFrame
 		return "";
 	}
 
-	// pda_weapon_art.txt, CLASS;SPRITE: a hand-picked frame for a class whose
-	// own pickup sprite is the wrong picture. Only a frame that exists counts.
+	// pda_weapon_art.txt lines `CLASS;SPRITE`; returns the sprite if it exists.
 	private clearscope static String ArtOverride(String cn)
 	{
 		int lump = Wads.CheckNumForFullName("pda_weapon_art.txt");
@@ -165,8 +136,7 @@ class PDA_SpriteFrame
 		return "";
 	}
 
-	// What the actor is drawing right now. Only meaningful while it is alive;
-	// a corpse would hand the grid a gib frame.
+	// Frame a living actor is drawing now; "" for a corpse.
 	clearscope static String FromLive(Actor mo)
 	{
 		if(!mo || mo.health <= 0 || mo.bCORPSE) return "";
@@ -174,19 +144,13 @@ class PDA_SpriteFrame
 		return FromState(mo.CurState);
 	}
 
-	// Resolve from the class alone.
-	//
-	// `stage` is how much of the search to do, so a caller sweeping for
-	// coverage can compare a narrow search against a wide one in one pass:
-	//   0  the first Spawn frame only, with no walk
-	//   1  the whole Spawn chain
-	//   2  + See         - the walking animation, and the best portrait
+	// Resolve from the class alone. `stage` sets search depth:
+	//   0  first Spawn frame, no walk
+	//   1  whole Spawn chain
+	//   2  + See
 	//   3  + Missile, Melee, Pain
-	//   4  + Raise, Death - a corpse frame, but a corpse beats a word
-	//
-	// Each label is tried as its own walk rather than one long one: a chain
-	// that ends in `Stop` or loops would otherwise strand the search inside a
-	// branch with no art in it.
+	//   4  + Raise, Death (corpse frames)
+	// Each label is walked separately so a Stop or loop does not end the search.
 	clearscope static String FromClass(class<Actor> cls, int stage = 4)
 	{
 		let def = GetDefaultByType(cls);

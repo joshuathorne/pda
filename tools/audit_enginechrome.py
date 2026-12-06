@@ -1,52 +1,7 @@
 #!/usr/bin/env python3
-"""The engine's own menu chrome must never draw over the device.
+"""Fail when the engine's menu back button can draw over the PDA.
 
-WHY THIS EXISTS
----------------
-Reported from play as "clicking a loadout set triggers the uzdoom overlay -
-you can only see it because of the icon in the upper left". The icon is
-M_BACK_D, GZDoom's menu BACK BUTTON, and the whole chain is engine code:
-
-  1. the device opens an engine menu that keeps drawing the device under it.
-     `PDA_Page.OpenEntry` does this - TextEnterMenu's Drawer opens with
-     `mParentMenu.Drawer()` (textentermenu.zs:315);
-  2. that menu does NOT override OnUIEvent, so the base one runs and any
-     mouse move sets `BackbuttonTime = 4*GameTicRate` (menu.zs:240);
-  3. its Drawer ENDS in `Super.Drawer()` (textentermenu.zs:376), and
-     `Menu.Drawer` paints the button whenever `self == GetCurrentMenu()`,
-     `BackbuttonAlpha > 0`, `m_show_backbutton >= 0` and `m_use_mouse`
-     (menu.zs:274-292).
-
-`m_show_backbutton` picks the corner, and 0 - the default - is the top left,
-which on this page is the top of the destination rail. `MouseEventBack` makes
-that corner a live click target as well, firing MKEY_Back from it.
-
-Nothing in the chain is ours to change, so `PDA_Page.Drawer` holds the two
-globals at zero. It works because the engine menu calls the PARENT's Drawer
-before its own `Super.Drawer()`, so our line lands first.
-
-WHAT IT CHECKS
---------------
-  SUPPRESS   page.txt's Drawer still zeroes BackbuttonTime and
-             BackbuttonAlpha. Delete that and the button comes back.
-  CHAIN      no PDA menu chains Super.Drawer(). That paints the engine's
-             chrome directly, which is the same bug by a shorter route.
-  BANNED     nobody calls OpenTextEnter or StartMessage. Both open an
-             engine menu that keeps drawing this page underneath, so the
-             engine's corner hotspot is live behind it; and a TextEnterMenu
-             draws nothing at all, which looks exactly like a dead click.
-             The device asks and types for itself - PDA_Page.OpenEntry and
-             PDA_Page.Confirm.
-
-SUPPRESS still matters with both of those gone, because a BORROWED engine
-row can open a helper menu of its own - the key-binding EnterKey menu the
-settings strip inherits - and that one draws through this page too.
-
-`Menu.SetMenu` is deliberately NOT a failure: it REPLACES the device with
-another screen, and the engine's chrome belongs to the engine there. Those
-sites are listed, not judged.
-
-Run from anywhere:  python Addons/CUSTOM/pda/tools/audit_enginechrome.py
+Run: python Addons/CUSTOM/pda/tools/audit_enginechrome.py. Exit 1 on a leak, 0 otherwise.
 """
 import os
 import pathlib
@@ -57,19 +12,21 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _MOD = os.path.dirname(_HERE)
 ZS = os.path.join(_MOD, "pda_classes")
 
-# The file that must hold the suppression, because every engine menu a
-# borrowed row opens draws this one underneath.
+# An engine menu opened over the page calls the parent Drawer (textentermenu.zs:315),
+# then Super.Drawer() (textentermenu.zs:376), which paints the back button when
+# BackbuttonAlpha > 0 (menu.zs:274-292); any mouse move sets BackbuttonTime (menu.zs:240).
+# PDA_Page.Drawer in GATEKEEPER must zero BackbuttonTime and BackbuttonAlpha.
 GATEKEEPER = "page.txt"
 
-# The device types and asks for itself - PDA_Page.OpenEntry and
-# PDA_Page.Confirm - so asking the engine for either is banned outright.
+# Both open an engine menu over the page; use PDA_Page.OpenEntry / PDA_Page.Confirm.
 BANNED = r"\b(OpenTextEnter|StartMessage)\s*\("
+# Menu.SetMenu replaces the page, so its sites are listed and pass.
 REPLACES = r"\bMenu\s*\.\s*SetMenu\s*\("
 CHAIN = r"\bSuper\s*\.\s*Drawer\s*\("
 
 
 def strip(src):
-    """Comments and string bodies out, so prose cannot trip a check."""
+    """Strip comments and string bodies."""
     src = re.sub(r"//[^\n]*", "", src)
     src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
     src = re.sub(r'"(?:[^"\\]|\\.)*"', '""', src)
@@ -118,7 +75,6 @@ def main():
         for m in re.finditer(REPLACES, src):
             replaces.append((path, line_of(src, m.start())))
 
-    # ------------------------------------------------------------- SUPPRESS
     if page is None:
         fails.append((GATEKEEPER, 0, "SUPPRESS", "not found at all."))
     else:

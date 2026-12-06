@@ -1,44 +1,14 @@
-// ============================================================================
-//  CSH_TabProgress - PROGRESS: the campaign, as cards you page through
-// ============================================================================
-//
-// ONE MAP PER PAGE, as a full stat card: the score, the grade, meters for
-// how much of it was cleared, and the roster of what was killed there. A
-// card is a thing you READ, and what a player wants from a campaign screen
-// is mostly "how did MAP07 go".
-//
-// It PAGES rather than scrolls. A scrolling list has no shape - you cannot
-// tell at a glance how much campaign is left, the rows under the fold are
-// invisible until you drag something, and where you are is a number on a
-// gutter. Pages have a count and a position, and each one is whole.
-//
-// LEFT and RIGHT page the maps; UP and DOWN walk the roster, which is the
-// same grid BESTIARY and SKILLS use and now behaves the same way here.
-//
-// The paging is PDA_Pager and the meters are PDA_Chrome.Meter, both in the
-// framework, so the next tab that wants either gets it for nothing. What
-// lives here is what goes ON a page.
-//
-// ---------------------------------------------------------------------------
-// WHERE THE FIGURES COME FROM
-//
-// CSH_SetRecords, which parses `csh_score_table` once per mapset. The engine
-// columns - KILLS, MAXKILLS, ITEMS, SECRETS, TIME, PAR - are banked off
-// `level` by CSH_Records.RecordHighScore when the record is set, so a card
-// describes the run that HOLDS the record rather than the last one played.
-//
-// Read csh_classes/progress.txt before changing any figure here: that header
-// says why this board is not in savegames, that it is capped, and why a map
-// you have not played has no card at all.
+// CSH_TabProgress: PROGRESS tab, one page per recorded map (score, grade,
+// clear meters, kill roster). LEFT/RIGHT page maps; UP/DOWN walk the roster.
+// Figures come from CSH_SetRecords (csh_classes/progress.txt), banked by
+// CSH_Records.RecordHighScore for the record-holding run.
 class CSH_TabProgress : CSH_Tab
 {
 	override String Label() { return "PROGRESS"; }
 	override String Icon() { return "Graphics/pdaicon/csh_tab_progress.png"; }
 	override int Order() { return 20; }
 
-	// IN A GAME ONLY. Valid at an intermission as much as mid-level, but it
-	// is about a RUN - and at CTX_ALL it drew the titlemap's pawn as though
-	// it were yours, a board describing a game nobody is playing.
+	// In-game only; at CTX_ALL the titlemap's pawn would be read as the player.
 	override int Contexts()
 	{
 		return PDA_Page.CTX_LEVEL | PDA_Page.CTX_INTERMISSION;
@@ -47,13 +17,10 @@ class CSH_TabProgress : CSH_Tab
 	private CSH_SetRecords set;
 	private PDA_Pager pager;
 
-	// The card view's viewport. A map with forty species and every optional
-	// figure is taller than any screen, and the alternative to scrolling it is
-	// hiding part of it - which is what this replaced.
+	// Viewport for the card; a map with many species exceeds the screen height.
 	private PDA_Scroll scroll;
 
-	// Whether the view has been opened at the player's own map yet. Once per
-	// visit, or paging away from it would snap straight back.
+	// Set once per visit after jumping to the current map, so paging away sticks.
 	private bool located;
 
 	override void OnAttach()
@@ -72,26 +39,15 @@ class CSH_TabProgress : CSH_Tab
 		located = false;
 	}
 
-	// ---------------------------------------------------------------- input
-	//
-	// CSH_Tab's hooks drive a PDA_Grid and there is no grid here, so these are
-	// the pager's. Travel in, state owned by the widget - the same contract, a
-	// different widget.
-
-	// THE ROSTER'S OWN GRID, so CSH_Tab's hooks drive it here exactly as they
-	// drive BESTIARY and SKILLS. Returning null left `grid.cursor` pinned at
-	// zero while DrawRoster kept reading it, so the card under the roster
-	// described the first species and no other.
+	// Roster grid; DrawRoster reads grid.cursor, so this must return the grid.
 	override PDA_Grid NavGrid() { return grid; }
 
-	// THE ROSTER DRAWS EVERY ROW. It lives inside this screen's scroll region,
-	// and that region owns the only scrollbar here - see
-	// CSH_Tab.RosterUnbounded and PDA_Scroll's header on nesting.
+	// The roster draws every row; the enclosing scroll region owns the only
+	// scrollbar (see CSH_Tab.RosterUnbounded, PDA_Scroll header on nesting).
 	override bool RosterUnbounded() { return true; }
 
 	override void Nav(int dx, int dy)
 	{
-		// LEFT and RIGHT page the MAPS; the roster owns up and down.
 		if(dx != 0)
 		{
 			if(pager && pager.Move(dx)) CSH_Tab.Tick_();
@@ -100,8 +56,7 @@ class CSH_TabProgress : CSH_Tab
 
 		if(dy == 0) return;
 
-		// The grid first: the cursor walks the roster and the region follows
-		// it, so one key reaches the whole card.
+		// Move the grid cursor first; scroll the region only once it stops.
 		let g = NavGrid();
 		int was = g ? g.cursor : 0;
 
@@ -112,12 +67,8 @@ class CSH_TabProgress : CSH_Tab
 		if(scroll && scroll.Scrollable()) scroll.Move(dy * 40);
 	}
 
-	// BRING THE SELECTED CELL INTO THE VIEWPORT. The region is what follows
-	// the cursor here, since the unbounded grid keeps no scroll of its own.
-	//
-	// The cell's box comes from the widget in SCREEN pixels as the last frame
-	// drew it, and the region converts. One frame late, like everything else
-	// measured-on-draw in this framework.
+	// Scrolls the region to the selected cell. The cell box is in screen pixels
+	// from the previous frame, so this lags one frame.
 	private void RevealCursor()
 	{
 		let g = NavGrid();
@@ -128,13 +79,7 @@ class CSH_TabProgress : CSH_Tab
 		scroll.RevealScreen(top, top + g.cellH);
 	}
 
-	// The wheel SCROLLS the card and PAGES the board.
-	//
-	// Different because the two views are different shapes: a board page is a
-	// screenful by construction and has nothing to scroll, while a card is one
-	// map in full and is routinely taller than the viewport. A wheel that
-	// paged away from a card you were halfway down would be the opposite of
-	// what the hand expects.
+	// Wheel scrolls the card when it overflows; otherwise pages.
 	override void Wheel(int step)
 	{
 		if(scroll && scroll.Scrollable())
@@ -150,9 +95,8 @@ class CSH_TabProgress : CSH_Tab
 	{
 		if(pager) pager.hover = pager.PageAt(mx, my);
 
-		// THE CELLS ONLY INSIDE THE REGION. The clip governs drawing alone, so
-		// the grid's hit test answers for rows scrolled up behind the pager
-		// strip, and a click there picks a species that is off screen.
+		// The clip affects drawing only; without this, cells scrolled behind the
+		// pager strip still take hits.
 		if(scroll && !scroll.Inside(mx, my))
 		{
 			if(grid) grid.hover = -1;
@@ -162,8 +106,7 @@ class CSH_TabProgress : CSH_Tab
 		Super.Hover(mx, my, moved);
 	}
 
-	// A click on the pager strip goes to that page; anywhere else picks the
-	// roster cell under the pointer.
+	// Click on the pager strip goes to that page; elsewhere picks a roster cell.
 	override void Activate()
 	{
 		if(pager && pager.hover >= 0)
@@ -175,9 +118,7 @@ class CSH_TabProgress : CSH_Tab
 		Super.Activate();
 	}
 
-	// Esc unwinds one step at a time: back to the top of a scrolled card, then
-	// back to the first page, then out. Each of those is a place the player
-	// got to on purpose, so each is a place Esc should return from.
+	// Esc: scroll to top, then first page, then exit.
 	override bool Back()
 	{
 		if(scroll && scroll.Home()) return true;
@@ -185,16 +126,11 @@ class CSH_TabProgress : CSH_Tab
 		return pager ? pager.Home() : false;
 	}
 
-	// OFF THE RAIL UNTIL THERE IS A CAMPAIGN. A progress screen with no maps
-	// recorded is a row that leads to a sentence saying so - and on a fresh
-	// profile that is every visit. The records are read here rather than
-	// cached because discovery runs once per page and a map finished since
-	// the last one should bring the row back.
+	// Hidden from the rail until a map is recorded. Read fresh each discovery so
+	// a newly finished map brings the row back.
 	override bool Listed()
 	{
-		// The arcade first, and not only as an optimisation: with it absent
-		// the records cvar does not exist, Sync walks nothing, and the answer
-		// would be the same one arrived at the long way.
+		// Without the arcade the records cvar does not exist.
 		if(!PDA_ArcData.Present()) return false;
 
 		let r = CSH_SetRecords.Create();
@@ -205,8 +141,6 @@ class CSH_TabProgress : CSH_Tab
 
 		return r.Rows() > 0;
 	}
-
-	// ----------------------------------------------------------------- draw
 
 	override void Draw(Font f, double left, double right, double top, double u)
 	{
@@ -227,16 +161,13 @@ class CSH_TabProgress : CSH_Tab
 		double cx = page.cx;
 		double y = top;
 
-		// ----------------------------------------------------------- heading
-		// The same three lines every destination leads with - label, figure,
-		// sub-line - because it is one device showing a different page.
+		// Heading: label, set total, sub-line.
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 
 		page.PText(f, "PROGRESS", cx, y, Font.CR_GRAY, 0.44 * u, true,
 				   page.LabelAlpha(p));
 		y += f.GetHeight() * 0.44 * u + 10 * u;
 
-		// The set's total, which is what both views are a breakdown of.
 		p = page.Reveal(PDA_Page.ROW_STEP * 3);
 
 		page.PText(f, page.Count(set.Total(), p), cx, y, Font.CR_GOLD,
@@ -249,18 +180,12 @@ class CSH_TabProgress : CSH_Tab
 				   page.LabelAlpha(p));
 		y += f.GetHeight() * 0.40 * u + 10 * u;
 
-		// -------------------------------------------------------- the paging
-		//
-		// What a page IS depends on the view, so the count does too. The strip
-		// is pinned to the footer band, so the room below the heading is
-		// everything between here and it.
+		// Pager strip is pinned to the footer band.
 		double stripY = H - 150 * u;
 
 		pager.SetCount(set.Rows());
 
-		// Open where the player actually is. A 113-map library that always
-		// opens at page one makes them page to where they already are before
-		// the screen has told them anything.
+		// Open on the current map.
 		if(!located)
 		{
 			located = true;
@@ -272,7 +197,6 @@ class CSH_TabProgress : CSH_Tab
 
 		DrawCard(f, left, right, y, u, stripY);
 
-		// ---------------------------------------------------------- the strip
 		pager.Layout(cx, stripY, u);
 		pager.Draw(f, Sk(), page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
 
@@ -298,27 +222,13 @@ class CSH_TabProgress : CSH_Tab
 		return s;
 	}
 
-	// ========================================================================
-	//  THE CARD - one map, in full
-	// ========================================================================
-	//
-	// A panel with four bands: who, what it scored, how much of it you
-	// cleared, and how long it took. Laid out from the panel's own rectangle
-	// rather than from the screen, so it is one object that can be moved.
-	// The card, and what died on the map, SIDE BY SIDE inside a scroll region.
-	//
-	// Side by side because that is the comprehensive overview - one look tells
-	// you the result and what you fought - and stacked was strictly worse: it
-	// pushed the grid off the bottom and then declined to draw it.
-	//
-	// Inside a scroll region because on a narrow screen there is no room for
-	// two columns, and the fallback has to be "scroll to it", never "lose it".
+	// Card and kill roster side by side (stacked on narrow screens), inside a
+	// scroll region so nothing is dropped for lack of room.
 	private void DrawCard(Font f, double left, double right, double y,
 						  double u, double floorY)
 	{
 		int i = pager.page;
 
-		// Everything below draws into the viewport, offset by the scroll.
 		double vh = max(120 * u, floorY - y - 10 * u);
 		double top = scroll.Begin(left, y, right - left, vh);
 
@@ -327,11 +237,7 @@ class CSH_TabProgress : CSH_Tab
 		scroll.End(used);
 		scroll.Draw(f, Sk(), u, 1.0);
 
-		// HOW MANY BARS ARE ON SCREEN, for a player who can see one too many.
-		// `pda_dev 1`. The grid's figure is the one that has to stay at zero.
-		//
-		// On CHANGE, because this is a Drawer: a line per frame buries the one
-		// frame where a figure moved.
+		// `pda_dev 1`: scrollbar counts, logged on change. grid must stay 0.
 		if(PDA_Report.On())
 		{
 			String now = String.Format(
@@ -345,11 +251,10 @@ class CSH_TabProgress : CSH_Tab
 		}
 	}
 
-	// The last diagnostic line, so the one above fires on change.
+	// Last diagnostic line logged.
 	private String said;
 
-	// Returns the height the body came to, which is what the scroll region
-	// needs and the only number this routine knows.
+	// Returns the body height for the scroll region.
 	private double DrawCardBody(Font f, double left, double right, double y,
 								double u, int i)
 	{
@@ -357,25 +262,15 @@ class CSH_TabProgress : CSH_Tab
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 		double a = page.LabelAlpha(p);
 
-		// TWO COLUMNS when there is room for two, one when there is not.
-		//
-		// The grid needs a workable width or its cells wrap to one per row, so
-		// the split only happens on a content column wide enough for both. On
-		// 4:3 - where the content is barely half what it is on 16:9 - the card
-		// takes the full width and the grid goes under it, and the scroll
-		// region is what makes that survivable.
+		// Two columns from 1500 design units; narrower, the grid wraps to one
+		// cell per row, so it goes under the card.
 		double full = right - left;
 		bool twoCol = full >= 1500 * u;
 
 		double cw = twoCol ? min(full * 0.52, 900 * u) : min(full, 900 * u);
 		double x0 = twoCol ? left : (left + right - cw) * 0.5;
 
-		// SIZED TO ITS CONTENT, not capped by the room available.
-		//
-		// The cap was what made the card hide things: clamped to the viewport,
-		// a long card lost its last rows with nothing to say they existed. It
-		// is as tall as what is in it now, and the scroll region reaches the
-		// part that does not fit.
+		// Full content height; the scroll region handles overflow.
 		double ch = CardHeight(f, u);
 
 		PDA_Chrome.Panel(x0, y, cw, ch, u, Sk(), 0.95 * max(a, 0.01));
@@ -385,12 +280,10 @@ class CSH_TabProgress : CSH_Tab
 		double rx = x0 + cw - pad;
 		double cy = y + pad;
 
-		// ------------------------------------------------------- band 1: who
+		// Band 1: map name and title.
 		String name = set.MapName(i);
 		String title = set.Title(i);
 
-		// The map you are ON, said rather than merely coloured: the card fills
-		// the screen, so there is no neighbouring row to contrast it with.
 		bool here = name == PDA_ArcData.MapNameNow();
 
 		page.PText(f, name, lx, cy, here ? Font.CR_GOLD : Font.CR_WHITE,
@@ -416,10 +309,7 @@ class CSH_TabProgress : CSH_Tab
 				   int(lx), int(cy), int(rx - lx), max(1, int(1 * u)));
 		cy += 22 * u;
 
-		// ----------------------------------------------- band 2: the verdict
-		//
-		// Score left, grade right, both big. They are the two things a card is
-		// looked at for, so nothing else on it competes for size.
+		// Band 2: score and grade.
 		p = page.Reveal(PDA_Page.ROW_STEP * 3);
 		a = page.LabelAlpha(p);
 
@@ -447,11 +337,7 @@ class CSH_TabProgress : CSH_Tab
 
 		cy += f.GetHeight() * 0.86 * u + 34 * u;
 
-		// -------------------------------------------- band 3: what you found
-		//
-		// Meters rather than figures alone. "41 / 47" is a fact; a bar four
-		// fifths full is the same fact readable at a glance, which is the
-		// whole reason this view exists beside the board.
+		// Band 3: clear meters.
 		cy = Meter(f, lx, rx, cy, u, "MONSTERS",
 				   set.Kills(i), set.MaxKills(i));
 		cy = Meter(f, lx, rx, cy, u, "ITEMS",
@@ -459,11 +345,10 @@ class CSH_TabProgress : CSH_Tab
 		cy = Meter(f, lx, rx, cy, u, "SECRETS",
 				   set.Secrets(i), set.MaxSecrets(i));
 
-		// ------------------------------------------------- band 4: the clock
+		// Band 4: time and par.
 		int t = set.Time(i), par = set.Par(i);
 
-		// A record with no time banked stops here - the card is still its full
-		// height, so the grid goes in the same place either way.
+		// No time banked: card keeps full height so the grid position is stable.
 		if(t <= 0) return Killed(f, left, right, x0, cw, y, ch, u, i, twoCol);
 
 		cy += 10 * u;
@@ -480,8 +365,6 @@ class CSH_TabProgress : CSH_Tab
 							: (t <= par ? Font.CR_GREEN : Font.CR_BRICK),
 				   0.34 * u, false, a);
 
-		// Par, and the gap to it. The gap is the useful half - "PAR 0:30" on
-		// its own leaves the player doing arithmetic on their own screen.
 		if(par <= 0)
 			return Killed(f, left, right, x0, cw, y, ch, u, i, twoCol);
 
@@ -500,27 +383,10 @@ class CSH_TabProgress : CSH_Tab
 		return Killed(f, left, right, x0, cw, y, ch, u, i, twoCol);
 	}
 
-	// What died on this map, BESIDE the card where there is room and under it
-	// where there is not. Returns the height the whole body came to.
-	//
-	// The SAME cell renderer THIS MAP and BESTIARY draw through - the rows
-	// come back from CSH_SetRecords.SpeciesRows in the shared format, so a
-	// species looks identical wherever you meet it and the animated preview
-	// comes along for free.
-	//
-	// It is NEVER skipped for want of room. The previous version declined to
-	// draw below a threshold, which is how a screen quietly loses data; the
-	// scroll region this sits in is the answer instead.
-	// The full stat table for this map, under the card.
-	//
-	// The same fields THIS MAP draws, from the same banked summary - so a map
-	// you played last week reads exactly as it did on its own results screen.
-	// A record from before these columns existed has an empty summary and
-	// simply gets no table, which is why every read is guarded on size.
-	//
-	// Positional, like the summary itself: field 4 is KILLS because that is
-	// where score.txt put it. The indices are the ones documented in
-	// tabs/results.txt - read that before changing any of them.
+	// Detail stats under the card, from the banked summary. Indices are
+	// positional per score.txt and documented in tabs/results.txt. Records
+	// older than the columns have a short or empty summary; every read is
+	// length-guarded.
 	private double DetailTable(Font f, double lx, double rx, double y,
 							   double u, int i)
 	{
@@ -549,8 +415,7 @@ class CSH_TabProgress : CSH_Tab
 			y = Stat(f, lx, split, y, lh, scl, "GLORY CHAIN", sum[8],
 					 Font.CR_ORANGE);
 
-		// Everything past field 9 was APPENDED over time, so each block is
-		// guarded on the length the summary actually has.
+		// Fields past 9 are optional; guard each on summary length.
 		if(sum.Size() >= 15 && sum[14].ToInt() > 0)
 			y = Stat(f, lx, split, y, lh, scl, "STYLE", sum[14],
 					 Font.CR_PURPLE);
@@ -586,15 +451,13 @@ class CSH_TabProgress : CSH_Tab
 			y += lh + 4 * u;
 		}
 
-		// The two strips, in the same shape THIS MAP draws them.
 		y = Strip(f, lx, rx, y + 8 * u, u, "HIT ZONES", set.ZonesFor(i));
 		y = Strip(f, lx, rx, y + 4 * u, u, "ELEMENTS", set.ElementsFor(i));
 
 		return y;
 	}
 
-	// One "LABEL        value" row, the value right-aligned so a column of
-	// them lines up - the same shape CSH_Tab.Fig draws on the roster screens.
+	// "LABEL        value" row, value right-aligned.
 	private double Stat(Font f, double lx, double rx, double y, double lh,
 						double scl, String label, String value, int col)
 	{
@@ -609,11 +472,7 @@ class CSH_TabProgress : CSH_Tab
 		return y + lh;
 	}
 
-	// A "NAME n   NAME n" strip, for the pipe-joined key=value lists.
-	//
-	// Drawn as text rather than as the icons THIS MAP uses: this is a
-	// secondary readout on a card that already has a grid beside it, and a
-	// row of icons here would compete with the monsters for attention.
+	// Wrapping "NAME n   NAME n" text strip for a pipe-joined key=value list.
 	private double Strip(Font f, double lx, double rx, double y, double u,
 						 String head, String packed)
 	{
@@ -641,8 +500,6 @@ class CSH_TabProgress : CSH_Tab
 			String s = kv[0] .. " " .. kv[1];
 			double w = f.StringWidth(s) * scl;
 
-			// Wraps rather than running off the column - the number of
-			// elements is not fixed and a monster pack can add more.
 			if(x + w > rx && x > lx)
 			{
 				x = lx;
@@ -657,6 +514,8 @@ class CSH_TabProgress : CSH_Tab
 		return y + f.GetHeight() * scl + 6 * u;
 	}
 
+	// Kill roster (beside the card in two-column mode, under it otherwise) and
+	// the detail table under the card. Returns the total body height.
 	private double Killed(Font f, double left, double right, double x0,
 						  double cw, double y, double ch, double u, int i,
 						  bool twoCol)
@@ -667,15 +526,10 @@ class CSH_TabProgress : CSH_Tab
 		double gr = twoCol ? right : x0 + cw;
 		double gy = twoCol ? y : y + ch + 18 * u;
 
-		// The grid reports what it used, so a body with a tall grid beside a
-		// short card is as tall as the grid - and the scroll region gets the
-		// right extent either way.
 		double gh = rows.Length() > 0
 				  ? DrawRoster(f, gx, gr, gy, u, "KILLED HERE", rows)
 				  : gy;
 
-		// The detail table goes under the CARD, in the card's own column, so
-		// it does not fight the grid for width.
 		double dy = twoCol ? y + ch + 18 * u : gh + 18 * u;
 		double db = DetailTable(f, x0 + 8 * u, x0 + cw - 8 * u, dy, u, i);
 
@@ -685,41 +539,31 @@ class CSH_TabProgress : CSH_Tab
 		return twoCol ? max(left_h, right_h) : (db - y);
 	}
 
-	// How tall the card has to be.
-	//
-	// MIRRORS DrawCard's bands, in the same order, and that duplication is
-	// deliberate: the alternative is a measure pass that draws nothing, and a
-	// pass that draws nothing is a second copy of the layout nobody notices
-	// has gone stale. Kept adjacent so a band added there is obviously missing
-	// here.
+	// Card height. Mirrors DrawCardBody's bands in order; update both together.
 	private double CardHeight(Font f, double u)
 	{
 		double h = 28 * u;							// top padding
 
-		h += f.GetHeight() * 0.52 * u + 14 * u;		// the map name
-		h += 22 * u;								// the divider under it
+		h += f.GetHeight() * 0.52 * u + 14 * u;		// map name
+		h += 22 * u;								// divider
 
-		// The verdict band: the big score, plus the small label under it.
+		// Score plus its label.
 		h += f.GetHeight() * 0.86 * u + 34 * u;
 		h += f.GetHeight() * 0.24 * u;
 
 		h += METER_H * u * 3;						// monsters, items, secrets
 
-		// The clock band, and the bottom padding.
+		// Clock band and bottom padding.
 		h += 10 * u + f.GetHeight() * 0.34 * u + 28 * u;
 
 		return h;
 	}
 
-	// One meter's full row height, design units. Shared by the drawing and the
-	// measuring, so the two cannot disagree.
+	// Meter row height, design units. Used by Meter and CardHeight.
 	const METER_H = 34.0;
 
-	// One labelled meter, and the figures beside it. Returns the next y.
-	//
-	// A total of zero means the record predates these columns, and a bar at
-	// zero would read as a map with nothing in it - so that case gets a dash
-	// and no bar at all.
+	// Labelled meter with "have / total". total <= 0 means the record predates
+	// the column; it draws "NOT RECORDED". Returns the next y.
 	private double Meter(Font f, double lx, double rx, double y, double u,
 						 String label, int have, int total)
 	{
@@ -745,8 +589,7 @@ class CSH_TabProgress : CSH_Tab
 		double frac = double(have) / total;
 		bool full = have >= total;
 
-		// The bar fills AS the figure counts, so the two arrive together
-		// rather than a finished bar sitting beside a rolling number.
+		// Bar fill follows the reveal progress.
 		PDA_Chrome.Meter(barX, y + 4 * u, barW, h, Sk(),
 						 frac * clamp(p, 0.0, 1.0),
 						 full ? Sk().accent : Sk().ink, a);

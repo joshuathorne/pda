@@ -1,36 +1,7 @@
 #!/usr/bin/env python3
-"""Flag ZScript identifiers inside one class that differ only in CASE.
+"""Fail on class-level ZScript members (incl. inherited) whose names differ only in case.
 
-WHY THIS EXISTS
----------------
-ZScript identifiers are case-insensitive, so a FIELD and a METHOD whose names
-differ only in case are a hard "Attempt to redefine 'x'" error. It compiles
-nothing and the message names the identifier without saying the two spellings
-are the same thing.
-
-Three of these cost real time before this audit existed
-(`context`/`Context()`, `grid`/`Grid()`, `unit`/`Unit()`). Three MORE were hit
-in one sitting building the armory widgets - `chainCount`/`ChainCount()`,
-`zoom`/`Zoom()`, `overflowed`/`Overflowed()` - which is the point at which a
-rule stops being a thing to remember and becomes a thing to check.
-
-It also catches the CONST form, which is easy to miss because it does not look
-like a name clash at all: `const GAP` beside a local `double gap`.
-
-WHAT IT DOES NOT DO
--------------------
-It is a text scan, not a parser. It tracks brace depth to know which class it
-is in, and only class-LEVEL declarations count - function locals and wrapped
-parameter lists are legal and gave 11 false positives before that was fixed.
-
-It DOES resolve inheritance across the files it is given, because the first
-version did not and promptly missed a real one: `CSH_TabArmory` declared `int
-view` while its base `CSH_Tab` already had `PDA_SpriteView view`, which is the
-same redefinition error one class away. Pass both trees together to get that
-check - a subclass here, a base in pda, is the normal arrangement.
-
-Usage:  python tools/audit_case_collisions.py [root ...]
-        (default: the pda_classes/ directory beside this tool's parent)
+Run: python tools/audit_case_collisions.py [root ...] (default pda_classes/). Exit 1 on a hit.
 """
 
 import re
@@ -40,13 +11,12 @@ from pathlib import Path
 CLASS_RE = re.compile(r'^\s*(?:class|struct)\s+([A-Za-z_]\w*)'
                       r'(?:\s*:\s*([A-Za-z_]\w*))?', re.I)
 
-# A method: a return type (possibly multi-return) then a name then "(".
+# Return type(s), name, "(".
 METHOD_RE = re.compile(
     r'^\s*(?:(?:override|virtual|static|native|private|protected|clearscope'
     r'|ui|play|action|deprecated\([^)]*\)|final|vararg|const)\s+)*'
     r'(?:[A-Za-z_][\w<>,\s\.]*?)\s+([A-Za-z_]\w*)\s*\(', re.I)
 
-# A field or const at class level.
 FIELD_RE = re.compile(
     r'^\s*(?:(?:private|protected|meta|transient|readonly|native|static'
     r'|clearscope|ui|play|deprecated\([^)]*\))\s+)*'
@@ -57,7 +27,6 @@ FIELD_RE = re.compile(
 
 CONST_RE = re.compile(r'^\s*const\s+([A-Za-z_]\w*)\s*=', re.I)
 
-# Things that look like declarations but are not.
 KEYWORDS = {
     'return', 'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'break',
     'continue', 'default', 'goto', 'let', 'new', 'super', 'self', 'null',
@@ -72,23 +41,15 @@ def strip_comments(text):
 
 
 def scan(path, members=None, bases=None):
-    """Yield (class, kindA, nameA, kindB, nameB) collisions.
-
-    `members` and `bases` are filled in for the caller so inherited
-    collisions can be checked once every file has been read.
-    """
+    """Return (class, kindA, nameA, kindB, nameB) collisions; fill members/bases for the inherited pass."""
     src = strip_comments(path.read_text(encoding='utf-8', errors='replace'))
 
     cls = None
     depth = 0
     cls_depth = 0
-    # A class is not left until its body has actually been ENTERED. Without
-    # this the class is cleared on the very line it is found, because the
-    # opening brace is on the next line in this codebase's style - which is
-    # how the first version of this tool reported "OK" on a file built to
-    # fail.
+    # The opening brace sits on the line after the class header.
     in_body = False
-    # Open-paren depth, carried across lines. See the parameter-list note.
+    # Open-paren depth across lines.
     paren = 0
     # lowered name -> (kind, original)
     seen = {}
@@ -106,18 +67,10 @@ def scan(path, members=None, bases=None):
 
         opens, closes = raw.count('{'), raw.count('}')
 
-        # Depth ENTERING this line. Only declarations at class level matter:
-        # a method and a class-level field collide, but a FUNCTION-LOCAL does
-        # not. The first version compared everything in the class and reported
-        # 11 collisions across code that compiles clean - locals named `h`
-        # beside another method's `H`, and a local `label` beside Label().
+        # Depth entering this line. Only class-level declarations collide; locals are legal.
         line_depth = depth
 
-        # A wrapped PARAMETER LIST is still at class level and its parameters
-        # look exactly like fields - `double Alpha = 1.,` on the second line
-        # of a signature. Tracking paren depth across lines is what tells the
-        # two apart; without it the vendored SBS library reported two
-        # collisions that are just parameters named alpha and Alpha.
+        # Continuation lines of a wrapped parameter list match FIELD_RE; skip them.
         in_parens = paren > 0
         paren += raw.count('(') - raw.count(')')
         if paren < 0:
@@ -136,9 +89,7 @@ def scan(path, members=None, bases=None):
                 key = name.lower()
                 if key in seen:
                     prev_kind, prev = seen[key]
-                    # Same spelling and same kind is an overload or a
-                    # re-declaration in another scope; only a DIFFERENT
-                    # spelling is the trap.
+                    # Identical spelling is an overload.
                     if prev != name:
                         out.append((cls, prev_kind, prev, kind, name))
                 else:
@@ -178,10 +129,7 @@ def main(argv):
         for c in scan(f, members, bases):
             hits.append((f, c))
 
-    # Inherited collisions. A member here against the same spelling-insensitive
-    # name anywhere up the chain is the same redefinition error, one class
-    # away - and it is the one the compiler reports against a file you did not
-    # touch, which is what makes it expensive.
+    # Inherited collisions: the compiler reports these against the base class's file.
     for cls in sorted(members):
         walked = set()
         base = bases.get(cls)

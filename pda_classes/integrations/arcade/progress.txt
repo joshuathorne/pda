@@ -1,80 +1,41 @@
-// ============================================================================
-//  CSH_SetRecords - every recorded map of the mapset being played
-// ============================================================================
+// CSH_SetRecords: the recorded maps of the current mapset, parsed from
+// csh_score_table, filtered, sorted by map name. Data only; the screen is
+// csh_classes/tabs/progress.txt.
 //
-// THE DATA ONLY. It parses `csh_score_table`, filters it to one mapset, sorts
-// it, and answers questions about it. It draws nothing and owns no widget.
+// csh_score_table is `nosave`: that sets CVAR_CONFIG_ONLY and strips
+// CVAR_SERVERINFO (d_main.cpp:1677-1702), and a savegame serialises only the
+// CVAR_SERVERINFO set (g_game.cpp:2144). Records live in the config, per
+// profile, shared by every save, and loading a save does not rewind them.
+//   - Global: two playthroughs of one megawad share a board; a higher replay
+//     score overwrites.
+//   - Written to disk only when the engine writes its config (clean exit);
+//     csh_record_autosave throttles the cvar write only. A crash loses the session.
+//   - Capped by csh_records_max (default 200), lowest scores dropped first. A
+//     dropped map reads the same as an unplayed one.
 //
-// A scrolling list of maps,
-// is why it was built on a PDA_Grid. PROGRESS is a PAGING screen now - one
-// page per map, with that map's own figures - so the list, its grid, its
-// layout and its scrollbar are gone and what is left is the part that was
-// always the valuable half. See csh_classes/tabs/progress.txt for the screen.
-//
-// ---------------------------------------------------------------------------
-// Where this data lives, and what that means
-//
-// `csh_score_table` is declared `nosave` in CVARINFO. In the engine's parser
-// that sets CVAR_CONFIG_ONLY and strips CVAR_SERVERINFO (d_main.cpp:1677-1702),
-// and a savegame serialises exactly the CVAR_SERVERINFO set
-// (g_game.cpp:2144). So this board is NOT in savegames and is not rewound by
-// loading one.
-//
-// That is the point. Records are facts about the PLAYER, not about a
-// playthrough: loading a three-hour-old save should not take back the maps you
-// have beaten since. It lives in the config, per profile, shared by every save.
-//
-// Three consequences worth knowing before reading a number here:
-//
-//   - It is GLOBAL. Two playthroughs of the same megawad share one board, and
-//     a replay that scores higher overwrites.
-//   - It reaches the disk when the ENGINE writes its config, which is on a
-//     clean exit. csh_record_autosave throttles the cvar write, not that.
-//     A crash loses the session.
-//   - It is CAPPED - csh_records_max, default 200 - and the lowest scores are
-//     dropped first. A long library can push an old map off the board, and
-//     this screen cannot tell that from never having played it.
-//
-// A per-playthrough campaign tracker would be a different feature with
-// different storage: it would have to go in the savegame, which means a
-// serialised Thinker rather than a cvar.
-//
-// ---------------------------------------------------------------------------
-// WHY THERE IS NO PAGE FOR A MAP YOU HAVE NOT PLAYED
-//
-// There would have to be a LIST of the set's maps to make one, and there is
-// not. CSH_MapIdent settles how many maps the set holds and which set it is,
-// but no names: its scan counts the lump directory rather than enumerating
-// it. So the pages are the maps that have a record, and the set count appears
-// beside them as "9 of 32" so the gap is stated rather than hidden.
+// Only recorded maps get a page: CSH_MapIdent counts the set's maps but cannot
+// name them, so the set size is shown as "9 of 32".
 class CSH_SetRecords ui
 {
-	// Parallel arrays, not an array of structs: ZScript will not sort an array
-	// of structs in place, and this is sorted on the way in.
-	private Array<String> names;	// "MAP01", the fingerprint already stripped
-	private Array<String> keys;		// "MAP01#1A2B" - what the other tables key on
+	// Parallel arrays: ZScript cannot sort an array of structs in place.
+	private Array<String> names;	// "MAP01", fingerprint stripped
+	private Array<String> keys;		// "MAP01#1A2B", the key the other tables use
 	private Array<String> titles;
 	private Array<String> ranks;
 	private Array<int> scores;
 
-	// The engine's own figures for the run that set each record. Banked by
-	// CSH_Records.RecordHighScore off `level` - see its header for why a
-	// writer needs no PDA_Bridge.
-	//
-	// `map`-prefixed because identifiers are case-insensitive in ZScript, so a
-	// field `kills` and an accessor `Kills()` are a redefinition error. Same
-	// trap as grid/Grid and context/Context - see the handoff.
+	// Engine figures for the record run, banked by CSH_Records.RecordHighScore
+	// from `level`. The `map` prefix avoids a case-insensitive clash with the
+	// accessors (kills vs Kills()).
 	private Array<int> mapKills, mapMaxKills;
 	private Array<int> mapItems, mapMaxItems;
 	private Array<int> mapSecrets, mapMaxSecrets;
 	private Array<int> mapTimes, mapPars;
 
-	// The set these rows were read for, so a mapset change rebuilds and
-	// nothing else does. Empty means "not built yet".
+	// Set key the rows were built for; a change triggers a rebuild.
 	private String builtFor;
 	private bool built;
 
-	// Set figures, from the same pass.
 	private int setTotal, setDone, setBest, setSum, setCount;
 
 	static CSH_SetRecords Create()
@@ -82,12 +43,9 @@ class CSH_SetRecords ui
 		return new("CSH_SetRecords");
 	}
 
-	// ------------------------------------------------------------- the rows
-
 	int Rows() const { return names.Size(); }
 
-	// Every per-map accessor clamps rather than trusting its caller. A pager
-	// reads whatever index it is on, and an index can outlive a rebuild.
+	// Accessors clamp: a pager's index can outlive a rebuild.
 	private int Safe(int i) const
 	{
 		return clamp(i, 0, max(0, int(names.Size()) - 1));
@@ -107,12 +65,8 @@ class CSH_SetRecords ui
 	int Time(int i) const       { return Rows() == 0 ? 0 : mapTimes[Safe(i)]; }
 	int Par(int i) const        { return Rows() == 0 ? 0 : mapPars[Safe(i)]; }
 
-	// The detailed stats banked for one map, with the pipes put back.
-	//
-	// Empty for a record written before these columns existed, which every
-	// caller has to handle - PDA_Table appends a missing column EMPTY rather
-	// than failing, so an old row reads as "no detail" and the card draws the
-	// four figures it has always had.
+	// Per-map detail columns, delimiters restored. Empty for records written
+	// before the columns existed; callers must handle that.
 	String SummaryFor(int i) const  { return Field(i, "SUMMARY"); }
 	String ZonesFor(int i) const    { return Field(i, "ZONES"); }
 	String ElementsFor(int i) const { return Field(i, "ELEMENTS"); }
@@ -129,10 +83,8 @@ class CSH_SetRecords ui
 		int r = t.Find(t.ColOf("MAP"), key.MakeUpper());
 		if(r < 0) return "";
 
-		// The other half of score.txt's Depipe - see its comment. These two
-		// must stay a pair, and BOTH delimiters have to come back: a source
-		// list is "NAME;COUNT|NAME;COUNT" and restoring only the pipes would
-		// hand the reader rows it cannot split.
+		// Inverse of score.txt's Depipe; keep the two in sync. Both delimiters
+		// return: a source list is "NAME;COUNT|NAME;COUNT".
 		String v = t.Get(r, t.ColOf(col));
 		v.Replace("~", "|");
 		v.Replace("^", ";");
@@ -140,17 +92,9 @@ class CSH_SetRecords ui
 		return v;
 	}
 
-	// What died on one map, in the SHARED ROW FORMAT the cell renderer wants.
-	//
-	// Two tables joined by NAME. csh_map_tally knows WHICH species and how
-	// many; csh_bestiary knows what each species looks like and what it is -
-	// sprite, HP, damage taken, resistances, class. Neither stores the other
-	// half, which is the whole reason the per-map table is small enough to
-	// keep (see its cvarinfo entry for the sizes).
-	//
-	// A species in the map tally with no bestiary row is still drawn: it gets
-	// its name and its count and an empty art slot, which is honest. That can
-	// happen when the bestiary was cleared but the map rosters were not.
+	// One map's kills in the shared cell-renderer row format: csh_map_tally
+	// gives species and counts, csh_bestiary gives art and stats, joined by name.
+	// A species missing from the bestiary is drawn with name and count only.
 	String SpeciesRows(int i) const
 	{
 		String key = keys[Safe(i)];
@@ -187,14 +131,11 @@ class CSH_SetRecords ui
 
 			if(b < 0)
 			{
-				// Name and count only. The renderer needs three fields and
-				// this is three fields.
 				packed = packed .. ";" .. kv[0] .. ";" .. kv[1];
 				continue;
 			}
 
-			// The bestiary's row with THIS MAP'S count in place of the
-			// lifetime one - the cell is about this map.
+			// Bestiary row with this map's count in place of the lifetime count.
 			packed = packed .. bt.Get(b, bt.ColOf("SPRITE"))
 					 .. ";" .. kv[0]
 					 .. ";" .. kv[1]
@@ -207,8 +148,7 @@ class CSH_SetRecords ui
 		return packed;
 	}
 
-	// Which page the map you are ON is, or -1. So PROGRESS can open where the
-	// player actually is rather than at MAP01 of a 32-map set.
+	// Page index of the given map, or -1.
 	int IndexOf(String mapName) const
 	{
 		String want = mapName.MakeUpper();
@@ -219,7 +159,6 @@ class CSH_SetRecords ui
 		return -1;
 	}
 
-	// ----------------------------------------------------------- set figures
 	int Total() const { return setTotal; }
 	int Done() const  { return setDone; }
 	int Count() const { return setCount; }
@@ -230,14 +169,8 @@ class CSH_SetRecords ui
 		return setDone > 0 ? setSum / setDone : 0;
 	}
 
-	// ------------------------------------------------------------- building
-
-	// Rebuild when the mapset changes, and only then. Parsing a 200-row table
-	// every frame to draw one page would be the kind of cost that hides until
-	// somebody plays a big library.
-	//
-	// Returns true if it actually rebuilt, so a caller holding an index into
-	// these rows knows to re-resolve it.
+	// Rebuilds only when the mapset changes. Returns true on a rebuild, so
+	// callers holding an index re-resolve it.
 	bool Sync()
 	{
 		String key = PDA_ArcData.SetKeyNow();
@@ -269,9 +202,8 @@ class CSH_SetRecords ui
 		setSum = 0;
 		setCount = PDA_ArcData.SetMapCountNow();
 
-		// Through PDA_ArcData.OpenScores, which is the one place that knows
-		// the cvar and the schema - so this reader cannot ask for a shorter
-		// header than the writer uses and quietly not see a column.
+		// OpenScores owns the cvar name and schema, so reader and writer share
+		// one header.
 		let t = PDA_ArcData.OpenScores();
 
 		int cKey = t.ColOf("KEY");
@@ -289,14 +221,10 @@ class CSH_SetRecords ui
 
 		for(int i = 0; i < t.Rows(); i++)
 		{
-			// With no set identified, take the WHOLE table rather than
-			// nothing: a map library that does not publish a set key is the
-			// normal case for loose wads, and an empty board would read as
-			// "you have played nothing".
+			// No set key (loose wads): take the whole table.
 			if(key.Length() > 0 && t.Get(i, cSet).MakeUpper() != key) continue;
 
-			// "MAP01#1A2B" - the fingerprint fences one mapset's MAP01 from
-			// another's and is never shown.
+			// "MAP01#1A2B": the fingerprint separates mapsets and is not displayed.
 			Array<String> kt;
 			t.Get(i, cKey).Split(kt, "#");
 
@@ -306,14 +234,10 @@ class CSH_SetRecords ui
 			int at = Insert(kt.Size() > 0 ? kt[0] : t.Get(i, cKey),
 							t.Get(i, cTitle), t.Get(i, cRank), sc);
 
-			// The FULL key, fingerprint and all, kept beside the display name:
-			// it is what csh_map_tally is keyed on, and one mapset's MAP01 is
-			// not another's.
+			// Full key, used to look up csh_map_tally.
 			keys.Insert(at, t.Get(i, cKey));
 
-			// Inserted at the SAME index as the four above, so every array
-			// stays in step. This is the whole cost of parallel arrays and it
-			// is why they are all written in one place.
+			// Same index as Insert() so the parallel arrays stay aligned.
 			mapKills.Insert(at, t.GetInt(i, cKills));
 			mapMaxKills.Insert(at, t.GetInt(i, cMaxK));
 			mapItems.Insert(at, t.GetInt(i, cItems));
@@ -331,12 +255,8 @@ class CSH_SetRecords ui
 		}
 	}
 
-	// Insertion sort by map name, done on the way in. Returns where it landed
-	// so the engine columns can follow it.
-	//
-	// By NAME, not by score: this is a campaign read in order, and a board
-	// that reorders itself as you improve is one you cannot find a map in.
-	// MAPxx and ExMy both sort correctly as plain strings.
+	// Insertion sort by map name (MAPxx and ExMy sort as plain strings).
+	// Returns the insert index for the other parallel arrays.
 	private int Insert(String name, String title, String rank, int score)
 	{
 		int at = names.Size();

@@ -1,55 +1,6 @@
-"""
-Build maps/PARRYRNG.wad - the Parry Range.
+"""Build maps/PARRYRNG.wad (the Parry Range) and verify it against zscript/range/range.zs.
 
-A classroom, not a combat map. You are learning one thing: when to swing. So
-the firing line is a straight lane with nothing in it but distance, and
-everything that fires is spawned by ZSCRIPT on a cadence you control.
-
-WHAT THIS ROOM IS NOW, AND WHAT IT WAS.
-
-It was a corridor: one lane sliced by vertical lines, walled in STARTAN3 with
-a 192 ceiling, which read as a brown wooden tunnel. The geometry was right and
-the room was unpleasant to stand in.
-
-It is a PLATE now - a lit deck floating under open sky, with the ground
-dropping away past its edge:
-
-    y
-  +896  ....................... void .......................
-  +384  +-----------------------------------------------+
-        |        |          |#| |#| |#|                  |   north deck
-        |  bay   |          |#| |#| |#|      pen >>>     |
-        |  @-->  |          |#| |#| |#|                  |   (x>8, blocked)
-  -384  +-----------------------------------------------+
-  -896  ....................... void .......................
-       -2112  -1600  -672 -456  -392 -264 -136   8      640   1152
-
-The bands at 128 / 256 / 384 units downrange are the same three they always
-were - the drill's default spawn distance is 384, so a shot is born on the far
-band - but they are emissive strips set into the deck rather than sectors that
-are merely brighter.
-
-GEOMETRY IS A GRID OF CELLS, not a sliced corridor. Every x boundary crosses
-every y boundary, each cell becomes a sector, and what a cell IS - deck, band,
-bay, plinth, void - is decided by where it sits. That is more sectors than a
-corridor needs and it is worth it: adding a feature is adding a boundary, and
-the four kinds of edge (plate rim, bay wall, band, plinth riser) all fall out
-of comparing two neighbouring cells instead of being special-cased.
-
-THE PLINTH IS BUILT HERE. It used to be added afterwards by a second script,
-tools/build_plinth.py, which patched the finished wad - and which pointed at
-`Addons/CUSTOM/parry/maps/`, a directory that does not exist. It had been dead
-for some time and nothing noticed, because the plinth it adds was already in
-the committed wad. One builder now.
-
-THE COORDINATE CONTRACT. zscript/range/range.zs hardcodes the player start, the
-pen's 35 slots, the plinth and the pedestal hook, and this file builds the room
-that has to contain them. Those are the same numbers written in two places,
-which is a defect waiting for whoever changes one of them - so main() CHECKS
-every one of them against the room it just built, and fails the build rather
-than shipping a pen that spawns monsters inside a wall.
-
-Run:  python tools/make_range.py
+Run: python tools/make_range.py. Exit 1 when a range.zs coordinate lands off the deck.
 """
 import os
 import struct
@@ -58,30 +9,25 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(os.path.dirname(HERE), "maps", "PARRYRNG.wad")
 
-# ---------------------------------------------------------------- the lane
+# Lane
 PLAYER_X = -512
 BAND_AT = [128, 256, 384]       # units downrange
 BAND_HALF = 8                   # each band is 16 units wide
-PEN_EDGE = 8                    # the blockmonsters line
+PEN_EDGE = 8                    # blockmonsters line x
 
-# A long pad behind the start, not decoration: Doom run speed is about 16
-# units a tic, so backing away from a speed-12 shot outruns it, and with a
-# short pad you are against the wall before the shot arrives - which both
-# ruins the drill and silently invalidated a closure measurement.
+# The deck extends far behind the start: run speed (~16 units/tic) outruns a
+# speed-12 shot, so a short pad puts the player at the wall before it arrives.
 PLATE_W0, PLATE_W1 = -1600, 640
 PLATE_S, PLATE_N = -384, 384
 
-# How far the void reaches past the plate. Far enough that the wall holding
-# it in is below the horizon from the deck and the eye reads sky instead.
+# Void margin past the plate.
 VOID = 512
 
-# The equipment bay: the covered stretch behind the firing line, where the
-# supplies stand. A ceiling over it, so the deck has one place that is indoors
-# and the open sky elsewhere has something to be open against.
+# Equipment bay: roofed strip behind the firing line.
 BAY_W, BAY_E = -672, -456
 BAY_CEIL = 160
 
-# The plinth that opens the sparring picker: a 56x56 block raised to 40.
+# Plinth that opens the sparring picker: 56x56, raised to 40.
 PLINTH_X, PLINTH_Y, PLINTH_HALF = -384.0, 72.0, 28.0
 PLINTH_TOP = 40
 
@@ -92,10 +38,9 @@ LIGHT_DECK, LIGHT_BAND, LIGHT_BAY, LIGHT_VOID = 192, 255, 144, 80
 
 T_DECK, T_BAND, T_WALL = "PRGDECK", "PRGBAND", "PRGWALL"
 T_TRIM, T_VOID, T_SWCH = "PRGTRIM", "PRGVOID", "PRGSWCH"
-T_SKY = "F_SKY1"                # in every Doom IWAD; the one name we borrow
+T_SKY = "F_SKY1"                # present in every Doom IWAD
 
-# A riser this tall or shorter gets the emissive trim; anything deeper is a
-# wall. 512 units of glowing edge is not trim, it is a light fixture.
+# Risers up to this height get T_TRIM; taller ones get T_WALL.
 TRIM_MAX = 48
 
 SUPPLIES = [
@@ -104,10 +49,10 @@ SUPPLIES = [
     (2023, PLAYER_X - 96,   0, "Berserk - for punch parries"),
 ]
 
-# ---------------------------------------------------------------- the grid
+# Grid: every x boundary crosses every y boundary; each cell is a sector.
 
 def boundaries():
-    """Every x and y boundary, in order. A feature is a pair of these."""
+    """Return sorted unique x and y boundaries."""
     xs = [PLATE_W0 - VOID, PLATE_W0, BAY_W, BAY_E,
           PLINTH_X - PLINTH_HALF]
 
@@ -178,7 +123,7 @@ def cell(i, j):
     return DECK_Z, SKY_Z, T_DECK, T_SKY, LIGHT_DECK
 
 
-# ---------------------------------------------------------------- emitting
+# UDMF output
 
 def thing(x, y, t, angle=0, note=""):
     return ("thing // %s\n{\nx = %.1f;\ny = %.1f;\nangle = %d;\ntype = %d;\n"
@@ -194,7 +139,7 @@ def build_textmap():
     for t, x, y, note in SUPPLIES:
         out.append(thing(x, y, t, 0, note))
 
-    # Vertices: every crossing, x-major, so vid() is arithmetic.
+    # Vertices x-major, so vid() is arithmetic.
     for x in XS:
         for y in YS:
             out.append("vertex\n{\nx = %.1f;\ny = %.1f;\n}\n\n" % (x, y))
@@ -208,18 +153,7 @@ def build_textmap():
     lines, sides = [], []
 
     def one_sided(v1, v2, sector, tex):
-        """The map's outer edge, rendered AT THE HORIZON.
-
-        Line_Horizon is special 9 - "[RH] draw one-sided wall at horizon"
-        (actionspecials.h:10). The renderer extends that sector's own floor
-        and ceiling to infinity instead of drawing a wall, so the void around
-        the plate runs out to meet the sky and there is no box.
-
-        Without it this edge is a 1024-tall slab of PRGWALL across the far
-        end of the deck - which is what a capture showed: a dead dark band
-        under the sky, in the one direction the player spends the whole drill
-        looking.
-        """
+        """Outer edge as Line_Horizon (special 9, actionspecials.h:10): floor and ceiling extend to the horizon."""
         lines.append("linedef\n{\nv1 = %d;\nv2 = %d;\nsidefront = %d;\n"
                      "blocking = true;\nspecial = 9;\n}\n\n"
                      % (v1, v2, len(sides)))
@@ -227,10 +161,7 @@ def build_textmap():
                      % (sector, tex))
 
     def two_sided(v1, v2, front, back, block, impassable, face=""):
-        """An inner edge. The textures it needs depend on the step across it:
-        a difference in floor wants a lower texture and a difference in
-        ceiling an upper, and a cell pair that matches on both wants neither.
-        """
+        """Inner edge; lower/upper textures are set only where floor/ceiling heights differ."""
         ff, fc = cell(*front)[0], cell(*front)[1]
         bf, bc = cell(*back)[0], cell(*back)[1]
 
@@ -247,14 +178,12 @@ def build_textmap():
         drop = abs(ff - bf)
         low = "" if drop < 0.01 else (T_TRIM if drop <= TRIM_MAX else T_WALL)
 
-        # A sky ceiling meeting a solid one needs no upper: the engine draws
-        # the sky through it. A solid meeting a solid does.
+        # No upper texture where either side has a sky ceiling.
         upper = ""
         if abs(fc - bc) >= 0.01 and SKY_Z not in (fc, bc):
             upper = T_WALL
 
-        # A riser is seen from the LOWER side, so that is the sidedef its
-        # bottom texture belongs on - and the only one `face` may override.
+        # `face` overrides the bottom texture only on the lower side, which faces the riser.
         for n, s in enumerate((front, back)):
             t = ""
             if low:
@@ -266,7 +195,7 @@ def build_textmap():
 
             sides.append("sidedef\n{\nsector = %d;\n%s}\n\n" % (sid(*s), t))
 
-    # The outer boundary, wound so the interior is on each line's front.
+    # Outer boundary, wound so the interior is on each line's front.
     for j in range(NY):
         one_sided(vid(0, j), vid(0, j + 1), sid(0, j), T_WALL)
         one_sided(vid(NX, j + 1), vid(NX, j), sid(NX - 1, j), T_WALL)
@@ -275,29 +204,24 @@ def build_textmap():
         one_sided(vid(i + 1, 0), vid(i, 0), sid(i, 0), T_WALL)
         one_sided(vid(i, NY), vid(i + 1, NY), sid(i, NY - 1), T_WALL)
 
-    # Vertical inner edges: north to south, so the WEST cell is the front.
+    # Vertical inner edges run north to south; the west cell is the front.
     for i in range(1, NX):
         for j in range(NY):
             west, east = (i - 1, j), (i, j)
 
-            # The pen's one barrier. Monsters stay east of it; shots and the
-            # player cross freely.
+            # Pen barrier: blocks monsters only.
             block = abs(XS[i] - PEN_EDGE) < 0.01 and on_plate(*east)
 
-            # The plate's rim. You can see the drop and you cannot walk off
-            # it - a training room that can drop you off the edge is a
-            # training room with a way to waste your own time.
+            # Plate rim is impassable.
             rim = on_plate(*west) != on_plate(*east)
 
-            # THE PLINTH'S WEST FACE CARRIES THE BUTTON, and only that one:
-            # the hook the picker hangs on stands 24 units off this face
-            # (range.zs PED_X = -436), so this is the side the player walks up
-            # to. A switch on all four would read as a crate of buttons.
+            # Switch texture on the plinth's west face only; the pedestal hook
+            # stands 24 units west of it (range.zs PED_X = -436).
             face = T_SWCH if (is_plinth(*east) and not is_plinth(*west)) else ""
 
             two_sided(vid(i, j + 1), vid(i, j), west, east, block, rim, face)
 
-    # Horizontal inner edges: west to east, so the SOUTH cell is the front.
+    # Horizontal inner edges run west to east; the south cell is the front.
     for i in range(NX):
         for j in range(1, NY):
             south, north = (i, j - 1), (i, j)
@@ -321,7 +245,7 @@ def build_textmap():
 
 
 def write_wad(path, lumps):
-    """PWAD: header, then lump data, then the directory."""
+    """Write a PWAD: header, lump data, directory."""
     data = b""
     entries = []
     offset = 12
@@ -340,21 +264,14 @@ def write_wad(path, lumps):
             f.write(name.encode("ascii").ljust(8, b"\0"))
 
 
-# ------------------------------------------------- the contract with range.zs
-#
-# Every one of these is hardcoded in zscript/range/range.zs and has to land on deck
-# this file built. Kept here as a literal copy ON PURPOSE: the point is to
-# catch the two drifting apart, and a copy that is derived from the same
-# source as the thing it checks cannot.
+# Literal copies of zscript/range/range.zs coordinates; check() fails when they drift off the deck.
 ZS_PEN = dict(X0=96, Y0=-192, DX=96, DY=64, COLS=5, SLOTS=35)
 ZS_PED = (-436.0, 72.0)
 ZS_PLINTH = (-384.0, 72.0)
 
 
 def walkable(x, y):
-    """Is (x, y) on a cell you can stand on? Void is not, and neither is the
-    raised plinth block - a monster placed on it is a monster on a 56-unit
-    pillar."""
+    """Return True when (x, y) is on the deck and off the plinth."""
     for i in range(NX):
         if not (XS[i] <= x < XS[i + 1]):
             continue
@@ -389,8 +306,6 @@ def check():
         if x <= PEN_EDGE:
             bad.append("pen slot %d at x=%d is west of the barrier" % (s, x))
 
-    # The plinth has to BE a raised block, or the hook stands in front of
-    # nothing and the switch face is painted on the floor.
     px, py = ZS_PLINTH
     if walkable(px, py):
         bad.append("the plinth at (%.0f, %.0f) is not raised" % (px, py))

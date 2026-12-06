@@ -1,36 +1,18 @@
-// ============================================================================
-//  PDA_TabLoadout - where loadouts are DEFINED
-// ============================================================================
-//
-// The other half is the chooser on NEW GAME, which picks one of these and
-// arms it. Defining and choosing are separate surfaces on purpose: a set is
-// edited rarely and chosen every run, and a screen that did both would put
-// the editing in front of the choice every time.
-//
-// TWO COLUMNS, like NEW GAME: the sets on the left, and the contents of the
-// selected one on the right. Left and right move between them, up and down
-// inside one. Enter on a content cell toggles it; nothing is committed and
-// nothing unwinds, because the cvar is written as you click.
-//
-// THE CONTENTS LIST OPENS WITH THE SET'S TWO RULES - whether it is the whole
-// kit, and whether any gun outside it can be picked up - because both change
-// what the rows under them mean.
-//
-// THE RIGHT COLUMN IS THE STACK'S OWN ROSTER - PDA_LoadoutRoster reads the
-// player class's slot table, so it is 29 weapons under PB and a handful on a
-// vanilla stack, with PB's upgrade pickups after them - seven on the shipped
-// staging build, where the repo declares eight. Nothing here names a weapon.
+// PDA_TabLoadout: defines loadout sets. The NEW GAME chooser arms one.
+// Left column: sets. Right column: the selected set's two rule rows, then the roster.
+// Edits save to the cvar immediately.
+// The roster comes from PDA_LoadoutRoster (player class slot table plus PB upgrade pickups);
+// no weapon is named here.
 class PDA_TabLoadout : PDA_SharedTab
 {
 	override String Label() { return "LOADOUT"; }
 	override String Icon() { return "graphics/pdaicon/pda_tab_loadout.png"; }
 	override int Order() { return 6; }
 
-	// EVERYWHERE, the same as NEW GAME: the roster comes from the player
-	// CLASS rather than from a live pawn, measured readable at the title.
+	// The roster reads the player class, which is readable at the title screen.
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// ------------------------------------------------------------- the shape
+	// Columns
 
 	enum ELdCol
 	{
@@ -42,24 +24,19 @@ class PDA_TabLoadout : PDA_SharedTab
 	private Array<PDA_Grid> col;
 	private int focus;
 
-	// THE LIBRARY, held rather than re-read - see PDA_TabNewGame for the
-	// measurement. The edit paths here write through this same object and
-	// Save() leaves it current, so nothing re-parses after a toggle.
+	// Held across frames (cost: see PDA_TabNewGame). Save() keeps it current.
 	private PDA_LoadoutSets sets;
 
 	private PDA_LoadoutRoster roster;
 
-	// WHICH SET IS BEING EDITED. The sets column's cursor, except that the
-	// column has one extra row under the sets - see SetRows.
+	// Set being edited: the sets cursor, clamped off the NEW SET row (see SetRows).
 	private int editing;
 
-	// Which column the POINTER is in, or -1, resolved against what the last
-	// frame drew.
+	// Column under the pointer, or -1, from the last frame's geometry.
 	private int ptrCol;
 	private double colX[COL_COUNT], colW[COL_COUNT];
 
-	// A rename or a new set is a TextEnterMenu, and its answer comes back
-	// with no sense of what asked. This is the question.
+	// Pending TextEnterMenu or confirm request; the reply carries no context.
 	enum EAsk
 	{
 		ASK_NONE,
@@ -71,21 +48,20 @@ class PDA_TabLoadout : PDA_SharedTab
 	private int asked;
 
 	const ROW_H     = 34.0;
-	const ITEM_H    = 48.0;	// tall enough for a pickup picture
+	const ITEM_H    = 48.0;	// fits a pickup sprite
 	const ICON_W    = 84.0;
 	const INDENT    = 30.0;	// one tree level
-	const X2_COL    = 230.0;	// the x2 box's distance in from the right edge
+	const X2_COL    = 230.0;	// x2 box inset from the right edge
 
-	// The x2 box: whether the keyboard is on it, whether the pointer is, and
-	// where it was drawn last frame.
+	// x2 box: keyboard on it, pointer on it.
 	private bool onX2, ptrX2;
-	private double x2L, x2R;	// largest enlargement of a pickup sprite, per design unit
+	private double x2L, x2R;	// x2 box edges, last frame, pixels
 	const HEAD_SCL  = 0.26;
 	const NAME_SCL  = 0.30;
 	const TITLE_SCL = 0.44;
-	const SIDE_FRAC = 0.38;	// what the sets column takes
+	const SIDE_FRAC = 0.38;	// sets column width fraction
 
-	// ------------------------------------------------------------- lifecycle
+	// Lifecycle
 
 	override void OnAttach()
 	{
@@ -107,25 +83,21 @@ class PDA_TabLoadout : PDA_SharedTab
 
 		if(roster) roster.Build();
 
-		// The three the device ships with, once. Without them this screen
-		// opens on NEW SET alone and the NEW GAME chooser hides itself for
-		// want of anything to choose.
+		// Seeds the three Doom default sets once. NEW GAME hides its chooser with no sets.
 		PDA_LoadoutRoster.SeedDefaults();
 
-		// AFTER THE SEEDING, which writes the library Sync then reads.
+		// Must follow SeedDefaults, which writes the cvar.
 		if(!sets) sets = PDA_LoadoutSets.Open();
 		sets.Refresh();
 
-		// The defaults come first in the list and cannot be landed on, so
-		// arriving puts the cursor on the first row that can.
+		// Defaults are locked; start on the first selectable row.
 		let g = col[COL_SETS];
 		if(g) g.cursor = NextOpen(g.cursor, 1);
 
 		Sync();
 	}
 
-	// The sets column's rows are every set plus a NEW SET row under them, so
-	// creating one needs no key nobody would guess.
+	// Every set plus the NEW SET row.
 	private int SetRows() const
 	{
 		return (sets ? sets.Size() : 0) + 1;
@@ -137,16 +109,13 @@ class PDA_TabLoadout : PDA_SharedTab
 		return g && g.cursor >= SetRows() - 1;
 	}
 
-	// A DOOM DEFAULT IS A REFERENCE, NOT A SET TO EDIT. The cursor cannot
-	// land on one and a click cannot pick one, so nothing that renames,
-	// deletes or toggles a set can reach one either.
+	// Doom defaults are read-only: cursor and pointer skip them.
 	private bool Locked(int row) const
 	{
 		return sets && row >= 0 && row < sets.Size() && sets.BuiltinAt(row);
 	}
 
-	// The nearest row from `from` travelling `by` that can be landed on. The
-	// NEW row always can, so this terminates.
+	// Nearest unlocked row from `from` in direction `by`. The NEW row is always unlocked.
 	private int NextOpen(int from, int by) const
 	{
 		int n = SetRows();
@@ -164,8 +133,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		return max(0, n - 1);
 	}
 
-	// Keep `editing` on whatever the sets cursor is over, and the nav grid on
-	// the focused column.
+	// Points `editing` at the sets cursor and the nav grid at the focused column.
 	private void Sync()
 	{
 		let g = col[COL_SETS];
@@ -179,7 +147,7 @@ class PDA_TabLoadout : PDA_SharedTab
 
 	override PDA_Grid NavGrid() { return col.Size() > focus ? col[focus] : null; }
 
-	// ---------------------------------------------------------------- output
+	// Drawing
 
 	override void Draw(Font f, double left, double right, double top, double u)
 	{
@@ -209,9 +177,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		DrawSets(f, top, floorY, u, a);
 		DrawItems(f, top, floorY, u, a);
 
-		// WHICH COLUMN THE WHEEL WOULD MOVE, for a player who can see it
-		// moving the wrong one. `pda_dev 1`, and on change, because this is a
-		// Drawer - a line per frame buries the one where something moved.
+		// pda_dev 1: logs column focus and scroll state, on change only.
 		if(PDA_Report.On())
 		{
 			String now = String.Format(
@@ -227,7 +193,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		}
 	}
 
-	// The last diagnostic line, so the one above fires on change.
+	// Last diagnostic line logged.
 	private String said;
 
 	private void DrawSets(Font f, double top, double floorY, double u, double a)
@@ -255,10 +221,7 @@ class PDA_TabLoadout : PDA_SharedTab
 						   int(lx), int(cy), max(1, int(rx - lx)),
 						   max(1, int(g.cellH - 2 * u)));
 
-			// THE GROUPS, SPLIT. PDA_LoadoutSets hands the defaults over
-			// first and this is where they stop. Drawn only with a row on
-			// both sides of it on screen: a rule against the top or bottom
-			// edge of a scrolled list reads as the list's own border.
+			// Divider between defaults and custom sets; skipped at the list's visible edge.
 			int cut = sets.FirstCustom();
 
 			if(i == cut && cut > 0 && cut < sets.Size()
@@ -272,10 +235,8 @@ class PDA_TabLoadout : PDA_SharedTab
 			String lab = isNew ? "+  NEW SET"
 							   : sets.NameAt(i).MakeUpper();
 
-			// THE ROW BEING TYPED INTO IS OURS TO DRAW. A keyboard
-			// TextEnterMenu draws nothing of its own and forwards to the
-			// parent's Drawer (textentermenu.zs:301-303), so without this the
-			// entry opens, takes the keyboard and looks like a dead click.
+			// Draws the text being typed: a keyboard TextEnterMenu draws nothing itself
+			// (textentermenu.zs:301-303).
 			bool typing = page.Entering()
 						&& ((asked == ASK_NEW && isNew)
 							|| (asked == ASK_RENAME && i == editing));
@@ -293,18 +254,14 @@ class PDA_TabLoadout : PDA_SharedTab
 
 			if(isNew) continue;
 
-			// WHAT THE SET IS, on the right of its own row: where it came
-			// from, how much it holds and the two rules it can carry. The
-			// one line that tells two sets apart at a glance.
+			// Summary: origin, class count, rule flags.
 			String cnt = String.Format("%s%d%s%s",
 									   sets.BuiltinAt(i) ? "DOOM  " : "",
 									   sets.CountAt(i),
 									   sets.StripAt(i) ? "  ONLY" : "",
 									   sets.HardAt(i) ? "  HARD" : "");
 
-			// RIGHT ALIGNED by measuring it. PText draws from the x it is
-			// given, so a longer string ran out of this column and into the
-			// one beside it - "ONLY" landed on the contents list.
+			// Right-aligned by measurement; PText draws from its x.
 			page.PText(f, cnt, RightOf(f, cnt, rx - 10 * u, HEAD_SCL * u),
 					   cy + 7 * u, Font.CR_DARKGRAY, HEAD_SCL * u, false, a,
 					   Sk().accentDim);
@@ -319,8 +276,6 @@ class PDA_TabLoadout : PDA_SharedTab
 		double lx = colX[COL_ITEMS], rx = lx + colW[COL_ITEMS];
 
 
-		// NO SET, NO CONTENTS. The column says so rather than drawing an
-		// empty list, which reads as a screen that failed.
 		if(sets.Size() == 0 || OnNewRow())
 		{
 			double y = Head(f, "CONTENTS", lx, rx - lx, top, u, a,
@@ -358,10 +313,7 @@ class PDA_TabLoadout : PDA_SharedTab
 						   int(lx), int(cy), max(1, int(rx - lx)),
 						   max(1, int(g.cellH - 2 * u)));
 
-			// THE TWO RULE ROWS COME FIRST, and they are rows rather than a
-			// band above the list so that one key and one click reach them
-			// like anything else. They sit first because they change what
-			// every row under them means.
+			// Rule rows (strip, hardcore), navigable like any other row.
 			if(i == MODE_ROW || i == HARD_ROW)
 			{
 				bool on = (i == MODE_ROW) ? sets.StripAt(editing)
@@ -405,8 +357,7 @@ class PDA_TabLoadout : PDA_SharedTab
 					   HEAD_SCL * u, true, a);
 	}
 
-	// One roster row: tick, picture, name, and what it is. An upgrade sits one
-	// INDENT in, joined to its weapon by an elbow.
+	// One roster row: radio, sprite, name, side label. Upgrades indent one level with an elbow.
 	private void DrawItemRow(Font f, int k, double lx, double rx, double cy,
 							 double cellH, double u, double a, bool divider)
 	{
@@ -416,7 +367,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		double mid = cy + cellH * 0.5;
 		double lineT = max(1, int(PDA_Chrome.RuleT(Sk(), u)));
 
-		// A rule above each slot group, never against the list's top edge.
+		// Rule above each slot group, skipped at the list's top edge.
 		if(divider && roster.GroupStartAt(k))
 			Screen.Dim(Sk().rule, 0.5 * a, int(lx), int(cy - 1 * u),
 					   max(1, int(rx - lx)), int(lineT));
@@ -446,7 +397,7 @@ class PDA_TabLoadout : PDA_SharedTab
 
 		PDA_Chrome.Radio(x, mid - 7 * u, 14 * u, Sk(), on, false, a);
 
-		// The pickup picture, fitted into a fixed box so names line up.
+		// Pickup sprite in a fixed box so names align.
 		double ix = x + 22 * u;
 		let box = PDA_Rect.Make(ix, cy + 4 * u, ICON_W * u, cellH - 8 * u);
 		PDA_Viewport.Draw(box, roster.IconAt(k), null, (on ? 1.0 : 0.55) * a);
@@ -459,7 +410,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		String side = SideFor(k);
 		double sy = mid - f.GetHeight() * HEAD_SCL * u * 0.5;
 
-		// X2, the dual-wield pair, in a fixed column so the boxes line up.
+		// Dual-wield x2 box, fixed column.
 		x2L = rx - X2_COL * u;
 		x2R = x2L + 48 * u;
 
@@ -483,7 +434,7 @@ class PDA_TabLoadout : PDA_SharedTab
 				   Font.CR_DARKGRAY, HEAD_SCL * u, false, a, Sk().accentDim);
 	}
 
-	// What the row is, in the fewest words that explain the nesting.
+	// Side label for a roster row.
 	private String SideFor(int k)
 	{
 		int parent = roster.ParentAt(k);
@@ -497,10 +448,10 @@ class PDA_TabLoadout : PDA_SharedTab
 				return parent >= 0 ? "UPGRADE" : "LOOSE UPGRADE";
 		}
 
-		// The group's heading already says what these are.
+		// The group heading labels forbidden weapons.
 		if(roster.ForbiddenAt(k)) return "";
 
-		// A weapon whose replacement is also ticked will be taken in play.
+		// Weapon whose ticked replacement swaps it out in play.
 		for(int c = k + 1; c < roster.Size() && roster.ParentAt(c) == k; c++)
 			if(roster.KindAt(c) == PDA_LoadoutRoster.K_REPLACES
 			   && sets.HasAt(editing, roster.ClassAt(c))
@@ -510,7 +461,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		return String.Format("SLOT %d", roster.SlotAt(k));
 	}
 
-	// The two rule rows, then one per roster entry.
+	// Item rows: two rule rows, then one per roster entry.
 	const MODE_ROW  = 0;
 	const HARD_ROW  = 1;
 	const RULE_ROWS = 2;
@@ -521,20 +472,14 @@ class PDA_TabLoadout : PDA_SharedTab
 	}
 
 
-	// Where to start a string so it ENDS at `rx`. The framework has no
-	// right-aligned draw, and every screen here that needs one measures -
-	// see PDA_CCTab's value column.
+	// X at which `s` ends at `rx`. The framework has no right-aligned draw.
 	private double RightOf(Font f, String s, double rx, double scl) const
 	{
 		return rx - f.StringWidth(s) * scl;
 	}
 
-	// One column's heading plus its rule. Returns the top of the list under
-	// it, so no caller reconstructs the arithmetic.
-	//
-	// The width is a PARAMETER. Deriving it from which column is focused made
-	// the rule's length a function of the cursor, so CONTENTS drew at the
-	// SETS width whenever the keyboard was on the left.
+	// Column heading and rule. Returns the list top. `wide` is passed in so the rule
+	// length is independent of focus.
 	private double Head(Font f, String s, double lx, double wide, double y,
 						double u, double a, bool live)
 	{
@@ -550,7 +495,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		return y + 10 * u;
 	}
 
-	// ----------------------------------------------------------------- input
+	// Input
 
 	override void Nav(int dx, int dy)
 	{
@@ -558,8 +503,7 @@ class PDA_TabLoadout : PDA_SharedTab
 
 		if(dx != 0)
 		{
-			// Inside the contents, right steps onto a row's x2 box and left
-			// steps off it before it leaves the column.
+			// In the contents column, right enters the x2 box and left exits it first.
 			if(focus == COL_ITEMS)
 			{
 				if(dx > 0 && !onX2 && CursorDual()) { onX2 = true; return; }
@@ -575,7 +519,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		let g = col[focus];
 		if(g) g.MoveCursor(0, dy);
 
-		// A heading is a label, so the cursor steps over it.
+		// The cursor skips headings.
 		if(g && focus == COL_ITEMS && OnHeading(g.cursor))
 		{
 			int was = g.cursor;
@@ -590,9 +534,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		Sync();
 	}
 
-	// THE COLUMN UNDER THE POINTER, falling back to the focused one when the
-	// pointer is elsewhere - the same policy Activate() below uses, and the
-	// one PDA_TabNewGame's wheel states.
+	// Scrolls the column under the pointer, else the focused one (same rule as Activate).
 	override void Wheel(int step)
 	{
 		int c = (ptrCol >= 0) ? ptrCol : focus;
@@ -608,7 +550,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		return roster && roster.HeadingAt(row - RULE_ROWS);
 	}
 
-	// Is the contents cursor on a weapon that can be held twice?
+	// True when the contents cursor is on a dual-wieldable weapon.
 	private bool CursorDual() const
 	{
 		let g = col[COL_ITEMS];
@@ -636,7 +578,7 @@ class PDA_TabLoadout : PDA_SharedTab
 
 			int cell = g.CellAt(mx, my);
 
-			// A locked row is not hovered, so Activate cannot pick it up.
+			// Locked rows and headings take no hover, so Activate ignores them.
 			if(i == COL_SETS && Locked(cell)) cell = -1;
 			if(i == COL_ITEMS && OnHeading(cell)) cell = -1;
 
@@ -646,8 +588,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		}
 	}
 
-	// A click acts on the column it landed in, rather than on the one the
-	// keyboard left behind.
+	// Acts on the column under the pointer, else the focused one.
 	override void Activate()
 	{
 		if(!page || col.Size() < COL_COUNT) return;
@@ -657,7 +598,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		let g = col[c];
 		if(!g) return;
 
-		// A click in a column the keyboard is not on moves it there first.
+		// A click moves keyboard focus to the clicked cell.
 		if(ptrCol >= 0 && g.hover >= 0)
 		{
 			focus = c;
@@ -675,8 +616,7 @@ class PDA_TabLoadout : PDA_SharedTab
 				return;
 			}
 
-			// A set row's contents are edited in the column beside it, so
-			// Enter here has one thing left to mean.
+			// Enter on a set row renames it.
 			if(!sets || sets.Size() == 0) return;
 
 			asked = ASK_RENAME;
@@ -755,8 +695,7 @@ class PDA_TabLoadout : PDA_SharedTab
 			let g = col[COL_SETS];
 			if(g) g.cursor = at;
 
-			// Straight into the contents, which is the only reason to make a
-			// set at all.
+			// Focus the new set's contents.
 			focus = COL_ITEMS;
 			Sync();
 		}

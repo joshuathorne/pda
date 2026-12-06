@@ -1,89 +1,35 @@
-// ============================================================================
-//  CSH_TabQuit - QUIT: the way out, because the device is the way in
-// ============================================================================
-//
-// WHY THIS EXISTS AT ALL.
-//
-// The device OWNS the screen at the title: `CSH_ResultsPage.Leave` refuses to
-// close there, and the footer button says NEW GAME rather than CLOSE, because
-// a button back to the stock menu is a button back to the thing the device
-// stands in for. That is the whole of what was asked for - and it takes away
-// the only route to QUIT, which lives on the menu this replaces.
-//
-// So the device grows the row every main menu has. A menu you cannot leave
-// the game from is not a main menu, it is a trap, and the fix for that is not
-// to put the back door back.
-//
-// ---------------------------------------------------------------------------
-// THE ENGINE'S OWN CONFIRMATION, NOT ONE OF OURS
-//
-// `Menu.SetMenu('Quitmenu')` runs `C_DoCommand("menu_quit")` and returns
-// false, so no menu is set by that path - menu_quit opens the confirmation
-// itself (doommenu.cpp:262-265, 379-400). That gets the player the quit
-// message the game ships, in their language, with the endoom and the sound
-// the port already plays, rather than a second dialogue that has to be kept
-// in step with it.
-//
-// `m_quickexit` is honoured on the way through, which is the setting of
-// somebody who has already decided they do not want to be asked.
-//
-// The name is spelled the way namedef.h declares it.
-//
-// ---------------------------------------------------------------------------
-// IT IS AN ACTION, NOT A DESTINATION
-//
-// A page holding one sentence and a button, where the button opens the
-// engine's confirmation, is two decisions for one intent and the first has
-// nothing in it. IsAction() sends the rail click straight to Activate(), so
-// there is exactly one question and the engine asks it.
-//
-// The keyboard still travels here, because a rail entry that cannot be
-// focused cannot be reached without a mouse. Focused, this draws a prompt
-// and ENTER does the same thing the click does.
+// CSH_TabQuit: rail action that opens the engine's quit confirmation. The
+// device replaces the main menu at the title, so it carries the QUIT row.
+// IsAction() sends a rail click straight to Activate(); keyboard focus draws a
+// prompt and Enter does the same.
 class CSH_TabQuit : CSH_Tab
 {
 	override String Label() { return "QUIT"; }
 	override String Icon() { return "Graphics/pdaicon/csh_tab_quit.png"; }
 
-	// LAST on the rail, where it is on every menu that has one - and that
-	// means PAST the framework's own: SETTINGS is 800, SAVE 900 and LOAD 910
-	// (pda/zscript/tabsave.txt, tabsettings.txt), so 900 put it in the middle
-	// of them. Measured off a capture, which is the only way to see it.
+	// Last on the rail, after SETTINGS 800, SAVE 900 and LOAD 910
+	// (pda/zscript/tabsave.txt, tabsettings.txt).
 	override int Order() { return 990; }
 
-	// EVERYWHERE, not the title alone. The footer leaves a level, but it
-	// goes back to the GAME - and a device standing in for the main menu has
-	// to carry the menu's last row wherever it is open. The engine asks its own
-	// confirmation either way, so nothing here quits unprompted.
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// The rail click comes here instead of opening a page. See the header.
 	override bool IsAction() { return true; }
 
-	// This destination has no grid, so it has no card on the roster either.
 	override bool RosterCard() { return false; }
 
-	// A BOX, not a page. Reached only by the keyboard now - a click never
-	// lands here - and it holds a prompt rather than a button, because the
-	// thing to press is already the key that got you here.
+	// Keyboard prompt box, design units.
 	const BOX_W = 640.0;
 	const BOX_H = 220.0;
 
-	// Nothing on this destination takes travel: there is one thing to do and
-	// ENTER does it.
 	override void Nav(int dx, int dy) {}
 
 	override void Activate()
 	{
 		CSH_Tab.Tick_();
 
-		// A variable rather than a Name literal, the same discipline a class
-		// cast needs - though SetMenu takes the Name directly.
-		//
-		// Menu.SetMenu('Quitmenu') runs C_DoCommand("menu_quit") and returns
-		// false, so nothing is set by that path: menu_quit opens the engine's
-		// own confirmation (doommenu.cpp:262-265, 379-400), in the player's
-		// language, with the endoom and sound the port already plays.
+		// SetMenu('Quitmenu') runs C_DoCommand("menu_quit"), which opens the
+		// engine's confirmation and honours m_quickexit
+		// (doommenu.cpp:262-265, 379-400). Name spelled as in namedef.h.
 		Name quit = 'Quitmenu';
 		Menu.SetMenu(quit);
 	}
@@ -94,8 +40,6 @@ class CSH_TabQuit : CSH_Tab
 
 		double cx = page.cx;
 
-		// Centred in what is left of the column, so the box sits in the
-		// screen rather than under the heading of a page that is not there.
 		double boxW = min(right - left, BOX_W * u);
 		double boxH = BOX_H * u;
 		double boxX = cx - boxW * 0.5;
@@ -128,9 +72,6 @@ class CSH_TabQuit : CSH_Tab
 				   Font.CR_DARKGRAY, 0.24 * u, true, page.LabelAlpha(p));
 		y += f.GetHeight() * 0.24 * u + 18 * u;
 
-		// What to press, rather than a thing to click: a click on the rail
-		// never arrives here, so a button would be a control nothing can
-		// reach. KeyHint draws the player's own bind.
 		page.PText(f, "ENTER - QUIT", cx, y, Font.CR_GOLD, 0.28 * u,
 				   true, page.LabelAlpha(p));
 	}

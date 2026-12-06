@@ -1,52 +1,29 @@
-// ============================================================================
-//  PDA_CCBridge - the gate in front of the Corruption Cards ACS snapshot
-// ============================================================================
-//
-// THE ONE THING THIS CLASS IS FOR. `ScriptCall` to a class that is not loaded
-// is I_Error - fatal, not a zero return (p_acs.cpp:5211-5215) - so the ACS in
-// acs_source/pda_ccb.acs must never run without Corruption Cards. This is what
-// makes sure it does not.
-//
-// The test is a class looked up BY NAME THROUGH A VARIABLE, which is a runtime
-// lookup returning null when the class is absent. A Name literal in the same
-// cast would resolve at compile time: it returns null when the class exists
-// and fails the whole archive when it does not, which is the opposite of what
-// an optional integration needs. Measured, and written up in CLAUDE.md.
-//
-// ---------------------------------------------------------------------------
-// WHY A HANDLER AND NOT THE TAB
-//
-// Running ACS needs an Actor, which is play scope; a tab is ui. And the PDA
-// opens as a MENU, which pauses the world - so a snapshot taken on demand
-// while the tab is open would never run. It is taken on a slow tick during
-// play instead, so the cvars are already current when the device opens.
+// PDA_CCBridge: gates acs_source/pda_ccb.acs on Corruption Cards being loaded.
+// ScriptCall to an unloaded class is a fatal I_Error (p_acs.cpp:5211-5215).
+// The class is looked up through a variable; a Name literal in the cast binds at
+// compile time and fails the archive when the class is absent.
+// Runs on a play-scope tick because ACS needs an Actor and the open PDA menu
+// pauses the world.
 class PDA_CCBridge : StaticEventHandler
 {
-	// Their accessor class. A STRING, resolved below through a variable.
 	const CC = "CCards_Functions";
 
-	// The script in our own library. A STRING, because a const holds an int,
-	// a float, a bool or a string and nothing else - `const X = 'name'` fails
+	// A const holds only int, float, bool or string; `const X = 'name'` fails
 	// the load with "Bad type for constant definiton".
 	const SNAP = "PDA_CC_Snapshot";
 
-	// How often to refresh, in tics. A deck changes once a level, so this is
-	// about being current when the device opens rather than about tracking
-	// anything - and it is one ACS call a second at worst.
+	// Refresh period, tics.
 	const EVERY = 35;
 
 	private bool present;
 	private int next;
 
-	// What the last diagnostic reported, so the line is printed when the
-	// snapshot CHANGES rather than once per tick.
+	// Last diagnostic payload; the pda_dev line prints on change.
 	private String lastSeen;
 	private bool opened;
 
 	override void OnRegister()
 	{
-		// Asked ONCE. AllClasses does not change inside a session, and the
-		// answer gates every call below.
 		String n = CC;
 		class<Object> c = n;
 
@@ -63,32 +40,21 @@ class PDA_CCBridge : StaticEventHandler
 		if(level.maptime < next) return;
 		next = level.maptime + EVERY;
 
-		// ACS needs an actor to run from, and the console player is the one
-		// whose deck this is.
 		let pm = players[consoleplayer].mo;
 		if(!pm) return;
 
 		Name snap = SNAP;
 		int ran = pm.ACS_NamedExecuteAlways(snap, 0);
 
-		// WHICH OF THE WAYS THIS CAN DO NOTHING. The script can be absent
-		// (the library did not load), or present and refuse because their
-		// game has not started - and an empty cvar looks identical either
-		// way.
-		// Console.Printf and not PDA_Report: that class is `ui` and this is
-		// play, and a ui call from here fails the load with "Can't call ui
-		// function on from play context".
+		// Console.Printf: PDA_Report is ui; calling it from play fails the load with
+		// "Can't call ui function on from play context".
 		let dev = CVar.FindCVar('pda_dev');
 
-		// ON CHANGE, not once. The first tick of a map is before Corruption
-		// Cards has started its own game, so a single early reading says
-		// "empty" for a run that fills in a second later.
+		// Prints the first reading and every change: the first tick of a map
+		// precedes Corruption Cards starting its game.
 		let dc = CVar.FindCVar('pda_cc_deck');
 		String now = dc ? dc.GetString() : "";
 
-		// The first reading AND every change after it. A snapshot that is
-		// empty the whole run is a result, and a diagnostic that only fires
-		// on change reports it as silence.
 		if(dev && dev.GetBool() && (!opened || now != lastSeen))
 		{
 			opened = true;
@@ -101,11 +67,8 @@ class PDA_CCBridge : StaticEventHandler
 		}
 	}
 
-	// A level change invalidates nothing - the deck persists - but the first
-	// tick of a new map is when a new card has just been added, so the next
-	// snapshot is taken soon rather than up to a second late. A PERIOD IN,
-	// never at tic zero: Corruption Cards is still building its game state
-	// there. See acs_source/pda_ccb.acs for what that costs.
+	// A new map adds a card, so snapshot one period in. Tic zero is too early:
+	// Corruption Cards is still building its game state.
 	override void WorldLoaded(WorldEvent e)
 	{
 		next = EVERY;

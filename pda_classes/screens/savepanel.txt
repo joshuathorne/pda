@@ -1,127 +1,64 @@
-// ============================================================================
-//  PDA_SavePanel - the PDA's own save and load screen
-// ============================================================================
+// PDA_SavePanel: save and load screen, drawn into a rectangle owned by a Menu.
+// SavegameManager is a native ui struct (loadsavemenu.zs:34-61).
+// Name entry (TextEnterMenu.OpenTextEnter, MKEY_Input) and delete confirmation (StartMessage,
+// MKEY_MBYes) need a Menu, so Activate returns an action code and the owner performs it.
 //
-// Read UI.md's "Save and load belong to us" first. In short: `SavegameManager`
-// is a fully exposed native ui struct (loadsavemenu.zs:34-61) and the stock
-// menu has NO privileged access to it - it is another ZScript consumer of the
-// same calls. So the PDA owns this screen rather than handing the player out
-// to the stock one, because that hand-off is the exact seam a front end exists
-// to remove.
-//
-// It is a PANEL, not a Menu: it draws into a rectangle the owning Menu gives
-// it and reports back what it wants done. Two things genuinely need a Menu and
-// are therefore asked for rather than taken:
-//
-//   naming a save   TextEnterMenu.OpenTextEnter(parent, ...) needs a Menu as
-//                   the parent, and sends MKEY_Input back to it.
-//   confirming a    StartMessage() is a Menu method, and the answer arrives as
-//   delete          MKEY_MBYes.
-//
-// Activate() therefore REPORTS what it wants (ACT_NAME) instead of doing it,
-// and the delete path is CanDelete/DeleteTitle/ConfirmDelete - the owner puts
-// the question and brings back the answer.
-//
-// ---------------------------------------------------------------------------
-// EVERY REFUSAL THE ENGINE MAKES IS A CONSOLE LINE AND NOTHING ELSE
-//
-// G_SaveGame has four of them (g_game.cpp:2193-2217): a save already in
-// flight, no user game, gamestate other than GS_LEVEL, and a dead player in
-// single play. Each prints one line and writes nothing. G_DoLoadGame has eight
-// more (g_game.cpp:2029-2123) for a file it cannot open, cannot find info.json
-// in, cannot parse, or that names no map.
-//
-// AND BOTH ARE DEFERRED, so the screen that asked is gone before the answer
-// exists. DoSave and LoadSavegame call M_ClearMenus themselves
-// (savegamemanager.cpp:218, 258) and the work happens in the next G_Ticker.
-// The PDA closes the same way whether the save was written or refused.
-//
-// So this panel asks every one of those questions itself, before it offers the
-// action, and says the answer on screen. SaveBlocker and LoadBlocker are the
-// screen-wide ones; SlotFault is the file's own. What cannot be asked in
-// advance is the write itself - WriteZip failing on a full or read-only disk
-// prints TXT_SAVEFAILED and the list never hears - so PDA_SaveStampHandler
-// watches for the file afterwards and reports a save that did not happen.
-//
-// Saving needs a level; loading does not. The PDA opens at the intermission,
-// where gamestate reads GS_CUTSCENE, so the SAVE tab refuses there while the
-// list, the thumbnails and the comments all still work. Loading from there
-// works and takes the PDA down with it.
+// Engine refusals print a console line only: G_SaveGame g_game.cpp:2193-2217, G_DoLoadGame
+// g_game.cpp:2029-2123. Both are deferred (M_ClearMenus at savegamemanager.cpp:218, 258; work runs
+// in the next G_Ticker), so SaveBlocker, LoadBlocker and SlotFault test the same conditions first.
+// A failed WriteZip (TXT_SAVEFAILED) is detected afterwards by PDA_SaveStampHandler.
+// Saving requires GS_LEVEL; at the intermission gamestate is GS_CUTSCENE and only loading works.
 class PDA_SavePanel ui
 {
 	// Design units.
 	const ROW_H    = 44.0;
-	const PIC_W    = 560.0;		// 4:3 thumbnail, so the height follows
+	const PIC_W    = 560.0;		// 4:3 thumbnail
 	const PIC_MIN  = 320.0;
 	const LIST_W   = 900.0;
-	// Design units of height - 0.26 against a 65-unit face. See
-	// PDA_Text.Scale.
+	// Height in design units: 0.26 of a 65-unit face. See PDA_Text.Scale.
 	const LABEL_PX =  16.9;
 
 	SavegameManager mgr;
 	PDA_Grid list;
 
-	// Which half of the job this is. The panel is built once and switched,
-	// because the two differ by one flag and a handful of rules.
 	bool saveMode;
 
-	// Whether InsertNewSaveNode's extra row is currently in the manager's
-	// list. Tracked rather than inferred: it is inserted on entering save mode
-	// and MUST be removed on leaving, and an unpaired insert leaves a phantom
-	// "new save game" row in the load screen.
+	// Whether InsertNewSaveNode's row is in the list. It must be removed on leaving save mode,
+	// or a phantom "new save game" row appears in the load screen.
 	bool newNode;
 
-	// One index prune per panel, not one per frame. See Prune().
+	// One stamp-index prune per panel. See Prune().
 	private bool pruned;
 
-	// The slot whose thumbnail and comment are loaded, so ExtractSaveData is
-	// called when the selection CHANGES rather than every frame - it reads the
-	// savegame off disk.
+	// Slot whose thumbnail and comment are loaded. ExtractSaveData reads from disk, so it runs
+	// only when the selection changes.
 	int shown;
 
-	// Set by the owner while a TextEnterMenu is up, because TextEnterMenu
-	// draws nothing of its own in keyboard mode (textentermenu.zs:301-303 just
-	// forwards to the parent) - the row being typed into is ours to draw.
+	// Set by the owner while TextEnterMenu is up. TextEnterMenu draws nothing in keyboard mode
+	// (textentermenu.zs:301-303), so this panel draws the typed row.
 	bool entering;
 	String enterText;
 
-	// The palette, handed over by the owner before Draw - the same way
-	// `entering` is. A panel is not a page and has no skin of its own; it
-	// wears whichever device it is being drawn inside.
+	// Palette, set by the owner before Draw.
 	PDA_Skin skin;
 
-	// Deferred to the next tic ON PURPOSE. The stock menu's comment is worth
-	// repeating verbatim: "Do not start the save here, it would cause some
-	// serious execution ordering problems." DoSave tears down the level the
-	// menu is drawing over.
+	// Run on the next tic: DoSave tears down the level the menu draws over.
 	String pendingSave;
 
-	// WHICH slot that deferred save is for, captured when Activate() validated
-	// it rather than read back off the cursor when the save finally runs.
-	//
-	// The cursor is live the whole time the name is being typed, and
-	// FSavegameManagerBase::DoSave indexes SaveGames[Selected] with NO bounds
-	// check (savegamemanager.cpp:234-238) - index 0 is its "new file" case and
-	// everything else is a raw subscript. So a cursor that moved, or a list
-	// that shrank, would overwrite the wrong save or abort the VM. -1 is "no
-	// save pending".
+	// Slot captured when Activate validated it. DoSave indexes SaveGames[Selected] unchecked
+	// (savegamemanager.cpp:234-238); a stale index overwrites the wrong save or aborts the VM. -1 = none.
 	private int pendingSlot;
 
-	// What a name entry starts from: the slot's current title, or the map
-	// for the new-save row. Read by the owner when Activate() asks for
-	// ACT_NAME.
+	// Initial name-entry text, read by the owner on ACT_NAME.
 	String inputSeed;
 
-	// Why the last action was refused, drawn on the notice line until
-	// something else is tried. Set by Activate and by the deferred save, so a
-	// refusal that arrives a tic after the key does still has somewhere to
-	// land.
+	// Reason the last action was refused, drawn on the notice line. Also set by the deferred save.
 	String notice;
 
-	// The question ACT_ASK wants put. Read by the owner, which is the Menu.
+	// Question for ACT_ASK, read by the owner.
 	String askText;
 
-	// Laid out in real pixels by Layout().
+	// Real pixels, set by Layout().
 	private double lx, ly, lw, lh, u;
 	private double px, py, pw, ph;
 
@@ -135,11 +72,10 @@ class PDA_SavePanel ui
 		return p;
 	}
 
-	// ------------------------------------------------------------- lifetime
+	// Lifetime
 
-	// Called every frame with the destination the rail is on. Opening and
-	// closing are driven from here rather than from the tab switch, so there
-	// is one place that can leave the new-save node behind.
+	// Called every frame. All opening and closing happens here, so the new-save node has one
+	// removal point.
 	void Sync(bool wantSave, bool active)
 	{
 		if(!active)
@@ -170,19 +106,15 @@ class PDA_SavePanel ui
 		}
 	}
 
-	// Everything that must happen as this panel stops being looked at,
-	// whether that is a tab switch or the menu closing.
+	// Runs when the panel stops being shown: tab switch or menu close.
 	void Shutdown()
 	{
 		if(shown < 0 && !newNode) return;
 
 		DropNewNode();
 
-		// A DELETE, and the caller decides whether that is legal. Reached
-		// from Sync, which Draw calls BEFORE DrawPreview queues the picture -
-		// and from PDA_TabSaveBase.OnLeave, which PDA_Page now performs at
-		// the top of a frame rather than inside one. Freeing it with the
-		// frame half drawn is the crash in PDA_Page.clickAct.
+		// Frees the picture; must not run mid-frame (crash: PDA_Page.clickAct). Callers are Sync,
+		// before DrawPreview, and PDA_TabSaveBase.OnLeave, at the top of a frame.
 		mgr.UnloadSaveData();
 
 		shown = -1;
@@ -200,8 +132,7 @@ class PDA_SavePanel ui
 
 		newNode = false;
 
-		// The manager renumbers when the node goes, so the cursor follows it
-		// down - exactly what SaveMenu.OnDestroy does.
+		// The manager renumbers on removal; the cursor follows, as in SaveMenu.OnDestroy.
 		if(mgr.RemoveNewSaveNode() && list.cursor > 0)
 			list.cursor--;
 	}
@@ -211,26 +142,18 @@ class PDA_SavePanel ui
 	{
 		if(pendingSave.Length() == 0) return;
 
-		// NOT `name`: a ZScript type used as a variable compiles while it is
-		// only declared and read, and dies on the first assignment - see
-		// CLAUDE.md. This one is the save's title anyway.
+		// Avoid `name` as a variable: it is a type and fails on first assignment (CLAUDE.md).
 		String title = pendingSave;
 		int slot = pendingSlot;
 
 		pendingSave = "";
 		pendingSlot = -1;
 
-		// Re-checked against the list as it is NOW, because the engine will
-		// not: the list can have shrunk while the name was being typed. Slot 0
-		// is DoSave's own "write a new file" case and is always legal in save
-		// mode.
+		// Re-validated: the list can shrink during name entry. Slot 0 is DoSave's new-file case.
 		if(slot < 0) return;
 		if(slot > 0 && slot >= mgr.SavegameCount()) return;
 
-		// Asked again here, because this is the tic the write is requested on
-		// and the answer at the tic the name was ASKED for is a different
-		// answer. A refusal leaves the panel open, so the reason goes on the
-		// notice line where the player is already looking.
+		// Re-tested on the tic the write is requested. The panel stays open on refusal.
 		notice = SaveBlocker();
 
 		if(notice.Length() > 0)
@@ -239,10 +162,8 @@ class PDA_SavePanel ui
 			return;
 		}
 
-		// The index is keyed by FILENAME. An OVERWRITE has one already - the
-		// node is right there - and a NEW save has none until the engine
-		// writes, so the handler takes the filenames that exist now and
-		// claims whatever is new afterwards.
+		// The stamp index is keyed by filename. An overwrite passes its filename; a new save passes
+		// the existing set and the handler claims the new file afterwards.
 		String over = "";
 		Array<String> existing;
 
@@ -256,9 +177,8 @@ class PDA_SavePanel ui
 			if(i == slot && !IsNewSlot(i)) over = n.Filename;
 		}
 
-		// The slot's comment, which carries its Creation Time and its elapsed
-		// time (g_game.cpp:2170-2185), is what tells an OVERWRITE afterwards
-		// that the file moved. Refresh has it loaded for the cursor already.
+		// The comment holds Creation Time and elapsed time (g_game.cpp:2170-2185); the handler
+		// compares it to detect a completed overwrite. Refresh has loaded it for `shown`.
 		String was = (over.Length() > 0 && slot == shown)
 				   ? mgr.SaveCommentString : "";
 
@@ -267,22 +187,12 @@ class PDA_SavePanel ui
 		mgr.DoSave(slot, title);
 	}
 
-	// ---------------------------------------------------------------- rules
+	// Rules
 
-	// What stops the engine writing a save right now, in words a player can
-	// read. "" means it will write.
-	//
-	// The four conditions are G_SaveGame's own, in its order
-	// (g_game.cpp:2193-2217). `usergame` is the one of the four that ZScript
-	// cannot read - g_game.cpp:3171-3191 exports players, gamestate,
-	// gameaction, demoplayback, multiplayer and netgame, and not that - and
-	// both things that clear it are reachable another way: a title level is
-	// GS_TITLELEVEL, which the gamestate test already covers, and a demo says
-	// so directly.
-	//
-	// `sendsave` is unexported too, which leaves the one tic between
-	// G_SaveGame accepting a request and the net command raising ga_savegame.
-	// A second ENTER inside that tic is caught by pendingSave instead.
+	// Why the engine would refuse a save now, as player text; "" if it would write.
+	// G_SaveGame's four checks in order (g_game.cpp:2193-2217). `usergame` is unexported
+	// (g_game.cpp:3171-3191); the GS_TITLELEVEL and demoplayback tests cover its cases.
+	// `sendsave` is unexported; a second Enter in that tic is caught by pendingSave.
 	static String SaveBlocker()
 	{
 		if(gameaction == ga_savegame || gameaction == ga_autosave)
@@ -294,8 +204,7 @@ class PDA_SavePanel ui
 		if(gamestate != GS_LEVEL)
 			return "CANNOT SAVE BETWEEN MAPS - THE ENGINE ONLY WRITES INSIDE A LEVEL";
 
-		// The engine reads the player struct's own copy of health, which
-		// P_PlayerThink keeps in step with the pawn's.
+		// The engine reads player.health, which P_PlayerThink syncs with the pawn.
 		if(!multiplayer && players[consoleplayer].health <= 0)
 			return "CANNOT SAVE WHILE DEAD";
 
@@ -307,12 +216,8 @@ class PDA_SavePanel ui
 		return SaveBlocker().Length() == 0;
 	}
 
-	// The same question for the load half, which is shorter because loading
-	// needs no level.
-	//
-	// $LOADNET is what the stock menu refuses a netgame load with, and it
-	// gets that from its MENUDEF NetgameMessage, which only applies to a
-	// ListMenu - a GenericMenu has to ask.
+	// Why a load would be refused now; "" if allowed. $LOADNET is the stock netgame refusal;
+	// MENUDEF NetgameMessage applies only to a ListMenu, so it is tested here.
 	static String LoadBlocker()
 	{
 		if(netgame) return Stringtable.Localize("$LOADNET");
@@ -329,30 +234,13 @@ class PDA_SavePanel ui
 		return LoadBlocker().Length() == 0;
 	}
 
-	// What makes the slot ON DISPLAY unloadable, in words. "" means it loads.
-	//
-	// Asked of `shown` rather than of an index, because the third condition
-	// can only be answered for the slot whose data is loaded, and Activate
-	// calls Refresh first so that is always the slot under the cursor.
-	//
-	// THE THIRD CONDITION IS THE FILE ITSELF, which no SaveGameNode field
-	// reports. ExtractSaveData clears SaveCommentString, then opens the save
-	// as a resource file, finds info.json and parses it, and only a run
-	// through all three sets the comment (savegamemanager.cpp:292-315). So an
-	// empty comment means the engine cannot read that file either - the same
-	// three refusals G_DoLoadGame makes before it will load one. Every save
-	// the engine writes has a comment: PutSaveComment always stamps a
-	// Creation Time (g_game.cpp:2178).
-	//
-	// bOldVersion short-circuits it because ExtractSaveData skips the read
-	// entirely for one of those, so the empty comment there says nothing
-	// about the file.
-	//
-	// THE LIST IS READ ONCE PER SESSION. ReadSaveStrings returns immediately
-	// unless the list is empty (loadsavemenu.cpp:63) and nothing else rescans
-	// the directory, so a save deleted, moved or truncated outside the game
-	// stays a row here for the rest of the run - and this is the only thing
-	// that notices.
+	// Why the shown slot cannot load; "" if it can. Uses `shown`: the comment is loaded only for
+	// that slot, and Activate calls Refresh first.
+	// An empty SaveCommentString means the file failed to open, lacks info.json, or failed to
+	// parse (savegamemanager.cpp:292-315); every engine save has one (g_game.cpp:2178).
+	// ExtractSaveData skips the read for bOldVersion, so that flag is tested first.
+	// ReadSaveStrings scans once per session (loadsavemenu.cpp:63); files removed outside the game
+	// stay listed and are caught here.
 	String SlotFault() const
 	{
 		if(shown < 0 || shown >= mgr.SavegameCount()) return "";
@@ -370,14 +258,8 @@ class PDA_SavePanel ui
 		return "";
 	}
 
-	// AN AUTOSAVE SLOT IS RECLAIMED, whatever it ends up called - said on its
-	// own line rather than through SlotFault, which is drawn as a fault and
-	// this is a fact about the file.
-	//
-	// `G_DoAutoSave` writes `auto%02d` at `(autosavenum + 1) % autosavecount`
-	// and steps that cursor every time (g_game.cpp:2254-2270), so after that
-	// many more autosaves this file is gone. Renaming it changes the TITLE
-	// and keeps the FILENAME, which is the part the rotation indexes.
+	// Note for an engine autosave slot. G_DoAutoSave writes auto%02d at
+	// (autosavenum + 1) % autosavecount (g_game.cpp:2254-2270); renaming changes the title only.
 	String SlotNote() const
 	{
 		if(shown < 0 || shown >= mgr.SavegameCount()) return "";
@@ -387,11 +269,7 @@ class PDA_SavePanel ui
 
 		if(!IsAutoSlot(n)) return "";
 
-		// ZERO IS NOT "ONE", AND IT IS NOT MISSING EITHER. `autosavecount 0`
-		// turns the engine's autosaves OFF - the gate is in DEM_CHECKAUTOSAVE
-		// (d_net.cpp:2500), before G_DoAutoSave is reached - so this file is
-		// not in a rotation at all. A missing cvar is a different answer and
-		// takes the engine's own default.
+		// autosavecount 0 disables autosaves (DEM_CHECKAUTOSAVE, d_net.cpp:2500).
 		int slots = AutoSlots();
 
 		if(slots <= 0) return "AUTOSAVE SLOT - AUTOSAVES ARE OFF";
@@ -399,18 +277,9 @@ class PDA_SavePanel ui
 		return String.Format("AUTOSAVE SLOT - REUSED AFTER %d MORE", slots);
 	}
 
-	// Whether a node is one of the engine's own rotating autosaves.
-	//
-	// BY FILENAME, because the title is not reliable: `Autosave <timestamp>`
-	// is only what the engine wrote, and this screen lets the player replace
-	// it. `G_BuildSaveName` builds `auto%02d` in the savegames folder
-	// (g_game.cpp:2264).
-	//
-	// MATCHED ON THE TAIL, which needs no path separator: a backslash cannot
-	// be written in a ZScript literal at all - `"\\"` fails to lex and the
-	// error lands lines away on something innocent - and the quickest way
-	// past that is to need neither separator. RightIndexOf, never
-	// LastIndexOf: that native is deprecated and answers wrongly.
+	// Whether a node is an engine autosave, by filename (G_BuildSaveName, g_game.cpp:2264); the
+	// title is player-editable. Matches the tail because ZScript cannot lex a backslash literal.
+	// LastIndexOf is deprecated and returns wrong results; use RightIndexOf.
 	static bool IsAutoSlot(SaveGameNode n)
 	{
 		if(!n) return false;
@@ -420,29 +289,23 @@ class PDA_SavePanel ui
 
 		if(at < 0) return false;
 
-		// The last "auto" has to BE the basename, so a folder called
-		// "autosaves" holding "save03.zds" is not one of these. `auto00.zds`
-		// is ten characters, which bounds it whichever separator the path
-		// uses.
+		// The last "auto" must start the basename (auto00.zds = 10 characters), which excludes a
+		// folder named "autosaves".
 		String tail = f.Mid(at);
 
 		return tail.Length() <= 12
 			&& tail.IndexOf("/") < 0 && tail.IndexOf(":") < 0;
 	}
 
-	// How many slots the rotation cycles through, or 0 for "autosaves are
-	// off". 4 is the engine's own default (g_game.cpp:2230) and is what a
-	// missing cvar answers.
+	// Autosave rotation size; 0 = off. 4 is the engine default (g_game.cpp:2230).
 	static int AutoSlots()
 	{
 		let c = CVar.FindCVar('autosavecount');
 		return c ? c.GetInt() : 4;
 	}
 
-	// WHY LOADING THE SHOWN SLOT IS A QUESTION, in words, or "" when it is
-	// not. The engine checks the IWAD and the map's wad and nothing else, so
-	// this is the only warning a changed stack ever gets - see
-	// PDA_SaveStamp. Activate says why an unrecorded save asks too.
+	// Warning when the shown slot's mod stack differs or is unrecorded; "" otherwise. The engine
+	// checks only the IWAD and map wad. See PDA_SaveStamp.
 	String ShownRisk() const
 	{
 		if(shown < 0 || shown >= mgr.SavegameCount()) return "";
@@ -460,32 +323,10 @@ class PDA_SavePanel ui
 		return "";
 	}
 
-	// What the new-save row offers instead of an empty field.
-	//
-	// Overwriting an EXISTING save still offers the name it already had, which
-	// is what you want when you are keeping one slot up to date; only the new
-	// slot gets this.
-	//
-	// Level.MapName and Level.LevelName are readable here: LevelLocals
-	// declares them `native readonly` with no scope qualifier
-	// (doombase.zs:423-424), unlike the `native play` fields beside them, and
-	// AltHud - `class AltHud ui` - draws both at alt_hud.zs:752-759.
-	//
-	// THE TITLE COMES FROM A CVAR, BY NAME. A mapset that ships no level names
-	// inherits the IWAD's, so Level.LevelName reads "Entryway" on 9.4% of this
-	// library's maps and no engine call says so. Arcade Doom settles that and
-	// publishes the answer; FindCVar returns null without it, so the framework
-	// still loads alone and simply offers the lump name on its own rather than
-	// a name that might not be the map's.
-	// THE MAPSET LEADS, because the engine SORTS the list by this string
-	// (`InsertSaveNode`, savegamemanager.cpp:137-143) - so putting the pack
-	// first groups a profile's saves by what it is playing, and the map
-	// orders within it.
-
-	// `PDA_MapName.Pack()` is published to a cvar by the handler: resolving it
-	// costs a lump lookup and an 18 KB table. It answers for the IWAD too -
-	// "DOOM 2: Hell on Earth   MAP01 - Entryway", measured - which is what
-	// tells a Doom 2 save from a Plutonia one. A long title clips to its row.
+	// Default title for a new save: mapset, then map title from cvar pda_map_title (Level.LevelName
+	// inherits IWAD names on 9.4% of library maps); lump name alone without it.
+	// Mapset leads because saves sort by title (savegamemanager.cpp:137-143). Level.MapName/LevelName
+	// are readable from ui (doombase.zs:423-424; alt_hud.zs:752-759).
 	static String NewSaveName()
 	{
 		String lump = Level.MapName.MakeUpper();
@@ -500,16 +341,15 @@ class PDA_SavePanel ui
 		return pack.Length() > 0 ? (pack .. "   " .. s) : s;
 	}
 
-	// The new-save row in save mode is index 0 and is not a file.
+	// In save mode, index 0 is the new-save row and has no file.
 	bool IsNewSlot(int i) const
 	{
 		return saveMode && newNode && i == 0;
 	}
 
-	// ---------------------------------------------------------------- input
+	// Input
 
-	// What the owner should do about an activation. Returned rather than acted
-	// on, because every one of these needs something only a Menu has.
+	// Activation result, performed by the owning Menu.
 	enum EAction
 	{
 		ACT_NONE,
@@ -519,16 +359,8 @@ class PDA_SavePanel ui
 		ACT_LOADED,		// the engine is tearing the menus down already
 	}
 
-	// A click lands on a row the cursor is not on, and the first thing it does
-	// is move the cursor there. The second click acts.
-	//
-	// This is the same fix PDA_Module's grid carries and for the same reason:
-	// Enter acts on the CURSOR, and the cursor only ever followed a pointer
-	// that was MOVING, so a player who stopped on a row before the frame that
-	// would have taken it was clicking one slot and acting on another. On a
-	// list of savegames that means loading or overwriting the wrong one.
-	//
-	// Hover is -1 for the keyboard, so Enter is unaffected.
+	// A click on a non-cursor row moves the cursor; the next click acts. Enter acts on the cursor,
+	// which follows only a moving pointer. Hover is -1 for the keyboard.
 	bool ClickSelect()
 	{
 		if(list.hover < 0 || list.hover == list.cursor) return false;
@@ -543,8 +375,7 @@ class PDA_SavePanel ui
 
 	int Activate()
 	{
-		// The slot's own data, made current first, because every refusal
-		// below is a question about the file and this is what reads it.
+		// Load the slot's data first; the checks below read it.
 		Refresh();
 
 		int sel = list.cursor;
@@ -558,21 +389,13 @@ class PDA_SavePanel ui
 			let n = mgr.GetSavegame(sel);
 			if(!n) return ACT_DENIED;
 
-			// AN ENGINE AUTOSAVE SEEDS THE CURRENT CHAPTER, not its own title.
-			//
-			// Its title is `Autosave <timestamp>` and nothing else - built in
-			// C++ with no hook (`G_DoAutoSave`, g_game.cpp:2277-2279) - so
-			// offering it back is offering a name nobody would keep. The
-			// overwrite DOES rename it: DoSave on an existing node rewrites
-			// that file in place and NotifyNewSave replaces SaveTitle
-			// (savegamemanager.cpp:236-240, 155-200).
-			//
-			// The FILE stays `autoNN.zds` either way, which is what SlotFault
-			// warns about - the rotation reclaims that index.
+			// An engine autosave is seeded with NewSaveName: its title is a fixed
+			// "Autosave <timestamp>" (G_DoAutoSave, g_game.cpp:2277-2279). Overwriting renames it
+			// (savegamemanager.cpp:236-240, 155-200); the file stays autoNN.zds.
 			inputSeed = (IsNewSlot(sel) || IsAutoSlot(n))
 					  ? NewSaveName() : n.SaveTitle;
 
-			// The slot is decided HERE, where it was just validated.
+			// Captured at validation; see pendingSlot.
 			pendingSlot = sel;
 			return ACT_NAME;
 		}
@@ -582,20 +405,8 @@ class PDA_SavePanel ui
 
 		if(notice.Length() > 0) return ACT_DENIED;
 
-		// A FOREIGN SAVE IS ASKED ABOUT BEFORE IT IS LOADED, because this is
-		// the one failure that takes the running game with it. A class the
-		// save names and the stack no longer has is I_Error("Failed to load
-		// savegame") (p_saveg.cpp:955), and that runs D_ErrorCleanup:
-		// G_NewInit wipes the session and gameaction becomes ga_fullconsole
-		// (d_main.cpp). The row is already orange and the two stacks are
-		// already named under the picture; this is the step that makes it a
-		// decision.
-		// TWO REASONS TO ASK, and the second is why this still bit. Matches()
-		// answers true for a save with NO record - right for the colour,
-		// wrong for the question, because an unknown stack can name a
-		// missing class exactly as easily as a known-wrong one. Every save
-		// made before the index existed fell through here and loaded
-		// straight into the I_Error.
+		// Confirm before loading a save with a different or unrecorded stack. A missing class is
+		// I_Error (p_saveg.cpp:955); D_ErrorCleanup then ends the session (d_main.cpp).
 		String risk = ShownRisk();
 
 		if(risk.Length() > 0)
@@ -612,7 +423,7 @@ class PDA_SavePanel ui
 		return Load();
 	}
 
-	// The load itself, reached directly or through the question above.
+	// Performs the load, directly or after ACT_ASK.
 	int Load()
 	{
 		int sel = list.cursor;
@@ -623,8 +434,7 @@ class PDA_SavePanel ui
 		return ACT_LOADED;
 	}
 
-	// Delete is offered only where the engine allows it, and never for the
-	// new-save row, which is not a file.
+	// False for the new-save row and bNoDelete nodes.
 	bool CanDelete() const
 	{
 		int sel = list.cursor;
@@ -646,7 +456,7 @@ class PDA_SavePanel ui
 		return n ? n.SaveTitle : "";
 	}
 
-	// The answer to the confirmation.
+	// Called by the owner on a confirmed delete.
 	void ConfirmDelete()
 	{
 		int sel = list.cursor;
@@ -657,8 +467,7 @@ class PDA_SavePanel ui
 		Refresh();
 	}
 
-	// Pull the selected slot's thumbnail and comment, when the selection has
-	// actually moved. ExtractSaveData reads the file.
+	// Loads the cursor slot's thumbnail and comment; see `shown`.
 	void Refresh()
 	{
 		int sel = list.cursor;
@@ -667,20 +476,17 @@ class PDA_SavePanel ui
 
 		shown = sel;
 
-		// A refusal belongs to the slot it was about, so moving off that slot
-		// retires it and the standing state of the screen shows through
-		// again.
+		// A refusal applies to its slot.
 		notice = "";
 
-		// Safe where it stands, and only there: Draw calls Refresh before
-		// DrawPreview, so nothing of this frame holds the old picture yet.
+		// Safe only here: Draw calls Refresh before DrawPreview queues the picture.
 		mgr.UnloadSaveData();
 
 		if(sel >= 0 && sel < mgr.SavegameCount())
 			mgr.ExtractSaveData(sel);
 	}
 
-	// ----------------------------------------------------------------- draw
+	// Draw
 
 	void Layout(double left, double right, double top, double floorY,
 				double unit)
@@ -689,9 +495,6 @@ class PDA_SavePanel ui
 
 		double gap = 30 * u;
 
-		// The preview takes a share of the width between a floor and a
-		// ceiling, so it is neither squeezed to a stamp on 4:3 nor blown up
-		// to half the page on an ultrawide.
 		pw = clamp((right - left) * 0.32, PIC_MIN * u, PIC_W * u);
 		ph = pw * 0.75;
 
@@ -701,9 +504,7 @@ class PDA_SavePanel ui
 		lx = left;
 		ly = top;
 
-		// Capped. Uncapped, the selection bar ran the full 1300px to the
-		// preview for titles like "thvsavetest", which reads as a layout
-		// mistake rather than as a list.
+		// Capped at LIST_W so the selection bar stays list-width on wide screens.
 		lw = clamp(px - gap - left, 120 * u, LIST_W * u);
 		lh = max(ROW_H * u, floorY - top);
 
@@ -712,16 +513,14 @@ class PDA_SavePanel ui
 		Prune();
 	}
 
-	// mx/my may be anywhere on the screen; the widget sorts out whether that
-	// is over a row.
+	// mx/my in screen pixels; the widget hit-tests.
 	void Hover(double mx, double my)
 	{
 		list.hover = list.CellAt(mx, my);
 	}
 
-	// `f` is the device's own face, which is what this screen is drawn in.
-	// `bodyFace` is the fallback for a string that face cannot draw - see
-	// FaceFor, and PDA_Page.ReadFace for where the fallback comes from.
+	// `f` is the device face; `bodyFace` is the fallback for strings `f` cannot print
+	// (see FaceFor, PDA_Page.ReadFace).
 	void Draw(Font f, Font bodyFace, double alpha)
 	{
 		if(!skin) return;
@@ -731,27 +530,11 @@ class PDA_SavePanel ui
 		DrawNotice(f, alpha);
 	}
 
-	// WHICH FACE DRAWS THIS PARTICULAR STRING.
-	//
-	// The device's own, unless it has no glyph for something in there - a save
-	// title is whatever the player typed and may be anything at all.
-	//
-	// `CanPrint` is the right question HERE and the wrong one elsewhere: it
-	// upper-cases its argument first for an allcaps face (font.cpp:907), so it
-	// cannot say whether a title will come back shouting, and it can say
-	// whether the LETTERS will come back at all. Shouting is fine on this
-	// screen - every label on the device is uppercase - and a missing letter
-	// is not.
-	//
-	// ITS GUARANTEE COVERS LETTERS ONLY. The check is gated on
-	// `myiswalpha(chr)` (font.cpp:928), so a face with no glyph for a mark
-	// still answers yes and the mark simply draws as nothing - the engine's
-	// "<New Save Game>" comes out as "NEW SAVE GAME" on the arcade face.
-	// Acceptable here, because what is lost is punctuation around a label that
-	// still reads; a screen that needs a mark to survive cannot use this test.
-	//
-	// Measured on a display face: "Autosave 2026-11-15 19:25:03",
-	// "<New Save Game>" and "MAP01 - Entryway" all print their letters.
+	// The device face if it can print `s`, else bodyFace; save titles are arbitrary text.
+	// CanPrint upper-cases first for an allcaps face (font.cpp:907) and checks letters only
+	// (myiswalpha, font.cpp:928); a missing punctuation glyph draws as nothing.
+	// Measured on a display face: "Autosave 2026-11-15 19:25:03", "<New Save Game>" and
+	// "MAP01 - Entryway" print all letters.
 	private Font FaceFor(Font f, Font bodyFace, String s) const
 	{
 		return (f && f.CanPrint(s)) ? f : bodyFace;
@@ -791,28 +574,15 @@ class PDA_SavePanel ui
 				Screen.Dim(skin.hover, 0.70 * alpha,
 						   int(lx), int(ry), int(lw), int(rowH - 2 * u));
 
-			// The two broken states get a colour before they get a word, the
-			// same way the stock menu does it (loadsavemenu.zs:228-246) - red
-			// for a save this engine can no longer read, yellow for one whose
-			// wads are not loaded.
+			// Red: old engine version. Yellow: missing wads. Same as loadsavemenu.zs:228-246.
 			int col = Font.CR_TAN;
 
-			// A THIRD broken state, and the one the engine cannot see:
-			// bMissingWads only checks the IWAD and the map's wad, so a save
-			// made under a different gameplay stack passes it silently. See
-			// PDA_SaveStamp.
+			// Orange: different mod stack. bMissingWads checks only the IWAD and map wad.
+			// See PDA_SaveStamp.
 			bool foreign = !PDA_SaveStamp.Matches(n.Filename);
 
-			// INACTIVE, not merely coloured. These two are the engine's own
-			// refusals - G_DoLoadGame will not open the file at all - so the
-			// row is something you cannot use rather than something to be
-			// careful with, and it is drawn at a fraction of the alpha to
-			// say so. The cursor still reaches it, because the reason is
-			// worth reading and Activate prints it.
-			//
-			// FOREIGN IS NOT DIMMED. That one is a guess about the stack,
-			// the save may well load, and greying a file the player can
-			// still use would be the screen lying about what it knows.
+			// Rows the engine refuses to load draw at 45% alpha and stay selectable so Activate
+			// can show the reason. Foreign rows may load and are drawn at full alpha.
 			bool dead = n.bOldVersion || n.bMissingWads;
 			double rowA = dead ? alpha * 0.45 : alpha;
 
@@ -823,15 +593,11 @@ class PDA_SavePanel ui
 
 			String title = n.SaveTitle;
 
-			// The row being typed into shows the text, not the old title.
 			if(on && entering)
 				title = enterText .. f.GetCursor();
 			else if(IsNewSlot(i))
 				col = on ? Font.CR_GOLD : Font.CR_DARKGRAY;
 
-			// SAVED AND PUT BACK. A row title is clipped to its row, and this
-			// panel draws inside whatever the page already clipped to, so
-			// clearing here would hand the rest of the page the whole screen.
 			int rx0, ry0, rw0, rh0;
 			[rx0, ry0, rw0, rh0] = PDA_Clip.Push(lx, ry, lw, rowH - 2 * u);
 
@@ -847,13 +613,8 @@ class PDA_SavePanel ui
 		DrawBar(alpha);
 	}
 
-	// Drop index records for saves that no longer exist.
-	//
-	// Here because this is the one place that sees every filename there is,
-	// and it runs when the list is laid out - which is after a delete, after
-	// a save, and after the panel is opened. `once` keeps it to one pass per
-	// panel rather than one per frame: the index is a cvar and rewriting it
-	// sixty times a second would be absurd.
+	// Drops stamp-index records for missing saves. Runs from Layout once per panel (`pruned`);
+	// the index is a cvar.
 	private void Prune()
 	{
 		if(pruned) return;
@@ -870,7 +631,7 @@ class PDA_SavePanel ui
 		PDA_SaveStamp.Prune(alive);
 	}
 
-	// The same gutter the sprite grid uses, so the two scroll the same way.
+	// Same scrollbar gutter as the sprite grid.
 	private void DrawBar(double alpha)
 	{
 		if(!list.Scrollable()) return;
@@ -895,9 +656,7 @@ class PDA_SavePanel ui
 	{
 		PDA_Chrome.Panel(px, py, pw, ph, u, skin, alpha);
 
-		// DrawSavePic reports whether there was one. A slot with no shot - a
-		// new save row, or a save written headless - gets a word rather than
-		// the previous slot's picture left on screen.
+		// DrawSavePic returns false when the slot has no picture (new row, headless save).
 		bool got = false;
 
 		if(shown >= 0 && shown < mgr.SavegameCount() && !IsNewSlot(shown))
@@ -909,7 +668,6 @@ class PDA_SavePanel ui
 
 		double cy = py + ph + 18 * u;
 
-		// Whatever is wrong with this slot, said in words under the picture.
 		String flaw = SlotFault();
 
 		if(flaw.Length() > 0)
@@ -919,7 +677,6 @@ class PDA_SavePanel ui
 			cy += f.GetHeight() * PDA_Text.Scale(f, LABEL_PX, u) + 10 * u;
 		}
 
-		// WHAT THE SLOT ITSELF IS, when that is worth knowing.
 		String slotNote = SlotNote();
 
 		if(slotNote.Length() > 0)
@@ -930,14 +687,7 @@ class PDA_SavePanel ui
 			cy += f.GetHeight() * ns + 10 * u;
 		}
 
-		// WHAT IT WAS MADE WITH, on every slot that has a record.
-		//
-		// Three states, each stated: no record, a match, a difference. The
-		// difference keeps the colour and a second line, because that is the
-		// case where the player has a decision to make and "different" is
-		// useless without the difference. The other two are facts about the
-		// slot, and a row that stays silent for them makes "recorded and
-		// fine" and "recorded nothing" look the same.
+		// Mod stack line: no record, match, or mismatch. A mismatch adds the current stack below.
 		String was = (shown >= 0 && shown < mgr.SavegameCount()
 					  && !IsNewSlot(shown))
 				   ? PDA_SaveStamp.StampFor(mgr.GetSavegame(shown).Filename)
@@ -952,18 +702,13 @@ class PDA_SavePanel ui
 
 			if(was.Length() == 0)
 			{
-				// Quiet, because this is ordinary: the engine raises no save
-				// event, so the index holds what went through this screen and
-				// a file from elsewhere or from before it simply has no row.
+				// Common case: the engine raises no save event, so only saves made here are recorded.
 				PDA_Text.Draw(f, "STACK NOT RECORDED", px, cy,
 							  Font.CR_DARKGRAY, ls, false, alpha);
 				cy += f.GetHeight() * ls + 10 * u;
 			}
 			else if(was == PDA_SaveStamp.Current())
 			{
-				// ONE LINE when it matches: the colour carries the verdict,
-				// and this row shares its space with the engine's own comment
-				// below the picture.
 				PDA_Text.Draw(f, "SAVED WITH  " .. was, px, cy,
 							  Font.CR_GRAY, ls, false, alpha);
 				cy += f.GetHeight() * ls + 10 * u;
@@ -980,10 +725,7 @@ class PDA_SavePanel ui
 			}
 		}
 
-		// WHAT IT WAS FOR, when whoever wrote it said so. Above the engine's
-		// comment rather than below, because the engine's is map, skill and
-		// play time - true of every save - and this is the line that tells
-		// two autosaves apart.
+		// Save purpose from PDA_SaveStamp, if recorded; distinguishes autosaves.
 		String note = (shown >= 0 && shown < mgr.SavegameCount()
 					   && !IsNewSlot(shown))
 					? PDA_SaveStamp.NoteFor(mgr.GetSavegame(shown).Filename)
@@ -998,7 +740,7 @@ class PDA_SavePanel ui
 			cy += f.GetHeight() * ns + 8 * u;
 		}
 
-		// The engine's own description of the save: map, skill, play time.
+		// Engine comment: map, skill, play time.
 		String comment = mgr.SaveCommentString;
 		if(comment.Length() == 0) return;
 
@@ -1016,17 +758,8 @@ class PDA_SavePanel ui
 		}
 	}
 
-	// The one line that says what this tab can and cannot do right now.
-	//
-	// Drawn in the list's own foot rather than over the rows, because it is a
-	// statement about the screen and not about a slot.
-	//
-	// Three things can be true of this screen, in order of what the player
-	// needs: a refusal that just happened, a standing block on the whole
-	// screen, and otherwise what the keys do. A refusal outranks the block it
-	// came from because the block is already on screen when the key is
-	// pressed, and seeing it unchanged is indistinguishable from the key
-	// having done nothing.
+	// Notice line under the list. Priority: last refusal, standing blocker, key hints.
+	// A refusal outranks the blocker so a key press always changes the line.
 	private void DrawNotice(Font f, double alpha)
 	{
 		String msg = notice;

@@ -1,26 +1,6 @@
-"""Generate pda_loadout_tree.txt - which loadout entry is an upgrade of which
-weapon, so the LOADOUT tab can nest an upgrade under its gun.
+"""Generate pda_loadout_tree.txt (BASE;UPGRADE;KIND) from PB source for the LOADOUT tab.
 
-Usage:  python tools/make_loadout_tree.py [path/to/pb.pk3]
-
-Two kinds of link, both parsed out of PB's own source:
-
-  REPLACES  a weapon that takes another away when it arrives. PB declares it
-            as `PB_WeaponBase.Downgrade "X"` (ZScript) and, for the Quad SG,
-            only as `PB_TakeIfUpgrade("X")` in its DECORATE states.
-            PB_TakeIfUpgrade sets the old weapon to 0 (BaseWeapon_Functions
-            .zsc:445), which is why a set naming both ends up with one.
-  DUAL      a slotted weapon whose own code branches on dual wield
-            (PB_CanDualWield, A_CheckAkimbo, akimboMode), written as
-            `WEAPON;;dual`. MaxAmount alone is wrong: the axe holds 4 to
-            throw them, and never dual-wields.
-  PICKUP    a PB_UpgradeItem, joined to the first weapon it grants that the
-            player class's WeaponSlot roster names - the same join Arcade's
-            make_equipment.py makes. Fold case on both sides: PB spells the
-            autoshotgun two ways.
-
-A class this stack does not load is skipped at run time, so a row that
-outlives a PB update costs a nested row, never a load failure.
+Run: python tools/make_loadout_tree.py [path/to/pb.pk3]
 """
 
 import glob
@@ -35,12 +15,13 @@ OUT = os.path.join(ROOT, "pda_loadout_tree.txt")
 
 SCAN_EXT = (".zs", ".zsc", ".zc", ".txt", ".dec")
 
-# A class or actor header at the start of a line; blocks are SLICED between
-# headers so a property is credited to the class it sits in.
+# Class/actor header; each block runs to the next header.
 HEAD = re.compile(r"(?im)^[ \t]*(?:actor|class)\s+(\w+)\s*:\s*(\w+)")
 
+# replaces: PB_TakeIfUpgrade zeroes the old weapon (BaseWeapon_Functions.zsc:445).
 DOWNGRADE = re.compile(r'(?i)PB_WeaponBase\.(?:Downgrade|UnUpgraded)\s+"(\w+)"')
 TAKEIF = re.compile(r'(?i)PB_TakeIfUpgrade\s*\(\s*"(\w+)"')
+# dual: detected from code; MaxAmount misleads (the axe holds 4 to throw).
 DUALSIG = re.compile(r"(?i)PB_CanDualWield|A_CheckAkimbo|akimboMode")
 GRANTS = re.compile(r'(?i)A_(?:Give|Set)Inventory\s*\(\s*"(\w+)"')
 SLOTS = re.compile(r"(?i)Player\.WeaponSlot\s+\d+\s*,([^;]*);")
@@ -65,7 +46,7 @@ def sources(z):
 
 
 def roster(z):
-    """Folded name -> PB's own spelling, from the player class's slots."""
+    """Return lowercased name -> PB spelling for every Player.WeaponSlot weapon (PB spells some two ways)."""
     out = {}
     for n, t in sources(z):
         if not n.lower().endswith(("zsplayer.zsc", "zsplayer.zs")):
@@ -89,7 +70,6 @@ def links(z):
 
     for n, t in sources(z):
         for cls, parent, body in blocks(t):
-            # REPLACES - a slotted weapon naming the slotted weapon it retires.
             if cls.lower() in slot:
                 for m in list(DOWNGRADE.finditer(body)) + list(TAKEIF.finditer(body)):
                     base = slot.get(m.group(1).lower())
@@ -99,7 +79,7 @@ def links(z):
             if cls.lower() in slot and DUALSIG.search(body):
                 rows.add((slot[cls.lower()], "", "dual"))
 
-            # PICKUP - a PB_UpgradeItem and the first slotted weapon it grants.
+            # pickup: a PB_UpgradeItem joined to the first slotted weapon it grants.
             if parent.lower() == "pb_upgradeitem":
                 weapon = next((slot[g.lower()] for g in GRANTS.findall(body)
                                if g.lower() in slot), "")

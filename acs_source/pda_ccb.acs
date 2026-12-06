@@ -1,62 +1,26 @@
-// ============================================================================
-//  PDA_CC_Snapshot - Corruption Cards' active deck, where ZScript can read it
-// ============================================================================
+// PDA_CC_Snapshot: copies Corruption Cards' active deck into the pda_cc_deck and
+// pda_cc_state cvars. ScriptCall resolves class and function names at call time,
+// so the PDA reads the deck with no compile-time dependency.
 //
-// WHY THIS IS ACS AND NOT ZSCRIPT.
+// Must run only with Corruption Cards loaded: ScriptCall to a missing class is a
+// fatal I_Error (p_acs.cpp:5211-5215). PDA_CCBridge is the gate.
 //
-// Corruption Cards keeps its deck in play-scope objects with no Service and no
-// cvar mirror, and ZScript has no reflection - reading a field needs the type
-// at compile time, and naming a class that is not loaded fails the whole
-// archive. ACS has what ZScript does not: `ScriptCall` takes the class and the
-// function as STRINGS and resolves them at call time, which is a runtime
-// binding and therefore an optional one.
-//
-// So this walks their own published accessors and writes the result into two
-// cvars the PDA declares. ZScript reads cvars, and nothing in this archive
-// ever names a class of theirs.
-//
-// ---------------------------------------------------------------------------
-// THIS SCRIPT MUST NOT RUN WITHOUT CORRUPTION CARDS LOADED.
-//
-// `ScriptCall` to a missing class is I_Error - a FATAL error, not a zero
-// return (p_acs.cpp:5211-5215). The gate is in ZScript, which can ask for a
-// class by name at runtime and get null: see PDA_CCBridge. Loading this
-// library with them absent is harmless on its own, because ScriptCall resolves
-// its strings when it is CALLED and not when the lump is read.
-//
-// ---------------------------------------------------------------------------
-// THE PAYLOAD, which PDA_TabCorruptionCards parses:
-//
+// Deck payload, parsed by PDA_TabCorruptionCards:
 //     tier;CCard_Name;background;image;sprite;description|...
-//
-// MEASURED: 13,600 characters survive the trip through one cvar intact, which
-// is three times what a full deck with descriptions comes to - so the art
-// names and the text travel with the rest rather than needing a second pass.
-//
-// THE DESCRIPTION IS LAST ON PURPOSE. It is their text and may contain a
-// semicolon; the reader takes the first five fields and rejoins the rest.
-//
-// THE SPRITE RIDES BESIDE THE IMAGE because a card may have either. Every
-// card generated from a monster leaves `image` empty and carries the
-// monster's own sprite frame in `spriteimage` instead, which is what their
-// own selector falls back to (CC_SELECT.acs:268-287) - so a snapshot that
-// asked only for the image had no face for most of a deck.
-//
-// `SetCVarString` only writes MOD-created cvars (p_acs.cpp:5043-5050), which
-// is what the PDA's CVARINFO declares these as.
+// One cvar carries 13,600 characters intact, about 3x a full deck.
+// Description is last because it may contain ';'; the reader rejoins fields 5+.
+// Monster cards have an empty image and a sprite frame instead
+// (CC_SELECT.acs:268-287).
+// SetCVarString writes only mod-declared cvars (p_acs.cpp:5043-5050).
 
 #library "PDACCB"
 #include "zcommon.acs"
 
-// Belt and braces against a pathological deck: a string this long is already
-// far past anything the game produces, and an unbounded loop here would be
-// writing a cvar nobody can read.
+// Upper bound on cards read.
 #define PDA_CC_MAX 64
 
 script "PDA_CC_Snapshot" (void) CLIENTSIDE
 {
-    // Their own guard, asked first: with no game started the accessors have
-    // nothing to answer about.
     if (!ScriptCall("CCards_Functions", "GameStarted"))
     {
         SetCVarString("pda_cc_deck", "");
@@ -64,16 +28,10 @@ script "PDA_CC_Snapshot" (void) CLIENTSIDE
         terminate;
     }
 
-    // THE BOUND AND THE FIELDS COME FROM DIFFERENT ARRAYS, which is theirs
-    // and cannot be fixed from here: GetDeckSize is `deck.Size()`
-    // (functions.zscript:479) while every field accessor indexes
-    // `publicdeck` (:491, :531, :537, :561, :615), and they publish no size
-    // for the second. The two are re-synced the line after a card is added
-    // (main.zscript:475) and at WorldLoaded (:840), so the window where
-    // `deck` is ahead is sub-tic on the normal path - but a card that
-    // pushes without that resync would make this index out of range, and an
-    // ACS abort takes the session down (see below). A size accessor for
-    // `publicdeck` is the upstream ask.
+    // GetDeckSize is `deck.Size()` (functions.zscript:479) but every field
+    // accessor indexes `publicdeck` (:491, :531, :537, :561, :615). They resync
+    // after a card is added (main.zscript:475) and at WorldLoaded (:840); a
+    // push without that resync makes this index out of range.
     int size = ScriptCall("CCards_Functions", "GetDeckSize");
     str payload = "";
 
@@ -89,45 +47,19 @@ script "PDA_CC_Snapshot" (void) CLIENTSIDE
         str sep = "|";
         if (i == 0) { sep = ""; }
 
-        // BACKGROUND BEFORE IMAGE, because that is the order they stack: a
-        // card face is the background with the icon composited onto it, which
-        // is what DrawCollectionCard does in three passes.
         payload = StrParam(s:payload, s:sep, i:tier, s:";", s:cls, s:";",
                            s:bg, s:";", s:img, s:";", s:spr, s:";", s:desc);
     }
 
     SetCVarString("pda_cc_deck", payload);
 
-    // THE MODE NAME IS ASKED ONLY WITH A DECK IN HAND.
-    //
-    // Their GetGamemodeName reads `global.rules` with no guard of its own -
-    // the guard their GetChosenDeck carries - and `rules` does not exist
-    // until a game mode has been chosen, which on a hub or a title map never
-    // happens. Measured: on HUBMAP `global` is live and answers GetProgress,
-    // and `rules` is null, so that one accessor aborts the script and the
-    // console carries "tried to read from address zero" every map load.
-    //
-    // A NON-EMPTY DECK IS THE TEST, and not because "a card needs a mode" -
-    // their deck is filled from the carried-over collection at WorldLoaded
-    // (main.zscript:793-798, 837-842) before the selector ever runs, so that
-    // reasoning does not hold. What holds is the other direction: the early
-    // return at main.zscript:772 leaves the deck empty on a title map, a hub
-    // and a disabled map, which are exactly the places `rules` is absent.
-    //
-    // The cost is the GAME MODE row staying hidden until the first card of a
-    // run, and PDA_TabCorruptionCards already draws that row only when the
-    // field has something in it.
-    //
-    // FOUR MORE ACCESSORS READ THROUGH `global` with no guard of their own -
-    // GetDeckInfo (functions.zscript:349), GetProgress (:464), HasLoadedGame
-    // (:453) - so the whole scalar line sits behind the same test rather
-    // than only the one accessor that was caught aborting.
-    //
-    // AN ABORT HERE IS NOT CONTAINED. ScriptCall has no try/catch
-    // (p_acs.cpp:5201-5300) and nothing between it and the main loop does
-    // either, so a CVMAbortException reaches D_ErrorCleanup: new game state,
-    // menus cleared, dropped to the console. The console line is the tail of
-    // a session teardown, not a script that stopped.
+    // The scalar accessors run only with a non-empty deck. GetGamemodeName,
+    // GetDeckInfo (functions.zscript:349), GetProgress (:464) and HasLoadedGame
+    // (:453) read `global` unguarded, and `global.rules` is null on title, hub
+    // and disabled maps, which are where the deck is empty (main.zscript:772).
+    // An abort here is uncaught (p_acs.cpp:5201-5300) and reaches
+    // D_ErrorCleanup, ending the session.
+    // Ungated on HUBMAP, GetGamemodeName logs "tried to read from address zero" each map load.
     str state = StrParam(i:size);
 
     if (size > 0)

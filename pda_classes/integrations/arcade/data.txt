@@ -1,58 +1,19 @@
-// ============================================================================
-//  PDA_ArcData - Arcade Doom's figures, read without naming one of its classes
-// ============================================================================
-//
-// The arcade's screens live in this device, and this is the seam that lets
-// them: every figure they draw comes through here, out of a cvar the arcade
-// publishes or out of a lookup small enough to carry.
-//
-// The same bargain PDA_TabCorruptionCards makes with its mod, and for the
-// same reason - a destination about somebody else's mod must not be a
-// compile-time dependency on it, or the device stops loading when they do.
-
-// WHAT IS A CVAR AND WHAT IS A COPY
-//
-// Everything the arcade MEASURES is a cvar it already writes: the score
-// table, the per-map tally, the bestiary, the armoury. Those are read here
-// by name and nothing is duplicated.
-//
-// What is copied is the small PRESENTATION tables - four hit zones, five
-// elements, fifteen rank names - because the alternative is the arcade
-// publishing a lookup table as a string for the device to parse back, which
-// is more moving parts than the lookup. They are a handful of lines each and
-// they change when the arcade's own design changes, which is the risk this
-// trades for: if a rank is renamed there, it is renamed here.
-
-// WHETHER THE ARCADE IS HERE AT ALL
-//
-// One cvar decides it, and every destination's Listed() asks.
-//
-// NOT `csh_score_table`, which was the obvious choice and the wrong one.
-// Arcade Doom is a FORK, and the mod it was forked from - Axel's Arcade Doom
-// 1.3 - declares that same name. That archive shares no class with this one,
-// so the two load together happily, and the gate then passed with none of the
-// data behind it: measured 2026-11-22, BESTIARY listed and drew an EMPTY
-// shelf, ARMORY and EQUIPMENT drew engine state with no kill counts.
-//
-// `csh_set_records` is the per-mapset records table, which only this fork
-// has. Checked against every archive in the tree: the seven other candidates
-// are equally safe and `csh_score_table` was the only unsafe one.
+// PDA_ArcData - Arcade Doom's figures, read from its cvars and from copied lookup
+// tables, so the PDA has no compile-time dependency on the arcade.
+// Copied tables track CSH_HitZone, CSH_ElemType and CSH_Records.RankName.
+// Presence gate is csh_set_records, unique to this fork; csh_score_table is also
+// declared by Axel's Arcade Doom 1.3, which carries none of this data.
 class PDA_ArcData
 {
-	// A STRING, never a Name: `const X = 'name'` fails the load with "Bad
-	// type for constant definiton" - a const holds an int, a float, a bool or
-	// a string and nothing else. The same trap PDA_TabCorruptionCards records.
+	// String constant: a Name const fails the load ("Bad type for constant definiton").
 	const PRESENT_CVAR = "csh_set_records";
 
-	// Is Arcade Doom loaded? A cvar found by name, never a class.
 	static bool Present()
 	{
 		Name n = PRESENT_CVAR;
 
-		return CVar.FindCVar(n) != null;
+		return PDA_Declared.Has(n);
 	}
-
-	// ------------------------------------------------------------- the cvars
 
 	static String Str(Name cv)
 	{
@@ -72,10 +33,8 @@ class PDA_ArcData
 		return c ? c.GetBool() : fallback;
 	}
 
-	// The high-score table, in the schema the arcade writes it with. The
-	// column list has to match CSH_Records.OpenScores exactly - a reader that
-	// asks for a column the writer does not store gets it appended empty,
-	// which is the migration path and also the way a typo goes unnoticed.
+	// Column list must match CSH_Records.OpenScores; a missing column is appended
+	// empty without an error.
 	static PDA_Table OpenScores()
 	{
 		return PDA_Table.Open('csh_score_table',
@@ -84,8 +43,7 @@ class PDA_ArcData
 							  ";SECRETS;MAXSECRETS;TIME;PAR");
 	}
 
-	// The mapset fingerprint the arcade is recording under, or "". It writes
-	// this at map load; an empty answer means it has not identified a set.
+	// Mapset fingerprint the arcade writes at map load; "" when unidentified.
 	static String SetKeyNow()
 	{
 		if(!Flag('csh_set_records')) return "";
@@ -101,20 +59,14 @@ class PDA_ArcData
 		return Int('csh_mapcount');
 	}
 
-	// The map being played, upper case - the key every per-map table uses.
-	// No arcade anything: this is the engine's.
+	// Upper-case map name: the key of every per-map table.
 	static String MapNameNow()
 	{
 		return level.MapName.MakeUpper();
 	}
 
-	// ------------------------------------------------------- the lookups
-
-	// The four zones PB actually names. A torso hit keeps the weapon's own
-	// damage type, so there is no 'Torso' to match.
-	// Same bases and same order as the arcade's CSH_HitZone, terminator
-	// included: a destination walks the zones by index, and a count that
-	// disagreed would read past the end of a row or stop short of one.
+	// Same order and count as CSH_HitZone; destinations index rows by zone.
+	// Torso hits keep the weapon's damage type, so there is no torso zone.
 	enum EArcZone
 	{
 		ZONE_NONE = -1,
@@ -152,7 +104,7 @@ class PDA_ArcData
 		return Font.CR_UNTRANSLATED;
 	}
 
-	// CSH_ElemType, the same way.
+	// Same order and count as CSH_ElemType.
 	enum EArcElement
 	{
 		EL_FIRE,
@@ -178,14 +130,8 @@ class PDA_ArcData
 		return "";
 	}
 
-	// THE ART IS THE ARCADE'S and is absent when it is. Every destination
-	// that draws one is hidden by Listed() in that case, so the path never
-	// resolves against a missing lump in practice - and a path that did would
-	// draw nothing rather than fail.
-	//
-	// A FULL PATH WITH ITS EXTENSION, never a bare name: the engine keeps an
-	// 8-character shortName per entry and names textures from it
-	// (texturemanager.cpp:244-250), and this mod's icons collide there.
+	// Arcade art; Listed() hides these destinations when the arcade is absent.
+	// Full path with extension: 8-char short names collide (texturemanager.cpp:244-250).
 	static String ElementIcon(int e, bool hot)
 	{
 		switch(e)
@@ -205,13 +151,7 @@ class PDA_ArcData
 		return "";
 	}
 
-	// The grade ladder, both ways.
-	//
-	// FOURTEEN RUNGS, AND THE LADDER STARTS AT 1. There is no E, and 0 is not
-	// a grade - the arcade's own RankName answers "-" for it and its
-	// RankIndex answers 0 for a name it does not know, so the pair agree that
-	// zero means "none". Copied from CSH_Records.RankName verbatim; a rung
-	// renamed there is renamed here.
+	// Copy of CSH_Records.RankName: rungs 1-14; 0 means no grade.
 	static String RankName(int idx)
 	{
 		switch(idx)

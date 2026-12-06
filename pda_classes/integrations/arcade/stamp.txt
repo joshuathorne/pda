@@ -1,31 +1,7 @@
-// ============================================================================
-//  CSH_StampSource - what this stack is, for a savegame to remember
-// ============================================================================
-//
-// The PDA records a stamp beside every save and inside it, so the load list
-// can say "this was made with something else". This supplies the arcade half
-// of that string. See pda/zscript/savestamp.txt for why it is a declared
-// class rather than a Service.
-//
-// ---------------------------------------------------------------------------
-// IT CANNOT BE THE WAD LIST
-//
-// ZScript has no file enumeration - `Wads` exposes lumps and nothing above
-// them, so there is no GetNumWads and no way to write down a load order. What
-// it can do is ASK whether a known marker lump is present, which is what
-// csh_report's own "what is loaded" probe already does.
-//
-// So the stamp is a presence signature, plus two measured roster figures.
-// Those matter because a monster pack changes the roster without changing any
-// marker: swapping one pack for another leaves every probe answering yes and
-// the countkill total moving by hundreds.
-//
-// ---------------------------------------------------------------------------
-// IT HAS TO BE STABLE
-//
-// The stamp is compared verbatim, so anything that moves during PLAY would
-// make every save look foreign - a score, a map, a time, a kill count. Only
-// facts about what is LOADED belong here.
+// CSH_StampSource - the arcade half of the PDA save stamp (pda/zscript/savestamp.txt).
+// ZScript cannot enumerate loaded archives, so the stamp is marker-lump presence plus
+// bucketed monster counts (a monster pack changes the counts and no markers).
+// Compared verbatim: include only facts about what is loaded.
 class CSH_StampSource : PDA_StampSource
 {
 	override String Label() const { return "ARCADE"; }
@@ -34,16 +10,8 @@ class CSH_StampSource : PDA_StampSource
 	{
 		String s = "";
 
-		// The markers, in a fixed order - the stamp is a string compare, so
-		// the order has to be a property of this file and not of anything
-		// that could enumerate differently between two runs.
-		//
-		// A MARKER IS A LUMP ONLY THAT MOD SHIPS, ON A PATH THAT MOD OWNS.
-		// A refactor that moves a file silently takes its tag out of every
-		// stamp written afterwards, and a root lump two mods both carry tags
-		// the wrong one - so each line names the archive it was verified in,
-		// and a path under the mod's own directory is what survives a sweep.
-		// Checked 2026-11-22 against the five pk3s in the player's stack.
+		// Fixed order. Each lump is unique to its mod and on a path that mod owns;
+		// verified against the five pk3s in the player's stack.
 		s = s .. Mark("PB",   "zscript/MathNMixins.zsc");		// PB staging
 		s = s .. Mark("GK",   "GLORYKILL.txt");					// GK staging
 		s = s .. Mark("ARC",  "csh_defaults.txt");				// this mod
@@ -51,9 +19,7 @@ class CSH_StampSource : PDA_StampSource
 		s = s .. Mark("THV",  "thv_classes/thermal_handler.zs");	// thermal
 		s = s .. Mark("PDA",  "pda_iwadnames.txt");				// pda
 
-		// The roster, bucketed. A raw count would churn the stamp on every
-		// pack update; the bucket moves only when the roster really changes
-		// size, which is what a different monster pack does.
+		// Buckets of 25 absorb small roster changes between pack updates.
 		int kill = 0, hazard = 0;
 
 		for(int i = 0; i < AllActorClasses.Size(); i++)
@@ -71,9 +37,7 @@ class CSH_StampSource : PDA_StampSource
 		return s;
 	}
 
-	// One marker, as a short tag or nothing. Present/absent only: a LENGTH
-	// would move with every build of the mod it names and make a stamp that
-	// disagrees with itself across an update.
+	// Presence only; a lump's length changes with every build of its mod.
 	private clearscope String Mark(String tag, String lump) const
 	{
 		if(Wads.CheckNumForFullName(lump) < 0) return "";

@@ -1,119 +1,74 @@
-// ============================================================================
-//  PDA_Guide - a stack of entries on the left, what they teach on the right
-// ============================================================================
+// PDA_Guide: entry list on the left, page of text, images and video on the right.
 //
-// The reading primitive, beside PDA_Grid, PDA_Pager and PDA_Strip: a list you
-// click down, and a page of mixed content beside it. A page is TEXT, IMAGES
-// and VIDEO in any order, which is the shape a manual has.
-//
-// ---------------------------------------------------------------------------
-// A MODULE ADDS AN ENTRY WITHOUT LINKING TO THIS FRAMEWORK
-//
-// Same channel as PDA_ModuleTab and PDA_Picker - a `Service` subclass, bound
-// to nothing of ours.
-//
-//   GetStringUI("guide.for")              which ROLE - "" answers every one
+// Service protocol:
+//   GetStringUI("guide.for")              role; "" answers every role
 //   GetStringUI("guide.entries")          "TITLE;KEY|TITLE;KEY;PARENT|..."
 //   GetStringUI("guide.page", KEY)        the document for that entry
+// KEY is passed back to the module unchanged.
 //
-// `KEY` is the module's own name and travels back untouched, so a module never
-// learns what index it landed on.
-//
-// ---------------------------------------------------------------------------
-// ONE LEVEL OF NESTING
-//
-// A third field names the KEY OF ITS PARENT, so a module groups its own pages:
-//
+// One nesting level: PARENT is a KEY among the same module's entries, e.g.
 //   "PARRY;parry|PARRYING;p.window;parry|TOSS;p.toss;parry"
+// An unresolved parent leaves the entry at top level. Children must follow their parent: the list
+// draws in arrival order.
+// Activating a group toggles it; opening moves the cursor to the first child. A group may answer
+// guide.page with an overview; otherwise the pane prompts for an entry.
+// Each page names its own media; a page without media uses the full width for text.
 //
-// A parent resolves WITHIN ONE MODULE's entries, so two modules may both use
-// the key "window"; an unresolvable parent leaves the entry at the top level
-// rather than dropping it. Children must FOLLOW their parent, because the
-// stack draws in arrival order.
+// Document: blocks joined by "|", each "KIND;PAYLOAD":
 //
-// A row with children is a GROUP: activating it opens or closes it, and
-// opening lands the cursor on its first child so the pane is never blank. A
-// group may answer `guide.page` for its own key - an overview is right while
-// it is selected - and if it answers nothing the pane says to pick an entry.
+//   HEAD;text        heading
+//   TEXT;text        paragraph, wrapped to the pane
+//   NOTE;text        secondary paragraph
+//   IMAGE;path       picture, full path with extension, fitted to the pane
+//   VIDEO;path       .ivf clip, letterboxed and looping
+//   KEYS;L=cmd,L=cmd console commands, drawn with the player's bound keys (PDA_Keycap)
+//   RULE;            divider
 //
-// EVERY PAGE BRINGS ITS OWN MEDIA. A child drawing its group's clip is one
-// clip repeated under different prose, which shows the section rather than the
-// page. A page with nothing of its own gets the whole width for its text.
-//
-// The stack is the point: five mods contributing four pages each is a list
-// nobody reads. Collapsed, it is five rows.
-//
-// ---------------------------------------------------------------------------
-// THE DOCUMENT
-//
-// Blocks separated by "|", each "KIND;PAYLOAD":
-//
-//   HEAD;text        a heading
-//   TEXT;text        a paragraph, wrapped to the pane
-//   NOTE;text        a quieter paragraph, for an aside
-//   IMAGE;path       a picture, full path with extension, fitted to the pane
-//   VIDEO;path       an .ivf clip, letterboxed and looping
-//   KEYS;L=cmd,L=cmd what keys do this, read out of the player's binds
-//   RULE;            a divider
-//
-// Three nested separators and the usual rule - "|" between blocks, ";" between
-// a block's two fields, "," inside a field - so a payload may contain neither
-// "|" nor ";". A paragraph needing one wants two blocks.
-//
-// KEYS takes a fourth, "=", inside a field. The right of it is a CONSOLE
-// COMMAND: a module says what the move is, never which key it is on, and the
-// player's own binding is drawn. See PDA_Keycap.
+// Separators: "|" blocks, ";" fields, "," within a field, "=" within a KEYS row. A payload may
+// contain neither "|" nor ";".
 class PDA_Guide ui
 {
 	// Design units.
-	const LIST_W   = 300.0;		// the stack on the left
+	const LIST_W   = 300.0;		// entry list
 	const ROW_H    =  42.0;
-	const GUTTER   =  24.0;		// between the stack and the page
-	const COL_GAP  =  96.0;		// between the prose and the media beside it
-	const PAD      =  42.0;		// inside the panel frame, so nothing touches it
-	const BAR_LANE =  22.0;		// kept clear for the scrollbar - PDA_Scroll.BAR_W plus air
-	const INDENT   =  26.0;		// how far a child sits in from its group
-	const SECTION  =  26.0;		// air above a heading that is not the page's first
+	const GUTTER   =  24.0;		// list to page
+	const COL_GAP  =  96.0;		// prose to media
+	const PAD      =  42.0;		// inside the panel frame
+	const BAR_LANE =  22.0;		// scrollbar lane: PDA_Scroll.BAR_W plus margin
+	const INDENT   =  26.0;		// child indent
+	const SECTION  =  26.0;		// space above a heading after the first
 
-	const HEAD_PX  =  34.0;		// text sizes, as design PIXEL heights
+	const HEAD_PX  =  34.0;		// text sizes in design pixels
 	const TEXT_PX  =  24.0;
 	const NOTE_PX  =  21.0;
 
-	// How tall media may get. Raised with the two-column split: these were
-	// sized against a FULL-width pane, where height was the binding
-	// constraint; in a half-width column the width binds first, and the old
-	// caps letterboxed a 16:9 clip inside its own column.
+	// Media height caps, sized for a half-width column.
 	const IMG_MAX  = 360.0;
 	const VID_MAX  = 420.0;
 
-	// ------------------------------------------------------------- the stack
+	// Entry list
 	private Array<String> titles;
 	private Array<String> keys;
-	private Array<Service> owners;		// null = the host supplied it
+	private Array<Service> owners;		// null = host entry
 
-	// The tree, index-for-index with the three above.
-	private Array<int> parents;			// the row this one hangs under, -1 top
-	private Array<int> kids;			// how many hang under this one
-	private Array<int> opened;			// 1 while a group is showing its kids
+	// Tree, parallel to the arrays above.
+	private Array<int> parents;			// parent entry, -1 for top level
+	private Array<int> kids;			// child count
+	private Array<int> opened;			// 1 while a group is expanded
 
-	// Visible row -> entry index. The list widget lays out over THIS, so a
-	// collapsed group's children simply are not rows.
+	// Visible row -> entry index; the list widget lays out over this.
 	private Array<int> vis;
 	private bool built;
 
 	private PDA_Grid list;
 	private PDA_Scroll body;
 
-	// The document being read, re-split only when the selection changes -
-	// a page is parsed once per entry, not once per frame.
+	// Current page's blocks, re-split only on selection change.
 	private Array<String> blocks;
 	private int blocksFor;
 
-	// --------------------------------------------------------- the pane clip
-	//
-	// A MoviePlayer is a native decoder and belongs to a ui object. There is
-	// no rewind: Frame() returns false at the end and the texture then holds
-	// the last frame for ever, so a loop IS a Destroy and a Create.
+	// Pane clip. MoviePlayer has no rewind: Frame() returns false at the end and the texture holds
+	// the last frame, so a loop is Destroy + Create.
 	private MoviePlayer clip;
 	private String clipName;
 	private int clipStart;
@@ -130,7 +85,7 @@ class PDA_Guide ui
 		return g;
 	}
 
-	// ------------------------------------------------------------ the entries
+	// Entries
 
 	void Clear()
 	{
@@ -150,7 +105,7 @@ class PDA_Guide ui
 		if(body) body.Reset();
 	}
 
-	// An entry the HOST supplies. `key` comes back to it at PageFor.
+	// Host entry. Its page arrives through Draw's `hostPage`.
 	void Add(String title, String key)
 	{
 		if(title.Length() == 0) return;
@@ -164,19 +119,9 @@ class PDA_Guide ui
 		built = false;
 	}
 
-	// Every module that answers, in the order the service iterator hands them
-	// over - which is stable within a session and is nobody's business to
-	// depend on beyond that.
-	//
-	// The empty string matches every service: ServiceIterator compares with
-	// IndexOf, so "" is in every name (service.zs:139-141).
-	// `host` IS A ROLE, NOT A CLASS NAME. It is a bare string compared for
-	// equality, and spelling it as the collecting tab's class made every
-	// contributor name a class from a mod it does not depend on - six guide
-	// services all answered "CSH_TabSkills", which is Arcade Doom's. A role
-	// says what the page is FOR, so the collector can change or move without
-	// touching anybody's guide. The roles in use are "skills" and nothing
-	// else; a new one needs no registration, only agreement.
+	// Adopts entries from every service whose guide.for is `host` or "", in iterator order.
+	// Find("") matches every service (IndexOf, service.zs:139-141).
+	// `host` is a role string compared for equality; the only role in use is "skills".
 	void Discover(String host)
 	{
 		ServiceIterator it = ServiceIterator.Find("");
@@ -189,15 +134,11 @@ class PDA_Guide ui
 		{
 			if(!s) continue;
 
-			// "" answers every host, so a module that only has one guide in
-			// it does not have to know who is asking.
 			String want = s.GetStringUI("guide.for");
 
 			if(want.Length() > 0 && want != host)
 			{
-				// A NAMED host that does not match is worth saying: it is the
-				// one failure where the mod clearly meant to contribute and
-				// the name is simply wrong.
+				// A non-empty mismatch is reported: the module meant to contribute.
 				PDA_Report.Bad(s, "guide.for", want,
 							   String.Format("this page is \"%s\". Answer "
 											 "that name, or \"\" to appear "
@@ -211,7 +152,7 @@ class PDA_Guide ui
 			Array<String> recs;
 			packed.Split(recs, "|");
 
-			// Entries, to match what `adopted` counts.
+			// Rows offered; compared with `adopted` in the report below.
 			offered += recs.Size();
 
 			for(int i = 0; i < recs.Size(); i++)
@@ -219,7 +160,7 @@ class PDA_Guide ui
 				Array<String> p;
 				recs[i].Split(p, ";");
 
-				// An entry that cannot say what it is called is not an entry.
+				// Rows without a TITLE are rejected.
 				if(p.Size() < 1 || p[0].Length() == 0)
 				{
 					PDA_Report.Bad(s, "guide.entries", recs[i],
@@ -235,10 +176,7 @@ class PDA_Guide ui
 				keys.Push(p.Size() > 1 ? p[1] : p[0]);
 				owners.Push(s);
 
-				// Resolved against this module's own rows only, so a key is
-				// never confused with another module's. Unresolvable means
-				// top level: a malformed parent costs the nesting, not the
-				// page.
+				// Parent resolves within this module only; unresolved means top level.
 				int parent = (p.Size() > 2 && p[2].Length() > 0)
 					? RowFor(s, p[2]) : -1;
 
@@ -250,20 +188,15 @@ class PDA_Guide ui
 			}
 		}
 
-		// ENTRIES adopted, not services: a module contributing eight pages of
-		// which one is malformed wants to know it is seven, and "1 of 1
-		// services" would say nothing.
+		// Reports entry counts so a single malformed row shows.
 		PDA_Report.Found(String.Format("guide entries for %s", host),
 						 adopted, offered);
 
-		// BUILT HERE AND NOT ON THE FIRST FRAME. Every accessor below reads
-		// the visible-row map, so a host that asks what is selected before
-		// anything has drawn - or a probe that checks the stack without a
-		// screen - would otherwise see an empty guide.
+		// Built here so accessors work before the first Draw.
 		Build();
 	}
 
-	// The row a module's own key sits on, or -1.
+	// The entry holding a module's key, or -1.
 	private int RowFor(Service s, String key) const
 	{
 		for(int i = 0; i < keys.Size(); i++)
@@ -272,11 +205,7 @@ class PDA_Guide ui
 		return -1;
 	}
 
-	// ------------------------------------------------------------- the stack
-	//
-	// Rebuilt on every open and close rather than kept in step by hand: it is
-	// a dozen rows and it is the one piece of state that must never disagree
-	// with what is on screen.
+	// Visible rows, rebuilt on every toggle.
 	private void Rebuild()
 	{
 		vis.Clear();
@@ -290,8 +219,7 @@ class PDA_Guide ui
 		}
 	}
 
-	// The first group starts open, so a reader arrives at a page rather than
-	// at a stack of closed folders with a blank beside it.
+	// The first group starts open with the cursor on its first child.
 	private void Build()
 	{
 		built = true;
@@ -325,8 +253,7 @@ class PDA_Guide ui
 		return (row >= 0 && row < vis.Size()) ? vis[row] : -1;
 	}
 
-	// PAGES, not rows: a group is a folder and reading "12 ENTRIES" when four
-	// of them are folders overstates what there is to read.
+	// Page count; groups are excluded.
 	int Size() const
 	{
 		int n = 0;
@@ -344,28 +271,24 @@ class PDA_Guide ui
 		return e >= 0 ? keys[e] : "";
 	}
 
-	// Whether the selected entry belongs to a module. The host asks before
-	// trying to answer for it.
+	// Whether a visible row's entry came from a module.
 	bool IsModule(int i) const
 	{
 		int e = EntryAt(i);
 		return e >= 0 && owners[e] != null;
 	}
 
-	// ---------------------------------------------------------------- input
+	// Input
 
 	bool Nav(int dx, int dy)
 	{
 		if(!list) return false;
 
-		// The stack is one column, so left and right are the same travel as
-		// up and down - a reader should not have to know which it is.
+		// One column: left/right move like up/down.
 		return list.MoveCursor(0, dy != 0 ? dy : dx);
 	}
 
-	// The wheel scrolls whichever side the pointer is over: the stack when it
-	// is on the stack, the page otherwise. A reader's wheel belongs to what
-	// they are looking at.
+	// Scrolls the list when the pointer is over it, else the page.
 	bool Wheel(int step, double mx, double my)
 	{
 		if(OverList(mx, my)) return list && list.ScrollView(step);
@@ -382,21 +305,15 @@ class PDA_Guide ui
 	{
 		if(!list) return false;
 
-		// THE CURSOR WHEN THERE IS NO POINTER.
-		//
-		// This tested `list.hover` alone, and Enter arrives through
-		// MKEY_Enter with nothing hovered (page.txt:838-845) - so a keyboard
-		// or a controller could MOVE the stack's cursor and could never open
-		// a group, which made every page under one unreachable without a
-		// mouse. Nothing said so: Activate simply returned false.
+		// Hovered row, else the cursor: Enter arrives via MKEY_Enter with nothing hovered
+		// (page.txt:838-845).
 		int row = list.hover >= 0 ? list.hover : list.cursor;
 		if(row < 0) return false;
 
 		int e = EntryAt(row);
 		if(e < 0) return false;
 
-		// A GROUP IS A TOGGLE. Tested before the "already selected" guard
-		// below, because closing the group you are standing on has to work.
+		// Group toggle, tested before the already-selected check so the current group can close.
 		if(kids[e] > 0)
 		{
 			bool show = opened[e] == 0;
@@ -404,9 +321,7 @@ class PDA_Guide ui
 			opened[e] = show ? 1 : 0;
 			Rebuild();
 
-			// Opening lands on the first child, so a page is always up;
-			// closing lands on the group itself, which is where the reader
-			// just clicked.
+			// Opening moves to the first child; closing stays on the group.
 			int at = VisRow(e);
 			list.cursor = clamp(show ? at + 1 : at, 0,
 								max(0, vis.Size() - 1));
@@ -437,11 +352,10 @@ class PDA_Guide ui
 		return listW > 0 && mx >= listX && mx <= listX + listW;
 	}
 
-	// Resolved by Draw, read by the hit tests. Zero until it has drawn once,
-	// so a hit test before the first frame simply misses.
+	// Set by Draw, read by hit tests; zero before the first frame.
 	private double listX, listW;
 
-	// A decoder is a native allocation; the owner has to let it go.
+	// Releases the native decoder; called by the owner.
 	void Done()
 	{
 		if(clip)
@@ -451,10 +365,9 @@ class PDA_Guide ui
 		}
 	}
 
-	// ----------------------------------------------------------------- draw
+	// Draw
 
-	// `PageFor` is asked of the HOST for its own entries; a module's come off
-	// the service. Returns the bottom it drew to.
+	// Host entries show `hostPage`; module entries query their service. Returns the bottom drawn to.
 	double Draw(Font f, PDA_Skin sk, double lx, double rx, double top,
 				double floorY, double u, String hostPage)
 	{
@@ -468,8 +381,7 @@ class PDA_Guide ui
 
 		if(!built) Build();
 
-		// Nothing installed is a STATE, not a blank screen. A guide with no
-		// entries is what a device looks like before anybody has written one.
+		// Empty state.
 		if(titles.Size() == 0)
 		{
 			PDA_Text.Draw(f, "NOTHING INSTALLED", (lx + rx) * 0.5,
@@ -510,9 +422,7 @@ class PDA_Guide ui
 				Screen.Dim(sk.hover, 0.30, int(listX), int(cy),
 						   max(1, int(listW)), max(1, int(ch - 3 * u)));
 
-			// A group says whether it is open, and a child is indented under
-			// it: two states and one level, so a dash and a space carry it
-			// without a glyph the stack's font may not have.
+			// Group prefix "- " open, "+ " closed (ASCII, present in every font). Children indent.
 			String t = titles[e];
 			double lead = 0;
 
@@ -521,16 +431,10 @@ class PDA_Guide ui
 			else if(parents[e] >= 0)
 				lead = INDENT * u;
 
-			// A module's entry is marked, because "where did this come from"
-			// is a fair question about a list anything can add to. Only at the
-			// top level - a child's parent already carries the mark, and
-			// repeating it down the group is noise.
+			// Top-level module entries get a trailing "+".
 			if(owners[e] && parents[e] < 0) t = t .. "  +";
 
-			// SHRUNK TO THE COLUMN, with a floor and then a cut. A title is
-			// whatever a module called its page and nothing bounds its
-			// length - the first one long enough ran straight out of the
-			// stack and into the page beside it.
+			// Titles are unbounded: shrink to the column (floor 70%), then truncate.
 			double ts = scl;
 			double room = listW - PAD * u * 2 - lead;
 			double tw = f.StringWidth(t) * ts;
@@ -565,7 +469,7 @@ class PDA_Guide ui
 		}
 	}
 
-	// The page. Parsed once per selection - see blocksFor.
+	// The selected page, parsed once per selection (blocksFor).
 	private void DrawPane(Font f, PDA_Skin sk, double x, double y, double w,
 						  double h, double u, String hostPage)
 	{
@@ -582,8 +486,7 @@ class PDA_Guide ui
 														   keys[e])
 								   : hostPage;
 
-			// A group that supplies no overview of its own still has to show
-			// something: its name, and what to do about it.
+			// Group without an overview: its name and a prompt.
 			if(doc.Length() == 0 && kids[e] > 0)
 				doc = "HEAD;" .. titles[e]
 					.. "|NOTE;Pick an entry under this one.";
@@ -592,7 +495,7 @@ class PDA_Guide ui
 
 			if(body) body.Home();
 
-			// A new page means a new clip, or none.
+			// New page: drop the clip.
 			if(clip) { clip.Destroy(); clip = null; }
 			clipName = "";
 			clipMissing = false;
@@ -604,41 +507,18 @@ class PDA_Guide ui
 		double innerY = y + PAD * u;
 		double innerH = h - PAD * u * 2;
 
-		// TWO PANES, AND ONLY WHEN THERE IS SOMETHING TO PUT IN THE SECOND.
-		//
-		// A clip stacked under the prose is a clip nobody sees while they are
-		// reading the paragraph it belongs to - the reader has to scroll past
-		// the explanation to reach the demonstration, which is the wrong way
-		// round for a manual. Beside it, the two are one statement.
-		//
-		// A page with no picture and no clip keeps the whole pane, because a
-		// half-width column of text next to nothing is just a narrower page.
+		// A page with IMAGE or VIDEO splits into prose and media columns, media beside the prose.
 		bool split = HasMedia();
 
 		double textW = split ? (inner - COL_GAP * u) * 0.5 : inner;
 		double medX = x + PAD * u + inner - textW;
 
-		// THE MEDIA PANE DOES NOT SCROLL, AND IS NOT INSIDE THE ONE THAT DOES.
-		//
-		// NOT the prose's viewport: sharing it means the scroll's clip
-		// sliced the clip image in half at the viewport edge, the scroll's own
-		// "there is more below" rule drew a line across it, and the scrollbar
-		// ran down the top of it - three borders through a picture, and a
-		// demonstration that scrolled away from the text explaining it.
-		//
-		// Drawn BEFORE the prose so the scrollbar, which sits at the right
-		// edge of the PROSE viewport, is never over it.
+		// The media column is fixed, outside the prose scroll viewport, and drawn before it so the
+		// scroll clip, edge rules and scrollbar never cross it.
 		double medY = innerY;
 
-		// CLIPPED, because taking this pane out of the scroll's viewport also
-		// took it out of the scroll's clip rect - and a clip image is sized
-		// against VID_MAX and the column width, neither of which knows how
-		// tall the panel is. One picture too tall for the pane would paint
-		// straight through the chassis.
-		//
-		// Restored rather than cleared: the page draws more after this, and a
-		// bare ClearClipRect would let it over the chrome. Same reason
-		// PDA_Scroll keeps the rect it was given (scroll.txt:69).
+		// Media is clipped to the pane: its height (VID_MAX, column width) ignores the panel
+		// height. The saved rect is restored afterwards, as in PDA_Scroll (scroll.txt:69).
 		int oldX, oldY, oldW, oldH;
 		[oldX, oldY, oldW, oldH] = PDA_Clip.Save();
 
@@ -652,9 +532,7 @@ class PDA_Guide ui
 
 			if(p.Size() < 2) continue;
 
-			// Past the bottom of the pane is past the pane. A page with more
-			// pictures than fit shows the ones that do rather than starting
-			// one the clip would cut in half.
+			// Stop at the pane bottom.
 			if(medY >= innerY + innerH) break;
 
 			if(p[0] == "IMAGE")      medY = Picture(f, p[1], medX, medY, textW, u);
@@ -666,17 +544,13 @@ class PDA_Guide ui
 			PDA_Clip.Pop(oldX, oldY, oldW, oldH);
 		}
 
-		// The prose, in a viewport the width of its OWN column - so the bar
-		// and the edge rules belong to the text and cross nothing else.
+		// Prose viewport spans the prose column only.
 		double cy = body.Begin(x + PAD * u, innerY, textW, innerH);
 		double start = cy;
 		double textY = cy;
 
-		// The prose column reserves the scrollbar's lane whether or not the
-		// bar is up, because whether it IS up depends on how tall the body
-		// comes to, which is not known until this loop has run. A width that
-		// changed on the frame the bar appeared would reflow the page under
-		// the reader.
+		// The scrollbar lane is always reserved: the bar depends on body height, known only after
+		// this loop, and a width change would reflow the page.
 		double proseW = textW - BAR_LANE * u;
 
 		for(int i = 0; i < blocks.Size(); i++)
@@ -689,14 +563,9 @@ class PDA_Guide ui
 			String kind = p[0];
 			String arg = p.Size() > 1 ? p[1] : "";
 
-			// A HEADING is the device's own voice and keeps the device's
-			// face. A PARAGRAPH is somebody explaining something, and gets
-			// the reading face - see ReadFace().
+			// HEAD uses the device face; TEXT, NOTE and KEYS use ReadFace().
 			if(kind == "HEAD")
 			{
-				// A heading starts a SECTION, so it gets air above it - but
-				// not at the top of a page, where there is nothing to be
-				// separated from.
 				if(textY > start) textY += SECTION * u;
 
 				textY = Para(f, arg, x + PAD * u, textY, proseW, u, HEAD_PX,
@@ -722,9 +591,8 @@ class PDA_Guide ui
 		body.Draw(f, sk, u);
 	}
 
-	// Whether the page being read has anything for the second column. Asked
-	// of the SPLIT blocks rather than of the raw document, so a payload that
-	// happens to contain the word cannot answer for it.
+	// Whether the page has an IMAGE or VIDEO block. Tests the split blocks so payload text
+	// cannot match.
 	private bool HasMedia() const
 	{
 		for(int i = 0; i < blocks.Size(); i++)
@@ -738,31 +606,15 @@ class PDA_Guide ui
 		return false;
 	}
 
-	// The READING face, for body prose rather than for a label.
-	//
-	// SmallFont is the Doom face - bold, italic, condensed, and uppercase
-	// only, because every lowercase glyph maps to its capital. Four words of
-	// it is a label; four paragraphs of it is shouting, and a reader has to
-	// parse each word rather than scan the line.
-	//
-	// The ANSWER lives on PDA_Page, which is what resolves faces, and it is
-	// shared with the save screen - which needs the same thing for a title
-	// the player typed. A copy here would be the same decision in two places.
-	//
-	// Headings keep the device's face - a heading is short, and it is the one
-	// place the chrome should be audible.
+	// Reading face for body prose (SmallFont is uppercase-only). Resolved by PDA_Page.ReadFace,
+	// which the save screen also uses.
 	private static Font ReadFace(Font f)
 	{
 		return PDA_Page.ReadFace(f);
 	}
 
-	// A KEYS block: "LABEL=command,LABEL=command". One row per move, with
-	// EVERY key bound to it drawn on the right - a player who has both a key
-	// and a pad button has both shown, which is the honest answer to "what do
-	// I press". An unbound command says so rather than drawing a gap.
-	//
-	// The caps share one column, as wide as the widest row needs, so the
-	// labels read down the page as a list instead of as ragged sentences.
+	// KEYS block: "LABEL=command,LABEL=command". One row per command with every bound key drawn;
+	// PDA_Keycap labels unbound commands. Caps share one column.
 	private double KeyRows(Font f, PDA_Skin sk, String spec, double x, double y,
 						double w, double u)
 	{
@@ -776,10 +628,7 @@ class PDA_Guide ui
 		double capH = PDA_Keycap.CAP_H * u;
 		double rowH = max(capH, bf.GetHeight() * scl) + 9 * u;
 
-		// The caps sit just past the widest LABEL, not out at the pane edge.
-		// Right-aligning them against a pane this wide left a hand's width of
-		// nothing between a move and its key, which reads as two lists rather
-		// than as one row.
+		// Caps start 30 units past the widest label, limited by the pane edge.
 		double capW, labW;
 
 		for(int i = 0; i < rows.Size(); i++)
@@ -814,9 +663,8 @@ class PDA_Guide ui
 		return y + rows.Size() * rowH + 6 * u;
 	}
 
-	// One wrapped paragraph. `BreakLines` is the engine's own wrapper and
-	// takes a width in FONT units, so the pane width is divided by the scale
-	// before it is handed over - the same call the save panel's comment makes.
+	// One wrapped paragraph. BreakLines takes a width in font units, so the pane width is divided
+	// by the scale.
 	private double Para(Font f, String s, double x, double y, double w,
 						double u, double px, int col, double alpha)
 	{
@@ -854,7 +702,7 @@ class PDA_Guide ui
 		return y + dh + 12 * u;
 	}
 
-	// A clip, letterboxed. See the field block for why a loop is a rebuild.
+	// Letterboxed clip; looping is described at the clip fields.
 	private double Movie(Font f, String path, double x, double y, double w,
 						 double u)
 	{
@@ -885,7 +733,7 @@ class PDA_Guide ui
 
 		if(!clip.Frame(clock))
 		{
-			clipName = "";		// ran out: rebuilt next frame, which loops it
+			clipName = "";		// end of clip: recreated next frame
 			return y + h + 12 * u;
 		}
 
@@ -903,10 +751,7 @@ class PDA_Guide ui
 		return y + sz.y * fit + 12 * u;
 	}
 
-	// A missing asset SAYS which one. A gap in a page reads as the page being
-	// wrong; a filename reads as a file being absent, which is the truth and
-	// is something somebody can fix.
-	// Takes the page's own face, like every other line it draws.
+	// Draws "MISSING: <path>" in place of an absent asset.
 	private double Missing(Font f, String path, double x, double y,
 						   double w, double u)
 	{
@@ -918,9 +763,7 @@ class PDA_Guide ui
 		return y + f.GetHeight() * scl + 10 * u;
 	}
 
-	// A height in design pixels, as a scale for THIS font - the same reason
-	// PDA_Picker does it: the framework's own text constants were tuned to a
-	// consumer face at 72pt, and a stock engine font is about a sixth of that.
+	// Design-pixel height as a scale for font `f`. See PDA_Picker.NAME_PX.
 	private static double S(Font f, double px, double u)
 	{
 		if(!f) return px * u / 10.0;

@@ -1,33 +1,15 @@
-// ============================================================================
-//  PDA_NewGameGrants - what the player starts a run with, and starts it with
-//  again after dying
-// ============================================================================
-//
-// A menu runs in ui at the title and the pawn it would hand things to does
-// not exist yet, so the choice travels on cvars - `pda_newgame_grants` for
-// the switches, `pda_loadout` for the classes - and this applies them.
-//
-// `god` and `give` are CHEATS gated per skill by DisableCheats; that gates
-// the CCMD path only, and writing `player.cheats` or calling
-// GiveInventoryType is unaffected.
+// PDA_NewGameGrants: applies the NEW GAME choices at run start and after each
+// death. They travel on cvars (`pda_newgame_grants`, `pda_loadout`) because the
+// pawn does not exist while the menu runs. DisableCheats gates only the CCMD path.
 class PDA_NewGameGrants : StaticEventHandler
 {
-	// Play fields on a STATIC handler, so they survive a map change and
-	// G_InitNew within the session. Savegames carry neither - nothing
-	// serialises an event handler's fields on this build, measured across two
-	// processes - so WorldLoaded sets `equipped` from the event instead.
+	// Survive map changes and G_InitNew; savegames do not store handler fields
+	// (measured), so WorldLoaded sets `equipped`.
 	private bool equipped;
 	private bool died;
 
-	// The bits, which the NEW GAME screen's OPTIONS list is built from. One
-	// place, so a row and its effect cannot drift apart.
-	//
-	// THE VALUES ARE NOT PACKED, and must not be. `pda_newgame_grants` is
-	// archived, so a player's switches are already sitting in their ini as
-	// this bit pattern - renumbering what is left would silently hand them a
-	// different set. Rows are renumbered freely because a row index is
-	// presentation; a bit is storage. 8, 16 and 64 are retired and a stale
-	// one in an old ini is read as nothing.
+	// Grant bits. `pda_newgame_grants` is archived: never renumber a bit.
+	// 8, 16 and 64 are retired and read as nothing.
 	const G_GOD      = 1;
 	const G_GUNS     = 2;
 	const G_UPGRADES = 4;
@@ -35,33 +17,17 @@ class PDA_NewGameGrants : StaticEventHandler
 
 	const G_COUNT    = 4;
 
-	// THE RULES, which are not grants and are listed after them.
-	//
-	// A grant is given to a player that exists. These are dmflags
-	// (d_main.cpp:467-468), they have to be true BEFORE the level builds
-	// because that is when monsters are spawned, and they STAY until they
-	// are turned off. So the row writes the cvar as you click it and reads
-	// the cvar back - it is the setting, shown where a game is started.
+	// Rule rows follow the grants. They are dmflags (d_main.cpp:467-468) that
+	// must be set before the level spawns monsters, so the row writes the cvar directly.
 	const R_COUNT    = 1;
 	const ROW_COUNT  = G_COUNT + R_COUNT;
 
-	// PB's base class for a weapon upgrade pickup; everything that is one
-	// derives from it, so the family is the whole answer and no list of names
-	// has to be kept current. Found by NAME at run time, so nothing here is a
-	// compile-time reference and arcade still loads without PB.
-	//
-	// A String const, not a Name: ZScript takes int, float and string for a
-	// const and answers "Bad type for constant definiton" to anything else.
+	// PB's upgrade pickup base class, looked up by name so the mod loads without PB.
+	// A String: ZScript consts accept only int, float and string.
 	const UPGRADE_BASE = "PB_UpgradeItem";
 
-	// --------------------------------------------------------- the rows
-	//
-	// Name and description for one bit, for the screen that offers it. Here
-	// rather than in the tab because what a grant DOES is this file's fact.
-	//
-	// clearscope, all three: an EventHandler is a play class, so a plain
-	// static on it is a play function and the ui menu that builds the list
-	// cannot call one. These answer from a switch and touch nothing.
+	// Row names and descriptions for the NEW GAME screen. clearscope: a plain
+	// static on an EventHandler is play scope, which the ui menu cannot call.
 	clearscope static String GrantName(int i)
 	{
 		switch(i)
@@ -100,8 +66,7 @@ class PDA_NewGameGrants : StaticEventHandler
 		return 'None';
 	}
 
-	// Is this row on? A grant reads the bits the screen is holding; a rule
-	// reads the cvar it is.
+	// Grant rows read `bits`; rule rows read their cvar.
 	clearscope static bool RowOn(int i, int bits)
 	{
 		int bit = GrantBit(i);
@@ -117,8 +82,7 @@ class PDA_NewGameGrants : StaticEventHandler
 		if(c) c.SetBool(on);
 	}
 
-	// What it does, in the words the panel prints. Two lines at most: the
-	// description column is narrow and a grant is a simple thing.
+	// Description lines for the panel; two at most.
 	clearscope static String, String GrantFacts(int i)
 	{
 		switch(i)
@@ -143,10 +107,7 @@ class PDA_NewGameGrants : StaticEventHandler
 		return "", "";
 	}
 
-	// ------------------------------------------------------------- the cvar
-
-	// clearscope, because the screen that sets this is ui and the handler
-	// that reads it is play. A cvar is the one thing both may touch.
+	// clearscope: written from ui, read from play.
 	clearscope static void Arm(int bits)
 	{
 		let c = CVar.FindCVar('pda_newgame_grants');
@@ -159,10 +120,8 @@ class PDA_NewGameGrants : StaticEventHandler
 		return c ? c.GetInt() : 0;
 	}
 
-	// THE LOADOUT, a ";"-separated list of class names to give. Class names
-	// because the roster behind a row is the PLAYER CLASS's own slot
-	// declarations - 29 weapons under PB, a handful on a vanilla stack - so
-	// a position in that list identifies a different weapon per stack.
+	// Loadout: ";"-separated class names. Names, because slot positions differ
+	// per stack (29 weapons under PB).
 	clearscope static void SetLoadout(String list)
 	{
 		let c = CVar.FindCVar('pda_loadout');
@@ -175,12 +134,8 @@ class PDA_NewGameGrants : StaticEventHandler
 		return c ? c.GetString() : "";
 	}
 
-	// STRIP: the set is exactly what you start with, so the weapons the
-	// player class hands out are taken first. Off, the list adds to them.
-	//
-	// A pistol start cannot be written any other way - PB's start items are
-	// DMR + Pistol + Fists, and an add-only list has no way to say "without
-	// the DMR".
+	// Strip: remove weapons the loadout does not name. Needed for a pistol
+	// start, since PB's start items include the DMR.
 	clearscope static void SetStrip(bool on)
 	{
 		let c = CVar.FindCVar('pda_loadout_strip');
@@ -193,20 +148,9 @@ class PDA_NewGameGrants : StaticEventHandler
 		return c && c.GetBool();
 	}
 
-	// HARDCORE: NO NEW WEAPONS for the whole mapset, so the kit the set
-	// handed over is the kit the run is played with. A gun already in the
-	// player's hands still lies on the floor, because that one is ammo -
-	// see Holds().
-	//
-	// NOT A DMFLAG. DF_NO_COOP_WEAPON_SPAWN is the engine's only switch for
-	// this and it is gated on `multiplayer && !deathmatch`
-	// (p_mobj.cpp:6068), so it does nothing at all in a single player game;
-	// DF_NO_ITEMS is broader than weapons. Read 2026-11-20. So the rule is
-	// kept here and enforced by the two halves at the bottom of this file.
-	//
-	// AMMO, ARMOUR, HEALTH AND PB'S UPGRADE PICKUPS ARE UNTOUCHED. An
-	// upgrade is not a weapon - it changes one you already hold - and a
-	// kit with no ammo to feed it is a different request from this one.
+	// Hardcore: weapons the player does not already hold are removed from the
+	// mapset (WorldThingSpawned, SweepWeapons); ammo, armour, health and upgrades stay.
+	// DF_NO_COOP_WEAPON_SPAWN requires multiplayer (p_mobj.cpp:6068).
 	clearscope static void SetHardcore(bool on)
 	{
 		let c = CVar.FindCVar('pda_loadout_hardcore');
@@ -225,29 +169,19 @@ class PDA_NewGameGrants : StaticEventHandler
 		return c && c.GetBool();
 	}
 
-	// ------------------------------------------------------------- the hooks
-	//
-	// WHEN IT APPLIES, measured over eight runs on UZDoom 5.0.3. NewGame
-	// alone separates a run starting from a level loading, and it reaches
-	// the STATIC manager (g_level.cpp:1447) - hence the base class here.
-	// PlayerRespawned carries no savegamerestore guard where PlayerSpawned
-	// has one (p_mobj.cpp:5785-5811), so a reborn player spawning inside
-	// the autoload still raises it; between them they cover every death. A
-	// manual load raises neither, and the save holds the gear already.
+	// Event order (measured, UZDoom 5.0.3): NewGame reaches the static manager
+	// (g_level.cpp:1447). PlayerRespawned lacks PlayerSpawned's savegamerestore
+	// guard (p_mobj.cpp:5785-5811), so the autoload after death raises it.
+	// A manual load raises neither.
 
-	// A run is starting.
-	//
-	// `died` survives this on purpose: the level-restart death raises NewGame
-	// before its own spawn, and the readout has to keep calling that a death.
-	// Equip clears it and runs on every start, so it cannot accumulate.
+	// `died` is kept: a level-restart death raises NewGame before its spawn.
 	override void NewGame()
 	{
 		equipped = false;
 	}
 
-	// A loaded game is already under way and carries its own gear. The
-	// autoload death raises PlayerRespawned before this (measured), so the
-	// equip it needs has already run by the time this lands.
+	// A save carries its own gear. The autoload after death raises
+	// PlayerRespawned before this (measured).
 	override void WorldLoaded(WorldEvent e)
 	{
 		if(e.IsSaveGame) equipped = true;
@@ -255,34 +189,18 @@ class PDA_NewGameGrants : StaticEventHandler
 		if(Hardcore() && !NotARun()) SweepWeapons();
 	}
 
-	// NOT A RUN. PB ships a TITLEMAP and the demo loop plays real maps;
-	// both raise every event a game does. Measured - a plain launch loads
-	// TITLEMAP first and this fires for it.
-	//
-	// The hardcore halves ask it for the same reason the grant does: a
-	// weapon standing in a title map is scenery, and taking it away
-	// rearranges a screen the player did not start a game on.
+	// PB's TITLEMAP and demo playback raise every game event (measured).
 	private bool NotARun() const
 	{
 		return gamestate == GS_TITLELEVEL || demoplayback;
 	}
 
-	// WEAPONS SPAWNED DURING PLAY - what a monster drops, what a script
-	// places - while the hardcore rule is on.
-	//
-	// `owner` IS THE TEST, and it is the only one that works. This event is
-	// raised from the thinker list's fresh pass (dthinker.cpp:600-610) and
-	// not from the spawn, so it arrives a tic late - which is exactly why
-	// the loadout's own weapons survive it: GiveInventoryType SPAWNS the
-	// item and offers it in the same breath (p_mobj.cpp:774-787), so by the
-	// time this sees one the player already owns it. A flag set around the
-	// grant would be false again by then and would protect nothing.
+	// Hardcore: removes weapons spawned during play. `owner` is the test: this
+	// event arrives a tic late (dthinker.cpp:600-610), after GiveInventoryType
+	// has already handed a loadout weapon to the player (p_mobj.cpp:774-787).
 	override void WorldThingSpawned(WorldEvent e)
 	{
-		// THE CHEAP TEST FIRST. This runs for every actor the game spawns,
-		// and PB's gore alone is dozens a tic; Hardcore() is a cvar lookup
-		// by name, so asking it first charges every blood splash for a
-		// rule about weapons.
+		// Cast first; this runs for every spawn, including dozens of gore actors a tic.
 		let w = Weapon(e.Thing);
 		if(!w || w.owner) return;
 
@@ -292,16 +210,8 @@ class PDA_NewGameGrants : StaticEventHandler
 		w.Destroy();
 	}
 
-	// A GUN YOU ALREADY HOLD IS AMMO, and hardcore leaves it alone: a
-	// second copy pays its AmmoGive and nothing else.
-	//
-	// MEASURED, DOOM2 MAP01 under PB, five summoned zombies killed: 13
-	// weapons dropped, 4 of them the pistol the loadout had handed over.
-	// PB's guns are its ammo economy.
-	//
-	// And measured to pay: magazines emptied first, one dropped pistol
-	// returned PB_LowCalMag 0 -> 10 and was consumed. Full magazines
-	// REFUSE the pickup and the gun stays on the floor.
+	// A held weapon type is kept: a copy only gives ammo. Measured on DOOM2 MAP01
+	// under PB: 4 of 13 drops were the held pistol, each worth PB_LowCalMag +10.
 	private bool Holds(Actor w) const
 	{
 		if(!w) return false;
@@ -313,19 +223,9 @@ class PDA_NewGameGrants : StaticEventHandler
 		return cls && pm.FindInventory(cls) != null;
 	}
 
-	// THE WEAPONS THE MAP PLACED, swept once when the level is up.
-	//
-	// WorldThingSpawned cannot do this half. Map things get their
-	// PostBeginPlay from the level's FIRST TIC rather than from the setup
-	// that spawned them - the engine calls it nowhere else
-	// (dthinker.cpp:600-610) - so the event for a weapon on the floor
-	// arrives after this does, and a player standing on one at t=0 could
-	// have picked it up already.
-	//
-	// COLLECTED, THEN DESTROYED. Destroying during the walk can destroy the
-	// iterator's own cursor, and the engine's comment at that line says the
-	// iteration is then abandoned with no way to recover
-	// (dthinker.cpp:1018-1020) - which would leave a silently partial sweep.
+	// Hardcore: removes map-placed weapons at load. Their WorldThingSpawned fires
+	// on the first tic (dthinker.cpp:600-610), after a player at t=0 could pick one up.
+	// Collected before destroying: destroying mid-walk can end the iteration (dthinker.cpp:1018-1020).
 	private void SweepWeapons()
 	{
 		Array<Actor> doomed;
@@ -337,10 +237,7 @@ class PDA_NewGameGrants : StaticEventHandler
 		{
 			let w = Weapon(a);
 
-			// Held, by the player or by whatever else carries guns. The
-			// loadout is given at PlayerSpawned, which is before this
-			// (measured), so the kit is already owned when this runs -
-			// which is also what makes Holds() answerable here.
+			// The loadout is given at PlayerSpawned, before this runs (measured).
 			if(!w || w.owner || Holds(w)) continue;
 
 			doomed.Push(w);
@@ -367,33 +264,22 @@ class PDA_NewGameGrants : StaticEventHandler
 		Equip(e.PlayerNumber);
 	}
 
-	// The other half of a death: a respawn in place, and the autoload, where
-	// PlayerSpawned is suppressed.
+	// Respawn in place, and the autoload where PlayerSpawned is suppressed.
 	override void PlayerRespawned(PlayerEvent e)
 	{
 		Equip(e.PlayerNumber);
 	}
 
-	// ------------------------------------------------------------ the grant
-
 	private void Equip(int pnum)
 	{
 		if(pnum != consoleplayer) return;
 
-		// Walking into the next map matches neither arm.
+		// Map change without death.
 		if(equipped && !died) return;
 
-		// PB ships a TITLEMAP and the demo loop plays real maps; a pawn in
-		// either raises PlayerSpawned. Measured - this guard fires.
 		if(NotARun()) return;
 
-		// WHY IT FIRED, before the state is cleared. A loadout landing on
-		// every map is `equipped` never set; one that never returns after
-		// dying is `died` never seen. PDA_Report is `ui` and this is play,
-		// so the cvar is read the way Armed() reads its own.
-		// THE RULES TOO. They are dmflags and hold until changed, so a game
-		// that behaves as though one is on needs a line saying whether it
-		// is - the switches are a bitfield and tell you nothing on their own.
+		// Dev log: trigger reason and current rule cvars, before state is cleared.
 		if(Dev())
 		{
 			String rules;
@@ -429,9 +315,7 @@ class PDA_NewGameGrants : StaticEventHandler
 		if(bits & G_GUNS) GiveArsenal(pm);
 		if(bits & G_UPGRADES) GiveUpgrades(pm);
 
-		// BY NAME: Backpack is a Doom class and does not exist on a Heretic
-		// or Hexen IWAD, so a literal cast would resolve at load and take the
-		// mod down with it.
+		// By name: Backpack is absent on Heretic and Hexen.
 		if(bits & G_PACK)
 		{
 			let pack = FindInv('Backpack');
@@ -439,16 +323,8 @@ class PDA_NewGameGrants : StaticEventHandler
 		}
 	}
 
-	// Every class the list names, given in order, then the ammo filled.
-	//
-	// Names resolve at RUN TIME and a miss is skipped in silence, so a list
-	// written against PB grants less on a stack without it. An upgrade pickup
-	// runs its own Pickup state, which is where PB applies the upgrade and
-	// renames the weapon (CustomInventory.TryPickup, stateprovider.zs:501).
-	//
-	// Re-applying is safe for all eight of PB's upgrade pickups: four guard
-	// with A_JumpIf/fail, three are unconditional but idempotent, and the
-	// chainsaw tops up fuel. Read 2026-11-19.
+	// Gives each listed class by name (misses skipped), fills its ammo. Upgrade
+	// pickups apply through their Pickup state (stateprovider.zs:501); all eight of PB's are safe to re-give.
 	private void GiveLoadout(PlayerPawn pm)
 	{
 		String list = Loadout();
@@ -456,8 +332,7 @@ class PDA_NewGameGrants : StaticEventHandler
 
 		Array<String> want;
 
-		// FString::Split APPENDS and does not clear, so a reused array keeps
-		// the previous call's rows. Clear before every Split.
+		// Split appends; clear first.
 		want.Clear();
 		list.Split(want, ";", TOK_SKIPEMPTY);
 
@@ -466,8 +341,7 @@ class PDA_NewGameGrants : StaticEventHandler
 			String nm = want[i];
 			nm.Replace(" ", "");
 
-			// `CLASS*2` is a dual-wield pair; the strip below keeps it by its
-			// bare name.
+			// `CLASS*2` is a dual-wield pair; `want` keeps the bare name for the strip.
 			bool pair = PDA_LoadoutSets.IsDouble(nm);
 			nm = PDA_LoadoutSets.BareName(nm);
 			want[i] = nm;
@@ -478,9 +352,7 @@ class PDA_NewGameGrants : StaticEventHandler
 
 			pm.GiveInventoryType(inv);
 
-			// The second copy raises Amount through Inventory.HandlePickup
-			// when MaxAmount > 1 (weapons.zs:609-611); re-applying after a
-			// death finds the pair already held and adds nothing.
+			// A second copy raises Amount when MaxAmount > 1 (weapons.zs:609-611).
 			if(pair)
 			{
 				let held = pm.FindInventory(inv);
@@ -490,57 +362,22 @@ class PDA_NewGameGrants : StaticEventHandler
 			FillFor(pm, inv);
 		}
 
-		// PB'S INTRO IS SKIPPED FOR A LOADOUT START, by giving PB its own
-		// "you have seen it" token.
-		//
-		// Measured, control against loadout on the real stack: a loadout
-		// changes which weapon is selected, and PB re-enters its helmet
-		// animation on EVERY select until IntroductionSequence is held
-		// (PB_RespectIfNeeded, BaseWeapon_Functions.zsc:2764-2775). That
-		// select lands one tic after PBHandler.PlayerEntered has run its
-		// `SetInventory("PB_NoEffectInvul", 0)` (PBHandler.zc:192), so the
-		// intro granted invulnerability with nothing left to take it back
-		// and the player spent its whole 207 tics invulnerable - with
-		// `player.cheats` clean, so nothing on screen said why.
-		//
-		// Skipping it also returns the six seconds of CantDoAction the intro
-		// holds, which a player who just chose a kit has no use for.
-		//
-		// BY NAME: absent without PB, and then there is no intro to skip.
+		// Skip PB's helmet intro. It restarts on every weapon select until
+		// IntroductionSequence is held (BaseWeapon_Functions.zsc:2764-2775); a late
+		// restart misses PBHandler.zc:192 and leaves 207 tics of invulnerability (measured).
 		let intro = FindInv('IntroductionSequence');
 		if(intro) pm.GiveInventoryType(intro);
 
-		// AND FINISH THE ONE ALREADY RUNNING. PB brings the first weapon up
-		// before PlayerSpawned, so its intro has ALREADY started by the time
-		// this runs - and stripping the weapon it is animating on orphans
-		// that state chain, so the A_TakeInventory block that ends it
-		// (BaseWeapon.zc:340-346) never executes. Measured: CantDoAction and
-		// DoingHelmetAnim then stay set for the rest of the level and the
-		// player cannot act at all.
-		//
-		// So this clears exactly what that block clears. Each by name, each
-		// skipped when absent, so a stack without PB does nothing here.
+		// The intro already running is orphaned by the strip, so its cleanup
+		// (BaseWeapon.zc:340-346) never runs and the player cannot act (measured).
 		ClearIntro(pm);
 
-		// STRIPPED AFTER THE GIVE, so the player is never weaponless.
-		//
-		// Measured: strip-then-give left the pawn with nothing to raise, so
-		// PB's helmet intro started LATE - after PBHandler.PlayerEntered had
-		// already run its `SetInventory("PB_NoEffectInvul", 0)`
-		// (PBHandler.zc:192). The intro then granted invulnerability with
-		// nothing left to take it back, and the player spent its whole 207
-		// tics invulnerable with no cheat flag to show for it. Giving first
-		// keeps a weapon in hand through PlayerEntered and the intro runs on
-		// PB's own schedule.
+		// Strip after giving: a weaponless pawn delays the intro past
+		// PBHandler.zc:192, causing the same 207-tic invulnerability (measured).
 		if(Strip()) StripExcept(pm, want);
 	}
 
-	// THE AMMO FOR ONE GIVEN WEAPON, and nothing else.
-	//
-	// NOT FillAmmo. This runs again on every death, and filling every pool
-	// on the pawn made a loadout indistinguishable from infinite ammo: die
-	// once and the whole arsenal is topped up, including the weapons the set
-	// never mentioned. A loadout owes you ammo for what it handed you.
+	// Fills only the given weapon's ammo; this reruns on every death.
 	private void FillFor(PlayerPawn pm, class<Inventory> given)
 	{
 		let w = (class<Weapon>)(given);
@@ -561,17 +398,9 @@ class PDA_NewGameGrants : StaticEventHandler
 		if(am) am.Amount = am.MaxAmount;
 	}
 
-	// EVERY WEAPON THE LIST DID NOT NAME, so what it names is the whole kit.
-	//
-	// Walked here rather than through ClearInventory, which skips
-	// +UNDROPPABLE and +UNCLEARABLE (inventory_util.zs:341): PB's whole ammo
-	// base carries +UNDROPPABLE, so that call strips the guns, leaves every
-	// magazine behind and takes PB's own state tokens with it.
-	//
-	// THE LOOP HOLDS THE NODE BEFORE, not the node after - the shape
-	// ClearInventory uses and for its stated reason: destroying a weapon
-	// destroys its SISTER, so a cached `next` can already be gone by the
-	// time it is read. PB gives nearly every gun an akimbo sister.
+	// Destroys every weapon not in `keep`. Own walk: ClearInventory's flag rules
+	// (inventory_util.zs:341) would also remove PB's state tokens.
+	// Holds the previous node: destroying a weapon destroys its sister.
 	private void StripExcept(PlayerPawn pm, in Array<String> keep)
 	{
 		Actor last = pm;
@@ -581,13 +410,11 @@ class PDA_NewGameGrants : StaticEventHandler
 			let it = last.Inv;
 
 			if((it is "Weapon") && !Names(keep, it.GetClassName()))
-				it.Destroy();		// relinks `last.Inv` for us
+				it.Destroy();		// relinks `last.Inv`
 			else
 				last = it;
 		}
 
-		// The ready weapon may have been one of them. Let the engine choose
-		// rather than leaving a dangling hand.
 		if(!pm.player.ReadyWeapon) pm.PickNewWeapon(null);
 	}
 
@@ -599,11 +426,8 @@ class PDA_NewGameGrants : StaticEventHandler
 		return false;
 	}
 
-	// The tail of PB's helmet animation, run for it when a loadout has
-	// orphaned the state chain that would have run it.
-	//
-	// Filled rather than declared as a static const array, which CLAUDE.md
-	// forbids reading from a static function.
+	// Clears what PB's helmet-intro cleanup clears. A filled array: static const
+	// arrays are unreadable from static functions.
 	private void ClearIntro(PlayerPawn pm)
 	{
 		Array<Name> tok;
@@ -620,20 +444,13 @@ class PDA_NewGameGrants : StaticEventHandler
 		}
 	}
 
-	// Every ammo type the player holds, to its own maximum. Shared by the
-	// arsenal grant and the per-item loadout.
 	private void FillAmmo(PlayerPawn pm)
 	{
 		for(Inventory it = pm.Inv; it; it = it.Inv)
 			if(it is "Ammo") it.Amount = it.MaxAmount;
 	}
 
-	// Every weapon the player's slots name, then every ammo type filled.
-	//
-	// THE SLOTS, not a class walk: the slot table is what the player's own
-	// class declares they can carry, so this gives the arsenal of the stack
-	// that is loaded rather than every Weapon in memory - which on this stack
-	// includes monsters' weapons and PB's own internal ones.
+	// Gives every weapon in the player's slot table, which excludes monster and internal weapons, then fills ammo.
 	private void GiveArsenal(PlayerPawn pm)
 	{
 		for(int sl = 1; sl <= 9; sl++)
@@ -647,20 +464,12 @@ class PDA_NewGameGrants : StaticEventHandler
 			}
 		}
 
-		// The ammo AFTER the weapons, so a pool a weapon brought with it is
-		// filled too.
+		// After the weapons, so their ammo pools exist.
 		FillAmmo(pm);
 	}
 
-	// Every descendant of PB's upgrade item, and the four it also counts.
-	//
-	// PB's own `give PB_Upgrades` is a list of NINE in ZSPlayer.zsc: five
-	// that derive from PB_UpgradeItem and four weapons it treats as upgrades.
-	// The family walk stays current as PB adds upgrades; the four are named
-	// because no class relationship says they belong.
-	//
-	// GiveInventoryType calls the item's own pickup, which for a
-	// CustomInventory is where the upgrade happens.
+	// Mirrors PB's `give PB_Upgrades` (ZSPlayer.zsc): every PB_UpgradeItem
+	// descendant plus four named extras.
 	private void GiveUpgrades(PlayerPawn pm)
 	{
 		Name base = UPGRADE_BASE;
@@ -669,16 +478,13 @@ class PDA_NewGameGrants : StaticEventHandler
 		{
 			if(!Descends(AllClasses[i], base)) continue;
 
-			// The base itself is not a pickup.
 			if(AllClasses[i].GetClassName() == base) continue;
 
 			let inv = (class<Inventory>)(AllClasses[i]);
 			if(inv) pm.GiveInventoryType(inv);
 		}
 
-		// By NAME and one at a time, so a stack without PB gives nothing
-		// rather than failing to load. Absent names are skipped in silence -
-		// PB renaming one costs an upgrade, not a crash.
+		// By name; absent classes are skipped.
 		Array<Name> extra;
 		Extras(extra);
 
@@ -689,9 +495,8 @@ class PDA_NewGameGrants : StaticEventHandler
 		}
 	}
 
-	// The four PB counts as upgrades that are not PB_UpgradeItems. Filled
-	// rather than declared as a static const array, which CLAUDE.md forbids
-	// reading from a static function.
+	// PB upgrades outside the PB_UpgradeItem family. A filled array: static const
+	// arrays are unreadable from static functions.
 	clearscope static void Extras(out Array<Name> list)
 	{
 		list.Clear();
@@ -702,8 +507,7 @@ class PDA_NewGameGrants : StaticEventHandler
 		list.Push("PB_SGMagazine");
 	}
 
-	// A class by name, or null. The runtime lookup CLAUDE.md requires for
-	// another mod's class - a literal cast would resolve at load.
+	// Runtime lookup by name: a Name literal in a class cast binds at compile time and fails the load when absent.
 	clearscope static class<Inventory> FindInv(Name want)
 	{
 		for(int i = 0; i < AllClasses.Size(); i++)
@@ -713,9 +517,7 @@ class PDA_NewGameGrants : StaticEventHandler
 		return null;
 	}
 
-	// Is `c` the named class or below it? By name, walking parents the way
-	// Ammo.GetParentAmmo does (ammo.zs:73-75), so nothing here is a compile
-	// time reference to another mod.
+	// True if `c` is or derives from the named class; walks parents by name (as ammo.zs:73-75).
 	clearscope static bool Descends(class<Object> c, Name want)
 	{
 		while(c)

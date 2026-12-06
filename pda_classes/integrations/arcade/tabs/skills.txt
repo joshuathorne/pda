@@ -1,53 +1,20 @@
-// ============================================================================
-//  CSH_TabSkills - SKILLS: a stack of entries, and what each one teaches
-// ============================================================================
-//
-// A manual, not a tutorial. The left is a list you click down; the right is a
-// page of whatever the entry needs - paragraphs, a picture, a clip.
-//
-// ---------------------------------------------------------------------------
-// IT TEACHES NOTHING OF ITS OWN
-//
-// A tutorial only its own mod can write is the wrong shape for a device that
-// other mods contribute to, so there are no hard-coded lessons here and no
-// prose to feed them.
-//
-// ---------------------------------------------------------------------------
-// THE ENTRIES COME FROM ANYWHERE
-//
-// This destination supplies NONE of its own. `PDA_Guide.Discover` walks the
-// engine's `Service` list and takes entries from anything that answers, so a
-// mod adds a page here by subclassing `Service` - an ENGINE class - and keeps
-// every line of it in its own repo.
-//
-// A third field on an entry names its PARENT's key, which is how a mod keeps
-// its own pages under one row of a stack everybody writes into. Arcade's six
-// hang under ARCADE for that reason - six rows of ours was half the list
-// before the parry mod and the thermal imager added theirs. It links to neither the PDA nor this mod,
-// and with neither of us loaded it costs one allocation at startup.
-//
-// The protocol is three requests, documented in `pda/zscript/guide.txt`:
-//
+// CSH_TabSkills: SKILLS manual. Entries come from any Service that answers
+// PDA_Guide.Discover; this tab supplies none. An entry's third field names its
+// parent key. Protocol in pda/zscript/guide.txt:
 //   GetStringUI("guide.for")           "skills", or "" for every host
 //   GetStringUI("guide.entries")       "TITLE;KEY|TITLE;KEY;PARENT|..."
 //   GetStringUI("guide.page", KEY)     "HEAD;..|TEXT;..|IMAGE;..|VIDEO;.."
-//
-// So an empty SKILLS is the honest state of a stack with nothing installed,
-// and it fills as mods that have something to say are loaded.
 class CSH_TabSkills : CSH_Tab
 {
 	override String Label() { return "SKILLS"; }
 	override String Icon() { return "Graphics/pdaicon/csh_tab_skills.png"; }
 	override int Order() { return 50; }
 
-	// Everywhere. A manual is not about the map you just finished, so it is
-	// as valid from the main menu as it is at an intermission.
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
 	private PDA_Guide guide;
 
-	// Where the pointer is. The wheel needs it to know which side of the
-	// screen it belongs to, and Activate arrives with no coordinates.
+	// Last pointer position; Wheel routes by side and Activate has no coords.
 	private double ptrX, ptrY;
 
 	override void OnAttach()
@@ -58,8 +25,7 @@ class CSH_TabSkills : CSH_Tab
 		Rebuild();
 	}
 
-	// Rebuilt on arrival rather than once, because which modules are loaded is
-	// a fact about the session and a service can register late.
+	// Rebuilt per visit: a Service can register late.
 	override void OnEnter()
 	{
 		Super.OnEnter();
@@ -68,7 +34,7 @@ class CSH_TabSkills : CSH_Tab
 
 	override void OnLeave()
 	{
-		// The page may hold a video decoder, which is a native allocation.
+		// Releases any video decoder.
 		if(guide) guide.Done();
 	}
 
@@ -80,10 +46,8 @@ class CSH_TabSkills : CSH_Tab
 		guide.Discover("skills");
 	}
 
-	// ---------------------------------------------------------------- input
-	//
-	// None of these call Super: the base drives the shared CELL GRID, and this
-	// destination has no cells.
+	// Input. These skip Super: the base drives the cell grid, which this tab
+	// lacks.
 
 	override void Nav(int dx, int dy)
 	{
@@ -107,24 +71,21 @@ class CSH_TabSkills : CSH_Tab
 	{
 		if(!guide) return;
 
-		// THE TEST IS WHETHER THE SELECTION MOVED, not what Activate returned:
-		// it also answers true when it merely moved the cursor to the HOVERED
-		// row, so with a pointer resting over the list every press would be
-		// spent reselecting and the button could never be reached by Enter.
+		// guide.Activate() also returns true when it only moves the cursor to
+		// the hovered row; tick only on a selection change.
 		int was = guide.Selected();
 		bool moved = guide.Activate();
 
 		if(moved && guide.Selected() != was) CSH_Tab.Tick_();
 	}
 
-	// Esc scrolls the page back to the top before it leaves the destination,
-	// which is the contract PDA_Pager.Home() has everywhere else.
+	// Esc scrolls to the top before leaving (PDA_Pager.Home() contract).
 	override bool Back()
 	{
 		return guide ? guide.Home() : false;
 	}
 
-	// ----------------------------------------------------------------- draw
+	// Draw
 
 	override void Draw(Font f, double left, double right, double top, double u)
 	{
@@ -141,8 +102,6 @@ class CSH_TabSkills : CSH_Tab
 
 		p = page.Reveal(PDA_Page.ROW_STEP);
 
-		// What the stack HAS. The one figure this screen can state, and the
-		// one that changes as mods are loaded.
 		String sub = guide.Size() > 0
 				   ? String.Format("%d ENTRIES", guide.Size())
 				   : "NO MODULES HAVE ADDED ONE";
@@ -155,15 +114,12 @@ class CSH_TabSkills : CSH_Tab
 				   int(right - left), max(1, int(2 * u)));
 		y += 16 * u;
 
-		// The content region's own bottom, from the layout - a constant of
-		// our own both overruns it and puts the chassis rule through the
-		// page. Same fix the map destination's FloorY carries.
+		// Floor from the layout's content region; a constant floor overruns it.
 		let content = page.lay.Region(PDA_Layout.REG_CONTENT);
 		double floorY = content ? content.Bottom()
 								: Screen.GetHeight() - 150 * u;
 
-		// "" is this destination's own page: it has no entries of its own, so
-		// every one in the stack belongs to a module and answers for itself.
+		// "" draws every entry in the stack.
 		guide.Draw(f, Sk(), left, right, y, floorY, u, "");
 	}
 }

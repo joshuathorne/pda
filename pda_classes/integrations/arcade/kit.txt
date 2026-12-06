@@ -1,37 +1,9 @@
-// ============================================================================
-//  CSH_Kit - everything the player carries that is not a weapon
-// ============================================================================
-//
-// The data behind EQUIPMENT, and CSH_Armoury's sibling: it draws nothing and
-// answers "what is in the kit, how full is it, and what uses it".
-//
-// TWO categories, both of them things you carry:
-//
-//   KIT     PB's equipment, from the generated csh_equipment.txt. Names, not
-//           PB code, so each row resolves at runtime; PB absent empties the
-//           category rather than breaking the tab. tools/make_equipment.py.
-//   POWERUP the spheres, the suits, the backpack.
-//
-// AMMO IS NOT A CATEGORY. A reserve pool on its own shelf is a number with
-// nothing to attach it to; what a player wants to know is what a THING takes.
-// So each kit row carries its own ammo - class and floor sprite, drawn on the
-// panel beside the equipment - and a weapon's ammo lives on the ARMORY panel
-// next to the weapon. Ammo always appears beside what consumes it.
-//
-// A class walk is the wrong roster - 119 Ammo classes load and 18 have art,
-// most of them Chex Quest's, for the reason CSH_Armoury's header gives for
-// weapons - so each category comes from what the PLAYER can reach.
-//
-// THE AMMO ART IS REAL AND A STATE WALK CANNOT FIND IT. All 30 resolve no
-// Spawn sprite, because PB_Ammo assigns it in PostBeginPlay from
-// PB_SetAmmoSprite() - a switch on the class's own `ammotype` property. Pool
-// to sprite is therefore a join of two tables ZScript cannot read (a custom
-// property needs a cast to the declaring PB type; a switch body is
-// unreachable), so it is parsed into the lump's @ammoart section and
-// validated here by ArtFor.
+// CSH_Kit: EQUIPMENT data. KIT rows come from the generated csh_equipment.txt (tools/make_equipment.py),
+// resolved by name at runtime; POWERUP covers spheres, suits and the backpack. Ammo shows beside its consumer.
+// A class walk is the wrong roster: 119 Ammo classes load, 18 with art, mostly Chex Quest's (game_support.pk3).
+// All 30 PB ammo pools have no Spawn sprite: PB_SetAmmoSprite assigns it in PostBeginPlay from a switch ZScript cannot read, so @ammoart supplies it.
 class CSH_Kit ui
 {
-	// KIT first: it is the one the player chooses from in play.
 	enum EKitCat
 	{
 		CAT_KIT,
@@ -39,8 +11,7 @@ class CSH_Kit ui
 		CAT_COUNT,
 	}
 
-	// Parallel arrays, like CSH_Armoury - ZScript will not sort an array of
-	// structs in place and these are built in category order.
+	// Parallel arrays in category order; ZScript cannot sort an array of structs in place.
 	private Array<int> cats;
 	private Array<String> names;		// what to call it, localized
 	private Array<String> classes;		// the Ammo or Inventory class name
@@ -48,14 +19,10 @@ class CSH_Kit ui
 	private Array<int> amounts;
 	private Array<int> maxima;
 
-	// Which weapons draw on this entry, as a display string. Empty for
-	// anything no weapon names - a grenade, a powerup.
+	// Weapons that use this entry, as a display string; empty for grenades and powerups.
 	private Array<String> users;
 
-	// The entry's AMMO as an object: the floor sprite of the class it spends.
-	// Equipment has two pictures and they say different things - the wheel
-	// icon is the schematic PB shows mid-fight, this is the thing you pick
-	// up - so the panel can show both.
+	// Floor sprite of the entry's ammo class, shown beside the wheel icon.
 	private Array<String> ammoArt;
 
 	// Pool class -> sprite base, from the lump's @ammoart section.
@@ -79,13 +46,10 @@ class CSH_Kit ui
 	String UsersAt(int i) const { return (i >= 0 && i < users.Size()) ? users[i] : ""; }
 	String AmmoArtAt(int i) const { return (i >= 0 && i < ammoArt.Size()) ? ammoArt[i] : ""; }
 
-	// WHAT YOU CARRY, which HeldAt stops answering under `csh_unlock_all` -
-	// that returns true for everything, and framing every cell would say you
-	// hold the whole kit. The amounts are already a live inventory read.
+	// Live: amount above zero. Ignores csh_unlock_all.
 	bool CarriedAt(int i) const { return AmountAt(i) > 0; }
 
-	// Present tense, unlike the armoury's banked history: there is no
-	// lifetime table for kit.
+	// Live inventory; kit has no lifetime table.
 	bool HeldAt(int i) const
 	{
 		if(PDA_ArcData.Flag('csh_unlock_all')) return true;
@@ -93,7 +57,7 @@ class CSH_Kit ui
 		return AmountAt(i) > 0;
 	}
 
-	// How full, 0..1 - the one figure every category can answer.
+	// Fill fraction, 0..1.
 	double FillAt(int i) const
 	{
 		int m = MaxAt(i);
@@ -134,10 +98,7 @@ class CSH_Kit ui
 		return "";
 	}
 
-	// ------------------------------------------------------------------ build
-	//
-	// Rebuilt, never cached: an amount changes every time the player fires.
-	// CSH_Armoury can cache because a weapon slot only changes with the pawn.
+	// Rebuilt every call: amounts change with every shot.
 	void Sync()
 	{
 		built = true;
@@ -160,18 +121,14 @@ class CSH_Kit ui
 		let pm = players[consoleplayer].mo;
 		if(!pm) return;
 
-		// Before the categories that read it.
+		// Loads @ammoart before the categories read it.
 		LoadArt();
 
 		BuildKit(pm);
 		BuildPower(pm);
 	}
 
-	// --------------------------------------------------------------- the kit
-	//
-	// From the generated lump, every field validated. A row whose ammo class
-	// does not resolve is equipment this stack lacks - normal with PB absent,
-	// not an error worth printing.
+	// Kit rows from the generated lump. A row whose ammo class does not resolve is skipped (normal without PB).
 	private void BuildKit(Actor pm)
 	{
 		int lump = Wads.CheckNumForFullName("csh_equipment.txt");
@@ -189,8 +146,7 @@ class CSH_Kit ui
 
 			if(l.Length() == 0 || l.Left(1) == "#") continue;
 
-			// A section marker ends the equipment rows; reading on would hand
-			// Split a two-column row where six are expected.
+			// A section marker ends the equipment rows.
 			if(l.Left(1) == "@") break;
 
 			Array<String> f;
@@ -202,8 +158,7 @@ class CSH_Kit ui
 			String ammo = f[4];
 			if(ammo.Length() == 0) continue;
 
-			// A Name VARIABLE, never a literal: a literal in a class<> cast
-			// binds at compile time and would make PB mandatory.
+			// Cast through a Name variable: a literal binds PB at compile time.
 			Name an = ammo;
 			class<Inventory> ac = (class<Inventory>)(an);
 			if(!ac) continue;
@@ -211,13 +166,10 @@ class CSH_Kit ui
 			let ad = GetDefaultByType(ac);
 			if(!ad) continue;
 
-			// Localize hands the key back unchanged when it is missing, so
-			// that is the test.
+			// Localize returns the key unchanged when it is missing.
 			String tag = StringTable.Localize(f[1]);
 
-			// Through Localize with `false` for the same reason as the
-			// Megasphere tag below: a bare StringTable key is a tag shape
-			// mods use and GetTag does not resolve.
+			// Localize(..., false) resolves bare StringTable keys used as tags (see AddPower).
 			if(tag.Length() == 0 || tag == f[1])
 				tag = StringTable.Localize(ad.GetTag(""), false);
 
@@ -232,9 +184,7 @@ class CSH_Kit ui
 		}
 	}
 
-	// --------------------------------------------------------- the ammo art
-	//
-	// The @ammoart section: CLASS;SPRITE, one row per pool PB names.
+	// The @ammoart section: CLASS;SPRITE.
 	private void LoadArt()
 	{
 		int lump = Wads.CheckNumForFullName("csh_equipment.txt");
@@ -273,8 +223,7 @@ class CSH_Kit ui
 		}
 	}
 
-	// The pool's floor frame, or "". Validated rather than trusted - the lump
-	// is generated against one PB build.
+	// Pool floor frame, or empty. Validated: the lump is generated against one PB build.
 	private String ArtFor(String cls) const
 	{
 		for(int i = 0; i < artCls.Size(); i++)
@@ -287,34 +236,12 @@ class CSH_Kit ui
 		return "";
 	}
 
-	// ---------------------------------------------------------- the powerups
-	//
-	// A ROSTER of what this stack has, not an inventory walk: a powerup is a
-	// thing you find, and you carry one only while it is running.
-	//
-	// TWO SOURCES, because neither alone is right.
-	//
-	// PB's own are a registry: all nine of its powerups derive from
-	// `PB_Inventory`, and eight of the nine carry a tag and art. Enumerated
-	// by NAME, the equipmentCard trick - `is` takes a class VARIABLE, so this
-	// costs no dependency and finds nothing when PB is absent.
-	//
-	// The engine's are a fixed list, which is the fallback for a stack
-	// without PB. It cannot be a walk: `PowerupGiver` alone is 12 classes of
-	// which seven are PB's own *OnVisor screen effects, and widening it drags
-	// in Chex Quest's Zorch Pack and Strife's chalice from game_support.pk3.
-	//
-	// GetReplacement IS NOT THE ANSWER, and that was measured: it resolves
-	// every one of the engine's powerups on a PB stack, but to a SPAWNER -
-	// `Soulsphere -> PB_SoulSphereSpawner` - which is a chooser with no tag
-	// and no art of its own. The commented-out `//replaces` on PB's item
-	// classes is a red herring; the spawner does the replacing.
+	// Powerups: PB's PB_Inventory subclasses plus three named items; the engine list only when PB supplies none.
+	// A PowerupGiver walk returns 12 classes, 7 of them PB *OnVisor screen effects; widening it pulls in Chex and Strife items.
+	// GetReplacement resolves engine powerups to PB spawners, which have no tag or art.
 	private void BuildPower(Actor pm)
 	{
-		// A Name VARIABLE, never the literal. `(class<Object>)("PB_Inventory")`
-		// resolves at COMPILE time and fails the whole archive to load when PB
-		// is absent - "Unknown class name 'PB_Inventory'" - which is the one
-		// mistake that turns an optional dependency into a hard one.
+		// Name variable: a literal cast fails the load when PB is absent (Unknown class name PB_Inventory).
 		Name pbName = "PB_Inventory";
 		class<Object> pbBase = (class<Object>)(pbName);
 
@@ -325,21 +252,12 @@ class CSH_Kit ui
 				if(cc && cc is pbBase) AddPower(pm, cc.GetClassName());
 			}
 
-		// Three of PB's are not PB_Inventory - a Health, a BackpackItem and
-		// an AllMap - so they are named rather than walked.
+		// These three are not PB_Inventory subclasses.
 		AddPower(pm, "PB_Soulsphere");
 		AddPower(pm, "PB_Backpack");
 		AddPower(pm, "PB_AllMap");
 
-		// THE ENGINE'S ARE A FALLBACK, NOT A SUPPLEMENT, and the difference
-		// is seven duplicate rows. Adding both and deduping by tag does not
-		// work because the two name the same artifact differently -
-		// "Soulsphere" against "Soul Sphere", "Hazmat Suit" against
-		// "Radiation Suit", "Night Vision Goggles" against "Light
-		// Amplification Visor". GetReplacement cannot join them either: it
-		// resolves to a SPAWNER, which has no tag of its own.
-		//
-		// So if PB answered at all, PB is the roster.
+		// Engine powerups only as a fallback: PB and the engine tag the same items differently, so a tag dedup fails.
 		if(CountInCat(CAT_POWER) > 0) return;
 
 		AddPower(pm, "Soulsphere");
@@ -353,10 +271,7 @@ class CSH_Kit ui
 		AddPower(pm, "Backpack");
 	}
 
-	// One powerup, if it resolves and can be drawn.
-	//
-	// A powerup has no capacity, so `max` is 0 and no gauge draws - the row
-	// is the picture, the name, and whether it is running.
+	// One powerup, if it resolves and has art. max is 0, so no gauge draws.
 	private void AddPower(Actor pm, String cls)
 	{
 		Name n = cls;
@@ -367,25 +282,13 @@ class CSH_Kit ui
 		let d = GetDefaultByType(c);
 		if(!d) return;
 
-		// `false`, AND IT IS THE WHOLE POINT OF THE CALL. Localize's second
-		// parameter defaults to TRUE, which means "only resolve a string
-		// that starts with $" - and a $-prefixed tag is already resolved by
-		// the time it gets here, because AActor::GetTag does that itself
-		// (p_mobj.cpp:7890). With the default this call therefore returns
-		// its argument untouched, every time.
-		//
-		// What is left for it to fix is the mod that writes a StringTable
-		// key as a BARE tag - `Tag "TAG_MEGASPHERE"`, no $ - which GetTag
-		// hands back verbatim. `false` sends it through GStrings.GetString,
-		// which resolves a key it knows and returns anything else unchanged
-		// (stringtable.cpp:664-668), so a tag that is real prose survives.
+		// `false` is required: GetTag already resolves $ tags (p_mobj.cpp:7890), and false resolves bare keys
+		// through GStrings.GetString, returning other text unchanged (stringtable.cpp:664-668).
 		String tag = StringTable.Localize(d.GetTag(""), false);
 
 		if(tag.Length() == 0 || tag == cls) return;
 
-		// Named by its TAG, so PB's Megasphere and the engine's collapse to
-		// one row whichever order they arrive in. Two mods' versions of the
-		// same artifact are one thing to a player.
+		// Deduplicated by tag across sources.
 		for(int i = 0; i < names.Size(); i++)
 			if(cats[i] == CAT_POWER && names[i] == tag) return;
 
@@ -398,15 +301,8 @@ class CSH_Kit ui
 		Push(CAT_POWER, tag, cls, art, pm.CountInv(n), 0, "");
 	}
 
-	// ------------------------------------------------------------- internals
-
-	// The pawn's OWN item wins: PB raises a backpack's max on the carried
-	// item, not on the class default.
-	// `readonly<Inventory>`, because that is what GetDefaultByType hands back
-	// and ZScript will not quietly drop the qualifier - the error reads
-	// "Cannot convert Pointer<Class<Inventory>readonly> to
-	// Pointer<Class<Inventory>>", which names the conversion rather than the
-	// parameter and takes a moment to place.
+	// The carried item's MaxAmount wins: PB raises backpack capacity on the instance.
+	// `def` is readonly<Inventory> because GetDefaultByType returns a readonly pointer.
 	private static int MaxOf(Actor pm, Name an, readonly<Inventory> def)
 	{
 		let have = pm.FindInventory(an);
@@ -427,8 +323,7 @@ class CSH_Kit ui
 		maxima.Push(mx);
 		users.Push(who);
 
-		// The ammo's own floor sprite. Equipment spends an Ammo class, so
-		// this is a real object; a powerup spends nothing and gets "".
+		// Kit entries get their ammo's floor sprite; powerups get an empty string.
 		ammoArt.Push(cat == CAT_KIT ? ArtFor(cls) : "");
 	}
 

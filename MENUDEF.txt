@@ -1,19 +1,6 @@
-// ============================================================================
-//  The device's own settings
-// ============================================================================
-//
-// The framework's own two switches, in a room of their own so they are
-// browsable: PDA_TabSettings walks OptionsMenu and draws what it finds, and a
-// cvar in no menu is reachable only by searching for its name.
-//
-// Short because the framework keeps almost nothing of its own - policy is a
-// method a consumer overrides (README, "No cvars"), so the device's look and
-// reach are the consumer's rows in the consumer's menu.
-//
-// `pda_skin` stays out. It names a CONTRIBUTED skin, and the names are known
-// only once the services are read: OptionValues exports four getters and no
-// mutator (menu.zs:49-55), so an option row's list cannot be built at run
-// time. Set it from the console, like `pda_skin_roles` beside it.
+// Device settings. PDA_TabSettings shows any menu reachable from OptionsMenu.
+// pda_skin is console-only: OptionValues has no mutator (menu.zs:49-55), so
+// contributed skin names cannot populate a row.
 AddOptionMenu "OptionsMenu"
 {
 	Submenu "$PDA_SETTINGS", "PDA_Options"
@@ -59,31 +46,13 @@ OptionMenu "PDA_Options"
 	StaticText "$PDA_DEV_NOTE", "gray"
 }
 
-// ============================================================================
-//  The training range's menus
-// ============================================================================
-//
-// Here for the same reason the map is: the range is a PLACE.
-//
-// REACHED FROM THE GAME'S OWN OPTIONS, or it is a screen with no door. That
-// also
-// puts it in the device's own SETTINGS destination for free - that tab walks
-// OptionsMenu and draws whatever it finds.
+// Training range menus, linked from OptionsMenu.
 AddOptionMenu "OptionsMenu"
 {
 	Submenu "$RANGE_SETTINGS", "ParryRangeMenu"
 }
 
-//==========================================================================
-// The training range
-//
-// The fixed rows live here; the monster list is built at runtime by
-// ParryRange_Menu, because the roster is only known once the packs are read.
-//
-// The partner's numbers stay on screen where every other number went to
-// CVARINFO, because this menu IS the practice tool: shot speed and distance
-// are what you are there to vary.
-//==========================================================================
+// ParryRange_Menu builds the monster list at runtime from the loaded packs.
 
 OptionValue "ParryRangeMode"
 {
@@ -114,44 +83,83 @@ OptionMenu "ParryRangeMenu"
 	Submenu     "$RANGE_CHOOSE_PARTNER",    "ParryRangePicker"
 }
 
-// The sparring partner picker - a grid of the monsters' own sprites, ported
-// from Arcade Doom's score screen. Everything in it is built at runtime, so
-// the descriptor is just the hook.
+// Sparring partner sprite grid, built at runtime by ParryRange_Picker.
 ListMenu "ParryRangePicker"
 {
 	Class "ParryRange_Picker"
 }
 
-// ============================================================================
-//  The PDA on the main menu
-// ============================================================================
-//
-// NO SHIM AND NO DESCRIPTOR. The action below is a CLASS NAME, not a menu
-// name, and that is a documented path rather than a trick: M_SetMenu looks for
-// a MENUDEF descriptor first, and when there is none it falls through to
-// PClass::FindClass and instantiates the result directly IF it descends from
-// GenericMenu (common/menu/menu.cpp:571-585). CSH_ResultsPage is a PDA_Page,
-// which is a GenericMenu, so it opens with its own Init and nothing in
-// between.
-//
-// That matters because the alternatives are all worse: a ListMenu subclass
-// whose only job is to replace itself, or a CCMD the player has to bind. This
-// is one line and the engine's own dispatch.
-//
-// `Class` WITH AN UNKNOWN CLASS IS A FATAL PARSE ERROR - sc.ScriptError,
-// menudef.cpp:313-316 - so this block has to leave with CSH_MainMenu whenever
-// that class stops existing, rather than failing softly.
-//
-// The page reads its own context at Init, so opened from here it knows it is
-// at the title screen - PDA_Page.ResolveContext - and the destinations that
-// make no sense there are simply absent from the rail.
+// Main menu entry. The action is a class name: with no descriptor, M_SetMenu
+// instantiates a GenericMenu subclass directly (common/menu/menu.cpp:571-585).
+// An unknown `Class` is a fatal parse error (menudef.cpp:313-316); remove this
+// block if CSH_MainMenu is removed.
 AddListMenu "MainMenu"
 	{
 	TextItem "$CSH_PDA_ENTRY", "p", "CSH_ResultsPage"
 
-	// The takeover gate. Setting Class on an ADDED block changes the class of
-	// the EXISTING descriptor and leaves its items alone (menudef.cpp:843-853),
-	// so the stock main menu is intact underneath and the option can be turned
-	// off again with nothing to restore.
+	// Class on an added block replaces the descriptor's class and keeps its
+	// items (menudef.cpp:843-853).
 	Class "CSH_MainMenu"
 	}
+
+// Autosave menu (pda_classes/temporal/), drawn by PDA_TabAutosave.RootMenu.
+// Engine cvar rows come from MiscOptions; play scope aborts writing them.
+AddOptionMenu "OptionsMenu"
+{
+	Submenu "$TT_TITLE", "TT_Options"
+}
+
+OptionMenu "TT_Options"
+{
+	Title "$TT_TITLE"
+
+	Option  "$TT_ENABLED",   temporal_enabled,  "OnOff"
+	Option  "$TT_AT_START",  temporal_at_start, "OnOff"
+
+	// Presets. PDA_TabAutosave parses each command to mark the active one.
+	// tools/audit_temporal.py checks each sets every dial and that the normal
+	// preset matches cvarinfo.txt.
+	StaticText ""
+	StaticText "$TT_H_PRESET", 1
+	Command "$TT_P_OFTEN",  "set temporal_cooldown 90; set temporal_threshold 50; set temporal_dwell 70; set temporal_health_floor 20; set temporal_lockout 70; set temporal_w_secret 100; set temporal_w_weapon 100; set temporal_w_boss 120; set temporal_w_area 15; set temporal_w_clock 1; set temporal_latent 1; set temporal_latent_range 512; set temporal_threat_range 1280"
+	Command "$TT_P_NORMAL", "set temporal_cooldown 180; set temporal_threshold 100; set temporal_dwell 70; set temporal_health_floor 30; set temporal_lockout 105; set temporal_w_secret 100; set temporal_w_weapon 100; set temporal_w_boss 120; set temporal_w_area 15; set temporal_w_clock 1; set temporal_latent 1; set temporal_latent_range 512; set temporal_threat_range 1280"
+	Command "$TT_P_RARE",   "set temporal_cooldown 360; set temporal_threshold 200; set temporal_dwell 105; set temporal_health_floor 40; set temporal_lockout 140; set temporal_w_secret 100; set temporal_w_weapon 100; set temporal_w_boss 120; set temporal_w_area 15; set temporal_w_clock 1; set temporal_latent 1; set temporal_latent_range 512; set temporal_threat_range 1280"
+
+	StaticText ""
+	StaticText "$TT_H_OFTEN", 1
+
+	// Seconds.
+	TemporalSlider "$TT_COOLDOWN",   temporal_cooldown,  30, 900, 30, 0
+
+	// Step 10 matches the 100-120 discovery weights.
+	TemporalSlider "$TT_THRESHOLD",  temporal_threshold, 20, 400, 10, 0
+
+	StaticText ""
+	StaticText "$TT_H_WORTH", 1
+	TemporalSlider "$TT_W_SECRET",   temporal_w_secret,   0, 400, 10, 0
+	TemporalSlider "$TT_W_WEAPON",   temporal_w_weapon,   0, 400, 10, 0
+	TemporalSlider "$TT_W_BOSS",     temporal_w_boss,     0, 400, 10, 0
+	TemporalSlider "$TT_W_AREA",     temporal_w_area,     0,  60,  1, 0
+	TemporalSlider "$TT_W_CLOCK",    temporal_w_clock,    0,  20,  1, 0
+
+	StaticText ""
+	StaticText "$TT_H_SAFE", 1
+
+	// Tics; step 7 = 0.2 s.
+	TemporalSlider "$TT_DWELL",      temporal_dwell,        0, 210,  7, 0
+	TemporalSlider "$TT_FLOOR",      temporal_health_floor, 0,  90,  5, 0
+	TemporalSlider "$TT_LOCKOUT",    temporal_lockout,      0, 350, 35, 0
+	Option  "$TT_LATENT",     temporal_latent, "OnOff"
+	TemporalSlider "$TT_LATENT_R",   temporal_latent_range, 128, 1024,  64, 0
+	TemporalSlider "$TT_THREAT_R",   temporal_threat_range, 256, 2048, 128, 0
+
+	StaticText ""
+	StaticText "$TT_H_NOTICE", 1
+	Option  "$TT_NOTIFY",      temporal_notify, "OnOff"
+	TemporalSlider "$TT_NOTIFY_SECS", temporal_notify_tics, 20, 210, 5, 0
+
+	StaticText ""
+	StaticText "$TT_H_ENGINE", 1
+	Option  "$TT_ENGINE", "disableautosave", "Autosave"
+	TemporalSlider "$TT_SLOTS",  "autosavecount", 1, 20, 1, 0
+}

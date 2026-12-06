@@ -1,92 +1,37 @@
-// ============================================================================
-//  PDA_ModuleTab - a destination contributed by a mod that cannot link to us
-// ============================================================================
+// PDA_ModuleTab: a destination supplied by another mod through `Service`
+// (engine/service.zs), so the module has no compile-time dependency on the PDA.
+// ServiceIterator and GetStringUI work from ui scope (measured, UZDoom 5.0.3).
 //
-// Subclassing PDA_Tab binds a base class at COMPILE time, so one screen here
-// would make this framework mandatory. A module carries its entry in its own
-// pk3 instead, over `Service` (engine/service.zs), which every GZDoom has -
-// so a module is bound to nothing of ours, and absent, nobody calls it.
-//
-// MEASURED: `ServiceIterator` resolves from ui scope and `GetStringUI`
-// answers - a probe in RenderOverlay printed `found=1 answers=[ui-ok]` on
-// UZDoom 5.0.3 (E:/tmp/svcprobe.pk3). The global `AllServices` is `internal`
-// and unreachable from a mod; the ITERATOR is not, and the two are different
-// facts.
-//
-// ---------------------------------------------------------------------------
-// THE PROTOCOL
-//
-// All answered in `ui`. A module implements GetStringUI and GetIntUI and
-// nothing else: it never draws, never holds a cursor, never learns what a grid
-// is.
-//
-//   GetStringUI("pda.tab")              "LABEL;ORDER;CONTEXTS;ICON" -- "" opts out
-//   GetStringUI("pda.head",   path)     the heading, or "FIGURE|SUBLINE"
-//   GetIntUI   ("pda.rows",   path)     how many cells
+// Protocol, all answered in ui:
+//   GetStringUI("pda.tab")              "LABEL;ORDER;CONTEXTS;ICON"; "" opts out
+//   GetStringUI("pda.head",   path)     heading, or "FIGURE|SUBLINE"
+//   GetIntUI   ("pda.rows",   path)     row count
 //   GetStringUI("pda.row",    path, n)  "CLASS;NAME;SUB;CHAINS"
-//   GetStringUI("pda.card",   path, n)  "TITLE|LINE|LINE|..." about one row
-//   GetStringUI("pda.art",    path, n)  "path|path|..." or "" for none
-//   GetStringUI("pda.open",   path, n)  what ENTER does - see below
-//   GetStringUI("pda.layout", path)     "LIST", "PANEL", else a grid
+//   GetStringUI("pda.card",   path, n)  "TITLE|LINE|LINE|..."
+//   GetStringUI("pda.art",    path, n)  "path|path|..." or ""
+//   GetStringUI("pda.open",   path, n)  ENTER action, below
+//   GetStringUI("pda.layout", path)     "LIST", "PANEL", else grid
 //
-// ---------------------------------------------------------------------------
-// THE THREE SHAPES, AND WHICH ONE A CATALOGUE WANTS
+// Layouts: GRID (cells over a card), LIST (one line per row), PANEL (subject,
+// facts, shelf; one picture size for every row).
+// CLASS is an actor animated in the cell; CHAINS is a comma list of state labels
+// replacing Spawn/See/Missile/Melee. With no CLASS the cell draws the first pda.art.
+// `path` is opaque here; "" is the root. Answers depend only on (path, row).
 //
-//   GRID    cells above, a card under them. The default, and right for a
-//           shelf of pictures whose rows have little to say.
-//   LIST    one line per row, full width. For a thousand maps.
-//   PANEL   the CATALOGUE SHAPE this whole family of screens uses:
-//
-//             |<--- SUBJECT --->|<-- FACTS -->|<----- SHELF ----->|
-//
-//           The subject large on the left, what is known about it beside
-//           that, and the shelf you pick from on the right. Ask for it when a
-//           row is a THING - a creature, a weapon, a person - rather than an
-//           entry: the picture gets a panel of its own instead of the strip
-//           of card a grid can spare, and it is the same size for every row
-//           rather than following how much that row had to say.
-//
-// `CLASS` is an actor class name, animated live in the cell. `CHAINS` is an
-// optional COMMA list of state labels to animate instead of the actor's own
-// Spawn/See/Missile/Melee. With no class the cell draws its first `pda.art`
-// texture, which is what a roster of pictures wants.
-//
-// `path` is the module's own invention: the tab hands back whatever string the
-// module last gave it, so the shape is the module's and this class never
-// parses one. "" is wherever a tab opens. Answers stay PURE - a function of
-// (path, row) - because where the player IS belongs to the tab, which is `ui`.
-//
-// `pda.open` takes five answers, so the verb is the module's choice:
-//
+// pda.open answers:
 //   ""                  ENTER pages the row's pictures
-//   ">SUBPATH"          go there. Esc returns, cursor where it was
-//   "map:LUMP"          start that level, after a yes/no
-//   "event:NAME,a,b,c"  SendNetworkEvent, for a module's own play side
-//   "tab:CLASS,ARG"     focus that destination and hand it ARG
+//   ">SUBPATH"          descend; Esc returns to the same cursor
+//   "map:LUMP"          start that level after a yes/no
+//   "event:NAME,a,b,c"  SendNetworkEvent to the module's play side
+//   "tab:CLASS,ARG"     focus that destination and pass it ARG
 //
-// ---------------------------------------------------------------------------
-// TWO THINGS THAT COMPILE CLEAN AND ARE WRONG
-//
-// THREE NESTED SEPARATORS, ALL DIFFERENT: "|" between records, ";" between a
-// record's fields, "," inside a field. A nested list sharing its parent's
-// separator is swallowed by the parent's split - a ";"-separated chain list
-// put two chain labels where the name and the count belong
-// (E:/tmp/fmpda/p14.png).
-//
-// A MODULE MAY CACHE, and one with a big catalogue should, but only in a
-// `ui`-QUALIFIED field. That is writable from the Service's own GetStringUI
-// and survives the frame - measured on UZDoom 5.0.3 (E:/tmp/svcui): a lump
-// parsed on the first call still read back on the third, `fills=1 size=3`
-// three frames running. The engine keeps one instance per Service for the
-// session. An UNQUALIFIED field is play scope and unwritable from a ui call.
-//
-// The contract is strings because ZScript has no duck typing: calling a method
-// needs a type, and any type we could name would be ours.
-//
+// Separators: "|" between records, ";" between fields, "," inside a field.
+// A nested list that reuses its parent's separator is split into the parent.
+// A module may cache in `ui`-qualified fields; one Service instance lives for the
+// session (measured, UZDoom 5.0.3). Unqualified fields are play scope.
 class PDA_ModuleTab : PDA_SharedTab
 {
-	// WHO WE ARE SPEAKING TO. Set by Bind before the page adopts this tab,
-	// because Label() is asked before OnAttach and must already know.
+	// Set before the page adopts the tab; Label() is called before OnAttach.
 	Service mod;
 
 	private String modLabel;
@@ -94,164 +39,94 @@ class PDA_ModuleTab : PDA_SharedTab
 	private int modContexts;
 	private String modIcon;
 
-	// One animator per row, so scrolling away and back does not restart
-	// somebody mid-animation.
-	//
-	// PDA_LabelView, not the base: a module's chains arrive as a string, and
-	// that subclass is the one whose chain set is data. With no chains named
-	// it falls back to the ordinary monster set, so a module with ordinary
-	// monsters says nothing and gets the bestiary's behaviour.
+	// One animator per row, kept so scrolling preserves each animation.
+	// PDA_LabelView takes its chain set as data; an empty set uses the monster chains.
 	private Array<PDA_LabelView> views;
 	private int cellFlareTic;
 
-	// Which picture of a row's set is on show. Per row, so paging through one
-	// and moving to another does not carry an index that means nothing there.
+	// Picture index per row.
 	private Array<int> artFrame;
 
-	// WHERE IN THE MODULE'S TREE THE PLAYER IS, and the way back out of it.
-	//
-	// `path` is the module's own string, carried on every request. The trail
-	// keeps the paths walked through and the cursor each one was left on, so
-	// Esc returns to the cell that was entered rather than to the top of a
-	// list of a thousand.
-	//
-	// Here rather than on the module because this is the player's position in
-	// the device, which is what the tab owns - the same reason the cursor and
-	// the scroll are here. See the header.
+	// Module path, plus the paths and cursors walked through, for Esc.
 	private String path;
 	private Array<String> trail;
 	private Array<int> trailCursor;
 
-	// Where the cursor should land once the grid knows its own shape. Applied
-	// after Layout, because FollowCursor needs the column count to work out
-	// which row a cell is in, and that is resolved against the screen.
+	// Cursor to apply after Layout; FollowCursor needs the column count.
 	private int wantCursor;
 
-	// A launch waiting on a yes. Held because the question and the answer are
-	// different frames and different callbacks.
+	// Command awaiting the confirmation answer.
 	private String pendingCmd;
 
-	// Set when a question is owed, cleared when it is put. See AskLaunch.
+	// Set when a confirmation is owed; see AskLaunch.
 	private int askTic;
 
-	// Rows instead of cells, asked of the module per path.
 	private bool listView;
 
-	// The catalogue shape - subject, facts, shelf - asked of the module per
-	// path the same way. See the header.
 	private bool panelView;
 
-	// WHICH PICTURE OF THE SUBJECT the panel is showing: page 0 is the live
-	// animation and 1.. are the row's own stills. A PAGER, not a strip,
-	// because this is "here is ONE, and there are more behind it" - which is
-	// what the widget exists for, and the armory's weapon views use it for
-	// exactly the same job.
-	//
-	// Only the PANEL shape builds one; a grid pages its pictures with Enter.
+	// PANEL picture pager: page 0 is the live animation, 1.. the row's stills.
+	// Null outside PANEL.
 	private PDA_Pager subject;
 
-	// THE MOVE STRIP: where the selected row's chains were last drawn, so the
-	// pointer can be tested against them. Rebuilt every frame by DrawCard,
-	// which is the only thing that knows where they ended up - a second
-	// layout here would be a second thing to keep in step.
-	//
-	// `ui` state like everything else on this tab: the module is read-only and
-	// could not hold a selection even if it wanted to.
+	// Move-strip hit rectangles, recorded while drawing and read by Hover.
 	private Array<double> stripY;
 	private Array<double> stripXs;
-	// Column width is RECORDED, not recomputed: the hit-test runs in Hover,
-	// which has no design unit to scale STRIP_W by.
+	// Column width is stored because Hover has no design unit.
 	private double stripX, stripX2, stripH, stripColW;
-	// The pace row, when the selected row has more than one.
+	// Pace buttons, when the row has more than one pace.
 	private Array<double> paceX;
 	private double paceY, paceW, paceH;
 	private int stripHover;
 	private int paceHover;
 
-	// Cell content in design units. Cell SIZE is PDA_Grid's, referenced and
-	// never copied - that copy is the drift the widget exists to end.
+	// Cell content in design units; cell size comes from PDA_Grid.
 	const CELL_ART_H    = 96.0;
 	const CELL_NAME_SCL =  0.17;
 	const CELL_SUB_SCL  =  0.18;
 
-	// A LIST ROW: one line of name with its sub pushed to the right margin.
-	// 34 is the save panel's row height, which is the one other full-width
-	// list in this framework and the height a player has already learned.
+	// List row; 34 matches the save panel's row height.
 	const ROW_H         = 34.0;
 	const ROW_NAME_SCL  =  0.24;
-	// A RAW multiplier, because this class draws through PDA_Page.PText,
-	// which compensates raw scales for a skin-swapped face. Normalising it
-	// here as well would compensate it twice.
+	// Raw scale: PDA_Page.PText applies the skin-face compensation.
 	const ROW_SUB_SCL   =  0.20;
 
-	// THE CARD IS AS TALL AS WHAT IT WAS GIVEN, and the RESERVE is not.
-	//
-	// Two numbers on purpose. A module that answers two lines should not sit
-	// under a slab of empty panel, and one that answers eight should not have
-	// five of them clipped - so the DRAWN height follows the line count. But
-	// the height taken off the grid's floor has to be a CONSTANT: if it
-	// followed the selected row, a row with more lines would shrink the grid,
-	// which changes how many cells fit, which changes what is selected - a
-	// layout whose outcome decides its own inputs, which is the same trap the
-	// scrollbar gutter is reserved unconditionally to avoid.
-	//
-	// So CARD_MAX is reserved always and CardHeight() is drawn. When a module
-	// fills the card the two are equal, which is why this changes nothing for
-	// one that does.
+	// The grid floor always reserves CARD_MAX; the drawn card uses CardHeight().
+	// A fixed reserve keeps the column fit, and so the selection, stable.
 	const CARD_LINE  =  26.0;   // one line of body text plus its gap
 	const CARD_TOP   =  34.0;   // the title line, which is drawn larger
 	const CARD_FOOTR =  26.0;   // the "1/6   ENTER - NEXT" strip
 	const CARD_MIN   = 110.0;
 	const CARD_MAX   = 280.0;   // what is reserved, and the ceiling for both
-	const STRIP_ROW  =  20.0;   // a move row, tighter than a line of prose
+	const STRIP_ROW  =  20.0;   // move row height
 	const STRIP_W    = 190.0;   // one move column
 	const STRIP_COLS =   2;
 
-	// THE PREVIEW PANE. A cell is 142 units wide and most of that is taken by
-	// its two labels, so the animation in it is a thumbnail - fine for telling
-	// fifteen rows apart, useless for actually WATCHING one. This is where the
-	// selected row plays.
+	// Preview pane width, design units.
 	const PANE_W     = 320.0;
 	const CARD_FOOT  =  40.0;   // the gap under the card, to the screen edge
 
-	// ------------------------------------------------- the catalogue shape
-	//
-	// The same proportions the consuming mod's own BESTIARY, ARMORY and
-	// EQUIPMENT are built on, so a module's destination sits on that rail
-	// looking like one of them rather than like a guest.
-	//
-	//     |<----- SUBJECT ----->|<-- FACTS -->|<------- SHELF ------->|
-	//      ART_FRAC of the panel              SHELF_FRAC of the width
+	// PANEL layout proportions, matching BESTIARY, ARMORY and EQUIPMENT.
 	const SHELF_FRAC  = 0.46;   // the shelf's share of the content width
 	const ART_FRAC    = 0.56;   // the picture's share of what is left
 	const PANEL_TITLE = 44.0;   // the title band over both columns
 	const PANEL_FOOT  = 96.0;   // what the page keeps clear under the body
 	const SUBJ_FOOT   = 54.0;   // the caption and pager under the picture
-	const HEAD_FIG    = 1.15;   // the heading figure, as the house draws it
+	const HEAD_FIG    = 1.15;   // heading figure scale
 	const HEAD_SUB    = 0.40;
 
-	// A MOVE ROW IS A TARGET, not a line of prose.
-	//
-	// 20 units was the card strip's, where the rows were a legend beside a
-	// picture; here they are the only thing on the screen a pointer can act
-	// on. 34 is the save panel's row height - the one other list in this
-	// framework a player clicks - so it is the size they have already learned.
+	// Move row height; 34 matches the save panel's clickable rows.
 	const MOVE_ROW    = 34.0;
-	const MOVE_MIN_W  = 150.0;  // below this a second column is unreadable
+	const MOVE_MIN_W  = 150.0;  // minimum readable column width
 	const PACE_W      =  44.0;
 	const PACE_H      =  28.0;
 
-	// ------------------------------------------------------------- discovery
+	// Discovery
 
-	// Every service that answers "pda.tab", as a tab each.
-	//
-	// A malformed descriptor is skipped rather than drawn: a module that
-	// answers the request but cannot say what it is called has nothing this
-	// page can put on a rail, and a blank entry teaches nobody anything.
+	// One tab per service answering "pda.tab"; descriptors without a label are skipped.
 	static void Discover(PDA_Page page, out Array<PDA_Tab> into)
 	{
-		// The empty string matches every service - ServiceIterator compares
-		// with IndexOf, so "" is in every name (service.zs:139-141).
+		// "" matches every service: Find uses IndexOf (service.zs:139-141).
 		ServiceIterator it = ServiceIterator.Find("");
 		if (!it) return;
 
@@ -264,18 +139,12 @@ class PDA_ModuleTab : PDA_SharedTab
 
 			String desc = s.GetStringUI("pda.tab");
 
-			// NOT counted as offered. A service that answers nothing is every
-			// other mod in the stack, which is the normal case and not a
-			// fault worth a line.
+			// An empty answer is a non-module service; excluded from `offered`.
 			if (desc.Length() == 0) continue;
 
 			offered++;
 
-			// Cleared before every Split: FString::Split APPENDS and never
-			// clears (zstring.cpp:1265-1291). Declaring it in the loop body
-			// is almost certainly enough, but UI.md records this exact shape
-			// as the oldest known bug in this stack, so it is not left to
-			// almost.
+			// Split appends without clearing (zstring.cpp:1265-1291).
 			Array<String> p;
 			p.Clear();
 			desc.Split(p, ";");
@@ -293,22 +162,12 @@ class PDA_ModuleTab : PDA_SharedTab
 			t.mod = s;
 			t.modLabel = p[0];
 			t.modOrder = p.Size() > 1 ? p[1].ToInt() : 100;
-			// Default to everywhere. A module that does not say is a module
-			// with a lifetime roster, which is the common case.
+			// Default: every context.
 			t.modContexts = p.Size() > 2 ? p[2].ToInt() : PDA_Page.CTX_ALL;
 			if (t.modContexts == 0) t.modContexts = PDA_Page.CTX_ALL;
 
-			// THE RAIL ICON, and the mod's own. Optional: a descriptor that
-			// names none leaves the consumer to match the tab by LABEL - the
-			// only other handle a module tab has - or to sit as a label-only
-			// row beside a rail of pictures.
-			//
-			// A PATH with its extension, never a bare lump name: the engine
-			// stores an 8-character shortName per entry and names textures
-			// from it, so "pda_tab_cards" and "pda_tab_catalogue" would be
-			// the same texture. A name containing "/" is resolved through
-			// CheckNumForFullName instead and bypasses truncation entirely
-			// (texturemanager.cpp:244-250).
+			// Optional rail icon, as a full path with extension: bare lump names truncate
+			// to 8 characters; a name with "/" bypasses that (texturemanager.cpp:244-250).
 			t.modIcon = p.Size() > 3 ? p[3] : "";
 
 			t.page = page;
@@ -324,21 +183,17 @@ class PDA_ModuleTab : PDA_SharedTab
 	override int Contexts() { return modContexts; }
 	override String Icon() { return modIcon; }
 
-	// ------------------------------------------------------------- lifecycle
+	// Lifecycle
 
 	override void OnAttach()
 	{
 		Rebuild();
 	}
 
-	// EVERYTHING THAT IS PER-PATH, from scratch. Called when the tab is
-	// adopted and again on every move through the module's tree, because each
-	// path is a different roster with a different length, a different shape
-	// and animators of its own.
+	// Rebuilds all per-path state; called on adopt and on each path change.
 	private void Rebuild()
 	{
-		// Asked ONCE per path rather than per frame: the shape decides which
-		// grid is built, and a grid rebuilt under a live cursor loses it.
+		// Asked once per path; rebuilding the grid under a live cursor loses it.
 		String shape = mod ? mod.GetStringUI("pda.layout", path) : "";
 
 		listView = (shape == "LIST");
@@ -349,18 +204,11 @@ class PDA_ModuleTab : PDA_SharedTab
 		cellFlareTic = -1;
 		wantCursor = 0;
 
-		// -1 IS "NOTHING", AND AN int STARTS AT 0, which is a legal move and a
-		// legal pace. Hover is the only thing that ever writes these and it is
-		// not called until the page has seen a pointer - so until the player
-		// touched the mouse, move one drew as hovered and Enter played it
-		// instead of doing what Enter does. Both caught in a capture.
+		// -1 means none; Hover writes these only after a pointer appears.
 		stripHover = -1;
 		paceHover = -1;
 
-		// Wrap off: the live animation is page ONE of this set and the stills
-		// follow it, so wrapping would step from the last picture back onto
-		// the animation, which reads as the pager breaking rather than as a
-		// cycle.
+		// No wrap: the animation is page 0 and the stills follow it.
 		subject = panelView ? PDA_Pager.Create(false) : null;
 
 		views.Clear();
@@ -374,16 +222,8 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 	}
 
-	// THE ANIMATOR FOR A ROW, built the first time that row is drawn.
-	//
-	// On demand because a roster can be ENORMOUS: the first module to carry a
-	// tree hands over 1,047 maps under one path, and building an animator for
-	// each at OnAttach would cost a thousand objects to show twelve cells.
-	// Once built it is kept, so scrolling away and back finds the animation
-	// where it was left.
-	//
-	// A row that names no class gets no view at all, and its cell draws the
-	// row's first picture instead.
+	// Animator for a row, built on first draw and kept; a path may hold 1,047 rows.
+	// A row with no class returns null and draws its first picture.
 	private PDA_LabelView ViewFor(int row)
 	{
 		if (row < 0 || row >= views.Size()) return null;
@@ -395,13 +235,10 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		if (p.Size() < 1 || p[0].Length() == 0) return null;
 
-		// p[3], the optional tail -- see the field order above.
+		// p[3]: optional CHAINS.
 		let v = PDA_LabelView.CreateLabels(p.Size() > 3 ? p[3] : "");
 
-		// Resolved from a Name at runtime and never written as a literal:
-		// a literal would bind the module's class into THIS archive at
-		// compile time, which is the dependency the whole file exists to
-		// remove - in the other direction.
+		// Cast via a variable: a Name literal binds the class at compile time.
 		class<Actor> cls = (class<Actor>)(p[0]);
 		if (cls) v.Show(cls);
 
@@ -421,7 +258,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 	override void OnEnter() { cellFlareTic = -1; }
 
-	// --------------------------------------------------------- the module
+	// Module queries
 
 	private int Rows() const
 	{
@@ -433,11 +270,9 @@ class PDA_ModuleTab : PDA_SharedTab
 		return mod ? mod.GetStringUI("pda.row", path, i) : "";
 	}
 
-	// ---------------------------------------------------------------- input
+	// Input
 
-	// The grid a press latches onto, so a cell lights up while it is being
-	// held. The base forwards PDA_Tab.Press here; without this override a
-	// module's cells were the only ones in the device with no press at all.
+	// Grid for PDA_Tab.Press, so a held cell lights.
 	override PDA_Grid NavGrid() { return grid; }
 
 	override void Wheel(int step)
@@ -449,30 +284,21 @@ class PDA_ModuleTab : PDA_SharedTab
 	{
 		if (!grid) return;
 
-		// CLEARED FIRST, every frame. Each region below returns the moment it
-		// claims the pointer, so a stale hover from the region the pointer
-		// has just left would otherwise still be the thing a click acts on.
+		// Cleared each frame; each region below returns once it claims the pointer.
 		grid.hover = -1;
 		paceHover = -1;
 		stripHover = -1;
 		if (subject) subject.hover = -1;
 
-		// THE PACE ROW, THE MOVES, THE PAGER, THEN THE SHELF. Asking in a
-		// fixed order is what makes the rule "whichever region the pointer is
-		// in owns it" rather than an accident of geometry.
+		// Region priority: pace row, moves, pager, shelf.
 		paceHover = PaceAt(mx, my);
 		if (paceHover >= 0) return;
 
 		stripHover = StripAt(mx, my);
 		if (stripHover >= 0)
 		{
-			// HOVER LIGHTS A MOVE; THE CLICK PLAYS IT, which is the rule the
-			// rest of this family of screens follows and this one did not.
-			//
-			// NOT ON HOVER. The catalogue shape puts the moves BETWEEN the
-			// picture and the shelf, so every trip to the shelf drags the
-			// pointer over them and would restart whatever it passed. Same reasoning as the consuming mod's own bestiary,
-			// which stopped letting hover move its selection for exactly this.
+			// Outside PANEL, moving over a move plays it. In PANEL the moves sit between
+			// picture and shelf, so only a click plays them.
 			if (!panelView && moved) PickMove(stripHover);
 			return;
 		}
@@ -486,14 +312,10 @@ class PDA_ModuleTab : PDA_SharedTab
 		grid.hover = grid.CellAt(mx, my);
 		if (grid.hover < 0) return;
 
-		// THE PANEL SHAPE DOES NOT FOLLOW THE POINTER. A shelf with a panel
-		// beside it describing the selection makes the cost obvious: crossing
-		// the shelf on the way to somewhere else rewrites what the panel is
-		// showing, so the thing described is whatever you last moved past
-		// rather than the thing you chose. Activate commits it instead.
+		// In PANEL the selection changes only on click.
 		if (panelView) return;
 
-		// Only while the pointer is MOVING - see PDA_Tab.Hover.
+		// Only while the pointer moves; see PDA_Tab.Hover.
 		if (!moved) return;
 
 		if (grid.cursor != grid.hover)
@@ -506,19 +328,11 @@ class PDA_ModuleTab : PDA_SharedTab
 		grid.FollowCursor();
 	}
 
-	// WHERE THE POINTER IS DECIDES WHAT ENTER DOES, which is the same rule
-	// PDA_Tab.Drag documents: Hover has already run this frame, so the tab
-	// already knows which region it is in and needs no origin of its own.
-	//
-	// Over a move: play it. Over a cell that is not the selection: take it.
-	// Over the selection: whatever the module says opening it means.
+	// Enter acts on the pointer's region (Hover ran this frame): a move plays,
+	// another cell is selected, the selected cell runs pda.open.
 	override void Activate()
 	{
-		// The pace restarts the move from the top - the variants are separate
-		// state blocks and a frame index into one says nothing about another -
-		// so a pointer drifting across the row while you read it would stutter
-		// the thing you are trying to watch. That is the same reason the moves
-		// stopped playing on hover, and it was always true of this one.
+		// Pace changes only on click; SetVariant restarts the move.
 		if (paceHover >= 0)
 		{
 			let v = SelView();
@@ -535,16 +349,8 @@ class PDA_ModuleTab : PDA_SharedTab
 			return;
 		}
 
-		// A CLICK TAKES THE CELL UNDER THE POINTER, and this is a fix rather
-		// than a preference. Enter acts on the CURSOR, and the cursor only
-		// ever followed a pointer that was MOVING - so a player who opened
-		// the device with the mouse already resting on a cell, or who moved
-		// to one and stopped before the frame that would have taken it, was
-		// clicking on one cell and acting on another. The cure was to jiggle
-		// the mouse and click again, which is what "you have to click several
-		// times" looks like from the other side.
-		//
-		// Hover is -1 for the keyboard, so Enter is unaffected.
+		// A click first selects the cell under the pointer; the cursor follows only a
+		// moving pointer. hover is -1 for the keyboard.
 		if (grid && grid.hover >= 0 && grid.hover != grid.cursor)
 		{
 			grid.cursor = grid.hover;
@@ -559,15 +365,11 @@ class PDA_ModuleTab : PDA_SharedTab
 		int sel = grid ? grid.cursor : -1;
 		if (sel < 0 || sel >= artFrame.Size()) return;
 
-		// WHAT THE MODULE SAYS ENTER DOES, asked before the pictures are
-		// paged. A module that answers nothing here leaves the row's set as
-		// the only thing Enter can act on.
+		// pda.open first; with no answer, Enter pages the row's pictures.
 		String go = mod ? mod.GetStringUI("pda.open", path, sel) : "";
 		if (go.Length() > 0) { Open(go); return; }
 
-		// In the panel shape the pager owns the pictures and already has the
-		// live animation as a page of its own, so stepping it is what Enter
-		// means there.
+		// PANEL: Enter steps the pager, which includes the live animation.
 		if (panelView)
 		{
 			if (subject && subject.Move(subject.AtEnd() ? -subject.page : 1))
@@ -586,8 +388,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		Menu.MenuSound("intermission/tick");
 	}
 
-	// The pager's page, kept per ROW - the same store the card shape pages
-	// with, so which picture you were on survives moving away and back.
+	// Stores the pager page per row in artFrame.
 	private void SaveSubjectPage()
 	{
 		int sel = grid ? grid.cursor : -1;
@@ -596,9 +397,9 @@ class PDA_ModuleTab : PDA_SharedTab
 		artFrame[sel] = subject.page;
 	}
 
-	// ----------------------------------------------------------- going places
+	// Navigation
 
-	// One `pda.open` answer, carried out. The verb set is the header's.
+	// Executes one pda.open answer.
 	private void Open(String go)
 	{
 		if (go.Mid(0, 1) == ">") { Enter(go.Mid(1)); return; }
@@ -614,16 +415,8 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (verb == "tab")   { GoTab(arg); return; }
 	}
 
-	// "CLASS,ARG" - focus that destination and hand it ARG.
-	//
-	// A UI VERB, NOT AN EVENT, because focusing a tab is a ui action: the
-	// rail, the cursor and the page's own focus all live here, and
-	// `event:` crosses to play where none of them are reachable.
-	//
-	// THE CLASS COMES THROUGH AS A STRING and is compared with `is`, so this
-	// file names no destination and a module may send to one that does not
-	// exist - nothing is focused and nothing breaks, which is the same
-	// outcome as a stack without whatever ships it.
+	// "CLASS,ARG": focus that destination and pass it ARG. Matched with `is`
+	// on a string; an unknown class does nothing.
 	private void GoTab(String spec)
 	{
 		int comma = spec.IndexOf(",");
@@ -643,7 +436,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 	}
 
-	// Deeper into the module's tree, remembering the way back.
+	// Descends into the module's tree, recording the way back.
 	private void Enter(String to)
 	{
 		trail.Push(path);
@@ -656,11 +449,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (page) cellFlareTic = page.pageTic;
 	}
 
-	// ESC UNWINDS ONE STEP of the module's tree before it means "leave".
-	//
-	// PDA_Page gives the tab first refusal on Back precisely so a destination
-	// with somewhere to come back from can take it; returning false at the top
-	// hands Esc on to the page, which is what closes the device.
+	// Esc pops one path level; false at the root lets the page close.
 	override bool Back()
 	{
 		if (trail.Size() == 0) return false;
@@ -675,38 +464,23 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		Rebuild();
 
-		// Held rather than applied, because FollowCursor works in rows and the
-		// row a cell is in depends on how many columns fit - which is resolved
-		// against the screen, in Layout, which has not run yet for this path.
+		// Applied after Layout, which resolves the column count.
 		wantCursor = cur;
 
 		Menu.MenuSound("intermission/tick");
 		return true;
 	}
 
-	// A LEVEL IS A YES/NO, and the confirmation is load-bearing twice over.
-	//
-	// It is honest - starting a map ends whatever game is running - and it is
-	// also the only way the command can legally run. See RunCommand.
-	//
-	// THE QUESTION IS PUT ONE TIC LATER, and that is not a flourish.
-	// Activate() runs on the button DOWN (menu.zs:230), so a box opened here
-	// is already on screen when the matching button UP arrives - and a
-	// message box answers a release wherever it lands: MouseEvent maps y to a
-	// selection and then calls MenuEvent(MKEY_Enter) regardless
-	// (messagebox.zs:276-302), with Yes selected by default. Measured: one
-	// click on a map row opened the question and started the level with the
-	// same gesture, which is the exact thing the question exists to prevent.
-	//
-	// Asking from Tick() lets the release reach the PAGE, where it does
-	// nothing, and the box then waits for an answer of its own.
+	// Map launch needs a yes, which also lets RunCommand run. The question opens
+	// a tic later from Tick(): Activate runs on button down (menu.zs:230) and an
+	// open message box takes the button up as Yes (messagebox.zs:276-302).
 	private void AskLaunch(String mapLump)
 	{
 		pendingCmd = "map " .. mapLump;
 		askTic = 1;
 	}
 
-	// Put the question, a tic after it was asked for. Called from Tick.
+	// Puts the pending question; called from Tick.
 	private void Ask()
 	{
 		if (askTic <= 0 || !page) return;
@@ -730,10 +504,8 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (cmd.Length() > 0) RunCommand(cmd);
 	}
 
-	// "NAME,a,b,c" - a module talking to its own play side.
-	//
-	// SendNetworkEvent is `clearscope static` (events.zs:220), so a menu may
-	// call it directly and no relay is needed.
+	// "NAME,a,b,c" to the module's play side. SendNetworkEvent is clearscope
+	// (events.zs:220).
 	private void SendEvent(String spec)
 	{
 		Array<String> f;
@@ -750,27 +522,10 @@ class PDA_ModuleTab : PDA_SharedTab
 		Menu.MenuSound("intermission/tick");
 	}
 
-	// RUNNING A CONSOLE COMMAND, which ZScript exposes in exactly one place.
-	//
-	// `DoCommand` is `private native static` on OptionMenuItemCommand and the
-	// engine says why on the line it is declared: "This is very intentionally
-	// limited to this menu item to prevent abuse"
-	// (optionmenuitems.zs:246). So the way to run one is to BE one of those
-	// items. The ordinary OptionMenuItemCommand refuses unless it is a row of
-	// the OptionMenu currently on screen (:251-256) and a PDA page is a
-	// GenericMenu, so the item built here is OptionMenuItemSafeCommand - the
-	// one class Activate() exempts from that test, by name.
-	//
-	// It is driven through MenuEvent(MKEY_MBYes) because SafeCommand's own
-	// Activate() puts up a confirmation box (:306-313) and this tab has
-	// already asked its own question.
-
-	// IT MUST RUN INSIDE A MENU CALLBACK: the native kills the game with
-	// "Attempt to execute CCMD outside of menu code" whenever DMenu::InMenu
-	// is 0 (vmnatives.cpp:1104-1112). MEASURED on this engine - Drawer,
-	// MenuEvent, OnUIEvent and OnInputEvent all raise it, a non-mod cvar
-	// written from a Drawer returns - because the checkouts in Repos
-	// disagree with each other on that line.
+	// Runs a console command through OptionMenuItemSafeCommand: DoCommand is private
+	// to OptionMenuItemCommand (optionmenuitems.zs:246); SafeCommand skips the
+	// current-OptionMenu check (:251-256); MKEY_MBYes skips its confirm (:306-313).
+	// Aborts unless DMenu::InMenu is set (vmnatives.cpp:1104-1112); measured set in Drawer, MenuEvent, OnUIEvent, OnInputEvent.
 	private void RunCommand(String cmd)
 	{
 		let item = OptionMenuItemSafeCommand(new("OptionMenuItemSafeCommand"));
@@ -779,10 +534,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		item.Init("", cmd);
 		item.MenuEvent(Menu.MKEY_MBYes, false);
 
-		// The device gets out of the way of what it just started. Each Close
-		// is asked for the CURRENT menu because Close asserts it is that one
-		// (menu.cpp:352-354); once the stack is empty the message box's own
-		// Close finds no current menu and returns (:355).
+		// Close every menu; Close asserts it is current (menu.cpp:352-354) and returns on an empty stack (:355).
 		let m = Menu.GetCurrentMenu();
 		while (m)
 		{
@@ -794,18 +546,11 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 	}
 
-	// DIGITS PICK A MOVE, and `0` hands it back to the browse.
-	//
-	// A key, not a hotkey: this arrives through the page's own TypedChar, so
-	// it cannot reach a game binding and cannot close anything. That is the
-	// point - a mod's own scene keys are registered with `addmenukey` and DO
-	// fire while a menu is open, so driving a preview with those would be
-	// firing live gameplay actions at a paused game.
+	// Digits pick a move, `0` resumes. Arrives via TypedChar, so game bindings
+	// (addmenukey) do not fire.
 	override bool TypedChar(int ch)
 	{
-		// THE PACE KEY. `-` and `=` step it, because the digits are already
-		// spoken for by the moves and a roster with eleven of them needs all
-		// nine.
+		// `-` and `=` step the pace; the digits pick moves.
 		if (ch == 45 || ch == 61)                           // '-' and '='
 		{
 			let v = SelView();
@@ -825,9 +570,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		return true;
 	}
 
-	// LEFT and RIGHT step the move once a move is being held, instead of
-	// moving the grid cursor. Up and down always belong to the grid, so the
-	// way out of the strip is the same gesture that got you anywhere else.
+	// With a move held, left/right step moves; up/down move the grid.
 	override void Nav(int dx, int dy)
 	{
 		let v = SelView();
@@ -845,18 +588,14 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (!grid) return;
 		if (grid.MoveCursor(dx, dy))
 		{
-			// Leaving the row takes its hold off, or the next row you land on
-			// would be pinned to a move you picked for somebody else.
+			// Leaving a row releases its held move.
 			ResumeMove();
 			Menu.MenuSound("intermission/tick");
 			cellFlareTic = page ? page.pageTic : -1;
 		}
 	}
 
-	// Through ViewFor so that a row the drawer has yet to reach still answers.
-	// The move strip and the digit keys both ask for the selected row's view,
-	// and with the views built lazily the first of those can arrive before the
-	// cell has ever been on screen.
+	// Through ViewFor so a row not yet drawn still has a view.
 	private PDA_LabelView SelView()
 	{
 		return ViewFor(grid ? grid.cursor : -1);
@@ -878,9 +617,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (v) v.Resume();
 	}
 
-	// Which move row the pointer is over, or -1. Against the rectangles
-	// DrawCard recorded, never against a recomputed layout.
-	// Which pace button the pointer is over, or -1.
+	// Pace button under the pointer, or -1.
 	private int PaceAt(double mx, double my) const
 	{
 		if (paceX.Size() == 0 || paceH <= 0) return -1;
@@ -893,6 +630,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		return -1;
 	}
 
+	// Move row under the pointer, or -1, from the rectangles recorded while drawing.
 	private int StripAt(double mx, double my) const
 	{
 		if (stripY.Size() == 0 || stripH <= 0) return -1;
@@ -917,8 +655,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		s.Split(into, "|");
 
-		// Split leaves an empty member for a trailing separator, and an empty
-		// path resolves to no texture - which would page the set onto a blank.
+		// Drop empty members; an empty path resolves to no texture.
 		for (int i = into.Size() - 1; i >= 0; i--)
 		{
 			if (into[i].Length() == 0) into.Delete(i);
@@ -926,13 +663,7 @@ class PDA_ModuleTab : PDA_SharedTab
 	}
 
 
-	// A LABEL CUT TO THE ROOM IT HAS. A cell is 142 design units wide and a
-	// module names whatever it names - "All Hell is Breaking Loose!!!" ran
-	// clean across its neighbours and into the next one's name.
-	//
-	// One proportional cut rather than a shrink loop: this runs for every
-	// visible cell on every frame and StringWidth walks the string each time.
-	// The picker does the same at its own cell size.
+	// Truncates a label to `room`. One proportional cut: runs per visible cell per frame.
 	static String Fit(Font f, String s, double room, double scl)
 	{
 		if (!f || s.Length() == 0 || room <= 0) return s;
@@ -944,17 +675,10 @@ class PDA_ModuleTab : PDA_SharedTab
 		return s.Mid(0, keep) .. "..";
 	}
 
-	// ----------------------------------------------------------------- draw
+	// Drawing
 
-	// THE HEADING, and where the body may start under it.
-	//
-	// "FIGURE|SUBLINE" is the house heading - a count in gold with what it
-	// counts under it - and the catalogue shape draws it that way, centred,
-	// because that is what BESTIARY, ARMORY and EQUIPMENT put at the top of
-	// the same rail. A grid has no room to spend on two centred lines, so it
-	// joins the parts into one left-aligned row.
-	//
-	// A module that answers a plain line gets that line, undivided.
+	// Heading. PANEL draws "FIGURE|SUBLINE" centred on two lines; other layouts
+	// join the parts on one left-aligned line.
 	private double DrawHead(Font f, double left, double right, double top,
 							double u, double a)
 	{
@@ -980,8 +704,6 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		double cx = page.cx;
 
-		// The figure gets the reveal's long step, the way a counted number
-		// does everywhere else on this rail.
 		double pr = page.Reveal(PDA_Page.ROW_STEP * 3);
 
 		page.PText(f, p[0], cx, y, Font.CR_GOLD, HEAD_FIG * u, true,
@@ -1015,9 +737,6 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		int n = Rows();
 
-		// A MODULE WITH NOTHING TO SHOW SAYS SO. A destination that draws
-		// nothing is indistinguishable from one that is broken, which is the
-		// lie the Built() gate exists to stop telling.
 		if (n <= 0)
 		{
 			PDA_Chrome.Panel(left, y, right - left, 120 * u, u, Sk(), 0.9 * a);
@@ -1032,20 +751,12 @@ class PDA_ModuleTab : PDA_SharedTab
 			return;
 		}
 
-		// The card's strip comes off the grid's FLOOR, so the grid loses a row
-		// rather than the card landing on one. Taken whether or not a card is
-		// drawn, for the same reason the widget reserves the scrollbar gutter
-		// unconditionally: a reserve that appears only when used changes the
-		// row count, which changes what is selected, which changes whether a
-		// card is drawn - a layout whose outcome decides its own inputs.
-		// CARD_MAX, not the height actually drawn - see the constants.
+		// CARD_MAX comes off the grid floor unconditionally; see the constants.
 		double floorY = Screen.GetHeight() - CARD_FOOT * u - CARD_MAX * u;
 
 		grid.Layout(left, right, y, floorY, u, n);
 
-		// THE CURSOR A STEP BACK ASKED FOR, applied here because this is the
-		// first moment the grid knows how many columns fit - which is what
-		// decides the row a cell is in, which is what FollowCursor scrolls to.
+		// Deferred cursor from Back(), applied once Layout has set the column count.
 		if (wantCursor > 0)
 		{
 			grid.cursor = clamp(wantCursor, 0, n - 1);
@@ -1063,12 +774,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		int last = grid.LastVisible();
 		for (int i = first; i < last; i++) DrawCell(f, i, u, a);
 
-		// DRAWN under the rows that exist, RESERVED from the full height. Two
-		// different numbers: pinning the card to the reserve puts it at the
-		// bottom of the screen, which for a short roster is a card hundreds of
-		// pixels below the last cell with nothing in between. When the grid is
-		// full the two are the same, so this changes nothing for a roster that
-		// fills the screen.
+		// The card sits under the last used row, capped at the reserved floor.
 		int usedRows = min(grid.visRows, (n + grid.cols - 1) / grid.cols);
 		double cardY = min(floorY, y + usedRows * grid.cellH + 10 * u);
 
@@ -1089,21 +795,13 @@ class PDA_ModuleTab : PDA_SharedTab
 		let sk = Sk();
 		bool sel = (row == grid.cursor);
 
-		// WHAT THE POINTER IS ON, and what it is HOLDING, drawn as well as
-		// what is chosen. A module's cells were the only ones in the device
-		// that answered a pointer with nothing at all, which is most of what
-		// "clicking does not work here" looks like before anything is clicked.
 		bool hot = (row == grid.hover);
 		bool held = grid.IsPressed(row);
 
 		if (sk)
 		{
-			// The alphas are not arbitrary: `hover` and `glass` are two dim
-			// greys a few values apart in every skin, so hover at the
-			// select's own alpha was invisible against the resting cell -
-			// measured on a capture, where the cell under the pointer could
-			// not be told from its neighbours. The ROLE carries the hue and
-			// the alpha has to carry the contrast.
+			// hover and glass are near-identical greys in every skin, so hover uses a
+			// higher alpha for contrast (measured).
 			Color fill = held ? sk.select
 							  : (sel ? sk.select : (hot ? sk.hover : sk.glass));
 			double fa = held ? 0.90 : (sel ? 0.60 : (hot ? 0.70 : 0.28));
@@ -1125,10 +823,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		String nm  = p.Size() > 1 ? p[1] : "";
 		String sub = p.Size() > 2 ? p[2] : "";
 
-		// A ROW, when the module asked for a list: the name on the left and
-		// whatever it put in SUB against the right margin. One line, so a
-		// thousand of them scroll like the save screen rather than like a
-		// wall of cells.
+		// LIST row: name left, SUB right-aligned.
 		if (listView)
 		{
 			double ly = cy + (ch - f.GetHeight() * ROW_NAME_SCL * u) * 0.5;
@@ -1162,9 +857,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 		else
 		{
-			// A ROW WITH NO ACTOR SHOWS ITS PICTURE. Which is most of what a
-			// catalogue is: the thing being listed is a level or a mapset, and
-			// the only image of it is a texture.
+			// No actor: draw the row's first picture.
 			Array<String> art;
 			ArtOf(row, art);
 
@@ -1217,27 +910,17 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 	}
 
-	// HOW TALL THE CARD HAS TO BE for the lines it was handed, in design
-	// units. Asked before anything is drawn, because the panel, the picture
-	// slot and the footer strip all need it and three different answers would
-	// be three different boxes.
+	// Card height in design units for the given content.
 	private double CardHeight(int nLines, bool pageable, int nMoves) const
 	{
 		double h = CARD_TOP + max(0, nLines - 1) * CARD_LINE;
 
-		// The strip is drawn in its OWN columns beside the text, so it adds
-		// height only when it is taller than the text it sits next to - and
-		// it is asked for the height of the TALLEST COLUMN, not of every row.
-		//
-		// Computed against STRIP_COLS rather than against how many rows
-		// actually fit, which would be circular: the rows that fit depend on
-		// the height, which is what this is working out.
+		// Moves sit beside the text and add height only past its tallest column.
+		// Uses STRIP_COLS; the fitted column count depends on this height.
 		if (nMoves > 1)
 		{
 			int perCol = (nMoves + STRIP_COLS - 1) / STRIP_COLS;
-			// +1 row for the pace control, taken unconditionally: whether a
-			// module has paces is a per-ROW fact, and a reserve that followed
-			// it would change the card height as the cursor moved.
+			// +1 row for pace, always reserved so the card height is constant across rows.
 			h = max(h, CARD_TOP + (perCol + 1) * STRIP_ROW + 20.0);
 		}
 
@@ -1256,7 +939,7 @@ class PDA_ModuleTab : PDA_SharedTab
 			return;
 		}
 
-		// The picture first, so the text knows how much room it has left.
+		// Art first; it sets the text column's right edge.
 		Array<String> art;
 		ArtOf(sel, art);
 
@@ -1265,9 +948,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		Array<String> lines;
 		if (card.Length() > 0) card.Split(lines, "|");
 
-		// The moves come off the selected row's own view, which already holds
-		// them: the chain list IS the move list, so there is no second source
-		// to disagree with the animation.
+		// The row's chain list is its move list.
 		let v = SelView();
 		int nMoves = (v && v.PhaseCount() > 1) ? v.PhaseCount() : 0;
 
@@ -1285,15 +966,12 @@ class PDA_ModuleTab : PDA_SharedTab
 			TextureID tex = TexMan.CheckForTexture(art[fr], TexMan.Type_Any);
 			if (tex.IsValid())
 			{
-				// FITTED TO THE TEXTURE'S OWN SHAPE. A module's set is not one
-				// aspect ratio - a gallery of 16:9 stills and a column of
-				// portraits are the same list - so a fixed ratio stretches
-				// most of them.
+				// Fit to the texture's aspect; a set mixes aspect ratios.
 				vector2 sz = TexMan.GetScaledSize(tex);
 				if (sz.x > 0 && sz.y > 0)
 				{
 					double slotH = ch - 16 * u;
-					// Under half the card, so the text keeps a readable column.
+					// 0.42 of the card leaves the text a readable column.
 					double slotW = (right - left) * 0.42;
 
 					double s = min(slotW / sz.x, slotH / sz.y);
@@ -1319,9 +997,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		{
 			if (lines[i].Length() == 0) continue;
 
-			// THE FIRST LINE IS THE TITLE, which is the one piece of structure
-			// in an otherwise free-form card. A module that wants three equal
-			// lines simply writes the first one plainly.
+			// Line 0 is the title.
 			double scl = (i == 0) ? 0.30 : 0.22;
 			int col = (i == 0) ? Font.CR_WHITE
 							   : (i == 1 ? Font.CR_GOLD : Font.CR_GRAY);
@@ -1332,19 +1008,15 @@ class PDA_ModuleTab : PDA_SharedTab
 			if (ly > y + ch - 8 * u) break;
 		}
 
-		// RIGHT TO LEFT: the picture took the far right, the strip sits inside
-		// it, and the pane sits inside that. Each one reports where its left
-		// edge ended up, so the text column is simply whatever is left - no
-		// slot has to know what the others chose.
+		// Right to left: picture, strip, pane; each returns its left edge and the
+		// text takes the rest.
 		double stripRight = textRight;
 		DrawMoves(f, v, nMoves, stripRight, y, ch, u, a);
 
 		double paneRight = (nMoves > 1) ? stripX - 10 * u : stripRight;
 		textRight = DrawPane(f, v, paneRight, y, ch, u, a);
 
-		// A SET THAT CAN BE PAGED SAYS SO, and only when it can be: a one
-		// picture set has nothing Enter could do, and an affordance that does
-		// nothing is worse than none.
+		// Paging hint only when there is more than one picture.
 		if (art.Size() > 1)
 		{
 			int fr = (sel < artFrame.Size()) ? clamp(artFrame[sel], 0, art.Size() - 1) : 0;
@@ -1355,18 +1027,8 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 	}
 
-	// THE MOVE STRIP - the tab's only direct control, and the reason it
-	// exists: a browse that cycles on a timer is unusable when you want to see
-	// ONE thing. Hovering a row plays it, clicking or Enter plays it, the
-	// digits pick by number, and left/right step along once one is held.
-	//
-	// Drawn in the gap between the text column and the picture, so it costs no
-	// height of its own until it is taller than the text.
-	//
-	// IT RECORDS WHERE IT PUT THE ROWS, into stripY/stripX/stripH, because the
-	// hit-test runs in Hover - a different call, with no access to any of the
-	// local geometry - and recomputing the layout there would be a second copy
-	// that drifts the first time either changes.
+	// Move strip: hover (outside PANEL), click or Enter plays a move, 1-9 pick by
+	// number, left/right step when held. Records row rectangles for StripAt.
 	private void DrawMoves(Font f, PDA_LabelView v, int nMoves, double rx,
 						   double y, double ch, double u, double a)
 	{
@@ -1381,8 +1043,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		double rowH = STRIP_ROW * u;
 		double top = y + 12 * u;
 
-		// THE PACE ROW, above the moves, when there is more than one pace.
-		// A second axis gets a second control rather than more rows - see
+		// Pace row above the moves when there is more than one pace; see
 		// PDA_SpriteView.MAX_VARS.
 		int nPace = v.VariantCount();
 		if (nPace > 1)
@@ -1419,22 +1080,14 @@ class PDA_ModuleTab : PDA_SharedTab
 			top += rowH + 4 * u;
 		}
 
-		// What is left after the hint line at the bottom.
+		// Height above the bottom hint line.
 		double avail = (y + ch - 20 * u) - top;
 		int perCol = max(1, int(avail / rowH));
 
-		// TWO COLUMNS WHEN ONE WILL NOT HOLD IT, and this is not cosmetic:
-		// the biggest roster in the first module to use this has 5 scenes, 2
-		// specials and 4 climaxes - ELEVEN moves - and a single column drops
-		// the last three in silence. A list that quietly stops is the defect
-		// this whole framework keeps writing guards against.
+		// Up to STRIP_COLS columns so a long roster (11 moves) is not cut off.
 		int cols = clamp((nMoves + perCol - 1) / perCol, 1, STRIP_COLS);
 
-		// BALANCED once a second column is needed. perCol is "how many FIT",
-		// which filled the first column to the brim and left one entry alone
-		// in the second - eleven moves came out 10 and 1. Dividing by the
-		// column count instead reads as two columns rather than as a list that
-		// overflowed.
+		// Balance the columns (11 moves: 6 and 5).
 		if (cols > 1) perCol = (nMoves + cols - 1) / cols;
 		double colW = STRIP_W * u;
 
@@ -1462,11 +1115,7 @@ class PDA_ModuleTab : PDA_SharedTab
 						   int(x), int(ly), int(colW - 4 * u), int(rowH - 2 * u));
 			}
 
-			// THE NUMBER IS THE KEY, shown because the shortcut is otherwise
-			// invisible - a strip you can only discover by pointing at it
-			// teaches nobody the digits. Past nine there is no digit, so the
-			// column is left blank rather than promising a key that does not
-			// exist.
+			// Digit key label for moves 1-9.
 			if (i < 9)
 			{
 				page.PText(f, String.Format("%d", i + 1), x + 5 * u, ly + 2 * u,
@@ -1481,9 +1130,7 @@ class PDA_ModuleTab : PDA_SharedTab
 			stripXs.Push(x);
 		}
 
-		// WHAT THE STRIP IS, said once rather than in every row. Only while it
-		// is being driven, because before that the rows read as a list and
-		// after it they need the way back.
+		// Strip hint; the text changes once a move is held.
 		String hint = v.Holding()
 					? "0 - RESUME THE CYCLE" .. (nPace > 1 ? "   MINUS PLUS - PACE" : "")
 					: "CLICK OR 1-9 - PLAY ONE";
@@ -1492,13 +1139,8 @@ class PDA_ModuleTab : PDA_SharedTab
 				   0.17 * u, false, a);
 	}
 
-	// THE PANE: the selected row, playing, at a size you can see.
-	//
-	// The SAME view object the cell uses, not a second one - so the move you
-	// picked in the strip is the move you are watching here, and there is no
-	// second animation to fall out of step with the first.
-	//
-	// Returns its own left edge, which is where the text column has to stop.
+	// Preview pane: the selected row's view, the same object the cell draws.
+	// Returns its left edge.
 	private double DrawPane(Font f, PDA_LabelView v, double rx, double y,
 							double ch, double u, double a)
 	{
@@ -1510,20 +1152,14 @@ class PDA_ModuleTab : PDA_SharedTab
 		double x = rx - w;
 		let sk = Sk();
 
-		// A WELL, not a panel: this is a hole with something in it, and the
-		// darker ground is what stops a pale sprite reading as a sticker laid
-		// on the card.
+		// Dark well behind the sprite.
 		if (sk) Screen.Dim(sk.well, 0.55 * a, int(x), int(y + 6 * u),
 						   int(w), int(ch - 28 * u));
 
-		// Centre-bottom inside the well, standing on its floor - the same
-		// anchoring the cells use, so a tall girl and a short one line up
-		// between the two sizes as well as within one.
+		// Anchored centre-bottom, as in the cells.
 		v.Draw(x + 4 * u, y + 8 * u, w - 8 * u, ch - 34 * u, a);
 
-		// WHAT IS PLAYING, under it. The strip says what you picked; this says
-		// what you are looking at, and they differ for as long as the browse
-		// is still cycling on its own.
+		// Name of the phase playing now.
 		String nm = v.PhaseName();
 		if (nm.Length() > 0)
 		{
@@ -1535,20 +1171,8 @@ class PDA_ModuleTab : PDA_SharedTab
 		return x - 10 * u;
 	}
 
-	// ====================================================================
-	//  THE CATALOGUE SHAPE
-	// ====================================================================
-	//
-	// Subject, facts, shelf - the arrangement the consuming mod's BESTIARY,
-	// ARMORY and EQUIPMENT share, so a module's destination on that rail is
-	// one of them rather than a guest with a layout of its own. The
-	// proportions are the same constants, declared at the top of this class.
-	//
-	// WHAT IT FIXES, beyond looking like the neighbours. In the card shape
-	// the picture lived in a band under the grid whose height followed the
-	// CARD'S LINE COUNT - so the row with the most to say got the biggest
-	// preview and every other row got a thumbnail. The panel is the same
-	// size for all of them, which is the whole point of a shelf.
+	// PANEL layout: subject, facts, shelf; same proportions as BESTIARY, ARMORY
+	// and EQUIPMENT, with one picture size for every row.
 
 	private void DrawCatalogue(Font f, double left, double right, double y,
 							   double u, double a, int n)
@@ -1561,14 +1185,8 @@ class PDA_ModuleTab : PDA_SharedTab
 		PDA_Rect shelf, panel;
 		[shelf, panel] = body.SplitRight(body.w * SHELF_FRAC);
 
-		// THE SHELF FIRST, because it is what settles the selection the panel
-		// describes - the cursor the module is asked about is the one the
-		// shelf just clamped. Drawn the other way round the panel trails the
-		// shelf by a frame, which reads as the preview showing the wrong row
-		// the moment the selection moves.
-		//
-		// The reveal cursor is rewound between the two so the columns arrive
-		// TOGETHER rather than the panel waiting out the whole shelf.
+		// Shelf first: it clamps the cursor the panel describes. The reveal cursor is
+		// rewound so both columns reveal together.
 		int colStart = page.revealAt;
 
 		DrawShelf(f, shelf, u, a, n);
@@ -1581,13 +1199,12 @@ class PDA_ModuleTab : PDA_SharedTab
 		page.revealAt = max(page.revealAt, colEnd);
 	}
 
-	// The right-hand column: the whole roster, one cell each.
+	// Right column: the roster.
 	private void DrawShelf(Font f, PDA_Rect box, double u, double a, int n)
 	{
 		grid.Layout(box.x, box.Right(), box.y, box.Bottom(), u, n);
 
-		// THE CURSOR A STEP BACK ASKED FOR - see the card shape's Draw for
-		// why it cannot be applied before Layout.
+		// Deferred cursor from Back(); needs Layout first.
 		if (wantCursor > 0)
 		{
 			grid.cursor = clamp(wantCursor, 0, n - 1);
@@ -1605,29 +1222,20 @@ class PDA_ModuleTab : PDA_SharedTab
 		int last = grid.LastVisible();
 		for (int i = first; i < last; i++) DrawCell(f, i, u, a);
 
-		// UNDER THE ROWS THAT EXIST, not at the floor of the reserve: a
-		// roster of fifteen leaves two thirds of the shelf empty, and a line
-		// pinned to the bottom of that reads as a caption for the blank.
-		// NOT named `rows`: identifiers are case-insensitive here and this
-		// class already has a `Rows()`. The pair compiles, and the next
-		// person to read either one has to work out which is which.
+		// Footer under the used rows. Named `used`: identifiers are case-insensitive
+		// and this class has Rows().
 		int used = min(grid.visRows, (n + grid.cols - 1) / grid.cols);
 		double gy = box.y + used * grid.cellH + 6 * u;
 
-		// WHERE IN THE ROSTER THIS IS, when there is more of it than fits.
+		// Range shown, when the roster scrolls.
 		String foot = grid.Scrollable()
 			? String.Format("%d-%d OF %d   ", first + 1, last, n) : "";
 
-		// AND WHAT PICKS ONE. Said because it has to be: a shelf where the
-		// pointer only HIGHLIGHTS teaches nobody that the click is the verb,
-		// and the player who cannot find that falls back to the keyboard and
-		// reports the mouse as broken.
 		page.PText(f, foot .. "ARROWS OR CLICK - PICK ONE", box.MidX(), gy,
 				   Font.CR_DARKGRAY, 0.22 * u, true, a);
 	}
 
-	// The left two thirds: a title over the picture and what is known about
-	// what is in it.
+	// Left column: title, picture and facts.
 	private void DrawSubjectPanel(Font f, PDA_Rect box, double u, double a)
 	{
 		if (box.Empty()) return;
@@ -1650,9 +1258,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		PDA_Rect title, rest;
 		[title, rest] = inner.SplitTop(PANEL_TITLE * u);
 
-		// THE TITLE IS THE CARD'S FIRST LINE, falling back to the row's own
-		// name - so a module that answers no card still gets a titled panel
-		// instead of a blank band.
+		// Title is the card's first line, else the row NAME.
 		String nm = lines.Size() > 0 ? lines[0] : (p.Size() > 1 ? p[1] : "");
 		String sub = p.Size() > 2 ? p[2] : "";
 
@@ -1665,8 +1271,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		DrawFacts(f, facts.Inset(10 * u), u, a, lines);
 	}
 
-	// The name, with the row's SUB against the right margin and a rule under
-	// both - the armory's title band, down to the proportions.
+	// Name with SUB right-aligned and a rule under both.
 	private void DrawPanelTitle(Font f, PDA_Rect box, double u, double a,
 								String nm, String sub)
 	{
@@ -1692,12 +1297,7 @@ class PDA_ModuleTab : PDA_SharedTab
 				   max(1, int(2 * u)));
 	}
 
-	// THE PICTURE, at the one size every row gets.
-	//
-	// Page one of the pager is the row LIVE - the animation its chains
-	// describe - and the pages after it are its own stills. One control over
-	// both, because to a player they are pictures of the same thing and
-	// having to know which kind is which is the device's problem, not theirs.
+	// Picture pager: page 0 is the live animation, later pages the row's stills.
 	private void DrawSubject(Font f, PDA_Rect box, double u, double a,
 							 int sel)
 	{
@@ -1713,9 +1313,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		subject.SetCount((live ? 1 : 0) + art.Size());
 
-		// THIS ROW'S PAGE, restored from the per-row store - which is also
-		// where Go() writes back, so a page past the end of a shorter set is
-		// clamped once here rather than drifting.
+		// Restore this row's page; writing it back clamps it to this row's set.
 		if (sel >= 0 && sel < artFrame.Size())
 		{
 			subject.Go(artFrame[sel]);
@@ -1729,15 +1327,12 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		String caption;
 
-		// A page index of -1 is the live one; 0.. are the stills.
+		// pic -1 is the live page; 0.. are stills.
 		int pic = live ? subject.page - 1 : subject.page;
 
 		if (pic < 0 && live)
 		{
-			// CENTRED IN THE PANEL, not standing on its floor. Draw anchors
-			// centre-BOTTOM - which is what keeps a tall girl and a short one
-			// on the same line as each other - so centring needs the height
-			// the frame actually draws at, which is what FitHeight answers.
+			// Draw anchors centre-bottom; FitHeight gives the drawn height for centring.
 			double drawnH = v.FitHeight(canvas.w, canvas.h);
 			double top = canvas.y + max(0.0, (canvas.h - drawnH) * 0.5);
 
@@ -1752,9 +1347,6 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 		else
 		{
-			// Neither an animation nor a picture. Said rather than left
-			// blank: an empty panel beside a full shelf reads as a draw that
-			// failed rather than as a row with nothing to show.
 			page.PText(f, "NO PREVIEW", canvas.MidX(), canvas.MidY(),
 					   Font.CR_DARKGRAY, 0.30 * u, true, a);
 		}
@@ -1767,8 +1359,7 @@ class PDA_ModuleTab : PDA_SharedTab
 					   0.22 * u, true, a);
 		}
 
-		// The strip only when there is somewhere to go: a one-page pager is
-		// an affordance that does nothing.
+		// Pager only with more than one page.
 		if (subject.count > 1)
 		{
 			subject.Layout(foot.MidX(), foot.y + 26 * u, u);
@@ -1776,9 +1367,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 	}
 
-	// One texture, fitted to its OWN shape inside a box. A module's set is
-	// not one aspect ratio - a gallery of stills and a column of portraits
-	// are the same list - so a fixed ratio stretches most of them.
+	// One texture fitted to its own aspect inside box.
 	private void DrawFitted(String texPath, PDA_Rect box, double a)
 	{
 		if (box.Empty() || texPath.Length() == 0) return;
@@ -1802,8 +1391,7 @@ class PDA_ModuleTab : PDA_SharedTab
 						   DTA_Alpha, a);
 	}
 
-	// The middle column: what the module says about this row, then the moves
-	// it can be made to play.
+	// Middle column: card lines, then the move controls.
 	private void DrawFacts(Font f, PDA_Rect box, double u, double a,
 						   Array<String> lines)
 	{
@@ -1813,8 +1401,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		double lh = f.GetHeight() * scl + 9 * u;
 		double y = box.y;
 
-		// From ONE, not zero: line zero is the title and the panel has
-		// already drawn it over both columns.
+		// From 1; line 0 is drawn as the panel title.
 		for (int i = 1; i < lines.Size(); i++)
 		{
 			if (lines[i].Length() == 0) continue;
@@ -1844,8 +1431,7 @@ class PDA_ModuleTab : PDA_SharedTab
 				   max(1, int(box.w)), max(1, int(2 * u)));
 		y += 14 * u;
 
-		// The hint keeps a line for itself, so the list is laid out against
-		// what is left rather than over it.
+		// Reserve a line for the hint.
 		double hintH = f.GetHeight() * 0.20 * u + 10 * u;
 		double avail = max(0.0, box.Bottom() - hintH - y);
 
@@ -1855,25 +1441,17 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		y = DrawMoveList(f, v, PDA_Rect.Make(box.x, y, box.w, avail), u, a);
 
-		// UNDER THE LIST, not at the foot of the column. The column runs the
-		// height of the picture beside it, so a hint pinned to its bottom sat
-		// a third of a screen below the thing it was about.
+		// Hint directly under the list.
 		String hint = v.Holding() ? "0 - RESUME THE CYCLE"
 								  : "CLICK OR 1-9 - PLAY ONE";
 
-		// The pace has buttons of its own above, so its KEYS are a shortcut
-		// rather than the only way in - said once, beside everything else
-		// that is a key.
 		if (v.VariantCount() > 1) hint = hint .. "   MINUS PLUS - PACE";
 
 		page.PText(f, hint, box.x, y + 8 * u, Font.CR_DARKGRAY, 0.20 * u,
 				   false, a);
 	}
 
-	// THE PACE CONTROL, as buttons wide enough to hit.
-	//
-	// Returns where the row below it may start, so a subject with one pace
-	// costs the list nothing.
+	// Pace buttons. Returns the y where the next row starts.
 	private double DrawPaceRow(Font f, PDA_LabelView v, PDA_Rect box,
 							   double u, double a)
 	{
@@ -1925,11 +1503,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		return box.y + bh + 12 * u;
 	}
 
-	// THE MOVES, as rows a pointer can land on.
-	//
-	// Records where it put them - into the same stripY/stripXs/stripH the
-	// card shape's strip uses, so StripAt serves both and there is one
-	// hit-test rather than one per shape.
+	// Move rows; records rectangles into stripY/stripXs/stripH for StripAt.
 	private double DrawMoveList(Font f, PDA_LabelView v, PDA_Rect box,
 								double u, double a)
 	{
@@ -1943,16 +1517,11 @@ class PDA_ModuleTab : PDA_SharedTab
 		double rowH = MOVE_ROW * u;
 		int perCol = max(1, int(box.h / rowH));
 
-		// A SECOND COLUMN ONLY WHEN ONE WILL NOT HOLD IT, and only when the
-		// two are still wide enough to read: the biggest roster met here has
-		// eleven moves, and a column too narrow for "SCENE 3 SPECIAL" trades
-		// one unreadable list for two.
+		// Second column only if each stays at least MOVE_MIN_W wide.
 		int cols = clamp((n + perCol - 1) / perCol, 1, STRIP_COLS);
 		if (cols > 1 && box.w / cols < MOVE_MIN_W * u) cols = 1;
 
-		// BALANCED once a second column is needed. perCol is "how many FIT",
-		// which fills the first column to the brim and leaves one entry alone
-		// in the second.
+		// Balance the columns.
 		if (cols > 1) perCol = (n + cols - 1) / cols;
 
 		double colW = box.w / cols;
@@ -1988,9 +1557,7 @@ class PDA_ModuleTab : PDA_SharedTab
 						   max(1, int(rowH - 4 * u)));
 			}
 
-			// THE NUMBER IS THE KEY, shown because the shortcut is otherwise
-			// invisible. Past nine there is no digit, so the column is left
-			// blank rather than promising a key that does not exist.
+			// Digit key label for moves 1-9.
 			if (i < 9)
 			{
 				page.PText(f, String.Format("%d", i + 1), x + 9 * u,

@@ -1,83 +1,29 @@
-// ============================================================================
-//  PDA_MapOverlay - the PDA's map, on the key you already press for a map
-// ============================================================================
+// PDA map drawn over the engine automap, using PDA_TabMap's renderer.
+// An overlay keeps the playsim running; a menu pauses it (p_tick.cpp:56-72).
+// Mouse events go to the player (g_game.cpp:990), so the overlay is keyboard-only.
 //
-// TAB opens the engine's automap; this draws the device's map over it. Same
-// renderer as the MAP destination - it holds a `PDA_TabMap` and calls its
-// body - so the map you orbit at the intermission and the map you check while
-// something is chasing you cannot drift apart.
-//
-// ---------------------------------------------------------------------------
-// WHY AN OVERLAY AND NOT A MENU
-//
-// A menu was the obvious route and it is the wrong one. `P_CheckTickerPaused`
-// (p_tick.cpp:56-72) stops the playsim whenever `menuactive` is neither Off
-// nor OnNoPause, and a menu eats movement input besides - so a menu-based map
-// is always "stop and look". The engine's automap is a thing you walk around
-// with, and that is the thing being replaced.
-//
-// The cost is the mouse: `G_Responder` hands mouse events straight to the
-// player (g_game.cpp:990 excludes EV_Mouse from the handler path), so the
-// overlay is keyboard-only and the chips under it are a legend rather than
-// buttons. That is the trade the player chose.
-//
-// ---------------------------------------------------------------------------
-// THIS HANDLER TAKES NO KEYS OF ITS OWN, AND THAT IS THE SECOND DESIGN
-//
-// The first one read raw scancodes in `InputProcess`, which works and is
-// wrong. `localEventManager->Responder(ev)` is the FIRST statement of
-// `G_Responder` (g_game.cpp:990), so returning true from `InputProcess` eats
-// the event before the automap's responder and before the PLAYER'S OWN BINDS -
-// and the keys it ate were 1 to 7 and 0, which are the weapon slots, and the
-// arrows, which are movement. Reported immediately as intrusive, correctly:
-// a screen that steals a weapon key is a screen that decides what the rest of
-// the game's keyboard means.
-//
-// Scancodes also cannot be rebound. There is no way to ask what a key is bound
-// TO from ZScript, so raw input can only ever hardcode a layout.
-//
-// So the controls are ALIASES ON NETEVENTS, which is this mod's established
-// route (keyconf.txt) and the one that respects a player's keyboard: they
-// appear in Options > Controls, and they carry DEFAULTS that cannot steal -
-// `defaultbind` refuses a key that is already bound and refuses a command
-// that already has one (c_bind.cpp:534-545), so on a loaded stack the
-// collisions are simply left empty for the player to resolve. The crossing back to ui is
-// `SendInterfaceEvent`, which the engine delivers only to the player who sent
-// it (`if (playerNum == consoleplayer)`, events.cpp:1629).
-//
-// Everything else - every layer, pan, the orbit - is still on the PDA's own
-// MAP destination, which opens in play from the menu and has the mouse.
+// Controls are KEYCONF aliases on netevents (keyconf.txt), bindable in Options >
+// Controls. InputProcess runs first in G_Responder (g_game.cpp:990) and would eat
+// weapon and movement keys. defaultbind skips bound keys and commands
+// (c_bind.cpp:534-545). SendInterfaceEvent reaches only the sender (events.cpp:1629).
 class PDA_MapOverlay : EventHandler
 {
-	// ui, every one of them. This is an EventHandler, so its fields are play
-	// scope by default and `RenderOverlay` could not write a single one -
-	// PDA_Input carries the same qualifier for the same reason.
-	// NOT `map`: ZScript 5.0 made Map<K,V> a type, so `chart.Anything`
-	// parses as that TYPE followed by a dot and dies with "Unexpected
-	// '.'" - while a bare `if(!chart)` on the line above it compiles
-	// fine, which is what makes it hard to spot. Same family as
-	// States/Class/Const/Replaces.
-	// TRANSIENT. This class is a non-static EventHandler, so the save file
-	// arcs it (p_saveg.cpp:1030) and `ui` buys no exemption - WriteFields
-	// skips a field for transient/meta/static alone (symbols.cpp:398). An
-	// object pointer serializes the OBJECT (types.cpp:1591), so without this
-	// a whole PDA_TabMap and its skin ride into every save and come back as
-	// screen state nobody asked for. EnsureMap rebuilds both from null.
+	// ui: EventHandler fields default to play scope and RenderOverlay writes these.
+	// Named `chart`: `map` parses as the Map<K,V> type ("Unexpected '.'").
+	// transient: the handler is saved (p_saveg.cpp:1030), an object field saves the
+	// object (types.cpp:1591), and only transient/meta/static skip (symbols.cpp:398).
+	// EnsureMap rebuilds both from null.
 	private ui transient PDA_TabMap chart;
 	private ui transient PDA_Skin skin;
 
-	// Which palette `skin` was built from. -1 is "never built".
+	// Palette index `skin` was built from.
 	private ui int skinWas;
 	private ui int hintTic;
 
-	// Was the automap open last frame? The rising edge is what seeds the view
-	// (see Seed), and an edge is the only way to have it: `RenderOverlay` is
-	// the only hook that runs here and it has no idea the screen just opened.
+	// Overlay state last frame, for detecting the opening edge.
 	private ui bool wasOpen;
 
-	// Which view this OPENING is in. Held here and not read from the cvar per
-	// frame, so pressing the view key mid-look sticks until the map is closed
-	// and the setting takes over again on the next open.
+	// View for this opening; the view key overrides it until the map closes.
 	enum EOpenView
 	{
 		VIEW_FLAT,
@@ -85,24 +31,15 @@ class PDA_MapOverlay : EventHandler
 		VIEW_KEEP,
 	}
 
-	// How much of the screen the map takes. The rest is the chrome, the
-	// heading and the chip strip.
+	// Side margin around the map, scaled by u.
 	const MARGIN = 70.0;
 
-	// ------------------------------------------------------------------ draw
+	// Draw
 
 	override void RenderOverlay(RenderEvent e)
 	{
-		// THE EDGE IS TAKEN BEFORE THE EARLY RETURNS. `wasOpen` set
-		// written inside Seed(), which runs only on the drawing path - so it
-		// went true at the first automap of a session and never came back,
-		// and `pda_map_overlay_view` was read exactly once per launch. The
-		// setting looked like it worked, because the one time it fired was
-		// the one time anybody checked it.
-		//
-		// The state is "this overlay is showing" rather than "the automap is
-		// open", so switching pda_map_overlay on over an open automap is an
-		// opening too.
+		// Take the edge before any early return so every close is seen. Enabling
+		// pda_map_overlay over an open automap counts as an opening.
 		bool open = automapactive && pda_map_overlay;
 		bool rose = open && !wasOpen;
 
@@ -110,12 +47,8 @@ class PDA_MapOverlay : EventHandler
 
 		if(!open) return;
 
-		// After the edge above: a menu opened over the automap is not the
-		// overlay closing and reopening, which would re-seed the view and
-		// throw away the pan the player set.
-		// A MENU PAUSES THE WORLD, so an overlay drawn over one is a still
-		// photograph of the moment it opened. Gate on the menu, never on
-		// gamestate - see PDA_Page.
+		// After the edge, so a menu over the automap keeps the pan. A menu pauses
+		// the world; skip drawing under one (see PDA_Page).
 		if(Menu.GetCurrentMenu()) return;
 
 		if(!level || level.Lines.Size() == 0) return;
@@ -130,38 +63,24 @@ class PDA_MapOverlay : EventHandler
 		double H = Screen.GetHeight();
 		double u = PDA_Layout.Scale(W, H);
 
-		// THE ENGINE'S AUTOMAP IS STILL DRAWING UNDERNEATH. There is no cvar
-		// to switch it off and no ZScript hook to replace it, so this covers
-		// it: an opaque ground first, then the device's own chrome over that.
-		// Anything less and two maps are visible at once.
+		// Covers the engine automap, which keeps drawing and has no off switch.
 		Screen.Dim(skin.ground, 1.0, 0, 0, int(W), int(H));
 
-		// The chassis rules frame this screen's own band - the map panel and
-		// the strip under it - rather than being placed by the chrome, which
-		// puts one straight through the middle of the map.
+		// Chassis rules bracket the map band so none crosses the map.
 		PDA_Chrome.Draw(0, 0, W, H, u, hintTic, false, skin,
 						(PDA_Chrome.HEADER_BAR + 3 + 8) * u, H - 24 * u);
 
-		// CTX_LEVEL, stated rather than defaulted: this overlay only ever
-		// draws over a running level, so its status lamp reads live. The
-		// PAGE works this out for itself; a surface that is not a page has
-		// to say.
+		// CTX_LEVEL passed explicitly: this surface has no page to derive it.
 		double headH = PDA_Chrome.Header(f, 0, 0, W, u,
 										 PDA_MapName.Lump(), skin, 1.0,
 										 0, PDA_Page.CTX_LEVEL);
 
-		// The keys this takes, handed to the strip that already draws a
-		// controls line - rather than a second line of our own under it,
-		// which is what this was and which landed on top of the first.
+		// The key hint goes into the strip's controls line.
 		Seed(rose);
 
 		chart.Headless(skin, level.maptime, KeyHint());
 
-		// ALWAYS centred on the player, which is what makes this an automap
-		// rather than a viewer: you are the thing it is about. There is no
-		// free-look mode here because there are no pan keys to leave it with -
-		// panning, the orbit and every layer are on the PDA's MAP destination,
-		// which opens in play from the menu and has the mouse.
+		// Always centred on the player; panning and orbit are on the PDA's MAP tab.
 		let pm = players[consoleplayer].mo;
 
 		if(pm) chart.FollowTo(pm.pos.x, pm.pos.y);
@@ -181,56 +100,37 @@ class PDA_MapOverlay : EventHandler
 		chart.DrawStrip(f, lx, rx, top + panelH + 8 * u, u, chipScl, noteScl);
 	}
 
-	// The view this opening starts in.
-	//
-	// ON THE RISING EDGE ONLY. Seeding every frame would make the view key
-	// useless - it would be overwritten before the next frame drew - and
-	// seeding never would ignore the setting entirely. The edge itself is
-	// taken by the caller, where the automap being SHUT can still be seen.
+	// Applies pda_map_overlay_view on the opening edge only, so the view key
+	// holds until the map closes.
 	private ui void Seed(bool rose)
 	{
 		if(rose && pda_map_overlay_view != VIEW_KEEP)
 			chart.SetView(pda_map_overlay_view == VIEW_3D);
 	}
 
-	// What the strip prints instead of the page's mouse controls.
-	//
-	// It names where the keys ARE rather than what they are, because they are
-	// binds and start unbound - there is no key to print until the player has
-	// chosen one, and ZScript cannot ask what a command is bound to.
+	// Strip hint. The binds start unbound and ZScript cannot read bindings, so
+	// it points to the controls menu.
 	private ui String KeyHint()
 	{
 		return "MAP CONTROLS UNDER OPTIONS - CONTROLS"
 			 .. "        OPEN THE PDA FOR THE FULL MAP";
 	}
 
-	// THE ENGINE'S FACE, because this surface is headless.
-	//
-	// Every page threads the one its PDA_Page resolved. An overlay has no
-	// page, so there is nothing to thread and nothing to ask.
+	// BigFont: an overlay has no page to resolve a face from.
 	private ui Font OverlayFont()
 	{
 		return BigFont;
 	}
 
-	// Built on first use, in ui scope, because that is the only scope that may
-	// touch these fields at all.
+	// Lazy build in ui scope, the only scope that may write these fields.
 	private ui void EnsureMap()
 	{
-		// THE PALETTE IS CHECKED EVERY CALL, the chart built once. A theme
-		// changed mid-session has to reach the overlay too, and this guard
-		// returning early is what stopped it: a skin is cheap to rebuild,
-		// a chart is not.
-		// `!skin` as well as the compare: a field starts at 0 and 0 is a real
-		// palette, so a session opening on CONSOLE would match on the first
-		// call and never build one at all.
+		// Skin rebuilds on palette change; chart builds once. `!skin` covers
+		// palette 0 matching the zero-initialised skinWas.
 		if(!skin || skinWas != pda_palette)
 		{
 			skinWas = pda_palette;
-			// THE DEVICE'S PALETTE, not a consumer's decorated copy. The
-			// overlay draws lines and marks and no panels, so the art a
-			// consumer adds - an emblem, a nine-slice bezel - has nothing
-			// here to appear on; what it needs is the colours.
+			// Base palette skin; the overlay draws no panels, so consumer art is unused.
 			skin = PDA_Skin.ByIndex(pda_palette);
 		}
 
@@ -239,16 +139,11 @@ class PDA_MapOverlay : EventHandler
 		chart = PDA_TabMap(new("PDA_TabMap"));
 		if(!chart) return;
 
-		// No page: this is the destination driven headless. OnAttach is what
-		// reads the layer mask and the 3D flag out of the cvars.
+		// Headless: OnAttach reads the layer mask and 3D flag from cvars.
 		chart.OnAttach();
 	}
 
-	// ----------------------------------------------------------------- input
-	//
-	// A keypress cannot reach play scope directly, so each bind is an alias
-	// onto a netevent (keyconf.txt) which arrives here; this hands it across
-	// to ui, where the map's state lives.
+	// Input. Each bind is an alias onto a netevent (keyconf.txt), forwarded to ui.
 	override void NetworkProcess(ConsoleEvent e)
 	{
 		if(!automapactive) return;
@@ -260,11 +155,8 @@ class PDA_MapOverlay : EventHandler
 		EventHandler.SendInterfaceEvent(e.Player, n);
 	}
 
-	// NO `ui` QUALIFIER ON THIS OVERRIDE, and that was settled by compiling
-	// both ways rather than by reasoning (parry's range handler carries the
-	// same note): the scope IS inherited from the base declaration
-	// (`virtual ui void`, events.zs:195), and restating it reads to the
-	// compiler as an attempt to CHANGE it.
+	// No `ui` qualifier: scope is inherited (`virtual ui void`, events.zs:195)
+	// and restating it fails to compile.
 	override void InterfaceProcess(ConsoleEvent e)
 	{
 		if(!automapactive || !pda_map_overlay) return;
@@ -272,10 +164,8 @@ class PDA_MapOverlay : EventHandler
 		EnsureMap();
 		if(!chart) return;
 
-		// IF-CHAINS AND NOT A SWITCH. `ConsoleEvent.Name` is a String, and
-		// ZScript's switch takes a numeric type or a Name - handed a String
-		// it fails with "Numeric type expected" at the switch itself, which
-		// points at the dispatch rather than at the names.
+		// If-chain: switch takes a numeric type or Name; a String fails with
+		// "Numeric type expected".
 		String n = e.Name;
 
 		if(n == "pda_map_keys")          chart.ToggleLayer(PDA_TabMap.LAY_KEY);

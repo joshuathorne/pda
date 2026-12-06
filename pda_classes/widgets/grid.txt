@@ -1,39 +1,9 @@
-// ============================================================================
-//  PDA_Grid - the sprite grid every navigable screen in this stack is built on
-// ============================================================================
-//
-// Read UI.md first. In short: this exists because the same grid was written
-// twice - once for Arcade Doom's results page and once for the parry range
-// picker, whose own header records that it was ported from the first - and the
-// two had already drifted apart on cell size and label rules.
-//
-// It owns the ARITHMETIC and the STATE, not the drawing:
-//
-//   layout      how many columns fit, how many rows are visible
-//   cursor      which cell is selected, and the view following it
-//   scroll      including the clamp and the "is it scrollable" question
-//   hit-test    which cell a pointer is over
-//
-// The owner keeps its own draw loop and asks where each cell goes. That seam is
-// deliberate: the two screens draw cells differently - one reveals them one at
-// a time and labels every cell, the other does neither - and forcing a single
-// draw routine would mean a pile of flags inside it. Where they genuinely agree
-// is the geometry, which is also the part that silently drifted.
-//
-// ui scope, because everything that can own one is: a GenericMenu or a
-// StatusScreen. It can therefore never read play state - see UI.md on how
-// figures get across.
+// PDA_Grid: layout, cursor, scroll and hit-test for a cell grid; the owner draws
+// each cell at CellLeft/CellTop. ui scope. See UI.md.
 class PDA_Grid ui
 {
-	// ------------------------------------------------------------- geometry
-	//
-	// THE single home for cell size. Kept beside the page that draws and
-	// again, differently, in the parry picker - 142 against 132 - which is the
-	// drift this whole file exists to end. Anything that needs these reads
-	// PDA_Grid.CELL_W rather than keeping a copy, tools included.
-	//
-	// 142x150 is Arcade Doom's, which is the more evolved of the two: it has
-	// room under the art for a name AND a count, which 132 does not.
+	// Cell size, design units. Single source: consumers and tools read PDA_Grid.CELL_W.
+	// 150 high leaves room under the art for a name and a count.
 	const CELL_W = 142.0;
 	const CELL_H = 150.0;
 	const BAR_W  =  22.0;
@@ -42,25 +12,13 @@ class PDA_Grid ui
 	double cellWDesign;
 	double cellHDesign;
 
-	// The scrollbar gutter, reserved whether or not a bar is drawn.
-	//
-	// Taken unconditionally on purpose. If it were taken only when scrollable,
-	// adding it could drop a column, which could add a row, which could make
-	// the grid scrollable - a layout whose outcome decides its own inputs.
+	// Scrollbar gutter, always reserved: reserving it only when scrollable would
+	// feed back into the column and row counts.
 	double barWDesign;
 
-	// A LIST is this same grid with one column whose cells fill the width.
-	//
-	// Two fields rather than a second widget. The save screen needs a cursor,
-	// a scroll, a clamp, a follow and a hit-test, which is this file verbatim;
-	// the only thing it needs differently is that a row spans the content
-	// instead of being 142 units of sprite cell. UI.md exists because the same
-	// arithmetic got written twice - writing it a third time for a list would
-	// be the same mistake in a new shape.
-	//
-	//   colsMax  0 for as many as fit, or a hard cap
-	//   stretch  divide the content width among the columns that survived the
-	//            cap, instead of leaving the remainder as margin
+	// List mode is colsMax 1 + stretch (see CreateList).
+	//   colsMax  0 = as many as fit, otherwise a cap
+	//   stretch  split the content width among the surviving columns
 	int colsMax;
 	bool stretch;
 
@@ -70,29 +28,15 @@ class PDA_Grid ui
 
 	int cols;			// columns that fit
 	int visRows;		// rows that fit above the floor
-	int cells;			// usable cells the owner handed us
+	int cells;			// usable cells
 	int maxScroll;
 
-	// ---------------------------------------------------------------- state
-	// cursor is a SELECTION and survives the pointer leaving the grid.
-	// hover is where the pointer is right now, or -1. They are different
-	// questions and a screen may want to draw them differently.
+	// cursor: the selection, kept when the pointer leaves. hover: cell under the pointer, or -1.
 	int cursor;
 	int scroll;
 	int hover;
 
-	// Which cell the pointer is being HELD DOWN on, or -1.
-	//
-	// A third question, distinct from both of the above: cursor is what is
-	// chosen, hover is what is under the pointer, and this is what is being
-	// acted on right now. It lives here rather than in each consumer because
-	// every screen that draws a cell wants to show it, and a press state
-	// reinvented per destination is how two of them come to disagree about
-	// what a press looks like.
-	//
-	// LATCHED ON THE CELL THE PRESS BEGAN ON, which is what a button does:
-	// dragging off a cell with the button down must not light up whatever the
-	// pointer wanders over, and must not silently move the press either.
+	// Cell the current press began on, or -1; latched while the button is held.
 	int pressed;
 
 	static PDA_Grid Create(double cellW = CELL_W, double cellH = CELL_H,
@@ -116,7 +60,6 @@ class PDA_Grid ui
 		return Create(1.0, rowH, barW, 1, true);
 	}
 
-	// Everything a page starts over.
 	void Reset()
 	{
 		cursor = 0;
@@ -129,15 +72,12 @@ class PDA_Grid ui
 		maxScroll = 0;
 	}
 
-	// Work out the shape of the grid against the real screen.
-	//
-	//   lx, rx    left edge and right margin, in pixels
-	//   top       where the first row of cells begins
-	//   floorY    the lowest pixel a cell may occupy; whatever the owner has
-	//             reserved below the grid comes off this before it is passed
-	//   unit      the design-space scale
-	//   count     usable cells, which is NOT the number of rows in the source:
-	//             a malformed entry draws nothing and must not reserve a slot
+	// Fits the grid to the screen.
+	//   lx, rx    left edge and right margin, pixels
+	//   top       top of the first row
+	//   floorY    lowest pixel a cell may occupy, after the owner's reserved space
+	//   unit      design-space scale
+	//   count     usable cells; malformed source entries get no slot
 	void Layout(double lx, double rx, double top, double floorY, double unit,
 				int count)
 	{
@@ -153,8 +93,7 @@ class PDA_Grid ui
 		cols = max(1, int((w - barWDesign * u) / cellW));
 		if(colsMax > 0) cols = min(cols, colsMax);
 
-		// After the cap, never before it: stretching first would make the
-		// division that decides `cols` depend on its own answer.
+		// Stretch after the cap so `cols` stays independent of cellW.
 		if(stretch) cellW = max(1.0, (w - barWDesign * u) / cols);
 
 		visRows = max(1, int((floorY - top) / cellH));
@@ -168,9 +107,6 @@ class PDA_Grid ui
 		FollowCursor();
 	}
 
-	// The view follows the selection rather than the other way round, which is
-	// what makes the scrolling discoverable: you move, and the page moves with
-	// you.
 	void FollowCursor()
 	{
 		if(cols <= 0) return;
@@ -204,21 +140,13 @@ class PDA_Grid ui
 		return y + ((cell - FirstVisible()) / cols) * cellH;
 	}
 
-	// ------------------------------------------------------------- the press
-	//
-	// The owner hands over the button's STATE each frame and this works out
-	// the edges, which is the same bargain the rest of the widget makes:
-	// callers report what is true, not what changed, so a dropped frame costs
-	// nothing.
-	//
-	// Returns true when the press began or ended, so a caller can cue a sound
-	// without tracking the edge itself.
+	// Takes the button state each frame and derives the edges. Returns true on
+	// press or release.
 	bool Press(bool down)
 	{
 		if(down)
 		{
-			// Only the FIRST frame latches. After that the press belongs to
-			// the cell it started on however far the pointer travels.
+			// Latches on the first frame only.
 			if(pressed < 0) { pressed = hover; return pressed >= 0; }
 
 			return false;
@@ -230,38 +158,22 @@ class PDA_Grid ui
 		return true;
 	}
 
-	// Whether a press that began on this cell is still down.
 	bool IsPressed(int cell) const { return pressed >= 0 && pressed == cell; }
 
-	// WHAT COLOUR A CELL'S TEXT SHOULD BE, given the three states.
-	//
-	// Here rather than in a renderer so every screen answers it the same way,
-	// and so a skin that colours the GLYPHS - Project Brutality's own PDA
-	// does, red under the pointer and cyan while held - reaches every grid in
-	// the framework without a single consumer being edited.
-	//
-	// `rest` is whatever the caller would have used, so a skin that leaves
-	// the two ink roles unset changes nothing.
+	// Text colour for a cell from the skin's inkPress/inkHover roles; `rest` otherwise.
 	Color InkFor(int cell, PDA_Skin sk, Color rest) const
 	{
 		if(!sk) return rest;
 
 		if(IsPressed(cell)) return sk.inkPress;
 
-		// A cell being pressed owns the highlight: the pointer is over it by
-		// definition, and a second cell lighting up under a stray hover while
-		// one is held reads as two things happening at once.
+		// Hover highlight is suppressed while a press is held.
 		if(pressed < 0 && cell == hover) return sk.inkHover;
 
 		return rest;
 	}
 
-	// ---------------------------------------------------------------- input
-	// Travel, not events. Callers accumulate and hand over a delta, so a
-	// dropped frame costs a step rather than desynchronising anything.
-	//
-	// A vertical step is a whole ROW, which is what makes this read as a grid
-	// rather than as a list that happens to wrap.
+	// Takes accumulated travel. A vertical step is one row.
 	bool MoveCursor(int dx, int dy)
 	{
 		if(cells <= 0 || (dx == 0 && dy == 0)) return false;
@@ -273,8 +185,7 @@ class PDA_Grid ui
 		return cursor != was;
 	}
 
-	// Moves the VIEW, which is what a wheel does everywhere else, and keeps
-	// working before the player has touched the keyboard at all.
+	// Moves the view (mouse wheel); the cursor is pulled to the nearest visible row.
 	bool ScrollView(int step)
 	{
 		if(maxScroll <= 0 || step == 0) return false;
@@ -284,8 +195,6 @@ class PDA_Grid ui
 
 		if(scroll == was) return false;
 
-		// Drag the selection along only as far as it needs to come, so it ends
-		// up on the edge of the new view rather than jumping to the middle.
 		int row = cursor / max(1, cols);
 
 		if(row < scroll)
@@ -297,12 +206,8 @@ class PDA_Grid ui
 		return true;
 	}
 
-	// Which cell a pointer is over, or -1.
-	//
-	// The two explicit edge tests are not redundant with the range checks
-	// below them: int() truncates toward ZERO, not down, so a pointer just
-	// left of the grid gives -0.4 -> column 0 and would light up the first
-	// cell from outside it.
+	// Cell under the pointer, or -1. The edge tests are required: int() truncates
+	// toward zero, so -0.4 would map to column 0.
 	int CellAt(double mx, double my) const
 	{
 		if(cells <= 0 || cellW <= 0 || cellH <= 0) return -1;

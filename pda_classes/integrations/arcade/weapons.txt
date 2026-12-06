@@ -1,115 +1,51 @@
-// ============================================================================
-//  CSH_Armoury - every weapon this player class can hold, by slot
-// ============================================================================
-//
-// The data behind ARMORY. It draws nothing: it answers "what weapons are there
-// and what do I draw them with".
-// ---------------------------------------------------------------------------
-// THE ROSTER IS WHAT THE PLAYER CLASS DECLARED
-//
-// Three candidates, measured on the player's own stack:
-//
-//   a walk of every Weapon subclass    121 classes
-//   the engine's live slot table        86 weapons
-//   the player class's own declaration  29 weapons, all 9 slots used
-//
-// The 121 are mostly the engine's own - game_support.pk3 defines Heretic's and
-// Hexen's weapons either way - so a class walk puts BEAK, SNOUT and ELVEN WAND
-// in a Doom player's armoury.
-//
-// The live table is not it: on this stack it holds 86 where PB declares 29,
-// and where the other 57 come from is in no declaration - not KEYCONF, not
-// `Weapon.SlotNumber`, not the config's slot section, not a CheckAddToSlots
-// override, all four read. They brought art that is not a weapon's with them.
-//
-// `Player.WeaponSlot` lands in a plain `Name Slot[10]` on the pawn
-// (player.zs:31), which is what the engine SEEDS the table from before
-// anything else touches it (a_weapons.cpp:477-488): the authored list, in
-// SLOT ORDER. FromSlots covers a stack that declares no slots at all.
-//
-// Of the 29, every one resolved art - not one NOART, which is why this screen
-// can promise a picture per weapon. 28 resolve the FLOOR PICKUP; the one that
-// does not is PB_Fists, which has no object to show. See ArtFor.
-//
-// ---------------------------------------------------------------------------
-// AND WHY THE SCREEN USES SPRITES
-//
-// NOT for want of models: PB ships 52, and 97 MODELDEF declarations binding
-// them to the `V****` sprites its own pickup framework swaps in
-// (zscript/PBVP/PBVP.zc, switched by `V5_MODELS`). Slots 1, 2, 3, 4, 6, 7 and
-// 9 all have one, which is why a player with that cvar on sees a spinning
-// minigun on the floor. PB ships no VOXELS; the .kvx packs under
-// Addons/VISUAL/voxels bind by SPRITE NAME and none is loaded here.
-//
-// A MENU CANNOT DRAW A MODEL - no ZScript call renders one - and a pickup
-// built to be seen from above at a distance is the wrong object for a card.
+// CSH_Armoury: ARMORY data. The roster is the player class's Player.WeaponSlot list (Name Slot[10], player.zs:31),
+// which seeds the engine slot table (a_weapons.cpp:477-488); FromSlots covers stacks that declare none.
+// Measured on PB: 121 Weapon subclasses, 86 in the live slot table, 29 declared across all 9 slots.
+// 28 of 29 resolve a floor pickup sprite; PB_Fists falls back to first-person art (see ArtFor).
 class CSH_Armoury ui
 {
-	// Parallel arrays - ZScript will not sort an array of structs in place,
-	// and these are built in slot order and never re-sorted.
+	// Parallel arrays in slot order; ZScript cannot sort an array of structs in place.
 	private Array<int> slots;
 	private Array<String> names;
 	private Array<String> sprites;
-	// Is sprites[i] the FLOOR PICKUP, or a first-person fallback? See
-	// ArtFor - the panel defaults to the object and must not fit a canvas.
+	// True when sprites[i] is the floor pickup; false for a first-person fallback (see ArtFor).
 	private Array<bool> floorArt;
 	private Array<String> classes;
 
-	// LAYER 1 - the spec sheet, straight off the class defaults. Every one of
-	// these is static data on a `class<Weapon>`, so all 36 slotted weapons
-	// have them and PB does not have to be loaded (weapons.zs:14-39).
+	// Spec sheet from class defaults (weapons.zs:14-39); PB need not be loaded.
 	private Array<String> ammo1;	// the ammo's own tag, or ""
 	private Array<String> ammo2;	// a real second ammo type's tag, or ""
 	private Array<String> ammoArt;	// the pool's own floor sprite, or ""
-	private Array<int> magCap;		// the magazine cancel's size, or 0
+	private Array<int> magCap;		// the magazine's capacity, or 0
 	private Array<int> use1;		// per shot
 	private Array<int> give1;		// on pickup
 	private Array<int> kick;
 	private Array<int> order;		// SelectionOrder
-	private Array<String> flags;	// the WEAPON.* ones worth saying out loud
+	private Array<String> flags;	// displayed WEAPON.* flags
 
-	// The ARMORY card's framing boxes, from the generated csh_weapon_crops
-	// lump. ONE PER WEAPON PHASE, keyed "CLASS|PHASE" - a box that frames the
-	// rest pose leaves the firing and reloading frames outside the glass, so
-	// each chain carries its own. A missing key means "no crop", which
-	// PDA_Viewport reads as the whole texture.
+	// Crop boxes from the generated csh_weapon_crops lump, keyed CLASS|PHASE. A missing key means the whole texture.
 	private Array<String> cropKey;
 	private Array<int> cropX, cropY, cropW, cropH;
 
-	// How far the subject ends from where it started, and over how many
-	// frames. A SHORT chain that TRAVELS is a toggle and gets played back
-	// rather than cut - see ViewReturnsAt and csh_view_return.
+	// Subject travel and frame count per chain; short travelling chains are toggles (see ViewReturnsAt).
 	private Array<int> cropTravel, cropFrames;
 
-	// THE PICKUP MODELS, as angle sheets. Generated by
-	// tools/make_weapon_models.py, which carries the reason a menu needs
-	// them pre-rendered at all. A weapon with no row keeps its flat sprite.
+	// Pickup model angle sheets from tools/make_weapon_models.py; ZScript cannot render a model in a menu.
+	// PB ships 52 pickup models (97 MODELDEF bindings, zscript/PBVP/PBVP.zc, cvar V5_MODELS). A weapon without a row draws its sprite.
 	private Array<String> mdlCls, mdlSheet;
 	private Array<int> mdlFrames, mdlCols, mdlCell;
 
-	// FIRE MODES, from the generated lump's @weaponmodes section - PB's
-	// weapon wheel, which a player otherwise only sees by holding a key
-	// mid-fight. Flat rows with the weapon class in column 0; 46 of them over
-	// 10 weapons, so a scan per access costs nothing.
-	//
-	// GATE is an inventory class that must be held for the mode to exist -
-	// the pump shotgun's Dragon's Breath needs DragonBreathUpgrade. Resolved
-	// LIVE in ModeHeld rather than at Build, because you can find the upgrade
-	// with this screen open.
+	// Fire modes from the lump's @weaponmodes section (PB's weapon wheel): 46 rows over 10 weapons.
+	// GATE is an inventory class the mode requires, checked live in ModeHeldAt.
 	private Array<String> modeWeap, modeName, modeIcon, modeGate, modeFacts;
 
-	// UPGRADES, from the lump's @upgrades section: a floor pickup that turns
-	// a weapon you hold into a different one. Eight of them over eight
-	// weapons. `upCls` is the PICKUP's class and is the key into the model
-	// table too, so the hero picture needs no second lookup path. TOKEN is
-	// read live, because the upgrade can be found with this screen open.
+	// Upgrades from the lump's @upgrades section: 8 pickups over 8 weapons. upCls also keys the model table; TOKEN is checked live.
 	private Array<String> upWeap, upCls, upToken, upTag, upSprite;
 
 	// The @ammoart table, for AmmoArtFor. Same section CSH_Kit reads.
 	private Array<String> artCls, artSpr;
 
-	// The discovery gate, read off csh_weapons - which CSH_WeaponLog writes.
-	// -1 means "the table has no row", which is what LOCKED means.
+	// Discovery gate and kills from csh_weapons, written by CSH_WeaponLog. No row means locked.
 	private Array<int> kills;
 	private Array<bool> held;
 
@@ -133,9 +69,7 @@ class CSH_Armoury ui
 	int OrderAt(int i) const  { return (i >= 0 && i < order.Size()) ? order[i] : 0; }
 	String FlagsAt(int i) const { return (i >= 0 && i < flags.Size()) ? flags[i] : ""; }
 
-	// The framing box for one weapon's CURRENT phase, in the texture's own
-	// pixels. Null when the generator has no row - which is the signal for
-	// "draw the whole texture", not an error.
+	// Crop box for one weapon phase in texture pixels; null means draw the whole texture.
 	PDA_Rect CropAt(int i, String phase) const
 	{
 		if(i < 0 || i >= classes.Size() || phase.Length() == 0) return null;
@@ -154,11 +88,7 @@ class CSH_Armoury ui
 		return null;
 	}
 
-	// SHOULD THIS CHAIN SWING BACK rather than cut to its first frame?
-	//
-	// True for a chain that both TRAVELS and is SHORT - a toggle, which has
-	// to untoggle. The two thresholds are in cvarinfo; the reason they are
-	// two is there.
+	// True for a short chain that travels (a toggle), which plays back to its start. Thresholds are cvars.
 	bool ViewReturnsAt(int i, String phase) const
 	{
 		if(i < 0 || i >= classes.Size() || phase.Length() == 0) return false;
@@ -177,11 +107,7 @@ class CSH_Armoury ui
 		return false;
 	}
 
-	// The angle sheet for weapon i, with the grid that reads it. An empty
-	// path means this weapon has no model and the card draws its sprite.
-	// Unpacked rather than returned straight through: a multi-return cannot
-	// be forwarded by a bare `return f()` - "Incorrect number of return
-	// values. Got 1, but expected 4".
+	// Angle sheet for weapon i; an empty path means no model. A multi-return cannot be forwarded with `return f()`.
 	String, int, int, int ModelAt(int i) const
 	{
 		String sheet;
@@ -192,16 +118,7 @@ class CSH_Armoury ui
 		return sheet, fr, co, ce;
 	}
 
-	// The same lookup BY CLASS, which is what an upgrade needs: its sheet is
-	// keyed by the pickup's own class, not by the weapon it upgrades.
-	//
-	// FOLDED, because the two sides come from different places and PB spells
-	// one weapon both ways: it DECLARES `PB_Autoshotgun` and lists
-	// `PB_AutoShotgun` in Player.WeaponSlot. The roster keys on
-	// `GetClassName()` - the declaration - and the generator keys on the
-	// slot string, so a case-sensitive compare lost the autoshotgun's sheet
-	// while its crops, which already folded, came through. ZScript class
-	// names are case-insensitive; every join onto one has to be.
+	// Lookup by class name, case-folded: PB declares PB_Autoshotgun but lists PB_AutoShotgun in Player.WeaponSlot.
 	String, int, int, int ModelFor(String c) const
 	{
 		if(c.Length() > 0)
@@ -216,7 +133,7 @@ class CSH_Armoury ui
 		return "", 0, 0, 0;
 	}
 
-	// ------------------------------------------------------------ fire modes
+	// Fire modes
 
 	int ModeCount(int i) const
 	{
@@ -268,8 +185,7 @@ class CSH_Armoury ui
 			 ? modeIcon[r] : "";
 	}
 
-	// What this mode DOES, when somebody has written it down. "" otherwise,
-	// and the panel simply draws the name.
+	// Mode description, or empty when none is written.
 	String ModeFactsAt(int i, int m) const
 	{
 		int r = ModeRow(i, m);
@@ -277,9 +193,7 @@ class CSH_Armoury ui
 		return r < 0 ? "" : StringTable.Localize(modeFacts[r]);
 	}
 
-	// Is this mode available? An ungated mode always is. A gated one needs
-	// its unlock in the pawn's inventory - read live, so finding the upgrade
-	// lights the row without leaving the screen.
+	// Ungated modes are always available; a gated one needs its gate item in the pawn's inventory.
 	bool ModeHeldAt(int i, int m) const
 	{
 		int r = ModeRow(i, m);
@@ -302,10 +216,9 @@ class CSH_Armoury ui
 		return r < 0 ? "" : modeGate[r];
 	}
 
-	// -------------------------------------------------------------- upgrades
+	// Upgrades
 
-	// The @upgrades row for weapon i, or -1. Case-folded on both sides: PB
-	// spells the autoshotgun two ways and the join loses it otherwise.
+	// The @upgrades row for weapon i, or -1. Case-folded (see ModelFor).
 	private int UpgradeRow(int i) const
 	{
 		String c = ClassAt(i);
@@ -328,26 +241,21 @@ class CSH_Armoury ui
 		return r < 0 ? "" : upCls[r];
 	}
 
-	// What the weapon is called once the upgrade is on it, or "" when PB
-	// renames nothing. Four of the eight carry a tag.
+	// Weapon name with the upgrade fitted, or empty (4 of the 8 carry a tag).
 	String UpgradeTagAt(int i) const
 	{
 		int r = UpgradeRow(i);
 		return r < 0 ? "" : StringTable.Localize(upTag[r]);
 	}
 
-	// The pickup's floor frame, for the weapons PB ships no model for -
-	// the flamethrower's three-tank rig is FSPWB0 and nothing else draws it.
+	// Upgrade floor frame, for upgrades with no model (the flamethrower rig is FSPWB0).
 	String UpgradeSpriteAt(int i) const
 	{
 		int r = UpgradeRow(i);
 		return r < 0 ? "" : upSprite[r];
 	}
 
-	// IS IT ON THE GUN? Live, like a mode's gate. `csh_unlock_all` is NOT
-	// honoured here where HeldAt and ModeHeldAt honour it: those open a row
-	// for looking at, this decides which picture is your weapon. The upgrade
-	// keeps a page of its own, so it stays browsable either way.
+	// True when the upgrade token is held. Ignores csh_unlock_all: this picks the art for the carried weapon.
 	bool UpgradeHeldAt(int i) const
 	{
 		int r = UpgradeRow(i);
@@ -360,11 +268,7 @@ class CSH_Armoury ui
 		return pm.CountInv(t) > 0;
 	}
 
-	// The gate. HeldAt false draws a locked row.
-	//
-	// `csh_unlock_all` opens every row for looking at - see CSH_Tab.Unlocked.
-	// It changes nothing about the kill counts beside them, which are still
-	// whatever this profile actually did.
+	// Discovery gate. csh_unlock_all opens every row for viewing; kill counts stay real.
 	bool HeldAt(int i) const
 	{
 		if(PDA_ArcData.Flag('csh_unlock_all')) return true;
@@ -373,12 +277,7 @@ class CSH_Armoury ui
 	}
 	int KillsAt(int i) const  { return (i >= 0 && i < kills.Size()) ? kills[i] : 0; }
 
-	// IN YOUR HANDS NOW, where HeldAt is the profile's record of everything
-	// ever picked up. Live because you pick weapons up with this screen
-	// open, and false with no pawn is the honest answer at the title.
-	//
-	// NOT gated by `csh_unlock_all`: that opens rows for LOOKING AT, and
-	// claiming you carry what you do not is a different lie.
+	// Live: the weapon is in the pawn's inventory now. Ignores csh_unlock_all.
 	bool CarriedAt(int i) const
 	{
 		if(i < 0 || i >= classes.Size()) return false;
@@ -386,17 +285,14 @@ class CSH_Armoury ui
 		let pm = players[consoleplayer].mo;
 		if(!pm) return false;
 
-		// Through a VARIABLE, never a literal: a literal cast binds at
-		// compile time and would make PB mandatory for this archive.
+		// Cast through a variable: a literal cast binds PB at compile time.
 		class<Inventory> c = classes[i];
 		if(!c) return false;
 
 		return pm.FindInventory(c) != null;
 	}
 
-	// The resolved class, for anything that wants to animate it. A
-	// class<Weapon> rather than a Name, because GetDefaultByType REFUSES a
-	// String or Name variable - PDA_SpriteView's header has the citation.
+	// Resolved class, for animation. GetDefaultByType rejects a String or Name (see PDA_SpriteView's header).
 	class<Weapon> TypeAt(int i) const
 	{
 		if(i < 0 || i >= classes.Size()) return null;
@@ -404,8 +300,7 @@ class CSH_Armoury ui
 		return (class<Weapon>)(classes[i]);
 	}
 
-	// How many of the roster have ever been held, for a heading that can say
-	// "11 OF 36" rather than implying the player owns everything.
+	// Roster entries ever held, for the N OF M heading.
 	int HeldCount() const
 	{
 		int n = 0;
@@ -415,11 +310,7 @@ class CSH_Armoury ui
 
 		return n;
 	}
-	// THE NAME OFF THE PLAYER'S OWN WEAPON when they carry one. `names` is
-	// built from the class default, and PB's upgrades rename the INSTANCE
-	// with A_SetWeaponTag (BaseWeapon.zc) - so an upgraded DMR called itself
-	// Heavy DMR to everything except this card. Live, because the upgrade
-	// can be found with this screen open and Build is cached behind `built`.
+	// The carried instance's tag when present: PB upgrades rename the instance via A_SetWeaponTag (BaseWeapon.zc).
 	String NameAt(int i) const
 	{
 		if(i < 0 || i >= names.Size()) return "";
@@ -438,52 +329,30 @@ class CSH_Armoury ui
 		let pm = players[consoleplayer].mo;
 		if(!pm) return "";
 
-		// Through a VARIABLE, never a literal: a literal cast binds at
-		// compile time and would make PB mandatory for this archive.
+		// Cast through a variable: a literal cast binds PB at compile time.
 		class<Inventory> c = classes[i];
 		if(!c) return "";
 
 		let inv = pm.FindInventory(c);
 		if(!inv) return "";
 
-		// LOCALIZED THE SAME WAY NameFor IS, because this compares against
-		// what NameFor stored. Resolve one side and not the other and a
-		// weapon whose tag is a bare StringTable key never matches, so this
-		// reports a live rename on every call.
+		// Localized the same way as NameFor so the comparison matches.
 		String tag = StringTable.Localize(inv.GetTag(""), false);
 
 		return tag != names[i] ? tag : "";
 	}
 	String SpriteAt(int i) const { return (i >= 0 && i < sprites.Size()) ? sprites[i] : ""; }
 
-	// Does SpriteAt give the weapon as an OBJECT? False means the only art
-	// there is is first-person, which has to be cropped rather than fitted.
+	// True when SpriteAt is the floor pickup; false means first-person art that needs a crop.
 	bool FloorArtAt(int i) const { return (i >= 0 && i < floorArt.Size()) ? floorArt[i] : false; }
 	String ClassAt(int i) const { return (i >= 0 && i < classes.Size()) ? classes[i] : ""; }
 
-	// What every shelf cell resolved to, on `pda_dev`.
-	//
-	// ArtFor reads another mod's state table, so what a cell is drawing
-	// cannot be known from this source or from PB's - only from the engine
-	// at the moment it draws. Measured off the pk3s, exactly one weapon in
-	// the stack declares no Spawn of its own (PB_Fists), so a shelf showing
-	// several wrong pictures is something this will name and reading will
-	// not.
-	//
-	// OBJECT is a pickup found in the Spawn chain. FIRST-PERSON is the Ready
-	// fallback, a psprite canvas that needs the crop the panel gives it.
+	// pda_dev readout of each shelf cell's resolved art. OBJECT = Spawn pickup; FIRST-PERSON = Ready fallback.
 	void Report() const
 	{
 		Console.Printf("\cj-- armoury art: %d weapons --\c-", names.Size());
 
-		// THE SHAPE OF THE ROSTER FIRST, so one screenshot answers "where did
-		// these come from" without reading 86 lines.
-		//
-		// PB declares 29 weapons across its nine Player.WeaponSlot lines and
-		// the engine can only add a weapon that declares Weapon.SlotNumber
-		// 0-9 (a_weapons.cpp:287-326) - nine classes in this stack, nearly
-		// all of them already in PB's list. A slot holding many more than it
-		// was declared with is the thing to see.
+		// Per-slot tally. The engine adds only weapons declaring Weapon.SlotNumber 0-9 (a_weapons.cpp:287-326).
 		String tally = "";
 
 		for(int sl = 1; sl <= 9; sl++)
@@ -505,10 +374,7 @@ class CSH_Armoury ui
 			else fps++;
 		}
 
-		// AND WHAT THE ENGINE'S TABLE HOLDS, beside it. The roster is the
-		// player class's declaration now, so the gap between these two lines
-		// is the only place the pollution is still visible - and it is the
-		// number that says whether it is still happening.
+		// The live slot table beside it; the gap shows slot-table pollution.
 		String live = "";
 		int liveTotal;
 
@@ -530,9 +396,7 @@ class CSH_Armoury ui
 		{
 			String art = sprites[i];
 
-			// The AMMO art too: it is the other picture on the panel and it
-			// resolves through a different table, so a readout naming only
-			// the weapon's would clear the wrong half.
+			// Ammo art resolves through a separate table, so it is listed too.
 			String sheet;
 			int frames, cols, cell;
 			[sheet, frames, cols, cell] = ModelAt(i);
@@ -547,7 +411,6 @@ class CSH_Armoury ui
 		}
 	}
 
-	// How many weapons sit in one slot.
 	int CountInSlot(int slot) const
 	{
 		int n = 0;
@@ -558,7 +421,7 @@ class CSH_Armoury ui
 		return n;
 	}
 
-	// The first entry of a slot, or -1. Lets a pager page by SLOT.
+	// First index in a slot, or -1.
 	int FirstOfSlot(int slot) const
 	{
 		for(int i = 0; i < slots.Size(); i++)
@@ -567,11 +430,7 @@ class CSH_Armoury ui
 		return -1;
 	}
 
-	// Rebuild if the player changed - a different class has different slots.
-	//
-	// NOT idempotent like CSH_Roster, which is a fact about the loaded stack.
-	// This is a fact about the PAWN, and a pawn can be replaced mid-session by
-	// a class change or a morph.
+	// Builds once and caches behind `built`. RefreshGate re-reads the gate.
 	void Sync()
 	{
 		if(built) return;
@@ -627,27 +486,11 @@ class CSH_Armoury ui
 		mdlCols.Clear();
 		mdlCell.Clear();
 
-		// No pawn means the title screen, where there are no slots to read -
-		// SetupWeaponSlots runs for a player that exists. An empty armoury is
-		// the honest answer there; the tab says so rather than inventing a
-		// roster from a class walk that would be wrong in a different way.
+		// No pawn at the title screen: the roster stays empty.
 		let pm = players[consoleplayer].mo;
 		if(!pm) return;
 
-		// THE PLAYER CLASS'S OWN LIST FIRST, and the live slot table only if
-		// it declared none.
-		//
-		// Measured on this stack: PB declares 29 weapons across nine
-		// `Player.WeaponSlot` lines and the live table holds 86. The extras
-		// arrive by a route no declaration predicts - not KEYCONF, not
-		// `Weapon.SlotNumber`, not the config, not a CheckAddToSlots
-		// override, all four checked - and they brought art that is not a
-		// weapon's with them.
-		//
-		// An armoury is the list its player class authored. That list is a
-		// plain `Name Slot[10]` on the pawn (player.zs:31) and is exactly
-		// what the engine seeds the slots FROM before anything else touches
-		// them (a_weapons.cpp:477-488).
+		// The Player.WeaponSlot list first (see header); the live slot table only when the class declares none.
 		if(!FromClass(pm)) FromSlots();
 
 		ReadCrops();
@@ -655,8 +498,6 @@ class CSH_Armoury ui
 		ReadGate();
 	}
 
-	// One weapon, pushed across every parallel array at once. Both roster
-	// routes go through here so they cannot fall out of step.
 	private void AddWeapon(int slot, class<Weapon> w)
 	{
 		if(!w || !GetDefaultByType(w)) return;
@@ -681,9 +522,7 @@ class CSH_Armoury ui
 		SpecFor(w);
 	}
 
-	// The roster the player class declared. False when it declared none,
-	// which is a real case: a stack can leave every slot to
-	// `Weapon.SlotNumber` instead.
+	// Roster from the class's Player.WeaponSlot list; false when it declares none.
 	private bool FromClass(PlayerPawn pm)
 	{
 		if(!pm) return false;
@@ -693,8 +532,7 @@ class CSH_Armoury ui
 		Array<String> late;
 		PDA_LoadoutRoster.ForbiddenClasses(late);
 
-		// The forbidden weapons on a second pass, so they rack last. Slot 0 is
-		// the engine's "no slot" bucket, so the slots start at 1.
+		// Forbidden weapons on the second pass so they rack last. Slot 0 is the engine's no-slot bucket.
 		for(int pass = 0; pass < 2; pass++)
 		for(int sl = 1; sl <= 9; sl++)
 		{
@@ -702,7 +540,7 @@ class CSH_Armoury ui
 
 			if(list.Length() == 0 || list == "None") continue;
 
-			// Split APPENDS and never clears (zstring.cpp:1265-1291).
+			// Split appends and never clears (zstring.cpp:1265-1291).
 			Array<String> want;
 			want.Clear();
 			list.Split(want, " ", TOK_SKIPEMPTY);
@@ -724,8 +562,7 @@ class CSH_Armoury ui
 		return found > 0;
 	}
 
-	// The engine's live slot table, for a stack that declared no slots of
-	// its own.
+	// The engine's live slot table, for a stack that declares no slots.
 	private void FromSlots()
 	{
 		Array<String> late;
@@ -754,8 +591,7 @@ class CSH_Armoury ui
 		return false;
 	}
 
-	// A weapon class by name. The runtime lookup CLAUDE.md requires: a
-	// literal cast resolves at load, and these names are another mod's.
+	// Runtime class lookup: a literal cast resolves at load, and these names belong to another mod.
 	private static class<Weapon> WeaponNamed(String want)
 	{
 		if(want.Length() == 0) return null;
@@ -769,15 +605,8 @@ class CSH_Armoury ui
 		return null;
 	}
 
-	// The generated framing boxes.
-	//
-	// GENERATED, not authored: tools/make_weapon_crops.py measures the alpha
-	// bounds of the weapon's READY chain. Read its header before changing a
-	// number here - the rule it implements was measured wrong twice first.
-	//
-	// A weapon with no row keeps a zero box, which PDA_Viewport reads as "the
-	// whole texture". So a stack the generator has never been run against
-	// draws loose rather than drawing nothing.
+	// Crop boxes generated by tools/make_weapon_crops.py from the Ready chain's alpha bounds; its header records the measured rule. Edit the generator, never these numbers.
+	// A weapon with no row draws the whole texture.
 	private void ReadCrops()
 	{
 		int lump = Wads.CheckNumForFullName("csh_weapon_crops.txt");
@@ -795,16 +624,12 @@ class CSH_Armoury ui
 
 			if(row.Length() == 0 || row.Left(2) == "//") continue;
 
-			// Split APPENDS and never clears (zstring.cpp:1265-1291), so a
-			// loop that reuses one array compares only the first row.
+			// Split appends and never clears (zstring.cpp:1265-1291).
 			f.Clear();
 			row.Split(f, "|");
 
 			if(f.Size() < 8) continue;
 
-			// Kept keyed rather than expanded per roster entry: the table is
-			// about a hundred rows and the roster is read once, so a lookup
-			// costs nothing and the two stay independent.
 			String key = f[0] .. "|" .. f[1];
 
 			cropKey.Push(key.MakeUpper());
@@ -817,8 +642,7 @@ class CSH_Armoury ui
 		}
 	}
 
-	// The generated angle sheets. Same shape as ReadCrops and for the same
-	// reason: a table about a hundred rows long, read once, looked up by key.
+	// Generated angle sheets (csh_weapon_models.txt), same format as ReadCrops.
 	private void ReadModels()
 	{
 		int lump = Wads.CheckNumForFullName("csh_weapon_models.txt");
@@ -838,13 +662,13 @@ class CSH_Armoury ui
 
 			if(row.Length() == 0 || row.Left(2) == "//") continue;
 
-			// Split APPENDS and never clears (zstring.cpp:1265-1291).
+			// Split appends and never clears (zstring.cpp:1265-1291).
 			f.Clear();
 			row.Split(f, "|");
 
 			if(f.Size() < 5) continue;
 
-			// Folded here so ModelFor compares like with like - see there.
+			// Upper-cased for ModelFor's comparison.
 			mdlCls.Push(f[0].MakeUpper());
 			mdlSheet.Push(f[1]);
 			mdlFrames.Push(f[2].ToInt());
@@ -853,12 +677,7 @@ class CSH_Armoury ui
 		}
 	}
 
-	// The engine's own figures for one weapon, pushed in step with the arrays
-	// above. Split out only because Build's loop was already three deep.
-	// A pool's floor frame, through the lump's @ammoart table then the
-	// ordinary state walk - the same two sources CSH_Kit uses, and for the
-	// same reason: PB assigns its ammo sprites at PostBeginPlay, the engine's
-	// are in a Spawn state, and neither alone covers both.
+	// Pool floor frame: the lump's @ammoart table, then the Spawn state. PB sets ammo sprites in PostBeginPlay.
 	private String AmmoArtFor(class<Ammo> a)
 	{
 		if(!a) return "";
@@ -923,9 +742,7 @@ class CSH_Armoury ui
 			modeIcon.Push(f[2]);
 			modeGate.Push(f[3]);
 
-			// FACTS is the fifth and is empty in the shipped table - PB
-			// publishes no prose about a mode. The column is read so a
-			// hand-written one needs no change here.
+			// FACTS, the optional fifth column, is empty in the shipped table.
 			modeFacts.Push(f.Size() > 4 ? f[4] : "");
 		}
 	}
@@ -1007,26 +824,17 @@ class CSH_Armoury ui
 			return;
 		}
 
-		// The ammo's TAG, not its class name: "12-gauge shotshells" is what
-		// the player is owed, and PB tags its ammo as fully as its weapons.
-		//
-		// BOTH BARRELS. AmmoType2 was read nowhere, so a weapon that burns
-		// two pools reported one - and on this stack that is most of the
-		// interesting ones.
+		// The ammo's tag, falling back to the class name.
 		ammo1.Push(TagOfAmmo(def.AmmoType1));
 		ammoArt.Push(AmmoArtFor(def.AmmoType1));
 
-		// AmmoType2 is a MAGAZINE on every PB weapon that has one, and the
-		// test is the one CSH_Kit uses: a Tag that is just the class name is
-		// a Tag nobody wrote. A real second type gets named; a cancel gets
-		// its capacity reported instead.
+		// An AmmoType2 whose tag is its class name is a magazine: its capacity is reported instead.
 		String a2 = TagOfAmmo(def.AmmoType2);
 		int cap = 0;
 
 		if(def.AmmoType2 && a2 == def.AmmoType2.GetClassName())
 		{
-			// `let`, not readonly<Actor>: MaxAmount is Inventory's, and an
-			// Actor-typed handle gives "Unknown identifier 'MaxAmount'".
+			// `let`: MaxAmount is on Inventory, and a readonly<Actor> handle cannot see it.
 			let m = GetDefaultByType(def.AmmoType2);
 			if(m) cap = m.MaxAmount;
 
@@ -1040,16 +848,10 @@ class CSH_Armoury ui
 		kick.Push(def.Kickback);
 		order.Push(def.SelectionOrder);
 
-		// The flags worth saying out loud. Not all of them: a spec sheet is
-		// not a dump of the actor's bitfield, and most WEAPON.* flags mean
-		// nothing to a player.
+		// Player-relevant WEAPON.* flags.
 		String fl = "";
 
-		// `bExplosive` and `bBfg` are NOT read, and that is a portability
-		// decision rather than an oversight: both are UZDoom 5.0.3 only, and
-		// reading them cost this mod seven of the nine ports
-		// tools/port_matrix.ps1 tests. Two cosmetic words on a spec sheet are
-		// not worth that.
+		// bExplosive and bBfg are UZDoom 5.0.3-only; reading them breaks 7 of the 9 ports tools/port_matrix.ps1 tests.
 		if(def.bMeleeWeapon)       fl = fl .. "MELEE ";
 		if(def.bPrimary_Uses_Both) fl = fl .. "USES BOTH AMMO ";
 		if(def.bNoAutofire)        fl = fl .. "NO AUTOFIRE ";
@@ -1059,17 +861,7 @@ class CSH_Armoury ui
 		flags.Push(fl);
 	}
 
-	// Re-read the gate, keeping the roster.
-	//
-	// THE TWO ARE DIFFERENT KINDS OF FACT and this is why they are separated.
-	// The roster is a fact about the PAWN - it changes only when the player
-	// class does - so Sync caches it behind `built`. The gate is a fact about
-	// a TABLE that CSH_WeaponLog writes every 30 seconds DURING play, so
-	// caching it means a weapon picked up after the tab was first drawn stays
-	// locked forever.
-	//
-	// Measured: with the gate read only at Build, a live capture showed every
-	// row of slot 2 as UNRECORDED including the pistol in the player's hands.
+	// Re-reads the gate and keeps the cached roster. CSH_WeaponLog writes csh_weapons every 30 s during play.
 	void RefreshGate()
 	{
 		if(!built) return;
@@ -1080,14 +872,7 @@ class CSH_Armoury ui
 		ReadGate();
 	}
 
-	// The discovery gate and the kill counts, out of csh_weapons.
-	//
-	// Read through PDA_Table like every other store here, so the column order
-	// is named rather than positional and CSH_WeaponLog can add a column
-	// without this needing to know.
-	//
-	// A weapon with no row is LOCKED. That is the honest reading: the table
-	// only gains a row once a weapon has been in the player's hands.
+	// Gate and kill counts from csh_weapons via PDA_Table (named columns). No row means locked.
 	private void ReadGate()
 	{
 		for(int i = 0; i < classes.Size(); i++)
@@ -1109,9 +894,7 @@ class CSH_Armoury ui
 
 			for(int i = 0; i < classes.Size(); i++)
 			{
-				// The table stores what Sanitize made of the class name and
-				// Find compares uppercased, so compare the same way rather
-				// than trusting the two spellings to match.
+				// Compared upper-cased: the table stores the sanitized class name.
 				if(classes[i].MakeUpper() != cn.MakeUpper()) continue;
 
 				held[i] = t.GetInt(r, cHeld) > 0;
@@ -1121,15 +904,7 @@ class CSH_Armoury ui
 		}
 	}
 
-	// The weapon's own name. PB tags its weapons in full - "UAC-B950 .45 ACP
-	// Pistol" - which is exactly what an armoury wants, so unlike a MONSTER
-	// name (CSH_Species) this needs no camel-splitting or suffix stripping.
-	// The class name is the fallback for a weapon that declares no tag.
-	//
-	// Takes the CLASS, not a default pointer: GetDefaultByType hands back a
-	// READONLY pointer, and a readonly<Weapon> will not convert to an `Actor`
-	// parameter. Resolving it inside each helper sidesteps that and matches
-	// how CSH_Species.NameOf is written.
+	// The weapon's tag, or its class name. Takes the class because a readonly<Weapon> default will not convert to Actor.
 	private static String NameFor(class<Weapon> w)
 	{
 		let def = GetDefaultByType(w);
@@ -1140,38 +915,15 @@ class CSH_Armoury ui
 		return tag.Length() > 0 ? tag : String.Format("%s", w.GetClassName());
 	}
 
-	// What to draw it with, best first.
-	//
-	// SPAWN is the floor pickup and is what the player learns to recognise on
-	// the ground. READY and PB's own READY3 loop are the first-person art, and
-	// are the fallback for a weapon with no pickup - the starting fist, mostly.
-	// Measured: all 29 slotted weapons resolve at the first step.
-	// The art, AND whether it is the weapon as an OBJECT.
-	//
-	// `Spawn` is the floor pickup. Ready/Ready3 are first-person SCREEN
-	// CANVASES - the gun fills 14-24% of one - so fitted to a panel they are
-	// a hand in the corner of an empty rectangle. The fallback earns its
-	// place cropped through PDA_Viewport, but the caller has to tell the two
-	// apart and a lump name cannot.
-	//
-	// Measured over 29 slotted weapons: 28 from `Spawn`, 1 from `Ready`, 0
-	// from `Ready3`. The one is PB_Fists, which has no object to pick up.
+	// Art, and whether it is the floor pickup. Order: Spawn, then the first-person Ready and Ready3 canvases.
+	// A Ready canvas is 14-24% gun (measured), so the caller crops it.
+	// Measured over 29 weapons: 28 Spawn, 1 Ready (PB_Fists).
 	private static String, bool ArtFor(class<Weapon> w)
 	{
 		let def = GetDefaultByType(w);
 		if(!def) return "", false;
 
-		// BOUNDED TO THE WEAPON'S OWN BLOCK, all three.
-		//
-		// Unbounded, a label that is a bare `goto` walks into whatever the
-		// base class put next and comes back with ITS art - and PB_WeaponBase
-		// is `Fire: Ready: SelectAnimation: goto GoingToReady`, shared by
-		// every weapon that inherits it. That is one picture on many cells,
-		// and it is not a weapon's.
-		//
-		// A pickup is a single `XXXX A -1`, so the bound costs the correct
-		// cases nothing. A weapon with no art of its own now draws the honest
-		// grey box.
+		// All three bounded to the weapon's own states: unbounded, PB_WeaponBase's shared goto leads into foreign art.
 		String a = PDA_SpriteFrame.Pickup(w);
 		if(a.Length() > 0) return a, true;
 

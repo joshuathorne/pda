@@ -1,36 +1,16 @@
-// ============================================================================
-//  CSH_ArmoryPanel - the PDA's weapon board
-// ============================================================================
-//
-// Lifetime kills per damage source, with each one's share of the total.
-//
-// A LIST, not a grid, which is the one real difference from SKILLS. A
-// technique has a piece of callout art and reads as a cell; a weapon has
-// nothing to draw. Resolving a weapon class to a sprite is not possible from
-// here either - this is ui scope at the intermission, where there are no
-// actors to ask (UI.md) - and it would have to be captured at the kill like
-// the monster tally does. A grid of empty boxes would be the worse screen, so
-// the share bar is the picture instead: it is the figure a weapon board is
-// actually read for.
-//
-// Reads `csh_armory`, which CSH_ScoreHandler.MergeArmory banks. That cvar is
-// `nosave`, so like every other lifetime table here it lives in the config and
-// not in savegames - see csh_classes/progress.txt for what that means.
+// CSH_ArmoryPanel: lifetime kills per damage source, with share bars.
+// Reads csh_armory, written by CSH_ScoreHandler.MergeArmory; stored in the config (see csh_classes/progress.txt).
 class CSH_ArmoryPanel : PDA_Board
 {
 	const ROW_H   = 42.0;
 	const NAME_W  = 420.0;		// the weapon-name column
 	const BAR_MIN = 220.0;		// the share bar's floor on a narrow screen
-	const BAR_GAP =  40.0;		// clear air between the bar and the count
-
+	const BAR_GAP =  40.0;		// gap between the bar and the count
 
 	private Array<String> names;
 	private Array<int> kills;
 
-	// NOT `total` and `top`: ZScript matches a field against a method name
-	// case-insensitively, so a field called `total` collides with Total() and
-	// a field called `top` collides with the Layout parameter. Both are
-	// compile errors that read as redefinitions.
+	// Named to avoid case-insensitive collisions with Total() and Layout's `top` parameter.
 	private int killTotal;
 	private int topKills;		// the biggest single count, which scales the bars
 	private bool built;
@@ -47,11 +27,7 @@ class CSH_ArmoryPanel : PDA_Board
 	override int Rows() const  { return names.Size(); }
 	override int Total() const { return killTotal; }
 
-	// Rebuilt when the table changes, which at the intermission means once.
-	//
-	// Keyed on the raw string rather than on a tic count: the cvar is written
-	// by the play side on its own clock, and comparing what was parsed against
-	// what is there now is the only honest test of "has this changed".
+	// Rebuilt when the raw cvar string changes; the play side writes it on its own clock.
 	private String builtFrom;
 
 	override void Sync()
@@ -77,9 +53,7 @@ class CSH_ArmoryPanel : PDA_Board
 		killTotal = 0;
 		topKills = 0;
 
-		// Through PDA_Table, the same way CSH_ScoreHandler.MergeArmory writes
-		// it - one parser, so the reader cannot drift from the writer. See
-		// csh_classes/store.txt.
+		// Parsed through PDA_Table, the same parser MergeArmory writes with (csh_classes/store.txt).
 		let t = PDA_Table.Open('csh_armory', "NAME;KILLS");
 
 		int cName = t.ColOf("NAME");
@@ -90,9 +64,7 @@ class CSH_ArmoryPanel : PDA_Board
 			int n = t.GetInt(i, cKills);
 			if(n <= 0) continue;
 
-			// Sorted here as well as on write. The table arrives sorted, but a
-			// reader that depends on the writer's order is a reader that
-			// breaks the day something else writes the table.
+			// Sorted on read too: the order must not depend on which code wrote csh_armory.
 			Insert(t.Get(i, cName), n);
 
 			killTotal += n;
@@ -100,8 +72,7 @@ class CSH_ArmoryPanel : PDA_Board
 		}
 	}
 
-	// Insertion sort by count, descending. The most used weapon is the answer
-	// to the question this board is opened to ask.
+	// Insertion sort, descending by count.
 	private void Insert(String name, int n)
 	{
 		int at = names.Size();
@@ -115,7 +86,7 @@ class CSH_ArmoryPanel : PDA_Board
 		kills.Insert(at, n);
 	}
 
-	// ----------------------------------------------------------------- draw
+	// Draw
 
 	override void Layout(double left, double right, double top, double floorY,
 				double unit)
@@ -144,19 +115,14 @@ class CSH_ArmoryPanel : PDA_Board
 		double scl = 0.28 * u;
 		double pad = 16 * u;
 
-		// Clears the scrollbar gutter, not just the panel edge - PDA_Grid
-		// reserves that gutter in its own arithmetic but text drawn to the
-		// full width ignores it.
+		// Keeps text clear of the scrollbar gutter PDA_Grid reserves.
 		double gutter = PDA_Grid.BAR_W * u;
 
 		double nameX = lx + pad;
 		double barX  = nameX + NAME_W * u;
 		double killR = lx + lw - pad - gutter;
 
-		// The bar takes whatever is left between the name and the count,
-		// rather than a fixed width. Fixed, it stopped two thirds of the way
-		// across and left a dead strip the width of the bar itself - and on a
-		// narrow screen the same constant would have run through the count.
+		// The bar fills the space between the name column and the count.
 		double barW = max(BAR_MIN * u,
 						  killR - barX - KILLS_W(f, scl) - BAR_GAP * u);
 
@@ -174,9 +140,7 @@ class CSH_ArmoryPanel : PDA_Board
 						  on ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
 						  alpha);
 
-			// Scaled against the BIGGEST row, not against the total: against
-			// the total a board with thirty sources is thirty slivers, and the
-			// comparison a weapon board is for is between the weapons.
+			// Scaled to the largest row so rows compare against each other.
 			if(topKills > 0 && barW > 0)
 			{
 				ShareBar(barX, ry + rowH * 0.3, barW, rowH * 0.34,
@@ -192,9 +156,7 @@ class CSH_ArmoryPanel : PDA_Board
 		DrawBar(alpha);
 	}
 
-	// How much room the count column needs, measured rather than reserved: the
-	// widest count on the board decides it, so a six-figure lifetime total
-	// does not grow under the bar.
+	// Width of the widest count.
 	private double KILLS_W(Font f, double scl) const
 	{
 		double w = 0;
@@ -212,9 +174,7 @@ class CSH_ArmoryPanel : PDA_Board
 		double bw = PDA_Grid.BAR_W * u;
 		double bx = lx + lw - bw * 0.5;
 
-		// The track and the thumb, from the skin - the same two roles the
-		// framework's own scrollbar uses (widgets/scroll.txt). The alphas
-		// are this board's, because its track sits on a lighter ground.
+		// Track and thumb use the skin's scrollbar roles (widgets/scroll.txt); alphas suit this board's lighter ground.
 		Screen.Dim(skin.inkDim, 0.45 * alpha,
 				   int(bx), int(ly), max(1, int(3 * u)), int(lh));
 

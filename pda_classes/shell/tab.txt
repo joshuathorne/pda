@@ -1,293 +1,147 @@
-// ============================================================================
-//  PDA_Tab - one destination on the rail
-// ============================================================================
+// PDA_Tab: one destination on the rail. Pages discover subclasses by walking
+// AllClasses at Init; no registration call.
 //
-// A mod adds a screen to the PDA by DECLARING ONE OF THESE. There is no
-// register call, no list to keep in step, and no init order to get right: the
-// page finds its tabs by walking AllClasses at Init, which is proven
-// (E:/tmp/reg_probe) and costs one scan per page open.
+// A class with a non-empty Label() is a destination. The base stays
+// non-abstract because discovery instantiates candidates to read Label(),
+// and new() on an abstract class aborts.
 //
-// ---------------------------------------------------------------------------
-// WHAT MAKES A TAB REAL
+// Discovery keeps only subclasses of PDA_Page.TabBase(), so each consumer
+// mod gets its own rail.
 //
-// A LABEL. That is the whole test, and it is the test precisely so there is no
-// `IsAbstract()` boilerplate on every subclass: this base returns "" and is
-// therefore not a destination, and so is any intermediate base a consumer
-// writes to share code between its own tabs. Give a class a label and it is on
-// the rail; that is the only thing to remember.
-//
-// This class is NOT marked `abstract` for the same reason - discovery has to
-// be able to instantiate a candidate to ask it for its label, and `new()` on
-// an abstract class aborts.
-//
-// ---------------------------------------------------------------------------
-// WHICH PAGE A TAB BELONGS TO
-//
-// `PDA_Page.TabBase()` says which base its tabs derive from, and discovery
-// keeps only classes that `is` that base. So two consumer mods loaded together
-// each get their own rail instead of one rail with everybody's tabs on it -
-// without either of them knowing the other exists.
-//
-// ---------------------------------------------------------------------------
-// WHERE A TAB IS AVAILABLE
-//
-// The PDA is not only an end-of-level screen. The same page opens from the
-// main menu and from inside a level, where there is no intermission data at
-// all, so a tab says where it makes sense with Contexts(). A tab that is
-// unavailable in the current context is not drawn and not on the rail - it is
-// absent, not greyed, because a rail of mostly-dead entries teaches nobody
-// anything.
-//
-// `Built()` is the other axis and means something different: the destination
-// is real and reachable here, but has no screen behind it YET. The shell draws
-// an honest placeholder for those, which is better than pretending the
-// destination does not exist.
+// Contexts() removes a tab from the rail where it does not apply; Built()
+// keeps it on the rail and draws a placeholder.
 class PDA_Tab ui
 {
-	// The page that owns this tab. Set by the page at discovery; every shared
-	// service - the reveal clock, the text primitives, the layout rectangle -
-	// is reached through it.
+	// Set by the page at discovery; shared services are reached through it.
 	PDA_Page page;
 
-	// ------------------------------------------------------------- identity
+	// Identity
 
-	// "" means this class is not a destination. See the header.
-	// THE PALETTE THIS TAB DRAWS WITH, which is the page's unless a tab says
-	// otherwise. Virtual because one can: a destination that is a picture of
-	// another mod's screen wants that mod's colours, not the device's.
-	//
-	// Null when there is no page, and every helper that takes a skin treats
-	// null as "draw nothing" rather than substituting a default - a missing
-	// skin is a caller bug and painting over it would hide one.
+	// Null without a page; helpers draw nothing for a null skin.
 	virtual PDA_Skin Sk() const { return page ? page.skin : null; }
 
+	// "" means this class is not a destination.
 	virtual String Label() { return ""; }
 
-	// A texture path, full with extension - never a bare lump name, which
-	// truncates to 8 characters and collides. "" draws a label-only tab.
+	// Full texture path with extension; bare lump names truncate to 8
+	// characters. "" draws a label-only tab.
 	virtual String Icon() { return ""; }
 
-	// Rail order, ascending. Ties break on class name so the rail is stable
-	// between runs rather than following AllClasses' order.
+	// Rail order, ascending. Ties break on class name.
 	virtual int Order() { return 100; }
 
-	// Where this tab makes sense - any mix of PDA_Page.CTX_*.
+	// Any mix of PDA_Page.CTX_*.
 	virtual int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// WHAT THE TITLE BAR SAYS WHILE THIS DESTINATION IS OPEN. "" leaves the
-	// page's own line there, which is what every destination that is about
-	// the run in progress wants. A destination that is about something ELSE -
-	// the map it would start, rather than the one being played - has the
-	// better claim on the one string up there while it is the one on screen.
+	// Title bar text while this destination is open. "" keeps the page's line.
 	virtual String HeaderText() { return ""; }
 
-	// False means "a real destination with nothing behind it yet"; the shell
-	// draws the placeholder and never calls Draw.
+	// False: the shell draws a placeholder and never calls Draw.
 	virtual bool Built() { return true; }
 
-	// Whether this destination belongs on the rail AT ALL.
-	//
-	// Different from Built(), which keeps the row and draws a placeholder in
-	// it - that is right for a destination the player should know exists and
-	// will fill. This is for one whose subject does not exist yet: a campaign
-	// screen with no campaign is not a promise, it is a dead end.
-	//
-	// Asked at discovery, so a tab that becomes relevant later appears the
-	// next time a page is built rather than needing a restart.
+	// False removes the tab from the rail. Asked at discovery, so it updates
+	// on the next page build.
 	virtual bool Listed() { return true; }
 
-	// ------------------------------------------------------------ lifecycle
+	// Lifecycle
 
-	// Once, when the page adopts this tab. Build widgets here, not in Draw.
+	// Once, when the page adopts this tab. Build widgets here.
 	virtual void OnAttach() {}
 
-	// The player arrived at / left this destination.
 	virtual void OnEnter() {}
 	virtual void OnLeave() {}
 
-	// Every tic, whether or not this tab is the active one - a tab that holds
-	// engine state has to be able to give it back on a clock. Runs from the
-	// page's Ticker, so it runs while the engine is paused.
+	// Every tic for every tab, active or not. Runs from the page's Ticker, so
+	// it runs while the engine is paused.
 	virtual void Tick() {}
 
-	// --------------------------------------------------------------- output
+	// Output
 
-	// The body, inside the content rectangle the shell has already worked out.
-	// The chrome, the header, the rail and the footer band are drawn and
-	// reserved ahead of this call.
+	// The body, inside the content rectangle. Chrome, header, rail and footer
+	// are already drawn.
 	virtual void Draw(Font f, double left, double right, double top, double u) {}
 
-	// INSERT, for whatever secondary thing this destination offers. The page
-	// forwards it the way it forwards DEL to Remove, because a destination
-	// cannot see a raw key otherwise - MenuEvent only carries the handful the
-	// menu system maps to MKEY_*.
-	//
-	// A destination that offers one SAYS SO on screen. A key nobody is told
-	// about is a key nobody presses.
+	// SHIFT+ENTER, forwarded by the page (the GUI key set has no Insert).
+	// Show the binding on screen when a tab uses it.
 	virtual void Toggled() {}
 
-	// Ask the device to GET OUT OF THE WAY: no ground, no chrome, no rail, no
-	// header, no footer, and the whole screen as the content rectangle.
-	//
-	// A menu is drawn after RenderOverlay and the status bar (M_Drawer runs
-	// from DrawOverlays, d_main.cpp:1153; the statusbar block is :1031-1051),
-	// so the device covers every HUD a player might be here to position.
-	// Moving it out of the way is the only way to watch one while it changes.
+	// True hides ground, chrome, rail, header and footer and gives the tab the
+	// whole screen. Menus draw over the HUD (d_main.cpp:1153; statusbar
+	// :1031-1051), so this is how a tab shows the HUD underneath.
 	virtual bool Bare() { return false; }
 
-	// ---------------------------------------------------------------- input
-	//
-	// WHICH grid this destination navigates, or null for one that has none.
-	//
-	// On the base so Press can forward to it without every consumer wiring
-	// the same two lines; a destination that keeps its grid somewhere else
-	// returns it here and the rest follows.
-	// EVERY DESTINATION OWNS ITS GRID, so a cursor and a scroll are per
-	// destination for free.
+	// Input
+
+	// Each destination owns its grid, cursor and scroll.
 	PDA_Grid grid;
 
-	// Which grid the page's input hooks drive. The default is the tab's own,
-	// so a destination with one list needs no wiring; a destination with two
-	// says which is live.
+	// The grid the page's input hooks drive.
 	virtual PDA_Grid NavGrid() { return grid; }
 
-	// ARRIVING WITH A SUBJECT. A module's `tab:CLASS,ARG` verb focuses a
-	// destination and then hands it ARG, so a catalogue row can open NEW GAME
-	// already pointed at the map that was clicked rather than at whatever was
-	// last chosen. The string is the sender's invention and this class never
-	// parses one - a destination that ignores it behaves exactly as it does
-	// when reached from the rail, which is why the default is empty.
+	// Receives ARG from a module's `tab:CLASS,ARG` verb after focusing. The
+	// format belongs to the sender.
 	virtual void Handoff(String arg) {}
 
-	// TRAVEL, not events, like every widget in this framework: the page
-	// accumulates and hands over a delta, so a dropped frame costs a step
-	// rather than desynchronising anything.
+	// Accumulated travel deltas from the page.
 	virtual void Nav(int dx, int dy) {}
 	virtual void Wheel(int step) {}
 
-	// Where the pointer is, and whether it actually MOVED this frame.
-	//
-	// `moved` is carried rather than discovered: a selection that follows the
-	// pointer must only follow it while it is moving, or a resting pointer
-	// drags the cursor back under itself every frame and the arrow keys are
-	// unusable for as long as the mouse happens to lie over the grid. The page
-	// already knows - it drains the cancel - so no tab has to keep a sequence
-	// number of its own to find out.
+	// `moved` is true only on frames the pointer moved. Follow the pointer only
+	// then, or a resting pointer pins the cursor against the arrow keys.
 	virtual void Hover(double mx, double my, bool moved) {}
 
-	// A press-drag: pixels travelled since the last frame while the left
-	// button is held. Travel, like Nav and Wheel.
-	//
-	// There is no DragStart and no origin, on purpose. A tab that must not pan
-	// when the press began somewhere else tests where the POINTER is - Hover
-	// has already run this frame, so it knows - and that test is the same one
-	// it needs anyway to decide whether the pointer is over its own viewport.
-	//
-	// The press also arrives as Activate() in the same frame, because the
-	// engine raises MOUSE_Click on button DOWN (menu.zs:230). So a drag never
-	// competes with a click for the same gesture: the click is the press, and
-	// the drag is everything after it.
+	// Pixels travelled since the last frame with the left button held. Hover
+	// runs first each frame, so test the pointer position there. The press
+	// itself also arrives as Activate(): MOUSE_Click fires on button down
+	// (menu.zs:230).
 	virtual void Drag(double dx, double dy) {}
 
-	// The pointer button's STATE, handed over every frame while the page has
-	// a live pointer - not an edge. Same bargain as Hover and the travel
-	// cancels: the page reports what is true and the widget works out what
-	// changed, so a dropped frame cannot leave a cell stuck lit.
-	//
-	// The base forwards it to NavGrid(), so a destination that uses the
-	// framework's grid gets press highlighting without overriding anything.
+	// Pointer button state every frame while the pointer is live. Forwarded to
+	// NavGrid() for press highlighting.
 	virtual void Press(bool down)
 	{
 		let g = NavGrid();
 		if(g) g.Press(down);
 	}
 
-	// Enter, or a click on whatever is selected.
+	// Enter, or a click on the selection.
 	virtual void Activate() {}
 
-	// IS THIS A PLACE, OR A BUTTON?
-	//
-	// A destination is somewhere you go; a few rail entries are things you
-	// DO - quit being the obvious one. For those, opening a page first is a
-	// decision with nothing in it, so the page sends a rail click straight to
-	// Activate() and never changes focus.
-	//
-	// The KEYBOARD still travels here, because an entry that cannot be
-	// focused cannot be reached without a mouse. So an action tab is drawn
-	// and activated like any other when the player tabs onto it; what it does
-	// not get is a click that means "open me" before the click that means
-	// "do it".
+	// True: a rail click calls Activate() without changing focus (e.g. quit).
+	// Keyboard focus still lands here so the entry is reachable without a mouse.
 	virtual bool IsAction() { return false; }
 
-	// The DEL key, and a controller's MKEY_Clear.
+	// DEL, or a controller's MKEY_Clear.
 	virtual void Remove() {}
 
-	// A back request. Return true to CONSUME it - a tab with its own internal
-	// state to unwind takes Esc to unwind one step. False lets the page
-	// decide, which normally means leaving.
+	// Back request. Return true to consume it; false lets the page leave.
 	virtual bool Back() { return false; }
 
-	// ------------------------------------------------------------ live typing
-	//
-	// A character typed, and a key pressed, handed over BEFORE the page acts
-	// on either. Return true to consume.
-	//
-	// Separate from TextEntered below because they are different interactions.
-	// TextEnterMenu is MODAL - it takes the keyboard, draws over the page and
-	// hands back one finished string - which is right for naming a savegame
-	// and wrong for a search field, where the whole point is that the list
-	// under it narrows AS YOU TYPE. A live field needs the raw keystroke, so
-	// this is the raw keystroke.
-	//
-	// `ch` is UIEvent.KeyChar for a Type_Char event: printable text only.
+	// Live typing
+
+	// Raw keystrokes, offered before the page acts. Return true to consume.
+	// For search-as-you-type; TextEnterMenu is modal and returns one string.
+	// `ch` is UIEvent.KeyChar from a Type_Char event.
 	virtual bool TypedChar(int ch) { return false; }
 
-	// A Type_KeyDown, for the keys that are not characters - backspace, and
-	// escape when a tab wants to clear its field rather than leave.
+	// Type_KeyDown for non-character keys (backspace, escape).
 	virtual bool TypedKey(int key) { return false; }
 
-	// ------------------------------------------------- conversations with a Menu
-	//
-	// Three things a widget cannot do for itself, because each needs a Menu:
-	// naming something needs TextEnterMenu.OpenTextEnter(parent, ...) and sends
-	// MKEY_Input back to that parent, and a confirmation is StartMessage() with
-	// the answer arriving as MKEY_MBYes. The page is the Menu, so it receives
-	// all three and routes them here.
-	//
-	// A tab opens its own text entry with `page` as the parent; the answer
-	// comes back through these.
+	// Menu replies
+
+	// The page is the Menu, so it receives TextEnterMenu's MKEY_Input and
+	// StartMessage's MKEY_MBYes and routes them here. Open text entry with
+	// `page` as the parent.
 	virtual void TextEntered(String text) {}
 	virtual void TextAborted() {}
 	virtual void Confirmed() {}
 
-	// A MENU THE TAB DID NOT OPEN HAS ANSWERED.
-	//
-	// The three above are the page's own conversations. This is the fourth
-	// case: a tab that hands a borrowed engine item an Activate() can get a
-	// helper Menu it never asked for, and those answer with the same
-	// MKEY_Input the page uses for its text entry - `EnterKey` for a key
-	// binding (optionmenuitems.zs:472), `OptionMenuItemTextField` for a
-	// string cvar (:1091).
-	//
-	// The page offers it here whenever the answer arrives with no entry of its
-	// own open, which is the one state that says the answer belongs to
-	// somebody else. Return true to consume; false lets the page treat it as
-	// the engine normally would.
+	// MKEY_Input from a helper Menu a borrowed engine item opened: EnterKey
+	// (optionmenuitems.zs:472) or OptionMenuItemTextField (:1091). Offered when
+	// the page has no text entry open. Return true to consume.
 	virtual bool Answered(int mkey, bool fromcontroller) { return false; }
 }
 
-// ============================================================================
-//  PDA_SharedTab - a destination ANY page may host
-// ============================================================================
-//
-// PDA_Page.TabBase() scopes a rail to one consumer's own tabs, which is what
-// stops two mods' destinations landing on one rail. This is the deliberate
-// exception: a tab the FRAMEWORK provides, which every page should offer
-// unless it says otherwise.
-//
-// Save and load are the whole reason it exists. They are built on
-// SavegameManager, which belongs to nobody, and re-wiring them in each
-// consumer is the duplication this framework exists to delete.
-//
-// A page vetoes one with PDA_Page.Accepts().
+// PDA_SharedTab: a framework tab every page hosts (save, load). A page vetoes
+// one with PDA_Page.Accepts().
 class PDA_SharedTab : PDA_Tab {}

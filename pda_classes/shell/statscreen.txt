@@ -1,65 +1,17 @@
-// ============================================================================
-//  PDA_StatusScreen - the end-of-level screen, as the framework's own
-// ============================================================================
+// PDA_StatusScreen: intermission that opens a consumer's Menu page. The Menu owns
+// clock, drawing and input (a StatusScreen gets no cursor, menu.cpp:784); this
+// owns dismissal and exit. They share PDA_Bridge's skip, revealDone, dismiss, menuGone.
+// Selected by gameinfo statscreen_single (gi.cpp:477). A subclass: RenderOverlay runs only while the status bar draws (shared_sbar.cpp:1226).
 //
-// The PDA owns the end screen. A consumer does not build one and does not
-// re-implement the intermission handshake: it says what the page IS and what
-// the policy is, and adds information to it.
-//
-// ---------------------------------------------------------------------------
-// WHY THERE ARE TWO OBJECTS
-//
-// A StatusScreen is handed an InputEvent, which carries no cursor position,
-// and anything that turns on GUI capture to get one makes every left-click
-// open the main menu (menu.cpp:784). A Menu is the only surface that can be
-// pointed at. But three things live ONLY on a StatusScreen and cannot be
-// reached from anywhere else:
-//
-//   wbs / Plrs[]        instance fields (statscreen.zs:87-88), and ZScript has
-//                       no mutable statics - so the engine's own MONSTERS /
-//                       ITEMS / SECRETS / TIME / PAR figures are published to
-//                       PDA_Bridge here, at initStats, or no menu ever sees
-//                       them.
-//   acceleratestage     how the engine reports "the player pressed something".
-//   End() / initShowNextLoc()
-//                       how an intermission finishes, and the three page modes
-//                       finish differently.
-//
-// So the split is: the PAGE owns the clock, the drawing and the input; this
-// owns dismissal and the exit. They agree about four booleans on PDA_Bridge -
-// skip, revealDone, dismiss, menuGone - and nothing else.
-//
-// A subclass, not an overlay: RenderOverlay comes from
-// DBaseStatusBar::DrawTopStuff (shared_sbar.cpp:1226) and only runs while the
-// status bar draws. The intermission is a scriptable class instead, picked by
-// the gameinfo key statscreen_single (gi.cpp:477).
-//
-// ---------------------------------------------------------------------------
-// WHAT A CONSUMER SUPPLIES
-//
-// Four virtuals and no cvars: a consumer already has a config file and a
-// player who has configured it, so POLICY is a method it overrides and DATA
-// is a class it names.
-//
-//   PageClassName()  which Menu to open. Returned as a Name and cast at
-//                    runtime, so this file never names a consumer's class and
-//                    compiles with none present.
-//   PageMode()       0 off, 1 INSTEAD of the engine tally, 2 after it,
-//                    3 before it.
-//   Animate()        false means draw the settled state at once - someone who
-//                    turned the count-up off wants stillness.
-//   HasContent()     whether there is anything worth showing. False behaves
-//                    exactly as stock.
-//
-// Declaring none of them is safe and does nothing: PageMode defaults to 0.
+// Consumer overrides:
+//   PageClassName()  Menu class to open, cast at runtime
+//   PageMode()       0 off, 1 instead of the engine tally, 2 after it, 3 before it
+//   Animate()        false draws the settled state at once
+//   HasContent()     false behaves as stock
 class PDA_StatusScreen : DoomStatusScreen
 {
-	// The page runs inside StatCount rather than as a fourth CurState. The
-	// base Ticker and Drawer both switch on CurState and send anything they do
-	// not recognise to drawNoState (statscreen.zs:839-900), so a new state
-	// would mean overriding both and re-implementing their dispatch. Staying
-	// inside StatCount means only updateStats and drawStats change, and the
-	// base class still draws the background underneath us.
+	// The page runs inside StatCount: an unknown CurState falls to drawNoState
+	// in both base Ticker and Drawer (statscreen.zs:839-900).
 	enum EPDAPage
 	{
 		PAGE_NONE,
@@ -72,19 +24,8 @@ class PDA_StatusScreen : DoomStatusScreen
 	// Whether the page has been opened for this intermission.
 	protected bool menuUp;
 
-	// ------------------------------------------------------ what to override
-
-	// The GenericMenu class that IS the page. A Name, cast at runtime - a
-	// string literal cast would bind at compile time and make the consumer a
-	// hard dependency of the framework, which is the wrong way round.
-	//
-	// It must be a GenericMenu, and that is not a style rule. `Menu.Init` is
-	// NOT virtual (menu.zs:152); GenericMenu exists for no other reason than
-	// to introduce a virtual one, which the engine says in its own comment at
-	// menu.zs:376. So a page held as a `Menu` and sent `Init` runs the base
-	// and never the page's own - which compiles clean, opens an uninitialised
-	// page, and aborts on the first frame with "tried to write to address
-	// zero". Measured exactly that way.
+	// Must be a GenericMenu: Menu.Init is non-virtual (menu.zs:152, 376), so a plain
+	// Menu skips the page's Init and aborts with "address zero" (measured).
 	virtual Name PageClassName() { return 'None'; }
 
 	// 0 off, 1 instead of the tally, 2 after it, 3 before it.
@@ -94,12 +35,8 @@ class PDA_StatusScreen : DoomStatusScreen
 
 	virtual bool HasContent() { return true; }
 
-	// The cue when the page hands the screen back. The engine's own
-	// past-the-stats sound, which is what the stock screen uses at the same
-	// moment.
+	// Played when the page closes.
 	virtual Sound PageCue() { return "intermission/paststats"; }
-
-	// ------------------------------------------------------------- lifecycle
 
 	override void initStats()
 	{
@@ -107,17 +44,14 @@ class PDA_StatusScreen : DoomStatusScreen
 
 		int mode = PageMode();
 
-		// 1 and 3 both open the page up front. They differ only in what
-		// dismissing it does - see updateStats.
+		// Modes 1 and 3 open immediately; they differ on dismissal (updateStats).
 		pdaPage = ((mode == 1 || mode == 3) && HasContent())
 				  ? PAGE_OPEN : PAGE_NONE;
 
 		menuUp = false;
 
-		// The engine's own figures, copied where a menu can read them.
-		//
-		// This is the ONLY object and the only moment that can see them. See
-		// the header, and UI.md.
+		// Publish the tally for menus: wbs and Plrs[] are instance fields
+		// reachable only here (statscreen.zs:87-88).
 		let br = PDA_Bridge.Get();
 		if(br)
 			br.Publish(Plrs[me].skills, Plrs[me].sitems, Plrs[me].ssecret,
@@ -125,17 +59,12 @@ class PDA_StatusScreen : DoomStatusScreen
 					   wbs.maxsecret, wbs.partime, wbs.totaltime);
 	}
 
-	// Hand the screen over to the page.
-	//
-	// Opened as soon as the page is wanted rather than once anything has
-	// finished: the menu carries the clock, so until it is up there is nothing
-	// animating the reveal at all.
+	// Opens the page at once; the menu drives the reveal clock.
 	protected void OpenPage()
 	{
 		if(menuUp || pdaPage != PAGE_OPEN || PageMode() == 0) return;
 
-		// Runtime lookup, never a literal cast. A consumer that names a class
-		// it does not ship gets nothing rather than a failed load.
+		// Cast through a Name variable: a missing consumer class yields null.
 		class<GenericMenu> cls = (class<GenericMenu>)(PageClassName());
 		if(!cls) return;
 
@@ -151,9 +80,7 @@ class PDA_StatusScreen : DoomStatusScreen
 		m.ActivateMenu();
 	}
 
-	// An autoadvance session never presses anything, so the page can still be
-	// up when this screen decides to leave. Closing it from here is what stops
-	// a menu outliving the intermission it belongs to.
+	// Closes the page when the screen leaves on its own (autoadvance).
 	protected void ClosePage()
 	{
 		if(!menuUp) return;
@@ -177,20 +104,12 @@ class PDA_StatusScreen : DoomStatusScreen
 
 			let br = PDA_Bridge.Get();
 
-			// Nobody is watching an autoadvance session, so do not hold it up
-			// for an animation either. gameinfo's intermissioncounter turns
-			// the engine's own count-up off; DoomStatusScreen reads it into
-			// this field at initStats, so honouring it keeps the two
-			// consistent.
+			// Skip the reveal on autoadvance, gameinfo intermissioncounter 0, or !Animate().
 			if(br && (autoSkip() || intermissioncounter == 0 || !Animate()))
 				br.skip = true;
 
-			// The page's dismissal, routed into acceleratestage rather than
-			// exiting directly, so the per-mode exit below stays the only
-			// place that knows how an intermission ends.
-			//
-			// This is seen only once the menu has CLOSED - while it is open it
-			// holds `paused` and this ticker does not run.
+			// Page dismissal feeds acceleratestage so the per-mode exit below
+			// handles it. Seen only after the menu closes; an open menu pauses this ticker.
 			if(br && br.dismiss)
 			{
 				br.dismiss = false;
@@ -198,13 +117,10 @@ class PDA_StatusScreen : DoomStatusScreen
 				acceleratestage = 1;
 			}
 
-			// acceleratestage can arrive without passing through the page at
-			// all - the base sets it from nextStage(), and it can still be set
-			// by the keystroke that ended the level.
+			// acceleratestage may also come from nextStage() or the level-ending keypress.
 			if(!br || !br.revealDone)
 			{
-				// Before the count has finished a press FINISHES it rather
-				// than leaving, which is how the engine's own screen behaves.
+				// A press during the reveal finishes it, as the stock screen does.
 				if(acceleratestage)
 				{
 					acceleratestage = 0;
@@ -220,35 +136,21 @@ class PDA_StatusScreen : DoomStatusScreen
 				ClosePage();
 				PlayCue(PageCue());
 
-				// The intermission is over as far as any page is concerned.
-				// Cleared HERE rather than at the next Publish, because a page
-				// opened from the main menu between two maps would otherwise
-				// still be told it was at an intermission - and would offer
-				// CONTINUE over the previous map's figures.
+				// Cleared here so a page opened from the main menu between maps shows no CONTINUE.
 				let b2 = PDA_Bridge.Get();
 				if(b2) b2.atIntermission = false;
 
-				// What dismissing it means, per mode:
-				//
-				//   1  this page WAS the intermission. End() sets
-				//      LeavingIntermission, which the job system reads as
-				//      finished (statscreen.zs:873) and is the same thing
-				//      updateNoState eventually calls - so the next map
-				//      starts loading with no engine tally in between.
-				//   2  the page came after the tally, so dismissing it is the
-				//      end of the stat half, which is what the keypress that
-				//      opened it would have done (statscreen_sp.zs:116-123).
-				//   3  the page came before the tally; the tally simply
-				//      starts counting now.
+				// Dismissal per mode:
+				//   1  End() leaves the intermission (statscreen.zs:873)
+				//   2  initShowNextLoc() ends the stat half (statscreen_sp.zs:116-123)
+				//   3  the engine tally starts counting
 				if(mode == 1)      End();
 				else if(mode == 2) initShowNextLoc();
 			}
 			return;
 		}
 
-		// After the tally: sp_state 10 means every engine figure has finished
-		// counting, so the keypress that would have left for the next level
-		// opens the page instead.
+		// Mode 2: at sp_state 10 (tally done) the leaving keypress opens the page.
 		if(mode == 2 && pdaPage == PAGE_NONE &&
 		   sp_state == 10 && acceleratestage && HasContent())
 		{
@@ -262,8 +164,6 @@ class PDA_StatusScreen : DoomStatusScreen
 		super.updateStats();
 	}
 
-	// Nothing. The page is a menu and draws itself on top; drawing here as
-	// well would paint it twice, once a frame behind.
 	override void drawStats(void)
 	{
 		if(pdaPage == PAGE_OPEN) return;
@@ -271,8 +171,7 @@ class PDA_StatusScreen : DoomStatusScreen
 		super.drawStats();
 	}
 
-	// StatusScreen's own sound call, kept because this class still makes the
-	// exit cues (statscreen.zs:783).
+	// Same sound call as StatusScreen (statscreen.zs:783).
 	protected static void PlayCue(Sound snd)
 	{
 		if(snd == "") return;

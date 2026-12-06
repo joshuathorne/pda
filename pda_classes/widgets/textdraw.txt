@@ -1,17 +1,10 @@
-// ============================================================================
-//  PDA_TextDraw - outlined text, the primitive every PDA surface draws with
-// ============================================================================
-//
-// The drawing underneath PDA_Text, and it belongs with the framework: a copy
-// in each mod is a fatal duplicate class the day both load (measured - see
-// README.md), and leaving it in a consumer would make the framework depend on
-// the mod instead of the other way round.
+// PDA_TextDraw: the outlined-text primitive under PDA_Text. It lives in the
+// framework because a copy in two loaded mods is a fatal duplicate class.
 
 class PDA_TextDraw
 {
-	// Draw centred text at `pos` inside a virtual canvas of `canvas` units,
-	// scaled by `scl`. Scaling is done by shrinking the canvas rather than with
-	// scale tags, which keeps centring exact at any resolution.
+	// Centred text at `pos` in a virtual canvas of `canvas / scl` units.
+	// Scaling through the canvas keeps centring exact at any resolution.
 	ui static void Centered(Font fnt, String text, vector2 pos, vector2 canvas,
 							int color, double alpha, double scl)
 	{
@@ -32,24 +25,10 @@ class PDA_TextDraw
 		);
 	}
 
-	// Same, with a heavy black outline underneath.
-	//
-	// A display face's glyphs are solid white with no baked outline:
-	// baking one in would make GZDoom's colour translation tint it along with
-	// the fill, turning black into dark brown on a gold string. Drawing the
-	// ring here in CR_BLACK keeps it pure at any colour.
-	// `tint` overlays an arbitrary colour on the GLYPHS only, leaving the ring
-	// black - which is the whole reason it is applied to the last draw and not
-	// the eight under it.
-	//
-	// It exists because a skin's colours are `Color`s while a font takes a
-	// `Font.CR_*` translation index, and the two cannot be converted. An
-	// overlay is the engine's own way across that gap (DTA_ColorOverlay,
-	// base.zs:426).
-	//
-	// Zero - `Color(0,0,0,0)` - means no tint, which is the same sentinel the
-	// vendored SBS library uses. A fully transparent overlay would be a no-op
-	// anyway; testing for it skips the tag entirely.
+	// Text over eight CR_BLACK offset copies. The ring is drawn separately so
+	// colour translation leaves it black.
+	// `tint` applies DTA_ColorOverlay (base.zs:426) to the top glyphs only; it
+	// maps a skin Color onto a font that takes Font.CR_* indices. 0 = no tint.
 	ui static void Outlined(Font fnt, String text, vector2 pos, vector2 canvas,
 							int color, double alpha, double scl,
 							int thickness = 2, bool center = true,
@@ -63,10 +42,8 @@ class PDA_TextDraw
 		double x  = (pos.x / scl) - w;
 		double y  = (pos.y / scl);
 
-		// Thickness 0 is a DELIBERATE no-ring, not a degenerate one: at 0
-		// every offset collapses to the main position and the eight passes
-		// become eight black glyphs stacked under it, which is a solid black
-		// word. See PDA_Text.Draw's ringScl.
+		// Thickness 0 skips the ring; drawing it would stack eight black
+		// copies directly under the text.
 		for(int i = 0; i < (thickness > 0 ? 8 : 0); i++)
 		{
 			double ox = (i == 0 || i == 4 || i == 5) ? -thickness

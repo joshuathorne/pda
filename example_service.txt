@@ -1,45 +1,26 @@
-// ============================================================================
-//  A worked Service - COPY THIS FILE into your own mod
-// ============================================================================
+// Example Service: copy this file into your own mod.
 //
-// THIS FILE IS NOT COMPILED. `zscript.txt` deliberately does not include it,
-// so it adds no class to this pk3 and nothing in the device knows it exists.
-// It ships here because the thing a developer wants is a file that already
-// works, not a listing to retype - and because a separate example MOD would
-// be a fifth thing in the load order that could be loaded by accident, which
-// would put an EXAMPLE tab and a green skin on somebody's real device.
+// zscript.txt does not include this file, so the PDA ships it uncompiled.
+// The class names no PDA class. `Service` is an engine class (engine/service.zs),
+// so the copy compiles and loads with the PDA absent.
 //
-// One class, three contributions, and NOT ONE MENTION of a PDA class anywhere
-// in it. `Service` is an engine class (engine/service.zs) that every GZDoom
-// has, so this compiles and loads with the PDA absent - nobody calls it and
-// it costs one allocation at startup.
+//   Contribution             Requests
+//   destination on the rail  pda.*
+//   page in SKILLS           guide.*
+//   selectable skin          skin.*
 //
-// That is the whole architecture: the device asks in strings, a mod answers in
-// strings, and neither side names a class belonging to the other.
+// To adapt: rename the class, change the three ID constants, replace the content.
 //
-//   1. A DESTINATION on the rail          pda.*
-//   2. A PAGE in SKILLS                   guide.*
-//   3. A SKIN the player can choose        skin.*
-//
-// To make this yours: rename the class, change the three ID strings marked
-// below, and replace the content. Nothing else needs touching.
-//
-// ---------------------------------------------------------------------------
-// IF NOTHING APPEARS
-//
-// `pda_dev 1` in the console. Every protocol says what it rejected and why,
-// and each discovery pass says how many it adopted of how many were offered -
-// so "my service was never found" and "my service was found and refused" stop
-// looking the same.
+// Troubleshooting: enter `pda_dev 1` in the console. Each rejected answer prints
+// the request and the reason; each discovery pass prints adopted of offered.
 class PDAExample_Service : Service
 {
-	// Change these three and the rest of the file follows.
+	// IDs: change these three.
 	const TAB_LABEL  = "EXAMPLE";
 	const SKIN_NAME  = "EXAMPLE GREEN";
 	const GUIDE_KEY  = "ex.intro";
 
-	// How many cells the destination shows. Monsters, because every stack has
-	// them and a cell animates whatever actor class it is given.
+	// One entry per cell, in pda.row format.
 	static const String ROWS[] =
 	{
 		"DoomImp;IMP;the common one",
@@ -51,37 +32,30 @@ class PDAExample_Service : Service
 	override String GetStringUI(String request, String s, int i, double d,
 								Object o, Name n)
 	{
-		// ================================================== 1. a destination
-		//
-		// "LABEL;ORDER;CONTEXTS". ORDER sorts the rail (lower is higher up);
-		// CONTEXTS is a bitfield - 1 intermission, 2 in a level, 4 title - and
-		// leaving it off means everywhere.
+		// Destination
+
+		// "LABEL;ORDER;CONTEXTS". Lower ORDER sits higher on the rail.
+		// CONTEXTS bits: 1 intermission, 2 in a level, 4 title; omitted means all.
 		if (request == "pda.tab")
 			return TAB_LABEL .. ";500";
 
-		// WHICH SHAPE. "PANEL" is the catalogue shape the rest of this rail
-		// uses - the subject large on the left, the facts beside it, the
-		// shelf on the right - and it is what a roster of THINGS wants.
-		// "LIST" is one line per row; anything else is a grid with a card.
+		//   PANEL      subject left, facts beside it, shelf right
+		//   LIST       one line per row
+		//   any other  grid of cells over a card
 		if (request == "pda.layout")
 			return "PANEL";
 
-		// The heading. "FIGURE|SUBLINE" draws as the house heading - a count
-		// in gold over what it counts; one plain line still draws as one.
-		// `s` is the PATH, which is "" at the top level; a module with a tree
-		// gets its own path back here.
+		// "FIGURE|SUBLINE" draws a gold count over its label; one plain line also works.
+		// `s` is the path: "" at the top level, a module's own path below it.
 		if (request == "pda.head")
 			return "" .. ROWS.Size() .. "|AN EXAMPLE ROSTER";
 
-		// "CLASS;NAME;SUB;CHAINS". CLASS is an actor animated live in the
-		// cell. With no class the cell draws its first `pda.art` texture
-		// instead, which is what a roster of pictures wants.
+		// "CLASS;NAME;SUB;CHAINS". CLASS is the actor animated in the cell.
+		// With CLASS empty the cell draws the row's first `pda.art` texture.
 		if (request == "pda.row")
 			return (i >= 0 && i < ROWS.Size()) ? ROWS[i] : "";
 
-		// What is known about whichever row is selected. Lines joined by "|",
-		// and the FIRST is the title - which the panel draws over both of
-		// its columns.
+		// Lines joined by "|"; the first is the title, drawn across both columns.
 		if (request == "pda.card")
 		{
 			if (i < 0 || i >= ROWS.Size()) return "";
@@ -95,26 +69,25 @@ class PDAExample_Service : Service
 				   .. "The class is " .. p[0] .. ".";
 		}
 
-		// ===================================================== 2. a SKILLS page
-		//
-		// "" answers EVERY host, which is what a mod with one page wants.
-		// Otherwise name a ROLE - "skills" is the only one in use - and never
-		// the collecting tab's class, which would make this file depend on
-		// knowing which mod owns the screen.
+		// SKILLS page
+
+		// "" answers every host. Otherwise return a role; "skills" is the only one.
+		// Return a role and never a class name, so the mod stays independent of the host.
 		if (request == "guide.for")
 			return "";
 
-		// "TITLE;KEY" joined by "|". A third field names a parent's KEY and
-		// nests this row under it.
+		// "TITLE;KEY" records joined by "|". A third field, a parent KEY, nests the row.
 		if (request == "guide.entries")
 			return "EXAMPLE MOD;" .. GUIDE_KEY;
 
-		// The document, as "KIND;PAYLOAD" blocks joined by "|".
+		// "KIND;PAYLOAD" blocks joined by "|".
 		//
 		//   HEAD / TEXT / NOTE   prose
-		//   IMAGE / VIDEO        a full path with extension
-		//   KEYS;L=cmd,L=cmd     drawn from the PLAYER'S OWN binds
-		//   RULE;                a divider
+		//   IMAGE / VIDEO        full path with extension
+		//   KEYS;L=cmd,L=cmd     drawn with the player's own binds
+		//   RULE;                divider
+		//
+		// A payload contains neither "|" nor ";".
 		if (request == "guide.page" && s == GUIDE_KEY)
 			return "HEAD;WHAT THIS IS"
 				.. "|TEXT;This page came from a Service in another pk3. The "
@@ -126,25 +99,22 @@ class PDAExample_Service : Service
 				.. "|NOTE;Those are read out of the player's own binds, so "
 				   "this page is never wrong about which key does what.";
 
-		// ========================================================= 3. a skin
-		//
-		// The name the player picks with `pda_skin`. 24 characters or fewer.
+		// Skin
+
+		// The value the player sets in `pda_skin`; 24 characters at most.
 		if (request == "skin.name")
 			return SKIN_NAME;
 
-		// Which built-in to start from: "", "brutal", "station" or "plain".
-		// Everything not overridden below keeps the base's value.
+		// Base skin: "" or "default", "brutal", "station", "plain".
+		// Roles left out of skin.roles keep the base value.
 		if (request == "skin.base")
 			return "default";
 
-		// "role=value|role=value". Six hex digits mean OPAQUE.
-		//
-		// TRY IT LIVE before writing it here:
+		// "role=value" joined by "|". Six hex digits are opaque; eight carry alpha.
+		// Role names: PDA_SkinService.Set in pda_classes/shell/skinservice.txt.
+		// Preview live over the current skin, then paste the result here:
 		//
 		//   set pda_skin_roles "accent=40ff80|rule=208040"
-		//
-		// applies over whatever skin is current, immediately. The string you
-		// arrive at is this string.
 		if (request == "skin.roles")
 			return "accent=40ff80"
 				.. "|accentDim=206040"
@@ -163,7 +133,7 @@ class PDAExample_Service : Service
 	override int GetIntUI(String request, String s, int i, double d,
 						  Object o, Name n)
 	{
-		// How many cells the destination has at this path.
+		// Row count at path `s`.
 		if (request == "pda.rows")
 			return ROWS.Size();
 

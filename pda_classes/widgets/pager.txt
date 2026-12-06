@@ -1,94 +1,52 @@
-// ============================================================================
-//  PDA_Pager - one thing at a time, with a way to get to the next one
-// ============================================================================
+// PDA_Pager: page index, wrap, readout and an optional clickable pip strip;
+// the owner draws the page itself.
 //
-// PDA_Grid's sibling, and the same contract: it owns the ARITHMETIC and the
-// STATE, never the drawing. A grid is for "here is everything, pick one"; this
-// is for "here is ONE, in full, and there are more behind it" - a map of a
-// campaign, a weapon of a loadout, an entry of a journal.
-//
-// It is in the FRAMEWORK and not in any consumer because the behaviour is the
-// same every time it is wanted, and the four things that make a pager usable -
-// clamping, wrap, a readout, and a strip you can click - are exactly the four
-// everybody re-implements slightly differently.
-//
-// ---------------------------------------------------------------------------
-// HOW A TAB USES ONE
-//
+// Usage:
 //   OnAttach   pager = PDA_Pager.Create();
 //   Draw       pager.SetCount(n);                 // every frame; cheap
 //              ... draw page pager.page ...
 //              pager.Layout(cx, y, u);            // where the strip went
 //              pager.Draw(f, Sk(), alpha);
-//   Nav        pager.Move(dx);                    // travel, like everything
+//   Nav        pager.Move(dx);                    // accumulated travel
 //   Wheel      pager.Move(step);
 //   Hover      pager.hover = pager.PageAt(mx, my);   // also lights a button
 //   Activate   if(pager.hover >= 0) pager.Go(pager.hover);
 //   Back       return pager.Home();               // consume Esc to page 1
 //
-// Nothing in that list is required. A tab that wants the paging but draws its
-// own indicator simply never calls Layout or Draw, and a tab that wants no
-// pointer support never calls PageAt - the state is still correct.
-//
-// ---------------------------------------------------------------------------
-// WHY THE STRIP IS PIPS AND NOT A SCROLLBAR
-//
-// A scrollbar answers "how far through am I"; a pager has to answer "how many
-// are there, and which am I on", and at campaign sizes those are different
-// questions. Pips do both at a glance up to about forty, and past that the
-// strip COLLAPSES to a window around the current page rather than drawing
-// three hundred two-pixel marks - see Layout.
+// Layout, Draw and PageAt are optional.
 class PDA_Pager ui
 {
-	// ------------------------------------------------------------- geometry
 	// Design units, converted by Layout().
 	const PIP_W   = 14.0;	// one pip and its gap
 	const PIP_H   =  8.0;
 	const PIP_GAP =  6.0;
-	// The PREV / NEXT button at either end. Wide enough to be a target: at
-	// 34 it was a sliver beside a 14-wide pip, and the consumer most people
-	// meet it on - the armory's weapon view - is a thing you page through
-	// repeatedly.
+	// PREV/NEXT button width.
 	const CARET_W = 46.0;
 
-	// A MINIMUM HEIGHT FOR THE TWO CONTROLS, independent of the pip strip.
-	// A pip is 8 units tall, and buttons inheriting that leaves
-	// a target no mark could be read inside.
+	// Minimum PREV/NEXT height, independent of PIP_H.
 	const CARET_H = 32.0;
-	const BTN_PAD =  8.0;	// how far outside the strip they still take a click
+	const BTN_PAD =  8.0;	// click margin outside the strip
 
-	// The most pips drawn at once. Past this the strip windows around the
-	// current page, so a 300-map library gets a readable strip instead of a
-	// grey smear.
+	// Most pips drawn; beyond this the strip windows around the current page.
 	const PIP_MAX = 40;
 
-	// ---------------------------------------------------------------- state
-	//
-	// `page` is the only thing a consumer has to read, and it is ALWAYS a
-	// legal index when count > 0 - every mutator clamps. A tab can therefore
-	// use it directly without a bounds test of its own.
+	// Always a legal index when count > 0; every mutator clamps.
 	int page;
 	int count;
 
 	// Which pip the pointer is over, or -1. The owner sets it from PageAt.
 	int hover;
 
-	// Which CONTROL the pointer is on. Separate from `hover` because the two
-	// answer different questions: hover is "which page would a click go to",
-	// and a click on PREV goes to a page whose pip is somewhere else entirely
-	// - so lighting that pip is the wrong feedback. Set by PageAt.
+	// Pointer is on PREV/NEXT; set by PageAt. Kept apart from `hover` so the
+	// target page's pip stays unlit.
 	bool hoverPrev, hoverNext;
 
-	// Whether travel past the ends comes back round. On by default: a pager
-	// with ten pages and no wrap makes the last page a dead end, and the one
-	// thing a player does with a pager is hold the key down.
+	// Travel past either end wraps. Default on.
 	bool wrap;
 
-	// Resolved by Layout(), in real pixels. Zero until it has been called -
-	// a tab that never draws a strip leaves these at zero and PageAt then
-	// never hits, which is correct rather than accidental.
+	// Set by Layout(), pixels. Zero until then, so PageAt never hits.
 	private double sx, sy, sw, sh, u;
-	private int first, shown;	// the window actually drawn
+	private int first, shown;	// drawn pip window
 
 	static PDA_Pager Create(bool wrap = true)
 	{
@@ -100,7 +58,6 @@ class PDA_Pager ui
 		return p;
 	}
 
-	// Everything a fresh screen starts over.
 	void Reset()
 	{
 		page = 0;
@@ -111,14 +68,7 @@ class PDA_Pager ui
 		first = 0; shown = 0;
 	}
 
-	// ------------------------------------------------------------- the count
-	//
-	// Called every frame. The count is whatever the consumer's data says right
-	// now, and data that is re-read can shrink - so this CLAMPS rather than
-	// trusting that the page it was on still exists.
-	//
-	// Returns true if the page had to move, which is a consumer's cue to drop
-	// anything it had cached about the page it was on.
+	// Call every frame; clamps the page to the new count. Returns true if the page moved.
 	bool SetCount(int n)
 	{
 		count = max(0, n);
@@ -129,10 +79,7 @@ class PDA_Pager ui
 		return page != was;
 	}
 
-	// --------------------------------------------------------------- travel
-
-	// Absolute. Returns true if it moved, so a caller can make a sound only
-	// when something happened.
+	// Absolute. Returns true if the page changed.
 	bool Go(int i)
 	{
 		if(count <= 0) return false;
@@ -144,8 +91,7 @@ class PDA_Pager ui
 		return true;
 	}
 
-	// Relative, by any number of pages - travel, like every other input in
-	// this framework, so a dropped frame costs a step rather than a desync.
+	// Relative travel. Returns true if the page changed.
 	bool Move(int d)
 	{
 		if(count <= 0 || d == 0) return false;
@@ -154,8 +100,7 @@ class PDA_Pager ui
 
 		if(wrap)
 		{
-			// Modulo twice: ZScript's % keeps the sign of the dividend, so a
-			// single one leaves -1 at -1 instead of at the last page.
+			// Double modulo: % keeps the dividend's sign.
 			page = ((page + d) % count + count) % count;
 		}
 		else
@@ -166,9 +111,7 @@ class PDA_Pager ui
 		return page != was;
 	}
 
-	// First page, and whether that meant anything. For a tab's Back(): return
-	// this from PDA_Tab.Back and Esc walks back to page one before it leaves
-	// the destination, which is what Esc means everywhere else.
+	// Goes to page 1. Returned from PDA_Tab.Back, Esc reaches page 1 before leaving.
 	bool Home()
 	{
 		return Go(0);
@@ -177,8 +120,7 @@ class PDA_Pager ui
 	bool AtStart() const { return count <= 0 || page <= 0; }
 	bool AtEnd() const   { return count <= 0 || page >= count - 1; }
 
-	// "3 / 32". The one line a pager always has room for, even when the strip
-	// does not fit.
+	// "3 / 32".
 	String Readout() const
 	{
 		if(count <= 0) return "";
@@ -186,10 +128,7 @@ class PDA_Pager ui
 		return String.Format("%d / %d", page + 1, count);
 	}
 
-	// --------------------------------------------------------------- layout
-	//
-	// The strip is centred on `cx` and hangs from `top`. Called after the page
-	// body has drawn, because where it goes depends on what the body used.
+	// Centres the strip on `cx` below `top`. Call after the page body draws.
 	void Layout(double cx, double top, double unit)
 	{
 		u = unit;
@@ -198,8 +137,7 @@ class PDA_Pager ui
 
 		if(count <= 0) { sw = 0; sx = cx; shown = 0; first = 0; return; }
 
-		// The window. Centred on the current page, clamped to the ends, so
-		// paging through a long set scrolls the strip instead of jumping it.
+		// Pip window centred on the current page, clamped to the ends.
 		shown = min(count, PIP_MAX);
 		first = clamp(page - shown / 2, 0, max(0, count - shown));
 
@@ -207,16 +145,8 @@ class PDA_Pager ui
 		sx = cx - sw * 0.5;
 	}
 
-	// Which page the pointer is over, or -1.
-	//
-	// NOT const: it also records which CONTROL the pointer is on, because the
-	// buttons have to light up and the page index alone cannot say whether a
-	// click landed on PREV or on the pip that happens to be the page before.
-	//
-	// The buttons are pages too - PREV is one back and NEXT one on - so a long
-	// set can be walked with the mouse without the strip holding every pip.
-	// They have a generous hit box: the glyph is small and a control you have
-	// to aim at is a control nobody uses.
+	// Page under the pointer, or -1; PREV/NEXT return the adjacent page.
+	// Non-const: sets hoverPrev/hoverNext.
 	int PageAt(double mx, double my)
 	{
 		hoverPrev = false;
@@ -224,8 +154,7 @@ class PDA_Pager ui
 
 		if(count <= 0 || sw <= 0) return -1;
 
-		// Vertically forgiving - the strip is thin and the buttons are the
-		// tallest thing on it.
+		// BTN_PAD of vertical hit margin.
 		double pad = BTN_PAD * u;
 
 		if(my < sy - pad || my > sy + sh + pad) return -1;
@@ -250,11 +179,7 @@ class PDA_Pager ui
 		return (i >= 0 && i < count) ? i : -1;
 	}
 
-	// ----------------------------------------------------------------- draw
-	//
-	// The one piece of drawing in here, and it is OPTIONAL - a consumer that
-	// wants its own indicator never calls this. Skin roles only, so a strip
-	// drawn by the framework still wears the consumer's palette.
+	// Optional strip drawing, in skin roles.
 	void Draw(Font f, PDA_Skin skin, double alpha = 1.0)
 	{
 		if(!skin || count <= 1 || sw <= 0 || alpha <= 0.01) return;
@@ -264,8 +189,7 @@ class PDA_Pager ui
 		double gap = PIP_GAP * u;
 		double bw = max(2.0, pw - gap);
 
-		// The two controls. Dim at an end that cannot be travelled to, so a
-		// pager with wrap off SAYS so rather than ignoring the click.
+		// PREV/NEXT dim at an end when wrap is off.
 		double bh = max(sh + BTN_PAD * u, CARET_H * u);
 		double by = sy + sh * 0.5 - bh * 0.5;
 
@@ -282,8 +206,6 @@ class PDA_Pager ui
 
 			double px = sx + caret + i * pw + gap * 0.5;
 
-			// Three states, three roles: where you are, where the pointer is,
-			// and everywhere else.
 			Color col = (which == page)  ? skin.accent
 					  : (which == hover) ? skin.ink
 					  :                    skin.inkDim;
@@ -294,19 +216,14 @@ class PDA_Pager ui
 					   int(px), int(sy), max(1, int(bw)), max(1, int(sh)));
 		}
 
-		// The readout under the strip. Always drawn, because past PIP_MAX the
-		// strip alone cannot say which page of how many this is.
+		// Readout always drawn; past PIP_MAX the strip cannot show the position.
 		String r = Readout();
 
 		PDA_Text.Draw(f, r, sx + sw * 0.5, sy + sh + 6 * u, Font.CR_GRAY,
 					  0.22 * u, true, alpha);
 	}
 
-	// One prev/next button: a well, a chevron, and three states.
-	//
-	// The WELL is the point. A bare mark is not a control - nothing about it
-	// says it can be clicked - and the hover fill is what tells the player the
-	// pointer is somewhere that will do something.
+	// PREV/NEXT button: well, edge and chevron. `live` false dims it; `hot` highlights it.
 	private void Button(double bx, double by, double bw, double bh,
 						bool right, PDA_Skin skin, double alpha,
 						bool live, bool hot)
@@ -317,7 +234,6 @@ class PDA_Pager ui
 				   (live ? 0.75 : 0.35) * alpha,
 				   int(bx), int(by), max(1, int(bw)), max(1, int(bh)));
 
-		// Its edge, brighter when the pointer is on it.
 		Color edge = live ? (hot ? skin.accent : skin.rule) : skin.inkDim;
 		double t = max(1.0, 1.5 * u);
 		double ea = (live ? (hot ? 0.9 : 0.45) : 0.25) * alpha;
@@ -326,18 +242,14 @@ class PDA_Pager ui
 		Screen.Dim(edge, ea, int(bx), int(by + bh - t),
 				   max(1, int(bw)), max(1, int(t)));
 
-		// DRAWN, not typed. This was PDA_Text.Draw of "<" and ">", and the
-		// consumer font has neither: tools/make_font.py renders digits, A-Z
-		// and `+ - ! % . , : / ' ?` only, so StringWidth came back 0 and the
-		// buttons were empty wells with nothing in them to click toward.
+		// The consumer font (tools/make_font.py: digits, A-Z, + - ! % . , : / ' ?) has no < or >.
 		Color ink = live ? (hot ? skin.inkHover : skin.ink) : skin.inkDim;
 
 		Chevron(bx + bw * 0.5, by + bh * 0.5, min(bw, bh) * 0.46, right,
 				ink, (live ? (hot ? 1.0 : 0.8) : 0.3) * alpha);
 	}
 
-	// A chevron as two arms of square dots, which needs no glyph and scales
-	// with the button.
+	// Chevron as two arms of square dots.
 	private void Chevron(double cx, double cy, double size, bool right,
 						 Color col, double alpha)
 	{
@@ -347,9 +259,7 @@ class PDA_Pager ui
 		int n = 3;								// dots per arm
 		double dir = right ? 1.0 : -1.0;
 
-		// THE TIP LEADS. Built from the point outwards, so a NEXT button
-		// aims right and a PREV button aims left - spreading from the first
-		// dot instead drew both of them pointing inwards at the pips.
+		// Built from the tip outward so NEXT points right and PREV left.
 		double tipX = cx + dir * (n - 1) * t * 0.5;
 
 		for(int i = 0; i < n; i++)

@@ -1,361 +1,216 @@
-// The PDA's own cvars.
+// PDA cvars.
+//
+// Scope reference:
+//   user    CVAR_USERINFO. A write over 256 bytes is a fatal I_Error
+//           (d_netinfo.cpp:569); D_EscapeUserInfo doubles every backslash.
+//           FindCVar returns the master copy (c_cvars.cpp:1430-1445).
+//   server  CVAR_SERVERINFO. Stored in every savegame (g_game.cpp:1980); writes
+//           are queued until a world tic (c_cvars.cpp:291-293).
+//   nosave  CVAR_CONFIG_ONLY: archived to the ini, kept out of savegames and off
+//           the wire (d_main.cpp:1698-1701, c_cvars.h:75). Ini lines have no
+//           length cap (configfile.cpp:622).
 
-// WHAT WAS LOADED WHEN EACH SAVE WAS MADE, as FILENAME>STAMP records joined
-// by '|'. See PDA_SaveStamp for why it is a cvar and not something inside the
-// save.
-//
-// `nosave`, AND IT MUST BE. The three scopes are not interchangeable:
-//
-//   user    CVAR_USERINFO. Every write runs D_UserInfoChanged, which does
-//           `if (4 + strlen(name) + escaped.Len() > 256) I_Error(...)` -
-//           FATAL (d_netinfo.cpp:569). D_EscapeUserInfo rewrites every ''
-//           as '%/', doubling it, and a save path is mostly backslashes, so
-//           an index of a few records kills the game. It is also broadcast
-//           (DEM_UINFCHANGED), and FindCVar returns the MASTER rather than
-//           the per-player copy (c_cvars.cpp:1430-1445).
-//   server  CVAR_SERVERINFO. Serialized into every savegame by
-//           C_SerializeCVars and settable only by a net settings controller.
-//   nosave  CVAR_CONFIG_ONLY, which CLEARS both of the above
-//           (d_main.cpp:1698-1701) while the base flags keep CVAR_ARCHIVE.
-//           Archived to the ini, out of savegames, off the wire, and
-//           FindCVar resolves it. The ini has no line cap - ReadConfig uses
-//           a dynamic TArray (configfile.cpp:622).
+// Save stamp index: FILENAME>STAMP records joined by '|'. See PDA_SaveStamp.
+// Must be nosave: save paths overflow `user`, and `server` would copy the
+// index into every save.
 nosave string pda_savestamps = "";
 
-// WHAT A SAVE WAS FOR, published for anyone to fill in.
-//
-// The device writes none of this. A mod that causes saves - an autosave
-// system deciding a moment is worth keeping - knows something the engine's
-// own "Autosave <ctime>" cannot say: what the player had just achieved. This
-// cvar is where it says so, and the load list shows it beside the save.
-//
-// FORMAT, same shape as pda_savestamps above: "KEY>NOTE|KEY>NOTE". The key
-// is the save's BASE NAME with no directory - "auto01.zds" - because a
-// writer knows which slot the engine took (G_DoAutoSave sets `autosavenum`
-// to the slot it is about to write, g_game.cpp:2262-2265) and does NOT know
-// the save directory. The device strips the path before matching.
-//
-// Keep a note short: it is drawn under the engine's own comment in a column,
-// and "|" and ">" are structural so a note may contain neither.
-//
-// `nosave` for the same reason as the index above, and the reason is in the
-// block above it: `user` is fatal on a path-shaped key and `server` would
-// serialize the whole index into every savegame.
+// Save notes written by other mods: "KEY>NOTE|KEY>NOTE". KEY is the save's
+// base name, e.g. "auto01.zds" (slot from G_DoAutoSave, g_game.cpp:2262-2265).
+// Notes must not contain '|' or '>'. Scope as pda_savestamps.
 nosave string pda_save_notes = "";
 
-// ============================================================================
-//  The training range
-// ============================================================================
-//
-// THE `parryrange_` PREFIX STAYS, and that is deliberate rather than laziness.
-// These are `server` cvars, so they are ARCHIVED - they sit in the player's
-// ini with whatever shot speed and firing distance they tuned. Renaming an
-// archived cvar silently resets every one of them, which is a worse thing to
-// do to somebody than an out-of-date prefix is. The room moved; the settings
-// did not have to.
-// --- the training range ----------------------------------------------------
-// PRACTICE, not a fight: one shot at a time from a fixed distance so the same
-// arrival can be practised until the timing is in your hands. The map's three
-// bright floor bands are 128, 256 and 384 units out.
+// Training range. The `parryrange_` names are archived in player inis; renaming
+// resets them. Floor bands are at 128, 256 and 384 units.
 server bool  parryrange_drill       = true;
 server float parryrange_speed       = 12.0;  // map units per tic
-server float parryrange_distance    = 384.0; // where each shot is born
+server float parryrange_distance    = 384.0; // spawn distance, map units
 server int   parryrange_interval    = 70;    // tics between shots (70 = 2s)
-// Sparring partners, by CLASS NAME, comma separated. Empty by default: the
-// range is for timing, and a room full of monsters teaches nothing. By name
-// and not by editor number because the monster packs replace those with a
-// roster that rerolls on every load, and practice you cannot repeat teaches
-// nothing. Names absent from the current stack are skipped and reported.
+// Sparring monsters by class name, comma separated. Editor numbers reroll under
+// monster packs. Names absent from the stack are skipped and reported.
 server           string parryrange_monsters       = "";
-// One melee partner, kept topped up so it keeps attacking - for practising
-// cancels against a windup rather than killing it.
+// One melee partner, kept at full health, for cancel practice.
 server           string parryrange_melee          = "";
-// --- the sparring partner --------------------------------------------------
-// One monster at a time, chosen from rangemon.txt - the list of monsters that
-// actually fire something the parry can catch, resolved from the tables by
-// tools/make_rangelist.py because ZScript cannot see which projectile a state
-// fires. Empty picks the first on the list.
+// Single partner from rangemon.txt (generated by tools/make_rangelist.py).
+// Empty selects the first entry.
 server           string parryrange_partner        = "";
-// Cancel mode: the partner stands in melee reach instead of on the firing
-// line, keeps its normal reluctance to shoot, and the range prints the intent
-// countdown so the cancel window can be read as a number. Needs Arcade Doom
-// loaded for the intent chain.
+// Places the partner in melee reach and prints the intent countdown. Requires
+// Arcade Doom.
 server bool  parryrange_cancel     = false;
-// One on one. Clears every other monster when a partner is placed, because a
-// practice with bystanders is not practice - the cancel countdown reported
-// turned out to belong to another monster entirely, 664 units from the
-// partner it named. Off keeps whatever else you have spawned.
+// Clears other monsters when a partner is placed; a bystander's countdown is
+// otherwise reported as the partner's (measured at 664 units).
 server bool  parryrange_solo        = true;
-// DEVELOPER DIAGNOSTICS. Off by default; on, every contribution protocol says
-// what it rejected and why, and each discovery pass says how many it adopted
-// of how many were offered. See PDA_Report.
-//
-// `nosave`, for the reasons spelled out at the top of this file and one more.
-// A `user` cvar is CVAR_USERINFO, and CVar.GetCVar returns the MASTER copy
-// rather than the player's without a PlayerInfo argument
-// (c_cvars.cpp:1430-1445) - which is null in a menu at the title screen,
-// where there is no player to pass. Measured: written as `user`, this printed
-// nothing at all. `nosave` is CVAR_CONFIG_ONLY, so it is archived to the ini,
-// kept out of savegames, kept off the wire, and readable from anywhere.
+// Contribution protocols report rejections and adoption counts. See PDA_Report.
+// nosave: a `user` read with no player returns the master copy
+// (c_cvars.cpp:1430-1445).
 nosave bool pda_dev = false;
 
-// THE SKIN A MOD CONTRIBUTED, by the name it answers to skin.name. Empty means
-// the page's own choice stands.
+// Contributed skin, matched against skin.name. Empty keeps the page's choice.
 nosave string pda_skin = "";
 
-// LIVE TUNING, in the same "role=value|role=value" format a contributed skin
-// uses. Applied over whatever skin is current, so a colour can be tried in the
-// console and seen on the next frame. What you end up with is already the
-// string to paste into skin.roles.
+// Live skin overrides, "role=value|role=value", applied over the current skin.
+// The same format as skin.roles.
 nosave string pda_skin_roles = "";
 
-// ============================================================================
-//  The Corruption Cards bridge's own cache
-// ============================================================================
-//
-// WRITTEN BY ACS, READ BY ZSCRIPT, and that is the whole reason they exist:
-// Corruption Cards keeps its deck in play objects with no Service, and ACS is
-// the only caller that can reach a ZScript static BY NAME. `SetCVarString`
-// writes MOD-created cvars only (p_acs.cpp:5043-5050), which is what these
-// are.
-//
-// `nosave noarchive`, because this is a snapshot of a running game and not a
-// setting. It has to be kept out of THREE places, and the two keywords do
-// different halves of that:
-//
-//   THE INI        `noarchive` clears CVAR_ARCHIVE (d_main.cpp:1665-1667),
-//                  and every ini filter requires that bit.
-//
-//   THE SAVEGAME   `noarchive` does NOT cover this. A savegame stores every
-//                  CVAR_SERVERINFO cvar (g_game.cpp:1980), so `server` put
-//                  the deck in the file - and loading restored a deck from
-//                  whenever the save was written. `nosave` is the fix:
-//                  CVAR_CONFIG_ONLY is "do not save var to savegame and do
-//                  not send it across network" (c_cvars.h:75), and it also
-//                  strips SERVERINFO so the cvar is not a candidate at all
-//                  (d_main.cpp:1698-1701).
-//
-//   THE WIRE       the snapshot is written by a CLIENTSIDE script about the
-//                  console player's own view. A SERVERINFO cvar is synced,
-//                  which is the wrong direction for a per-client cache.
-//
-// ACS CAN STILL WRITE IT: SetCVar wants CVAR_MOD and refuses IGNORE/NOSET,
-// and asks nothing about SERVERINFO (p_acs.cpp:5043-5049).
+// Corruption Cards cache, written by ACS and read by ZScript. ACS SetCVar
+// writes mod cvars and ignores SERVERINFO (p_acs.cpp:5043-5050).
+// noarchive keeps it out of the ini (d_main.cpp:1665-1667); nosave keeps it out
+// of savegames and off the wire.
 nosave noarchive string pda_cc_deck  = "";	// tier;class;bg;img;sprite;desc|...
 nosave noarchive string pda_cc_state = "";	// size|mode|deck|progress|perma|loaded
 
-// THE OFF SWITCH. The ZScript gate covers the CLASS being absent; it cannot
-// cover a future Corruption Cards renaming one of the accessors, and
-// ScriptCall to a missing FUNCTION is fatal the same way. One console command
-// to survive that, rather than an edit.
+// Disables the bridge if Corruption Cards renames an accessor; ScriptCall to a
+// missing function is fatal.
 server bool pda_cc_bridge = true;
 
-// ============================================================================
-//  Map identity
-// ============================================================================
-//
-// All published by PDA_MapIdent on WorldLoaded, because every reader of them
-// draws at frame rate and resolving any one costs a lump read. `nosave
-// noarchive`: this is a snapshot of what is loaded, not a setting.
-nosave noarchive string pda_map_pack  = "";	// "DOOM 2: BACK TO SATURN X"
-nosave noarchive string pda_map_title = "";	// the map's OWN name, or ""
-nosave noarchive int    pda_setkey    = 0;	// a fingerprint of the mapset
-nosave noarchive int    pda_mapcount  = 0;	// how many maps it holds
-// Where a map catalogue's data lump is, or -1 for none. Finding it is a full
-// lump-directory pass, so it happens once and every later reader takes it
-// from here. -2 is "not looked for yet": -1 and 0 are both real answers.
+// Map identity, published by PDA_MapIdent on WorldLoaded. Each costs a lump
+// read to resolve.
+nosave noarchive string pda_map_pack  = "";	// e.g. "DOOM 2: BACK TO SATURN X"
+nosave noarchive string pda_map_title = "";	// the map's own name, or ""
+nosave noarchive int    pda_setkey    = 0;	// mapset fingerprint
+nosave noarchive int    pda_mapcount  = 0;	// maps in the set
+// Map catalogue lump number: -2 not searched, -1 none.
 nosave noarchive int    pda_cat_lump  = -2;
 
-// ============================================================================
-//  The device itself
-// ============================================================================
-//
-// Every one of these changes how the device looks or behaves on every page,
-// including pages a consumer did not write.
-//
-// `server`, so they are ARCHIVED: these are the player's and they persist.
+// Device appearance and behaviour on every page.
 
-// WHICH OF THE FOUR BUILT-IN PALETTES. A contributed skin - pda_skin, above -
-// outranks this when a mod offers one and the player picks it.
-// 3 IS THE DEFAULT, not 0. The console palette is the one this device was
-// drawn against first and the one every other screen was measured under,
-// which is exactly why it stopped being the right default: the station skin
-// is what the device is actually played in.
+// Built-in palette. pda_skin overrides it when set.
 server int  pda_palette  = 3;	// 0 console, 1 brutal, 2 plain, 3 UAC station
 
-// The chrome: the frame, the graticule, the header plate. Off is the content
-// alone, for somebody who wants the data and not the furniture.
-// `_on` because `pda_chrome` IS `PDA_Chrome`: ZScript identifiers are
-// case-insensitive, so a cvar named for a class is that class and the
-// compiler answers "Invalid global identifier".
+// Frame, graticule and header plate. The `_on` suffix avoids a case-insensitive
+// clash with class PDA_Chrome.
 server bool pda_chrome_on   = true;
 
-// Does the device stand in front of the stock main menu?
-//
-// `nosave`, NOT `server`: a SERVERINFO write is queued until a world tic
-// (c_cvars.cpp:291-293), so handing the screen back in the same breath hands
-// it to a menu that still reads `true` and takes it straight back. Archived
-// either way, in ConfigOnlyVariables rather than LocalServerInfo.
+// Device replaces the stock main menu. nosave: a `server` write lands a tic
+// late and the menu reads the old value.
 nosave bool pda_mainmenu = false;
 
-// HOW DARK THE GROUND UNDER THE DEVICE IS. 0 leaves what is behind it alone;
-// 1 is a flat card. See PDA_Page.Dim.
+// Backdrop darkening, 0 none to 1 opaque. See PDA_Page.Dim.
 server float pda_dim     = 0.72;
 
-// What the wall terminal adds to that.
-//
-// Three of the four palettes are lit instruments with a room behind them, and
-// how much of the fight shows through is the player's call. The UAC Station
-// skin is a drafting sheet - its ground IS the backplate, and the grid printed
-// on it stops reading the moment the fight comes through.
-//
-// Measured over a 255 highlight behind the device at pda_dim's 0.72: 93 with
-// no gain, 63 at 1.18, 31 at this with the sheet's own slate brought down to
-// match. 1.0 turns it off. Above 1/this the slider's top end is flat black.
+// Extra darkening multiplier for the UAC Station skin; 1.0 disables. Measured
+// over a 255 highlight at pda_dim 0.72: 93 at 1.0, 63 at 1.18, 31 at 1.32.
 server noarchive float pda_station_dim_gain = 1.32;
 
-// THE REVEAL - the count-up a page does when it opens. Pacing, not content.
+// Count-up animation when a page opens.
 server bool  pda_reveal       = true;
 server noarchive float pda_reveal_speed = 1.0;
-// Tics a finished page ignores input for, so the keypress that SKIPPED the
-// count cannot also carry off the screen it just revealed.
+// Tics of ignored input after the reveal, so a skip keypress does not also
+// close the page.
 server noarchive int   pda_reveal_hold  = 25;
 
-// ============================================================================
-//  The automap the device draws
-// ============================================================================
-//
-// An automap reads the engine's own geometry and nothing of anybody's
-// scoring.
+// Map tab.
 
-// Whether the MAP destination opens in its 3D view. Runtime data like the
-// layer mask above, and with no menu entry for the same reason: the button
-// under the map is its control surface, and the controls line beside it says
-// which key does the same thing.
-//
-// TRUE, because the flat view is the one a player can reconstruct from the
-// engine's own automap and the standing one is the reason this screen exists.
-// The view is remembered from here on, so this is only what it opens as once.
+// Map tab opens in 3D. Remembered after the first open.
 nosave bool		pda_map_3d				= true;
-// What the MAP destination actually reads: the extent it fitted, the camera,
-// and how many live actors the overlay found. The one part of that screen that
-// depends on another mod's data is the actor sweep - `bIsMonster || bCountkill`
-// over the live thinker list - and a ui-scope iterator returning nothing looks
-// exactly like a layer that is switched off.
+// Prints fitted extent, camera and live actor count.
 server noarchive bool	pda_map_debug = false;
-// Which layers the map draws IN PLAY, as its own mask - see pda_map_layers
-// for the bits. Separate from the intermission's because the two want
-// different answers: at the end of a level, showing what you left behind is
-// the point; in play the same overlay is a monster radar, so it starts as
-// geometry and secrets only and the player turns on what they want.
+// Layer mask during play; bits as pda_map_layers.
 nosave int		pda_map_layers_play		= 15;
-// Which palette the device wears. 0 console (the look the PDA was designed
-// in), 1 Project Brutality (warm gunmetal and cyan, taken off PB's own art),
-// 2 plain greys. A look, so it is the player's.
-// Which layers the MAP destination draws, as a bitmask: 1 walls, 2 inner
-// edges, 4 secrets you found, 8 secrets you missed, 16 what you left alive,
-// 32 what you left behind. Runtime data and not a player setting - the chips
-// under the map ARE its control surface, and a second copy of them in the
-// options tree is the menu growing back by accident. `nosave` so it follows
-// the player's config and stays out of savegames and off the wire.
+// Map tab layer mask: 1 walls, 2 inner edges, 4 found secrets,
+// 8 missed secrets, 16 monsters left alive, 32 items left behind.
 nosave int		pda_map_layers			= 63;
-// How big a monster, item or key mark is drawn on the map, as a multiple of
-// 9 design pixels across. `max(2.0, 3.0 * u)` squares are
-// which is TWO PIXELS at 1600x900 and the same shape for all three - measured
-// off a capture, and reported from play as unreadable. They are shapes now;
-// this is the size of them. Clamped to 0.4..3.0 where it is read, because a
-// console can set anything.
+// Mark size as a multiple of 9 design pixels. Clamped to 0.4-3.0 on read.
 server noarchive float	pda_map_markscale = 1.0;
-// Which view the map opens in when you press TAB: 0 flat, 1 standing up,
-// 2 whichever you were last looking at.
-//
-// Its own setting rather than the device's `pda_map_3d`, because the two are
-// different questions. The PDA's MAP destination is a thing you sit and turn
-// over; the overlay is a thing you open mid-fight, and what you want there on
-// the FIRST frame is not necessarily where you left the other one.
-//
-// 2 is the setting for anybody who disagrees with that and wants one view.
+// Automap overlay's initial view: 0 flat, 1 3D, 2 last used.
 server int		pda_map_overlay_view	= 1;
-// Does the device's map draw over the engine's automap when you press TAB?
-//
-// A player setting - whether a feature runs - and the only one of this
-// screen's switches that is, which is why it is the only one in the menu.
+// Draws the device map over the engine automap.
 server bool		pda_map_overlay			= true;
 
-// WHAT THE PLAYER STARTS A RUN WITH. Cvars because the two halves are in
-// different scopes and different moments: a menu in ui sets them, and the
-// handler that acts on them runs in play, on a pawn that did not exist when
-// the menu was open.
-//
-// ARCHIVED, both, and NOT cleared after use. A loadout is a setting the
-// player keeps, and it has to still be readable when they die - which throws
-// the pawn away and rebuilds it from the player class's start items. See the
-// measured table in PDA_NewGameGrants for when it is re-applied.
-//
-// `nosave`: CVAR_CONFIG_ONLY, which strips CVAR_SERVERINFO. A server cvar's
-// whole value goes into the net and demo stream on every change, against a
-// 14000-byte packet buffer, and `pda_loadout` is unbounded.
+// New game loadout. Set by a ui menu, applied in play, and kept after use so it
+// can be re-applied on death; see PDA_NewGameGrants. nosave: `server` would
+// send the unbounded list over a 14000-byte packet buffer.
 nosave int		pda_newgame_grants = 0;
 
-// The per-item half: a ";"-separated list of class names to give. Empty is
-// the ordinary case and grants nothing.
+// Class names to give, ';'-separated.
 nosave string	pda_loadout = "";
 
-// Whether that list is the WHOLE kit. On, the player class's own weapons are
-// taken first, which is the only way to write a pistol start.
+// Removes the player class's own weapons first (pistol start).
 nosave bool		pda_loadout_strip = false;
 
-// Whether the three default sets have been written. Separate from the
-// library being empty, so deleting all three is a choice that sticks.
+// Set once the three default sets are written.
 nosave bool		pda_loadout_seeded = false;
 
-// THE LIBRARY the LOADOUT tab edits, and the chooser on NEW GAME picks from.
-// "|" between sets, ";" between a set's fields, "," inside its class list -
-// the framework's nesting rule. See PDA_LoadoutSets.
+// Loadout library: '|' between sets, ';' between fields, ',' in class lists.
+// See PDA_LoadoutSets.
 nosave string	pda_loadout_sets = "";
 
-// NO NEW WEAPONS, for a run started from a set that asks for it.
-//
-// `server` where its neighbours are `nosave`: CVAR_SERVERINFO is the one
-// scope a savegame carries (g_game.cpp:1980), and this is the only part of
-// a loadout that must still be true in a game loaded a week later. The
-// packet-size reason the others avoid `server` does not reach one byte.
+// No new weapons during the run. `server` so savegames carry it
+// (g_game.cpp:1980).
 server bool		pda_loadout_hardcore = false;
 
-// ---------------------------------------------------------------- title quiet
-// Whether the device puts other mods' HUDs away while no map is being played.
-//
-// THE ONE SWITCH IN THIS FILE THAT GOVERNS A WRITE. Everything else the
-// device does is draw; PDA_TitleQuiet changes archived settings belonging to
-// other mods, so a consumer that wants the screens and not the opinion has
-// somewhere to say so.
+// Hides other mods' HUDs outside gameplay. PDA_TitleQuiet writes other mods'
+// archived settings; this disables that.
 nosave bool pda_title_quiet = true;
 
-// The player's own values for the HUDs it parks, ";"-separated, one slot per
-// row of PDA_TitleQuiet.Targets in that order. Empty means nothing is parked.
-//
-// ARCHIVED, so quitting from the title screen cannot lose a parked setting:
-// `nosave` keeps CVAR_ARCHIVE and clears only SERVERINFO
-// (d_main.cpp:1654-1691).
-//
-// `nosave` for the reason the loadout block above gives, and one more -
-// SERVERINFO cvars are serialized into every savegame (g_game.cpp:1960), and
-// this one rewrites on every map load.
+// Parked HUD values, ';'-separated, one slot per PDA_TitleQuiet.Targets row.
+// Archived so quitting at the title keeps them (d_main.cpp:1654-1691).
 nosave string pda_title_quiet_stash = "";
 
-// ------------------------------------------------------------------ hud map
-// What the player fitted for each HUD element: one record an element,
-// "<x cvar>;<xoff>;<xscl>;<yoff>;<yscl>;<w>;<h>", "|" between them.
-//
-// Overrides the seeds in PDA_HudMap, which are read from each mod's own
-// source - so a seed that is corrected later still reaches a player who
-// never placed that element.
+// HUD placements, one record per element:
+// "<x cvar>;<xoff>;<xscl>;<yoff>;<yscl>;<w>;<h>", '|'-separated. Overrides
+// PDA_HudMap seeds.
 nosave string pda_hudmap = "";
 
-// A layout is being looked at, so a mod whose HUD element only appears on an
-// event can draw a SAMPLE of it. Set by PDA_TabHudMap while the boxes are
-// laid out over the game, and cleared on the way out.
-//
-// `noarchive` with it: this is a mode, not a setting, and one left true in an
-// ini would show sample HUD during play.
+// Set by PDA_TabHudMap while placing, so event-only HUD elements draw a sample.
 nosave noarchive bool pda_hudmap_preview = false;
+
+// Autosave (pda_classes/temporal/). The `temporal_` names are archived in
+// player inis. All `server`: play scope reads them. Rows are TT_Options in
+// MENUDEF.txt.
+
+// disableautosave 2 blocks this; 1 permits it.
+server bool temporal_enabled = true;
+
+// Saves at new-game start; the engine skips that save (G_InitNew,
+// g_level.cpp:659).
+server bool temporal_at_start = true;
+
+// Progress points; a save is due at temporal_threshold.
+server int temporal_threshold = 100;
+
+server int temporal_w_secret = 100;
+server int temporal_w_weapon = 100;
+server int temporal_w_boss   = 120;
+
+// Per newly entered sector.
+server int temporal_w_area = 15;
+
+// Per second alive.
+server int temporal_w_clock = 1;
+
+// Keys award no points; pickups often trigger ambushes (see temporal_lockout).
+
+// Tics of quiet before saving is allowed. Arcade's combo window treats kills
+// 50-210 tics apart as one fight.
+server int temporal_dwell = 70;
+
+// Awake hostile monsters within this many map units block saving.
+server int temporal_threat_range = 1280;
+
+// Dormant monsters with line of sight within temporal_latent_range block saving.
+// `threshold` latches only on awake monsters (p_interaction.cpp:906).
+server bool temporal_latent = true;
+server int  temporal_latent_range = 512;
+
+// Minimum health percent to save.
+server int temporal_health_floor = 30;
+
+// Tics saving stays blocked after a switch, key or teleport line; covers
+// teleport-in ambushes the latent check cannot see.
+server int temporal_lockout = 105;
+
+// Minimum seconds between saves. The engine has no rate limit: ten requests on
+// ten consecutive tics write ten saves.
+server int temporal_cooldown = 180;
+
+// "AUTOSAVING" notice. `server` because a StaticEventHandler has no player for
+// a userinfo read.
+server bool temporal_notify = true;
+
+// Notice duration, tics.
+server int temporal_notify_tics = 70;
+
+// Console diagnostics: 0 off, 1 gate state, 2 threat terms, 3 gate printed
+// once per second.
+server noarchive int temporal_dev = 0;

@@ -1,31 +1,16 @@
-// The Parry Range menu.
-//
-// A real OptionMenu rather than anything drawn by hand: it scrolls, it takes
-// the mouse and the keyboard, it obeys the player's menu scaling and it looks
-// like the rest of the game's options for free. The one thing MENUDEF cannot
-// do is list 91 monsters that are only known after the packs are read, so the
-// items are built here at Init instead.
-//
-// The list is rangemon.txt - monsters that actually fire something the parry
-// can catch, resolved from the state tables by tools/make_rangelist.py,
-// because ZScript cannot see which projectile a state fires.
+// Parry Range options menu. Roster rows are built at Init from rangemon.txt
+// (tools/make_rangelist.py); MENUDEF cannot list classes known only at load.
 class ParryRange_Menu : OptionMenu
 {
-	// What a roster row's action starts with, which is also how one is
-	// recognised again. See Init.
+	// Prefix of a roster row's action; Init uses it to find existing rows.
 	const PICK = "set parryrange_partner";
 
 	override void Init(Menu parent, OptionMenuDescriptor desc)
 	{
 		Super.Init(parent, desc);
 
-		// THE ROSTER IS REMOVED BEFORE IT IS REBUILT, recognised by its own
-		// action rather than by a count.
-		//
-		// M_SetMenu makes a FRESH instance on every open (menu.cpp:532), so an
-		// instance flag cannot guard this and the roster stacks another copy
-		// onto a descriptor the settings tab also borrows. Measured
-		// idempotent: 16 rows -> 163 -> 163 -> 163.
+		// M_SetMenu builds a fresh instance per open (menu.cpp:532) on a shared
+		// descriptor, so old roster rows go first. Measured: 16 -> 163 -> 163 rows.
 		for (int i = desc.mItems.Size() - 1; i >= 0; i--)
 		{
 			let it = desc.mItems[i];
@@ -64,19 +49,12 @@ class ParryRange_Menu : OptionMenu
 			if (bits.Size() < 2)
 				continue;
 
-			// A class the current stack does not define is not offered at all:
-			// one generated list has to serve whatever is loaded.
 			if (!(class<Actor>)(bits[0]))
 				continue;
 
-			// The label carries what it throws, because that is the whole
-			// reason to pick one monster over another here.
 			String label = String.Format("%s  \cu(%s)", bits[0], bits[1]);
 
-			// A netevent carries integers only, so the class name travels in
-			// the cvar and the event just asks for a respawn. Sending an
-			// index instead would go stale the moment the list is
-			// regenerated or a different pack is loaded.
+			// The class name travels in the cvar; a netevent carries integers only.
 			String cmd = String.Format(
 				"%s \"%s\"; netevent parryrange_respawn", PICK, bits[0]);
 

@@ -1,28 +1,7 @@
-// ============================================================================
-//  CSH_TabBestiary - everything ever killed
-// ============================================================================
-//
-// The lifetime roster: one cell per species, by its own front-facing sprite,
-// with a count under each and a card describing whichever is selected. The
-// figure column beside it is the lifetime totals.
-//
-// It draws through CSH_Tab's cell renderer, which THIS MAP and SKILLS also
-// use, because all three carry the same row format. That is the whole point of
-// the format - see UI.md - and it is why this tab is three dozen lines rather
-// than three hundred.
-//
-// ---------------------------------------------------------------------------
-// WHERE THE DATA COMES FROM
-//
-// `csh_bestiary`, through PDA_Table, the same way MergeBestiary writes it - so
-// the reader cannot drift from the writer. `PackRows()` hands back the shared
-// row format without the version or the header, which is exactly what the
-// renderer wants and means the renderer stays unaware that tables exist
-// (csh_classes/store.txt).
-//
-// Available in EVERY context. A lifetime roster is not about the map you just
-// finished, so it is as valid from the main menu as it is at an intermission -
-// which is the whole reason PDA_Tab has Contexts() at all.
+// CSH_TabBestiary: BESTIARY tab, lifetime kills per species plus a locked slot
+// for every unkilled species in the loaded stack. Draws through CSH_Tab's cell
+// renderer (shared row format, see UI.md). Data: `csh_bestiary` via PDA_Table,
+// the same path MergeBestiary writes (csh_classes/store.txt).
 class CSH_TabBestiary : CSH_Tab
 {
 	override String Label() { return "BESTIARY"; }
@@ -30,18 +9,14 @@ class CSH_TabBestiary : CSH_Tab
 	override int Order() { return 30; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// OFF THE RAIL WITH NO ARCADE. This destination is about that mod's
-	// figures and draws with its art, so without it there is nothing here to
-	// come to - see PDA_ArcData.
+	// Hidden without the arcade (see PDA_ArcData).
 	override bool Listed() { return PDA_ArcData.Present(); }
 
-	// The card is the left panel here, so the renderer does not draw one under
-	// the grid - and the grid gets that height back as cells.
+	// The left panel replaces the card under the grid.
 	override bool RosterCard() { return false; }
 
-	// Every species in the loaded stack, asked for once. The arcade walks and
-	// this reads the answer - see PDA_ArcRoster for why the naming of a
-	// monster stays on that side.
+	// Every species in the loaded stack, built once. Naming stays on the arcade
+	// side (see PDA_ArcRoster).
 	private PDA_ArcRoster roster;
 
 	override void OnAttach()
@@ -52,37 +27,22 @@ class CSH_TabBestiary : CSH_Tab
 		roster.Build();
 	}
 
-	// The shelf: what you have killed, plus a LOCKED SLOT for everything in
-	// the loaded stack that you have not.
-	//
-	// The merge is by NAME, which is exactly why CSH_Species.NameOf exists -
-	// the roster and the kill table have to name a species identically or
-	// every monster would appear twice, once real and once locked.
-	//
-	// An undiscovered row is the same seven fields with a KILLS of ZERO. That
-	// needs no new column and no flag: a species you have killed has at least
-	// one kill, so nothing else can mean it, and the renderer in CSH_Tab reads
-	// that one number to decide between a portrait and a silhouette.
-	//
-	// ORDER is the roster's - alphabetical, and fixed for the whole life of a
-	// stack. A shelf whose slots move as you fill them is one you cannot learn
-	// the shape of, and the shape is what makes an empty slot mean anything.
+	// The shelf: roster species in roster order (alphabetical, fixed per stack),
+	// merged by name with csh_bestiary (names come from CSH_Species.NameOf on
+	// both sides). A locked slot is a row with KILLS 0; the renderer draws it as
+	// a silhouette.
 	private String Rows() const
 	{
 		let t = PDA_Table.Open('csh_bestiary',
 							   "SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS");
 
-		// Without a roster - which cannot happen, but a tab that draws nothing
-		// because one allocation failed is worse than one that falls back to
-		// the behaviour without one.
+		// Fallback if the roster is empty.
 		if(!roster || roster.Size() == 0) return t.PackRows();
 
 		int cName = t.ColOf("NAME");
 		int cClass = t.ColOf("CLASS");
 
-		// Which stored rows the roster accounted for. Everything NOT ticked
-		// off here is real history for a species the loaded stack no longer
-		// has, and it goes on the end - see below.
+		// Stored rows matched by the roster; unmatched ones are appended below.
 		Array<bool> used;
 		for(int r = 0; r < t.Rows(); r++) used.Push(false);
 
@@ -98,54 +58,25 @@ class CSH_TabBestiary : CSH_Tab
 
 			if(r >= 0)
 			{
-				// Known. The stored row wins outright, including its own
-				// sprite: that one was captured from the monster as it really
-				// rendered, which beats a walk of its state chains.
-				//
-				// EXCEPT AN EMPTY CLASS, which is not a value worth winning
-				// with. A bestiary banked before that column existed migrates
-				// in with the cell blank - PDA_Table.Open appends a missing
-				// canonical column EMPTY (store.txt:153-161) - and the panel
-				// then has no class to animate, so every species the player
-				// actually met showed a still. Measured on their own config:
-				// header `SPRITE;NAME;KILLS;HP;TOOK;RESIST`, 56 rows, not one
-				// of them carrying a class.
-				//
-				// The roster knows the class for everything the loaded stack
-				// has, so fill it in for the draw. Not written back: this runs
-				// on a ui read path, and healing the store from one would mean
-				// a cvar write per frame.
+				// The stored row wins (its sprite was captured in play), except
+				// an empty CLASS, which is filled from the roster for drawing.
+				// Pre-CLASS rows migrate in with CLASS blank (store.txt:153-161);
+				// measured 56 in the player's config.
+				// Not written back: this is a per-frame ui read path.
 				used[r] = true;
 				packed = packed .. WithClass(t.PackRow(r), cClass,
 											 roster.ClassAt(i));
 				continue;
 			}
 
-			// Locked. Sprite, name and CLASS - and nothing else, because
-			// every other field would be telling the player something about
-			// a monster they have not met.
-			//
-			// The class is not a leak: it is what the cell already draws the
-			// silhouette from, and it is what lets `csh_unlock_all` show a
-			// live preview instead of a still. A locked panel still refuses
-			// to use it.
+			// Locked: sprite, name and class only. The class feeds the
+			// silhouette and the `csh_unlock_all` preview.
 			packed = packed .. roster.SpriteAt(i) .. ";" .. name
 						   .. ";0;0;0;;" .. roster.ClassAt(i);
 		}
 
-		// KILLS THE ROSTER CANNOT EXPLAIN, kept rather than dropped.
-		//
-		// The roster is a fact about the CURRENTLY LOADED stack, and the kill
-		// table is a fact about the player. Unload the monster pack you played
-		// last month and every species in it falls off the roster - so a merge
-		// that emitted roster entries alone would silently delete that history
-		// from the screen. Caught by a capture: the heading read "68 / 157
-		// DISCOVERED" over a grid of 157 silhouettes, because the probe's
-		// bestiary named species the loaded stack does not have.
-		//
-		// They go AFTER the roster rather than being sorted into it, because
-		// the roster's order is the shelf's shape - fixed for the life of a
-		// stack - and these are not on that shelf.
+		// Banked species absent from the loaded stack (e.g. an unloaded monster
+		// pack) are kept, appended after the roster.
 		for(int r = 0; r < t.Rows(); r++)
 		{
 			if(used[r]) continue;
@@ -157,14 +88,8 @@ class CSH_TabBestiary : CSH_Tab
 		return packed;
 	}
 
-	// One packed row with its CLASS cell filled in, when the stored one is
-	// blank and something else knows the answer. Returns the row untouched
-	// whenever it already has a class, the column is absent, or there is
-	// nothing to put there - so a row from a leaner source is never widened
-	// into a shape the panel does not expect.
-	//
-	// `clearscope`, not a bare `static`: an unqualified static in a non-Actor
-	// class is play/data scope, and this is called from a ui draw path.
+	// Fills a blank CLASS cell in a packed row; otherwise returns the row as is.
+	// `clearscope`: a bare static in a non-Actor class is play scope.
 	private clearscope static String WithClass(String row, int col, String cls)
 	{
 		if(col < 0 || cls.Length() == 0 || row.Length() == 0) return row;
@@ -176,8 +101,7 @@ class CSH_TabBestiary : CSH_Tab
 
 		f[col] = cls;
 
-		// NOT named `out`: that is a ZScript keyword and the file dies at the
-		// declaration with "Unexpected 'out', expecting ';'".
+		// `out` is a ZScript keyword.
 		String joined = "";
 		for(int i = 0; i < f.Size(); i++)
 			joined = joined .. (i > 0 ? ";" : "") .. f[i];
@@ -185,69 +109,60 @@ class CSH_TabBestiary : CSH_Tab
 		return joined;
 	}
 
-	// How many slots the shelf HAS.
-	//
-	// Never fewer than the number you have filled: a stack where the roster
-	// walk found less than the kill table holds - an old record from a monster
-	// pack that is no longer loaded - would otherwise read "68 / 40 SPECIES".
-	private int Slots(int discovered) const
+	// Returns (discovered, slots) for the shelf, using the same UsableRow and
+	// kills tests as DrawRoster. Slots exceed the roster when banked species are
+	// absent from the stack (measured: 226 banked, 109 on a 160-species roster,
+	// 277 slots).
+	private static int, int ShelfCounts(String shelf)
 	{
-		return max(roster ? roster.Size() : 0, discovered);
+		Array<String> rows;
+		shelf.Split(rows, "|");
+
+		int slots = 0, found = 0;
+
+		for(int i = 0; i < rows.Size(); i++)
+		{
+			if(!UsableRow(rows[i])) continue;
+
+			slots++;
+
+			Array<String> p;
+			rows[i].Split(p, ";");
+
+			if(p[2].ToInt() > 0) found++;
+		}
+
+		return found, slots;
 	}
 
 	override void Draw(Font f, double left, double right, double top, double u)
 	{
 		if(!page) return;
 
-		// Totals in one pass, because the roster is the only source for them -
-		// nothing banks a lifetime damage figure anywhere else.
-		//
-		// Read through PDA_Table, the same way MergeBestiary writes it, so the
-		// reader cannot drift from the writer. Columns resolved once: a column
-		// lookup is a string compare per column, and doing it per cell access
-		// is the one way to make a large table slow.
-		let t = PDA_Table.Open('csh_bestiary',
-							   "SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS");
+		// Built once per frame for both the heading and the grid.
+		String shelfRows = Rows();
 
-		int cName = t.ColOf("NAME");
-		int cKills = t.ColOf("KILLS");
-		int cHP = t.ColOf("HP");
-		int cTook = t.ColOf("TOOK");
-
-		int species = t.Rows();
+		int species, slots;
+		[species, slots] = ShelfCounts(shelfRows);
 
 		double H = Screen.GetHeight();
 		double cx = page.cx;
 		double y = top;
 
-		// THE GATE IS THE ROSTER, NOT THE KILL TABLE. It was `species == 0`,
-		// the rows banked in csh_bestiary, so a profile that had killed
-		// nothing got no grid at all while Rows() held a locked slot for
-		// every species in the stack. The dark part of the shelf is the
-		// reason to come back, and on a fresh profile it is the whole shelf.
-		//
-		// Fires only when there is genuinely nothing: no history AND no
-		// roster.
-		if(Slots(species) == 0)
+		// Empty only with no kill history and no roster; a fresh profile still
+		// shows every species locked.
+		if(slots == 0)
 		{
 			DrawEmpty(f, left, right, y + 40 * u, u,
 					  "NO SPECIES FOUND IN THE LOADED STACK");
 			return;
 		}
 
-		// ----------------------------------------------------------- heading
-		//
-		// FIGURE AND SUB-LINE, with no label row above them. The rail already
-		// names this destination, in highlight and with an icon, and the grid
-		// wants the height more than a second copy of the word does: the
-		// label is one row of cells.
-		//
-		// DISCOVERED over TOTAL. A gated bestiary is about how much of the
-		// shelf is still dark, and that is the figure this screen is for.
+		// Heading: discovered / total. No label row; the rail names the tab.
 		double p = page.Reveal(PDA_Page.ROW_STEP * 3);
 
 		page.PText(f, page.Count(species, p) .. " / "
-					  .. String.Format("%d", Slots(species)),
+					  .. String.Format("%d", slots),
 				   cx, y, Font.CR_GOLD, 1.15 * u, true, page.LabelAlpha(p));
 		y += f.GetHeight() * 1.15 * u + 6 * u;
 
@@ -263,11 +178,8 @@ class CSH_TabBestiary : CSH_Tab
 				   int(left), int(y), int(right - left), max(1, int(2 * u)));
 		y += 14 * u;
 
-		// ------------------------------------------------------- the body
-		//
-		// PICTURE, FACTS, SHELF - the catalogue shape, from the base's
-		// SHELF_FRAC and ART_FRAC. The same three bands ARMORY and EQUIPMENT
-		// draw, so the three screens are one layout showing three catalogues.
+		// Body: picture, facts, shelf, split by SHELF_FRAC and ART_FRAC as in
+		// ARMORY and EQUIPMENT.
 		double floorY = Screen.GetHeight() - 150 * u;
 
 		let body = PDA_Rect.Make(left, y, right - left, max(0.0, floorY - y));
@@ -277,13 +189,9 @@ class CSH_TabBestiary : CSH_Tab
 
 		int colStart = page.revealAt;
 
-		// THE SHELF FIRST, because DrawRoster is what publishes `rosterRow`
-		// and both halves of the panel read it. Drawn the other way round
-		// they trail the grid by a frame, which reads as the preview showing
-		// the wrong monster the moment the selection moves.
-		//
-		// No heading: the figure above IS the roster's count.
-		DrawRoster(f, shelf.x + 40 * u, shelf.Right(), shelf.y, u, "", Rows());
+		// Shelf first: DrawRoster sets `rosterRow`, which the panel reads.
+		// Reversed, the panel lags the selection by a frame.
+		DrawRoster(f, shelf.x + 40 * u, shelf.Right(), shelf.y, u, "", shelfRows);
 
 		int colEnd = page.revealAt;
 		page.revealAt = colStart;
@@ -297,15 +205,8 @@ class CSH_TabBestiary : CSH_Tab
 		page.revealAt = max(page.revealAt, colEnd);
 	}
 
-	// --------------------------------------------------------- the species
-	//
-	// THE CARD IS THE CREATURE. Its picture, what it is called, and what kind
-	// of thing it is - nothing else. The figures sit beside it in their own
-	// column, the way the armory puts a weapon's numbers beside the weapon.
-	//
-	// The row comes from `rosterRow`, which the shared renderer publishes -
-	// "the Nth USABLE row" is a rule it already applies, and a second copy of
-	// it here is the drift the shared row format exists to prevent.
+	// Species card: animated preview and phase caption, from `rosterRow`
+	// (published by the shared renderer).
 	private void DrawSpecies(Font f, PDA_Rect box, double u)
 	{
 		double lx = box.x, w = box.w, y = box.y, h = box.h;
@@ -317,9 +218,7 @@ class CSH_TabBestiary : CSH_Tab
 		Array<String> p;
 		rosterRow.Split(p, ";");
 
-		// Before the grid has drawn once there is no selection to describe.
-		// Said rather than left blank: an empty panel beside a full grid reads
-		// as a failed draw.
+		// No selection until the grid has drawn once.
 		if(p.Size() < 3)
 		{
 			page.PText(f, "SELECT A SPECIES", lx + w * 0.5, y + h * 0.5,
@@ -329,10 +228,7 @@ class CSH_TabBestiary : CSH_Tab
 
 		double pad = 16 * u;
 
-		// UNDISCOVERED is a count of zero - see Rows(). The panel says so and
-		// says nothing else: not its health, not what it resists, and above
-		// all not a live preview of it. The whole point of a locked slot is
-		// that the monster is still a surprise.
+		// Locked (kills 0): no stats and no preview.
 		if(!Unlocked() && p[2].ToInt() <= 0)
 		{
 			if(view) view.Show(null);
@@ -345,15 +241,10 @@ class CSH_TabBestiary : CSH_Tab
 			return;
 		}
 
-		// THE FLOOR IS RESERVED for the phase line whether or not one is
-		// drawn, for the same reason the grid reserves its scrollbar gutter:
-		// a reserve that appears only when used changes the height the art
-		// is fitted to, which changes whether there is art to caption.
+		// Caption height is always reserved so the art fit is stable.
 		double footH = f.GetHeight() * CAP_SCL * u + 6 * u;
 
-		// CLASS is field 6 and is APPENDED, so a row from a leaner source - or
-		// one banked before that column existed - simply has no preview and
-		// the panel reads as it otherwise would. Nothing fails; it is absent.
+		// CLASS is field 6; rows without it get no preview.
 		double availTop = y + pad;
 		double availH = max(0.0, h - pad * 2 - footH);
 		double artH = availH;
@@ -361,9 +252,8 @@ class CSH_TabBestiary : CSH_Tab
 
 		if(view && p.Size() >= 7)
 		{
-			// A runtime cast of a stored Name. Never a literal: that would
-			// bind at compile time and make every monster pack a hard
-			// dependency of this mod.
+			// Runtime cast from a stored name; a literal would bind at compile
+			// time and make every monster pack a hard dependency.
 			class<Actor> cls = (class<Actor>)(p[6]);
 			view.Show(cls);
 
@@ -375,32 +265,22 @@ class CSH_TabBestiary : CSH_Tab
 			view.Show(null);
 		}
 
-		// The sprite anchors centre-BOTTOM (PDA_SpriteView.Draw, so a tall
-		// monster and a short one share a baseline), so centring it needs
-		// the height it actually draws at - which is what FitHeight answers.
+		// PDA_SpriteView.Draw anchors centre-bottom; centring needs the drawn
+		// height from FitHeight.
 		double groupTop = availTop + max(0.0, (availH - drawnH) * 0.5);
 
 		if(drawnH <= 0) return;
 
 		view.Draw(lx + pad, groupTop + drawnH - artH, w - pad * 2, artH, 1.0);
 
-		// WHAT IT IS DOING, so an attack pose is not mistaken for how the
-		// thing stands - pinned to the panel's floor rather than hung under
-		// the sprite, which put it at a different height per monster. It is
-		// a caption for the card, not for the creature.
+		// Animation phase name, pinned to the panel floor.
 		page.PText(f, view.PhaseName(), lx + w * 0.5,
 				   y + h - pad - f.GetHeight() * CAP_SCL * u,
 				   Font.CR_DARKGRAY, CAP_SCL * u, true, 0.8);
 	}
 
-	// The line under a species' name: what kind of thing it is when it is
-	// not the kind you assume (CSH_Species.IsHazard), or else the band it
-	// sits in - the shelf's own order said in words. Said here because the
-	// cells are uniform and a heading row would mean variable heights in
-	// PDA_Grid, which MAP and SKILLS share.
-	//
-	// Empty where no mod ranks the species, which is how an unranked band
-	// reads: no guessed rung.
+	// Caption scale. Caption(): ENVIRONMENTAL for CSH_Species.IsHazard, else the
+	// species' tier band, else empty.
 	const CAP_SCL = 0.24;
 
 	private String Caption(String name) const
@@ -415,16 +295,12 @@ class CSH_TabBestiary : CSH_Tab
 		String band = roster.BandAt(at);
 		if(band.Length() == 0) return "";
 
-		// The band alone: this face kerns a space before a digit to nothing
-		// ("TIER 1 - GRUNTS" photographed as "TIER1-GRUNTS"), and the rung is
-		// in the shelf's order anyway.
+		// Band name only; this font drops the space before a digit
+		// ("TIER 1 - GRUNTS" renders as "TIER1-GRUNTS").
 		return band.MakeUpper();
 	}
 
-	// ------------------------------------------------------------- the facts
-	//
-	// The numbers about THIS SPECIES, in their own column beside the card -
-	// no panel of their own, like the armory's figures.
+	// Species name, caption and figures, beside the card.
 	private void DrawSpeciesFacts(Font f, PDA_Rect box, double u)
 	{
 		Array<String> p;
@@ -432,7 +308,7 @@ class CSH_TabBestiary : CSH_Tab
 
 		if(p.Size() < 3 || box.w <= 0) return;
 
-		// A locked slot has nothing to say, and saying it would be a spoiler.
+		// Locked slots show no facts.
 		if(!Unlocked() && p[2].ToInt() <= 0) return;
 
 		double lx = box.x, rx = box.Right();
@@ -440,12 +316,6 @@ class CSH_TabBestiary : CSH_Tab
 		double lh = f.GetHeight() * scl + 7 * u;
 		double cy = box.y;
 
-		// THE TITLE, over the figures rather than inside the card.
-		//
-		// It is the largest thing on this half of the screen because it is
-		// what the screen is about, and the card had neither the width for
-		// it nor a fixed place to put it - the name moved up and down with
-		// however tall the monster drew.
 		double nameScl = 0.52 * u;
 		double nw = f.StringWidth(p[1]) * nameScl;
 
@@ -473,18 +343,10 @@ class CSH_TabBestiary : CSH_Tab
 		cy = Fig(f, lx, rx, cy, lh, scl, "KILLED",
 				 String.Format("%d", p[2].ToInt()), Font.CR_WHITE);
 
-		// Fields 3-5 are appended, so a leaner row stops here with a name and
-		// a count rather than drawing an empty table. `full` above reserved
-		// the height for exactly this branch.
+		// Fields 3-5 are optional; shorter rows stop at the kill count.
 		if(!full) return;
 
-		// HEALTH comes off the KILL TABLE, which an unmet species has no row
-		// in - so an unlocked one read 0, which looks like a broken readout
-		// rather than like an honest blank. The class knows, so ask it.
-		//
-		// Only ever a fallback: a species you HAVE killed keeps the figure
-		// that was recorded from the real thing, including whatever the
-		// loaded packs did to it.
+		// HP 0 means no recorded kill; fall back to the class default health.
 		int hp = p[3].ToInt();
 
 		if(hp <= 0 && p.Size() >= 7)
@@ -502,8 +364,7 @@ class CSH_TabBestiary : CSH_Tab
 		cy = Fig(f, lx, rx, cy, lh, scl, "DAMAGE DEALT",
 				 String.Format("%d", p[4].ToInt()), Font.CR_SAPPHIRE);
 
-		// What one of them cost on average, which is the figure that compares
-		// across species - a total only says how many of them there were.
+		// Damage per kill.
 		cy = Fig(f, lx, rx, cy, lh, scl, "AVERAGE",
 				 String.Format("%d", p[4].ToInt() / kills), Font.CR_GRAY);
 
@@ -512,11 +373,7 @@ class CSH_TabBestiary : CSH_Tab
 		DrawResists(f, lx, cy, box.w, u, scl, p[5]);
 	}
 
-	// Only what deviates from 1.0.
-	//
-	// A row of five elements all reading 100% says nothing except that five
-	// elements exist, and most of this roster is neutral to most of them. What
-	// is worth a line is the exception.
+	// Lists only element multipliers that differ from 100%.
 	private void DrawResists(Font f, double x, double y, double w, double u,
 							 double scl, String packed)
 	{
@@ -545,8 +402,7 @@ class CSH_TabBestiary : CSH_Tab
 			return;
 		}
 
-		// Shrunk to the panel: five chips at full size run off a column half
-		// the screen wide.
+		// Scale down to fit the column width.
 		double cs = scl * 0.85;
 		double cw = f.StringWidth(chips) * cs;
 

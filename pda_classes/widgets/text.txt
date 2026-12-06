@@ -1,27 +1,13 @@
-// ============================================================================
-//  PDA_Text - outlined text, the way every PDA surface draws it
-// ============================================================================
-//
-// Every screen in this framework draws over a lit, busy backdrop - the
-// intermission's own art, or the level behind a menu - so plain text is
-// unreadable in exactly the places it matters. A black ring round every glyph
-// is what makes one font work on any background.
-//
-// Framework-level because the alternative is each screen keeping its own copy
-// of the ring maths, which is how the two sprite grids drifted apart. See
-// UI.md.
+// PDA_Text: outlined text for every PDA surface. The black ring keeps text
+// readable over the intermission art and the level behind a menu. See UI.md.
 class PDA_Text ui
 {
 
-	// A STRING WITHOUT ITS COLOUR ESCAPES.
-	//
-	// An engine OptionValues entry may carry them - the Yes/No pair is drawn
-	// green and red - so anything COMPARING such a string has to strip them
-	// first or it never matches. The forms are \c<letter> and \c[Name].
+	// Strips colour escapes (\c<letter> and \c[Name]). OptionValues entries
+	// carry them, so compare strings only after stripping.
 	static String Plain(String s)
 	{
-		// NOT `out`: that is the parameter qualifier, and a local of that
-		// name fails at its own declaration - the same trap `in` sets.
+		// `out` is a reserved parameter qualifier and cannot name a local.
 		String plain;
 
 		for(int i = 0; i < int(s.Length()); i++)
@@ -34,7 +20,7 @@ class PDA_Text ui
 				continue;
 			}
 
-			// Skip the escape and what it names: one letter, or [...].
+			// Skip the escape and its argument: one letter, or [...].
 			i++;
 
 			if(i < int(s.Length()) && s.ByteAt(i) == 91)	// '['
@@ -43,46 +29,18 @@ class PDA_Text ui
 
 		return plain;
 	}
-	// TEXT SIZE AS DESIGN UNITS OF HEIGHT, rather than as a multiplier of one
-	// particular face.
-	//
-	// `scl` is a raw multiplier on the font's own pixels, so a constant tuned
-	// against a tall display face renders tiny on a short one. MEASURED on
-	// this stack: a display face reports GetHeight() 65, NewConsoleFont 16,
-	// BigFont 16, ConFont 8 - so a `0.30 * u` tuned for the first comes out
-	// at a quarter the size on any of the others.
-	//
-	// Saying how tall you want the text and dividing by how tall the face is
-	// makes every call site FONT-INDEPENDENT, which is the whole thing that
-	// lets a skin carry its own face. PDA_Guide, PDA_Picker, PDA_Keycap and
-	// half of PDA_SavePanel each already kept a private copy of this; it
-	// belongs here.
+	// Converts a text height in design units to a draw scale for `f`. Measured
+	// GetHeight(): display face 65, NewConsoleFont 16, BigFont 16, ConFont 8.
 	static double Scale(Font f, double px, double u)
 	{
-		// A missing font is a caller bug, but one that should draw SOMETHING
-		// rather than divide by zero. 10 is the fallback the first private
-		// copy of this used.
 		if(!f) return px * u / 10.0;
 
 		return px * u / max(1.0, f.GetHeight());
 	}
 
-	// Ring thickness in VIRTUAL units, so it survives scaling.
-	//
-	// The outline is drawn in the shrunken virtual canvas, so a fixed
-	// thickness vanishes at small scales. 2.5 design units of ring at any
-	// size, with a floor of 2 so it never disappears entirely.
-	//
-	// CAPPED AT A TENTH OF THE GLYPH, and that cap is why small text stopped
-	// looking soft. A constant ring in SCREEN pixels is a ring that grows as
-	// a FRACTION of the letter as the letter shrinks: measured against
-	// 65-unit glyphs it was 7.7% of the height on a heading and
-	// 20% on a rail label, so a 12px label carried 2.5px of black on every
-	// side - thicker than its own strokes. That fills the cancels and leaves
-	// a grey smear, which reads as blur rather than as an outline.
-	//
-	// The cap only ever bites on the small end: a heading's ring is unchanged
-	// (5 units), a rail label's drops from 13 to 6.
+	// Ring thickness in virtual units: 2.5 design units, minimum 2, capped at
+	// RING_MAX_FRAC of glyph height. Uncapped, a 12px label's ring is 20% of its
+	// height.
 	static int Ring(double scl, double glyphH = 0)
 	{
 		int wide = int(2.5 / max(0.05, scl));
@@ -92,21 +50,13 @@ class PDA_Text ui
 		return max(2, wide);
 	}
 
-	// The most of a glyph's height the black ring may take on one side.
+	// Maximum ring thickness per side, as a fraction of glyph height.
 	const RING_MAX_FRAC = 0.10;
 
-	// `tint` overlays a colour on the glyphs, for the states a SKIN carries as
-	// colours rather than as translations - PDA_Grid.InkFor hands one back.
-	// Zero means none, so every existing call is unchanged.
-	//
-	// A TINT MUST CARRY AN ALPHA. ZScript's three-argument Color() leaves it
-	// at 0 - the engine's own struct comment says so (base.zs:344) - and
-	// SetColorOverlay then does nothing at all. See PDA_Skin's ink roles.
-	//
-	// `ringScl` scales the black ring, and 0 removes it. The ring is there
-	// because this device draws over the intermission's own art; text on an
-	// OPAQUE plate has nothing to survive, and a black ring round dark
-	// lettering on a pale ground is just a muddier letter.
+	// `tint` overlays a skin Color on the glyphs; 0 means none. A tint needs
+	// non-zero alpha: three-argument Color() leaves alpha 0 (base.zs:344) and
+	// the overlay then has no effect.
+	// `ringScl` scales the ring; 0 removes it, for text on an opaque plate.
 	static void Draw(Font f, String s, double x, double y, int col,
 					 double scl, bool center, double alpha, Color tint = 0,
 					 double ringScl = 1.0)

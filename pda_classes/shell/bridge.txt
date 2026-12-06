@@ -1,137 +1,60 @@
-// ============================================================================
-//  PDA_Bridge - the engine's intermission figures, where a Menu can read them
-// ============================================================================
+// PDA_Bridge: intermission stats and page/screen handshake flags. wbs and
+// Plrs[] are StatusScreen instance fields (statscreen.zs:87-88) a Menu cannot
+// reach, so the status screen copies them here at initStats.
 //
-// MONSTERS, ITEMS, SECRETS, TIME, LEVEL PAR and TOTAL come from `wbs` and
-// `Plrs[]`, and those are INSTANCE FIELDS ON StatusScreen (statscreen.zs:87-88),
-// filled in its Start(). ZScript has no mutable statics, so a Menu cannot reach
-// another object's instance fields - not with more cleverness, not ever.
-//
-// That is the one place UI.md's "every navigable screen is a Menu" rule needs
-// help, and this is the help: a dozen ints copied across once, at initStats,
-// by the only thing that can see them.
-//
-// A StaticEventHandler purely because it OUTLIVES THE LEVEL, the same reason
-// PDA_Input is one. Every field is `ui`, because both ends are ui scope -
-// a StatusScreen and a Menu - and ui code cannot write play state.
-//
-// Kept separate from PDA_Input deliberately. That one carries INPUT and is
-// written by the menu every frame; this one carries SCREEN DATA and is written
-// once per page by the status screen. Folding them together would make one
-// object with two unrelated lifetimes and two unrelated writers.
+// A StaticEventHandler so it outlives the level. All fields are ui: both
+// writers (StatusScreen, Menu) are ui scope.
 class PDA_Bridge : StaticEventHandler
 {
-	// Straight out of Plrs[me] - this player's totals for the map just played.
+	// From Plrs[me]: this player's totals for the finished map.
 	ui int skills, sitems, ssecret, stime;
 
-	// Straight out of wbs - the map's own totals, and the two clocks.
+	// From wbs: map totals, par time and total time.
 	ui int maxkills, maxitems, maxsecret, partime, totaltime;
 
-	// ------------------------------------------------- the page's own timing
-	// The intermission state machine and the page that animates under it are
-	// now different objects, and these are the only two things they have to
-	// agree about.
+	// Reveal timing. The page owns the clock (Menu.Ticker runs while paused;
+	// the screen ticker does not, screenjob.zs:478); the screen owns dismissal.
 	//
-	// The split is deliberate. The MENU owns the clock, because Menu.Ticker()
-	// runs while the engine is paused and the status screen's ticker does not
-	// (screenjob.zs:478). The STATUS SCREEN owns dismissal, because
-	// acceleratestage, End() and initShowNextLoc() are StatusScreen members
-	// and a consumer's tally modes exit differently - logic that is
-	// intricate, already correct, and not worth moving.
-	//
-	// skip         screen -> page: finish the reveal NOW. Set for a
-	//              wi_autoadvance session, for gameinfo's intermissioncounter,
-	//              and for the first keypress, which finishes the count rather
-	//              than leaving.
-	// revealDone   page -> screen: the count has finished, so a press now
-	//              means "leave" rather than "hurry up".
+	// skip         screen -> page: finish the reveal now (wi_autoadvance,
+	//              intermissioncounter, or the first keypress).
+	// revealDone   page -> screen: the count is finished; the next press leaves.
 	ui bool skip;
 	ui bool revealDone;
 
-	// False until a status screen has filled this in. A page that drew the
-	// engine block from an unpopulated bridge would quietly show a row of
-	// zeroes, which reads as a real result rather than as missing data.
+	// False until a status screen has published, so the page shows no zeroes.
 	ui bool valid;
 
-	// ------------------------------------------------- IS THIS AN INTERMISSION
-	//
-	// The one question a page cannot answer for itself, MEASURED:
-	// at the moment a status screen opens its page, `gamestate` is 9 -
-	// GS_CUTSCENE - and NOT GS_INTERMISSION. Modern GZDoom runs the
-	// intermission as a screen job, so the only gamestate a page could test
-	// for is one a real cutscene also reports. The page read CTX_TITLE, the
-	// intermission-only destination vanished off the rail, and the footer
-	// offered CLOSE instead of CONTINUE.
-	//
-	// Guessing harder is not the fix. The STATUS SCREEN knows - it is the
-	// intermission - so it says so, through the channel it already owns. Set
-	// at Publish and cleared when the screen is done with the page, so it is
-	// true for exactly as long as there is an intermission to be at.
+	// True between Publish and the screen releasing the page. `gamestate`
+	// reads GS_CUTSCENE (9) at an intermission, so pages ask this instead.
 	ui bool atIntermission;
 
-	// ---------------------------------------------------- opening and closing
-	// The other half of the same two-object handshake, and it lives here for
-	// the reason `skip` does: these are the page and the SCREEN agreeing, not
-	// input. They were on the consumer's input probe, which meant the screen
-	// had to name one of the consumer's classes to end its own intermission -
-	// backwards for a framework.
+	// Open/close handshake.
 	//
-	// dismiss    page -> screen: the player asked to leave. The screen cannot
-	//            see it until the menu is GONE, because an open menu holds the
-	//            engine's `paused` and the screen job's ticker does not run
-	//            while it is held (screenjob.zs:478) - which is why the page
-	//            closes itself in the same breath as setting this.
-	// menuGone   page -> screen: the page has been destroyed. The screen
-	//            cannot ask whether a menu is up from inside a ticker that
-	//            does not run while one is, so the page says so on the way out.
+	// dismiss    page -> screen: the player asked to leave. The page closes
+	//            itself at the same time, because the screen ticker does not run
+	//            while a menu is open (screenjob.zs:478).
+	// menuGone   page -> screen: the page has been destroyed.
 	ui bool dismiss;
 	ui bool menuGone;
 
-	// ------------------------------------------------- the main-menu takeover
-	//
-	// Set by whatever opened the page AS the main menu, read by
-	// PDA_Page.Leave. It is the difference between "close one level" and
-	// "put the menu away", and without it the two bounce off each other
-	// forever: the page closes back to the main menu, which opens the page.
-	//
-	// Here rather than on the consumer because PDA_Page.Leave is framework and
-	// must not name a consumer's class to find out how it was opened.
+	// Set when the page opened as the main menu; Leave then clears the stack,
+	// since the main menu reopens the page.
 	ui bool mainMenuTakeover;
 
-	// ------------------------------------------------ where the page last was
-	//
-	// The destination the player last stood on, so reopening the device
-	// returns to it rather than to the first entry on the rail.
-	//
-	// A CLASS NAME, NOT AN INDEX. The rail is rebuilt per context - a
-	// destination absent at the title screen is present in a level - so the
-	// same index names a different tab in each, and one remembered in a level
-	// would land somewhere arbitrary at the title.
-	//
-	// ONE SLOT PER CONTEXT, AND THE INTERMISSION HAS NONE. It opens with a
-	// tally to count up, so there is nothing there worth returning to and the
-	// memory would talk over the one screen the player did not choose. Leaving
-	// it out of the data is that exemption, rather than a test somewhere.
-	// Separate slots also stop a look at the title screen from costing the
-	// player the destination they were on in the level.
-	//
-	// Here rather than on the page because a page is built fresh on every open
-	// - which is the thing the memory exists to undo - and here rather than in
-	// a cvar because it is worth exactly one session.
+	// Last destination per context, restored on reopen. Stored as a class
+	// name because rail indices differ per context. The intermission has no
+	// slot: it always opens on the tally. Session lifetime only.
 	ui Name lastTabLevel;
 	ui Name lastTabTitle;
 
-	// StaticEventHandler.Find, NOT EventHandler.Find - two different natives
-	// over two different lists (events.cpp:1638 vs :1649), and a static
-	// handler is invisible to the first one. See
-	// [[gzdoom-silent-failure-traps]]; it cost a whole debugging session once.
+	// Must be StaticEventHandler.Find: EventHandler.Find searches the level
+	// list (events.cpp:1638) and returns null for a static handler (:1649).
 	clearscope static PDA_Bridge Get()
 	{
 		return PDA_Bridge(StaticEventHandler.Find("PDA_Bridge"));
 	}
 
-	// Called by the status screen at initStats, which is the only moment and
-	// the only object that can see these.
+	// Called by the status screen at initStats.
 	ui void Publish(int kills, int items, int secrets, int time,
 					int maxK, int maxI, int maxS, int par, int total)
 	{
@@ -149,8 +72,7 @@ class PDA_Bridge : StaticEventHandler
 		valid = true;
 		atIntermission = true;
 
-		// A fresh page: last map's timing must not leak into this one, and a
-		// dismissal nobody acted on must not dismiss the next one on sight.
+		// Reset per-page timing and any unconsumed dismissal.
 		skip = false;
 		revealDone = false;
 		dismiss = false;

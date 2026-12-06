@@ -1,11 +1,9 @@
-// Range controls. Aliases rather than direct binds, so the keys stay the
-// player's to choose and nothing is bound without being asked.
+// Training range controls, unbound by default.
 alias parryrange_next     "netevent parryrange_next"
 alias parryrange_prev     "netevent parryrange_prev"
 alias parryrange_respawn  "netevent parryrange_respawn"
 
-// The device's map. A keypress cannot reach play scope, so each bind
-// is an alias onto a netevent that PDA_MapOverlay hands across to ui.
+// Map tab controls. Each forwards a netevent that PDA_MapOverlay passes to ui.
 addmenukey "$PDA_KEY_MAP_KEYS"      pda_mapkeys
 addmenukey "$PDA_KEY_MAP_MONSTERS"  pda_mapmonsters
 addmenukey "$PDA_KEY_MAP_ITEMS"     pda_mapitems

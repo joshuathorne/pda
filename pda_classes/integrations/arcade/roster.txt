@@ -1,22 +1,7 @@
-// ============================================================================
-//  PDA_ArcRoster - every species in the loaded stack, asked for rather than built
-// ============================================================================
-//
-// The bestiary shows a locked slot for a species the player has never met, so
-// it needs the whole roster and not only what the tally banked. That walk
-// stays with the arcade, because naming a monster has to be one rule: a thing
-// called "CYBER PALADIN" when you kill it and "CyberPaladinGK" on the shelf is
-// two species to a player.
-//
-// So this asks for it, over `Service` matched by STRING - see
-// CSH_RosterService for the wire format and the columns. Neither archive names
-// a class of the other's.
-//
-// Absent arcade, the iterator finds nothing and the roster is empty. Every
-// destination that reads one is gated on PDA_ArcData.Present() anyway, so that
-// case is honest rather than load-bearing.
-//
-// Built once: a roster is a fact about the LOADED STACK.
+// PDA_ArcRoster - every species in the loaded stack, fetched from the arcade's
+// CSH_RosterService by string name (wire format and columns documented there).
+// The arcade owns monster naming so the bestiary matches kill callouts.
+// Built once; the roster depends only on the loaded stack.
 class PDA_ArcRoster ui
 {
 	private PDA_Table rows;
@@ -37,8 +22,7 @@ class PDA_ArcRoster ui
 
 		rows = PDA_Table.Parse(Ask(), "SPRITE;NAME;CLASS;HAZARD;BAND");
 
-		// Resolved once. ColOf is a string compare per column, and the shelf
-		// reads five of these per cell.
+		// Column indices cached; the shelf reads five per cell.
 		cSprite = rows.ColOf("SPRITE");
 		cName   = rows.ColOf("NAME");
 		cClass  = rows.ColOf("CLASS");
@@ -46,9 +30,7 @@ class PDA_ArcRoster ui
 		cBand   = rows.ColOf("BAND");
 	}
 
-	// The first service that answers. The empty string would match every
-	// service in the stack, so this asks for the arcade's by name - the one
-	// place the arcade is named, and it is a string, which binds nothing.
+	// First CSH_RosterService that answers; an empty name would match every service.
 	private static String Ask()
 	{
 		ServiceIterator it = ServiceIterator.Find("CSH_RosterService");
@@ -75,10 +57,7 @@ class PDA_ArcRoster ui
 
 	bool HazardAt(int i) const { return rows ? rows.GetInt(i, cHazard) != 0 : false; }
 
-	// Where a species sits, or -1.
-	//
-	// `want`, not `name`: a ZScript TYPE name used as an identifier compiles
-	// everywhere it is READ and dies on the first bare assignment to it, so a
-	// clean compile does not clear one (CLAUDE.md, measured 2026-11-17).
+	// Index of a species, or -1. Parameter is `want`: an identifier named after a
+	// ZScript type compiles when read and fails on assignment.
 	int IndexOf(String want) const { return rows ? rows.Find(cName, want) : -1; }
 }

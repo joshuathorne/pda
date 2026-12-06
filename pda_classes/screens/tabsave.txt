@@ -1,36 +1,17 @@
-// ============================================================================
-//  PDA_TabSave / PDA_TabLoad - save and load, as destinations on any rail
-// ============================================================================
+// SAVE and LOAD shared tabs on every page, drawn by PDA_SavePanel over
+// SavegameManager. A page opts out with PDA_Page.Accepts().
 //
-// PDA_SharedTabs, so every PDA page gets them by existing. They are built on
-// SavegameManager, which belongs to no mod, and the panel that draws them is
-// PDA_SavePanel - so a consumer wiring its own copy of this was the exact
-// duplication the framework exists to delete. A page that does not want them
-// says so with PDA_Page.Accepts().
-//
-// ---------------------------------------------------------------------------
-// ONE CLASS, TWO DESTINATIONS
-//
-// The two differ by one flag and a handful of rules, so the logic is here once
-// and the two real destinations below are a label, an order and that flag.
-// This base has NO label, which is exactly what keeps it off the rail - see
-// PDA_Tab's header.
-//
-// Each destination keeps its OWN panel, and that is safe because a panel only
-// touches engine state from Draw: an inactive tab never calls Sync, so it
-// never inserts the "new save game" node, and OnLeave gives back whatever the
-// active one took.
+// Shared base; an empty label keeps it off the rail.
 class PDA_TabSaveBase : PDA_SharedTab
 {
 	protected PDA_SavePanel panel;
 
-	// Save mode inserts the new-save row and writes; load mode does not.
+	// True: inserts the new-save row and writes.
 	virtual bool SaveMode() { return false; }
 
 	override int Contexts()
 	{
-		// The LIST, the thumbnails and the comments work anywhere, which is
-		// what LOAD wants. SAVE narrows this - see PDA_TabSave.
+		// PDA_TabSave narrows this.
 		return PDA_Page.CTX_ALL;
 	}
 
@@ -39,18 +20,15 @@ class PDA_TabSaveBase : PDA_SharedTab
 		panel = PDA_SavePanel.Create();
 	}
 
-	// Everything the panel took from the engine, given back. Not only when the
-	// page closes: tabbing away has to release it too, or the next load screen
-	// shows a phantom "new save game" row.
+	// Releases the panel's engine state on tab change too; a kept node shows as
+	// a phantom "new save game" row on the next load screen.
 	override void OnLeave()
 	{
 		if(panel) panel.Shutdown();
 	}
 
-	// The deferred save, driven from the page's Ticker. It is done from a
-	// ticker and not from the key that asked for it because DoSave tears down
-	// the level the menu is drawing over - the stock menu defers it for the
-	// same reason (loadsavemenu.zs:540, "serious execution ordering problems").
+	// Runs the deferred save. DoSave from a key handler breaks the level being
+	// drawn over (loadsavemenu.zs:540).
 	override void Tick()
 	{
 		if(panel) panel.Tick();
@@ -70,32 +48,26 @@ class PDA_TabSaveBase : PDA_SharedTab
 				   int(left), int(top), int(right - left), max(1, int(2 * u)));
 		top += 20 * u;
 
-		// Opened and closed from ONE place. The panel holds engine state - an
-		// inserted node and an extracted savegame - and this is the only call
-		// that knows whether this destination is the one being looked at.
+		// The only call that opens and closes the panel's engine state
+		// (inserted node, extracted savegame).
 		panel.Sync(SaveMode(), true);
 
-		// The floor clears the notice line under the list AND the page's own
-		// footer band, which is drawn after this.
+		// Floor clears the notice line and the page footer.
 		panel.Layout(left, right, top, H - 170 * u, u);
 
-		// The row being typed into is ours to draw: a keyboard TextEnterMenu
-		// draws nothing of its own, it just forwards to the parent's Drawer.
+		// TextEnterMenu draws nothing; the panel draws the row being typed.
 		panel.entering = page.Entering();
 		panel.enterText = page.EntryText();
 
-		// The panel wears the device it is inside.
 		panel.skin = page.skin;
 
 		panel.Refresh();
 
-		// THE DEVICE'S OWN FACE, with the reading face behind it for a title
-		// that face cannot draw. The panel picks per string - see
-		// PDA_SavePanel.FaceFor.
+		// Fallback face for titles the device face cannot draw; see PDA_SavePanel.FaceFor.
 		panel.Draw(f, PDA_Page.ReadFace(f), a);
 	}
 
-	// ---------------------------------------------------------------- input
+	// Input
 
 	override void Nav(int dx, int dy)
 	{
@@ -112,15 +84,13 @@ class PDA_TabSaveBase : PDA_SharedTab
 		if(panel) panel.Hover(mx, my);
 	}
 
-	// Enter, or a click on a row. The panel REPORTS what it wants rather than
-	// doing it, because every one of these needs something only a Menu has -
-	// and the page is the Menu.
+	// Enter or click. The panel returns an action; the page performs it,
+	// since each needs a Menu.
 	override void Activate()
 	{
 		if(!panel || !page) return;
 
-		// A click on a row the cursor is not on selects it. Acting takes a
-		// second one, which on a list of savegames is the point.
+		// A click on an unselected row selects it; a second click acts.
 		if(panel.ClickSelect()) return;
 
 		int act = panel.Activate();
@@ -140,15 +110,12 @@ class PDA_TabSaveBase : PDA_SharedTab
 		}
 	}
 
-	// The name entry closed with a name.
 	override void TextEntered(String text)
 	{
 		if(panel) panel.pendingSave = text;
 	}
 
-	// WHICH QUESTION IS UP. A page routes MKEY_MBYes to one Confirmed() and
-	// this screen puts two questions, so the answer needs the question to
-	// mean anything.
+	// The open question; MKEY_MBYes reaches a single Confirmed().
 	enum EAsk
 	{
 		ASK_NONE,
@@ -158,8 +125,7 @@ class PDA_TabSaveBase : PDA_SharedTab
 
 	protected int asked;
 
-	// DEL, and a controller's MKEY_Clear. The confirmation is worded like the
-	// engine's own so a player who has seen it before recognises it.
+	// DEL or MKEY_Clear. Uses the engine's delete-confirm strings.
 	override void Remove()
 	{
 		if(!panel || !page || !panel.CanDelete()) return;
@@ -192,14 +158,7 @@ class PDA_TabSave : PDA_TabSaveBase
 	override int Order() { return 900; }
 	override bool SaveMode() { return true; }
 
-	// A LEVEL, because that is the only place G_SaveGame will write one:
-	// it refuses on `gamestate != GS_LEVEL` outright (g_game.cpp:2193-2217),
-	// so the title screen and an intermission can offer the screen but never
-	// the act. The panel used to say so on arrival; a destination whose only
-	// content is the reason it cannot be used is better not on the rail.
-	//
-	// LOAD keeps CTX_ALL - loading from the title screen is the normal way
-	// to pick up a game.
+	// G_SaveGame refuses outside GS_LEVEL (g_game.cpp:2193-2217).
 	override int Contexts() { return PDA_Page.CTX_LEVEL; }
 }
 

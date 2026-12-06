@@ -1,82 +1,33 @@
-// ============================================================================
-//  PDA_TabCorruptionCards - Corruption Cards, in the device
-// ============================================================================
+// PDA_TabCorruptionCards: Corruption Cards' state in the device. Listed only when
+// Corruption Cards declares `ccards_handsize` (an int); names no class of theirs.
 //
-// A PDA_SharedTab that is NOT LISTED unless Corruption Cards is loaded. The
-// test is `ccards_log`, one of its cvars, found by name - so this file names
-// no class of theirs, compiles against a stack without them, and simply has
-// no destination on the rail when they are absent. See Listed().
+// Data sources:
+//   cvars      unlocked list (`ccards_log`, lowercase, '|'-separated,
+//              cardlog.zscript:3-9), run rules, records
+//   ACS        active deck, via PDA_CCBridge and acs_source/pda_ccb.acs
+//   deck order which cards are permanent; see PermAt()
 //
-// ---------------------------------------------------------------------------
-// WHAT IS REACHABLE, AND WHAT IS NOT
-//
-// MEASURED by reading their source. Corruption Cards keeps two kinds of
-// state, and only one of them can be read without a compile-time dependency:
-//
-//   IN CVARS, so readable by name     the compendium's unlocked list
-//                                     (`ccards_log`, a lowercase `|` list,
-//                                     cardlog.zscript:3-9), every rule of the
-//                                     current run, and every record
-//
-//   THROUGH ACS, by name            the ACTIVE DECK. Their own keybind is
-//                                     `pukename cc_acs_showdeck`, and that
-//                                     ACS reaches ZScript with
-//                                     `ScriptCall("CCards_Functions", ...)` -
-//                                     class and function as STRINGS, resolved
-//                                     at call time. So the accessors are a
-//                                     runtime binding, and PDA_CCBridge uses
-//                                     them. See acs_source/pda_ccb.acs.
-//
-//   DERIVED FROM THE DECK ORDER     WHICH cards are permanent. The accessor
-//                                     set carries no per-card flag -
-//                                     `IsPermanentChoice` is one bool about
-//                                     the NEXT choice and `permacount` lives
-//                                     on a Thinker - so the answer comes off
-//                                     the order their own code reads it off.
-//                                     See PermAt().
-//
-// ---------------------------------------------------------------------------
-// THE COMPENDIUM IS THEIRS AND STAYS THEIRS
-//
-// `CorruptionCardsCompendium` is a ZForms menu that draws itself as the
-// current menu, so it cannot be drawn into this tab's rectangle the way the
-// settings tab borrows option rows. It is opened by NAME, which M_SetMenu
-// resolves in C++ and which keeps the PDA as its parent (menu.cpp:532) - so
-// Esc comes straight back here.
+// The compendium is their ZForms menu, opened by name. M_SetMenu keeps the PDA
+// as its parent (menu.cpp:532), so Esc returns here.
 class PDA_TabCorruptionCards : PDA_SharedTab
 {
 	override String Label() { return "CARDS"; }
 
-	// THE FRAMEWORK'S ONE PIECE OF RAIL ART, and the exception that proves
-	// the rule next to it: no SKIN art ships here, because a look is the
-	// consumer's to choose - but this destination is the framework's own, so
-	// a consumer that has never heard of Corruption Cards should not have to
-	// draw its icon.
-	//
-	// A PATH with its extension, never a bare name: the engine keeps an
-	// 8-character shortName per entry and names textures from it
+	// Rail art ships with the framework so consumers need not draw it. A path
+	// with extension: the engine names textures by an 8-char shortName
 	// (texturemanager.cpp:244-250).
 	override String Icon() { return "graphics/pda_tab_cards.png"; }
 	override int Order() { return 850; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// NOT A DESTINATION WITHOUT THE MOD IT IS ABOUT. `Built()` would keep the
-	// row and draw a placeholder, which is right for a screen that is coming;
-	// this is a screen about somebody else's mod, and promising it to a player
-	// who does not have that mod is a dead end. See PDA_Tab.Listed.
 	override bool Listed()
 	{
-		return CVar.FindCVar('ccards_log') != null;
+		// ccards_log is a string, so an ini leftover cannot be told from it.
+		return PDA_Declared.Has('ccards_handsize');
 	}
 
-	// Which menu of theirs the compendium row opens, and the prefix every card
-	// class shares.
-	//
-	// STRINGS, not Names: `const X = 'name'` fails the load with "Bad type for
-	// constant definiton" - a const may hold an int, a float, a bool or a
-	// string and nothing else. SetMenu takes the Name it converts to, which is
-	// resolved at runtime; a literal cast to a class would bind this file to
-	// their archive at compile time.
+	// Strings because a const cannot hold a Name ("Bad type for constant
+	// definiton"); a class literal would bind their archive at compile time.
 	const COMPENDIUM = "CorruptionCardsCompendium";
 	const CARD_PREFIX = "CCard_";
 
@@ -84,98 +35,67 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	const ROW_H  = 30.0;
 	const HEAD_H = 40.0;
 
-	// The air between one section and the next. One number, because a gap
-	// that differed per branch made the headings look mis-set.
+	// Gap between sections, design units.
 	const SECTION = 22.0;
 
-	// A GRID OF CARDS, with each card's name and text BENEATH it, which is
-	// where a card carries them.
-	//
-	// THE COLUMN COUNT IS THE CARD SIZE. A card is drawn at the width of its
-	// column (see CardH), so eight columns puts it at about 217 design units
-	// across where four put it at 453 - which is three rows of cards in the
-	// viewport where one row filled it.
+	// Column count sets card size: a card is drawn at its column's width.
 	const CARD_COLS = 8;
 
-	// The MOST lines of their prose a cell will make room for. The deck sets
-	// the actual number - see Lines.
+	// Max lines of description per cell; the deck sets the actual count.
 	const CARD_LINES = 6;
 
-	// The MOST lines a card's NAME is given, on the same terms. See
-	// MeasureNames.
+	// Max lines per card name. See MeasureNames.
 	const NAME_LINES = 2;
 	const CARD_GAP = 18.0;			// between columns
 	const CARD_PAD = 10.0;			// between a card and its name
 
-	// THE CARD IS THEIRS, IN THEIR OWN PROPORTIONS.
-	//
-	// Corruption Cards builds a face from four graphics posted at one point
-	// by CC_SELECT.acs: the frame CARDBK1, the tier badge CSKLnAX, the icon
-	// and the background. The frame and the badge are 86x135 and the other
-	// two are 68x102 dropped four units (TEXTURES.txt, DrawCollectionCard),
-	// so the inner art sits in a window inside the frame. These fractions
-	// are that window.
-	const CARD_AR  = 0.637;			// 86/135, the frame's own proportion
+	// Card art window. CC_SELECT.acs posts frame CARDBK1 and badge CSKLnAX at
+	// 86x135, icon and background at 68x102 dropped 4 units (TEXTURES.txt,
+	// DrawCollectionCard).
+	const CARD_AR  = 0.637;			// 86/135
 	const ART_X    = 0.1047;		// 9/86
 	const ART_Y    = 0.1519;		// (16.5 + 4)/135
 	const ART_W    = 0.7907;		// 68/86
 	const ART_H    = 0.7556;		// 102/135
 	const CARD_FRAME = "CARDBK1";
 
-	// How many cards exist at all. Counted once in OnAttach: AllClasses is
-	// thousands of entries and the answer cannot change inside a session.
+	// Total card classes, counted once in OnAttach.
 	private int total;
 
-	// The unlocked list, parsed from the cvar. Refreshed on entering rather
-	// than per frame - it only changes when a level ends.
+	// Unlocked list from the cvar; refreshed in OnEnter.
 	private Array<String> unlocked;
 
-	// The ACTIVE DECK, as PDA_CCBridge's ACS left it: one entry per card,
-	// "tier;CCard_Name;background;image;sprite;description". Re-read per
-	// visit for the same reason.
+	// Active deck from pda_cc_deck: "tier;CCard_Name;background;image;sprite;
+	// description" per card. Refreshed in OnEnter.
 	private Array<String> deck;
 
-	// The scalars beside it: size, mode, deck name, levels done, whether the
-	// next choice is permanent, whether this is a loaded save.
+	// pda_cc_state fields; indexed by EState.
 	private Array<String> state;
 
 	private PDA_Scroll scroll;
 
-	// The unit the body was last drawn at, so ValueRight can be asked outside
-	// Draw.
+	// Unit from the last Draw, for ValueRight outside Draw.
 	private double geoU;
 
-	// The one actionable row, and whether the pointer is on it.
+	// The compendium row and its hover state.
 	private bool doorHot;
 	private double doorY, doorH;
 
-	// Whether the pointer is over this tab's content at all. Activate needs
-	// it: a press on the door opens the compendium, a press anywhere else
-	// must not, and the KEYBOARD has no pointer - which is what `ptrOn`
-	// tells apart. Same bargain PDA_SavePanel.ClickSelect makes with
-	// `list.hover < 0`.
+	// Pointer is over the content. False on keyboard input, so Enter activates.
 	private bool ptrOn;
 
-	// Which card the pointer is over, or -1, so a screen of cards answers the
-	// mouse instead of sitting there.
+	// Hovered card index, or -1.
 	private int cardHot;
 
-	// How many lines of prose every cell is making room for, and the column
-	// width that was measured at. Cached because BreakLines over a full deck
-	// every frame is real work for an answer that only moves when the deck
-	// or the window does.
+	// Cached description line count and the column width it was measured at.
 	private int lineCap;
 	private double lineAt;
 
-	// The size every card's NAME is set at, how many lines it is given and
-	// the column width both were measured for. See MeasureNames.
+	// Cached name scale, line count and measured column width. See MeasureNames.
 	private double nameScl, nameAt;
 	private int nameCap;
 
-	// Where the cards were laid out, for that test. Rebuilt every frame by
-	// DrawActive, and the LEFT is kept with them: the hit test reading
-	// `page.left` while the layout used its own argument is two sources for
-	// one number.
+	// Card grid geometry from DrawActive, for CardAt.
 	private double cardLeft, cardTop, cardColW, cardRowH;
 	private int cardCols;
 
@@ -185,8 +105,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 		total = 0;
 
-		// Through locals: String methods want a variable, and a const is not
-		// one.
+		// String methods need a variable; a const does not qualify.
 		String pre = CARD_PREFIX;
 		int plen = pre.Length();
 
@@ -207,7 +126,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		Split('pda_cc_deck', deck);
 		Split('pda_cc_state', state);
 
-		// A new deck is a new longest description and a new longest name.
+		// Invalidate the name and line caches.
 		lineAt = 0;
 		nameAt = 0;
 
@@ -217,12 +136,8 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 				unlocked.Size(), total, deck.Size(), state.Size()));
 	}
 
-	// THEIR OWN PARSE, repeated rather than called: ParseLog is a static on a
-	// class of theirs and naming it would bind this file to their archive.
-	//
-	// The format is a lowercase `|`-separated list with a TRAILING separator
-	// (cardlog.zscript:3-9), so the split skips empties and the phantom last
-	// field goes with them.
+	// Reimplements their static ParseLog to avoid binding their archive. The
+	// list has a trailing separator (cardlog.zscript:3-9); TOK_SKIPEMPTY drops it.
 	private void ReadLog()
 	{
 		unlocked.Clear();
@@ -236,8 +151,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		raw.Split(unlocked, "|", TOK_SKIPEMPTY);
 	}
 
-	// A `|`-separated cvar, split. Empty when the bridge has not run - with
-	// Corruption Cards absent it never does, and the section simply says so.
+	// Splits a '|'-separated cvar. Empty when the bridge has not run.
 	private static void Split(Name which, out Array<String> into)
 	{
 		into.Clear();
@@ -251,14 +165,13 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		raw.Split(into, "|", TOK_SKIPEMPTY);
 	}
 
-	// One field of the state payload, or "" - positional, in the order
-	// pda_ccb.acs writes them.
+	// State field by position (pda_ccb.acs order), or "".
 	private String Field(int at) const
 	{
 		return at >= 0 && at < state.Size() ? state[at] : "";
 	}
 
-	// ---------------------------------------------------------------- input
+	// Input
 
 	override void Hover(double mx, double my, bool moved)
 	{
@@ -272,9 +185,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		cardHot = CardAt(mx, my);
 	}
 
-	// Which card plate the pointer is over, or -1. Arithmetic from the same
-	// numbers DrawActive laid them out with, so a highlight cannot appear
-	// where no card is.
+	// Hovered card index, or -1, from DrawActive's layout.
 	private int CardAt(double mx, double my) const
 	{
 		if(cardRowH <= 0 || cardColW <= 0 || cardCols <= 0) return -1;
@@ -302,14 +213,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 	override void Activate()
 	{
-		// THE DOOR IS THE ONLY ACTION, and a press has to be ON it.
-		//
-		// This opened the compendium on ANY press, which was almost
-		// defensible when the screen was a column of read-outs. With cards on
-		// it, a click on a card launched another mod's menu.
-		//
-		// `!ptrOn` is the keyboard: no pointer over the content means the
-		// press came from Enter, and the one action is what Enter means here.
+		// Opens the compendium on a click on the door row, or on Enter.
 		if(!doorHot && ptrOn) return;
 
 		Menu.MenuSound("menu/advance");
@@ -318,7 +222,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		Menu.SetMenu(m);
 	}
 
-	// ----------------------------------------------------------------- draw
+	// Draw
 
 	override void Draw(Font f, double left, double right, double top, double u)
 	{
@@ -343,9 +247,6 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 								   max(60 * u, floorY - top));
 		double y = vTop;
 
-		// THE CARDS FIRST. They are what the destination is for, and a card
-		// is tall: under the compendium block this screen opened on a row of
-		// pictures whose names were all below the fold.
 		y = DrawActive(f, left, right, y, u);
 		y = DrawRun(f, left, right, y, u);
 		y = DrawCompendium(f, left, right, y, u);
@@ -356,19 +257,10 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		scroll.Draw(f, page.skin, u, 1.0);
 	}
 
-	// ------------------------------------------------------------- sections
+	// Sections
 
-	// A CELL'S HEIGHT IS A FLOOR, NOT A CONSTANT.
-	//
-	// The rows have to stay uniform - they are a grid, and a hit test cannot
-	// be done against rows of different heights - so the advance is not the
-	// font's metric. But a face taller than the constant would overflow the
-	// cell it is centred in, and in a list that means into the next row and
-	// past the clip. So the constant is the MINIMUM and the face raises it.
-	//
-	// This is the rule CLAUDE.md states as "never derive line spacing from
-	// constants": a hardcoded advance tuned against one font overlapped by
-	// 40-85 units when the font changed.
+	// Row height is a minimum raised by the font; a fixed advance overlaps by
+	// 40-85 units when the font changes.
 	private double RowH(Font f, double u) const
 	{
 		return max(ROW_H * u, f.GetHeight() * 0.28 * u + 8 * u);
@@ -379,12 +271,8 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return max(HEAD_H * u, f.GetHeight() * 0.28 * u + 16 * u);
 	}
 
-	// WHERE THE VALUE COLUMN ENDS.
-	//
-	// NOT the content's right edge: PDA_Scroll draws its bar INSIDE the
-	// viewport at `vx + vw - BAR_W * u`, so a value drawn to `right` is drawn
-	// under it - measured, every value on this screen was clipped and the
-	// whole records column was off the panel.
+	// Right edge of the value column. PDA_Scroll draws its bar inside the
+	// viewport at `vx + vw - BAR_W * u`; values drawn to `right` sit under it.
 	private double ValueRight(double right, double u) const
 	{
 		return right - PDA_Scroll.BAR_W * u - 8 * u;
@@ -404,7 +292,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return y + h;
 	}
 
-	// One label-and-value row, which is the shape of every read-out here.
+	// One label-and-value row.
 	private double Row(Font f, String label, String value, double left,
 					   double right, double y, double u, int col)
 	{
@@ -434,16 +322,13 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 				String.Format("%d OF %d", got, total),
 				left, right, y, u, Font.CR_GOLD);
 
-		// The bar, because a fraction of a set is the one number here that is
-		// easier seen than read.
 		PDA_Chrome.Meter(left + 10 * u, y + 4 * u,
 						 ValueRight(right, u) - left - 10 * u,
 						 10 * u, page.skin, frac, page.skin.accent, 1.0);
 
 		y += 22 * u;
 
-		// THE DOOR. Drawn as a pressable band rather than a line of text, and
-		// it is the only thing on this screen that does anything.
+		// Compendium row; the only actionable row.
 		doorY = y;
 		doorH = ROW_H * u * 1.2;
 
@@ -465,21 +350,13 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return doorY + doorH + SECTION * u;
 	}
 
-	// WHICH CARDS ARE PERMANENT, derived from the DECK'S ORDER, which is where
-	// Corruption Cards' own listing code reads it:
-	//
+	// Permanence from deck order, as their listing reads it:
 	//     if(i == publicdeck.Size()-1 && !permanentChoice)   // main.zscript:498
-	//
-	// `publicdeck` is `global.collection` - the permanently chosen cards -
-	// copied and then appended with this level's pick (main.zscript:839-840,
-	// then :475). So every entry but the last is carried over, and the last is
-	// permanent exactly when `IsPermanentChoice()` is true, which already
-	// arrives as the fifth field of the snapshot.
-
-	// THE CAVEAT: a revisited map runs Start() without GenerateCards
-	// (main.zscript:862-866), so the deck is the collection with nothing
-	// appended and its last entry reads as this level's. Their accessors
-	// publish nothing that tells those two cases apart.
+	// `publicdeck` is the permanent collection plus this level's pick
+	// (main.zscript:839-840, :475): all but the last are permanent, and the last
+	// is permanent when IsPermanentChoice() is true (STATE_PERMA).
+	// Known gap: a revisited map skips GenerateCards (main.zscript:862-866), so
+	// its last entry reads as this level's pick.
 	private bool PermAt(int i) const
 	{
 		if(i < 0 || i >= deck.Size()) return false;
@@ -499,22 +376,13 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return n;
 	}
 
-	// THE CARDS IN EFFECT RIGHT NOW, read through PDA_CCBridge's snapshot.
-	//
-	// Their own wording for this set is "cards currently in effect"
-	// (CC_SELECT.acs), which is what the deck accessors answer about.
+	// Active deck grid ("cards currently in effect", CC_SELECT.acs).
 	private double DrawActive(Font f, double left, double right, double y,
 							  double u)
 	{
-		// THE SPLIT IN THE HEADING, which is what makes a short deck legible.
-		//
-		// A card lasts ONE level unless it was chosen permanently: CCards_Game
-		// is a per-level EventHandler and its deck is rebuilt at WorldLoaded
-		// from the permanent collection alone (main.zscript:839-840). The
-		// cadence is one permanent card every `ccards_permaprogression + 1`
-		// levels, so in standard mode the first arrives on the third choice
-		// and a run several levels in legitimately shows one card. The two
-		// numbers say which of those is on screen.
+		// The deck is rebuilt each level from the permanent collection
+		// (main.zscript:839-840), one permanent card every
+		// `ccards_permaprogression + 1` levels; the heading shows the split.
 		String head = "ACTIVE CARDS";
 
 		if(deck.Size() > 0)
@@ -529,8 +397,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 		if(deck.Size() == 0)
 		{
-			// Two different nothings, and they want different words: no game
-			// yet, or a game with an empty deck.
+			// Empty state field means no game; a size field means an empty deck.
 			String why = Field(STATE_SIZE).Length() > 0
 					   ? "NO CARDS IN EFFECT"
 					   : "NO RUN IN PROGRESS";
@@ -545,8 +412,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		double gap = CARD_GAP * u;
 		double colW = (rx - left - gap * (CARD_COLS - 1)) / CARD_COLS;
 
-		// Kept for the pointer, so CardAt tests the cells that were actually
-		// drawn rather than a second copy of this sum.
+		// Stored for CardAt.
 		cardLeft = left;
 		cardTop = y;
 		cardColW = colW;
@@ -569,14 +435,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return y + SECTION * u;
 	}
 
-	// ONE ACTIVE CARD: its own art, its name and tier, and what it does.
-	//
-	// THE DESCRIPTION IS EVERYTHING AFTER THE FIFTH FIELD, rejoined. It is
-	// Corruption Cards' own text and may contain a semicolon, so splitting on
-	// one and taking [5] would cut a sentence in half.
-	// HOW TALL ONE CELL COMES TO: the card at this width, then its name and
-	// text beneath. One sum, because the pointer's hit test and the drawing
-	// both need it and two copies drift.
+	// Cell height: card plus name and text. Shared by drawing and CardAt.
 	private double CellH(Font f, double colW, double u)
 	{
 		if(!page) return 0;
@@ -584,8 +443,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return CardH(f, colW, u) + TextH(f, colW, u) + CARD_GAP * u;
 	}
 
-	// The block under a card: its name, then as many lines of their prose as
-	// the wordiest card in this deck needs.
+	// Height of the name and description block under a card.
 	private double TextH(Font f, double colW, double u)
 	{
 		Font bf = PDA_Page.ReadFace(f);
@@ -596,12 +454,8 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 			 + 6 * u + Lines(bf, colW, ds) * (bf.GetHeight() * ds + 2 * u);
 	}
 
-	// HOW MANY LINES THE WORDIEST CARD IN THE DECK NEEDS, to CARD_LINES.
-	//
-	// Every cell gets the same number because they are a grid and a hit test
-	// cannot be done against rows of different heights. Taking it from the
-	// deck rather than from a constant is what keeps a one-line card from
-	// carrying four blank lines and a four-line card from being cut.
+	// Description lines for every cell: the deck's longest, capped at
+	// CARD_LINES. Uniform because CardAt needs uniform rows.
 	private int Lines(Font bf, double colW, double ds)
 	{
 		if(lineAt == colW && lineCap > 0) return lineCap;
@@ -620,23 +474,10 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return lineCap;
 	}
 
-	// HOW A CARD'S NAME IS SET: the size every one of them is drawn at, and
-	// how many lines each is given.
-	//
-	// A name is drawn CENTRED and PDA_Text.Draw wraps nothing and clips
-	// nothing, so a name wider than its column runs across the card beside
-	// it. ENCHANTED SHOTS MONSTER measured 57% of a column at four columns
-	// across, which is 115% at eight.
-	//
-	// WRAPPED FIRST AND SHRUNK SECOND, which is what keeps the shrink small:
-	// MONSTER HIGH VELOCITY PROJECTILES wants 45% off to sit on one line at
-	// eight columns and 8% off to sit on two, and a deck's longest name sets
-	// the size for all of them.
-	//
-	// THE DECK SETS BOTH, for the reason the prose's line count has: the
-	// name's block is where the description starts, so cells that each chose
-	// their own would have their prose beginning at a different height in
-	// every column of a row.
+	// One name scale and line count for the whole deck, so descriptions start
+	// at the same height. PDA_Text.Draw does not wrap or clip, so names wrap to
+	// NAME_LINES first and shrink second.
+	// At 8 columns the longest name needs 45% shrink for one line, 8% for two.
 	private void MeasureNames(Font f, double colW, double u)
 	{
 		if(nameAt == colW && nameScl > 0) return;
@@ -655,10 +496,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 			if(name.Length() == 0) continue;
 
-			// Down in twentieths until it breaks into NAME_LINES lines, and
-			// no further than half: a name still too wide at half size is one
-			// word longer than the device has room for, and taking the whole
-			// deck's names down with it is the worse answer.
+			// Shrink 5% per step until it fits NAME_LINES, floored at half size.
 			while(nameScl > floor)
 			{
 				let l = f.BreakLines(name, int(room / nameScl));
@@ -669,8 +507,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 			}
 		}
 
-		// The lines they ACTUALLY need at the size they settled on, so a deck
-		// of short names keeps its prose up against the card.
+		// Line count actually needed at the settled scale.
 		for(int i = 0; i < deck.Size(); i++)
 		{
 			String name = NameOf(deck[i]);
@@ -697,15 +534,13 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return nameCap;
 	}
 
-	// How far one line of a name advances, which the measurement and the
-	// drawing both need.
+	// Advance per name line.
 	private double NameStep(Font f, double colW, double u)
 	{
 		return f ? f.GetHeight() * NameScale(f, colW, u) + 2 * u : 0;
 	}
 
-	// A RECORD'S NAME, as something to read. Empty for a record too short to
-	// carry one.
+	// Display name of a record, or "".
 	private static String NameOf(String rec)
 	{
 		Array<String> bits;
@@ -714,9 +549,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return bits.Size() > 1 ? Pretty(bits[1]) : "";
 	}
 
-	// THE DESCRIPTION OUT OF ONE RECORD: everything after the fifth field,
-	// rejoined. It is their text and may carry a semicolon, so bits[5] alone
-	// would cut a sentence in half.
+	// Description: fields 5+ rejoined, since their text may contain ';'.
 	private static String DescOf(String rec)
 	{
 		Array<String> bits;
@@ -730,31 +563,17 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return desc;
 	}
 
-	// THE ICON OF A GENERIC MONSTER CARD IS A SPRITE.
-	//
-	// Corruption Cards leaves `image` empty on every card it generates from a
-	// monster and puts the monster's own sprite frame in `spriteimage`
-	// instead, which its selector draws through a clip rect
-	// (CC_SELECT.acs:147-160). Both travel in the record and the icon is
-	// whichever of them the card carries.
-	//
-	// TNT1 IS THE INVISIBLE FRAME. GetValidSprite returns it for a card whose
-	// art came from an actor-info entry, having already written that art into
-	// `image` (cardtypes.zscript:85-90), so the sprite field on those is a
-	// placeholder with nothing in it.
+	// Monster cards carry a sprite frame in place of an image
+	// (CC_SELECT.acs:147-160). TNT1 is a placeholder on cards whose art is
+	// already in `image` (cardtypes.zscript:85-90).
 	private static String SpriteOf(String s)
 	{
 		return s.Left(4) == "TNT1" ? "" : s;
 	}
 
-	// HOW TALL THE CARD ITSELF IS DRAWN.
-	//
-	// THE VIEWPORT IS A CEILING. A column-wide card at the frame's own
-	// proportion came to 644 pixels on a 1600x900 screen and the cell to
-	// 740, against a viewport of 817 - measured, one row filled the screen
-	// and the titles under it were below the fold. Where that happens the
-	// height comes down and the width follows it, because a card stretched
-	// to fit is a different card.
+	// Card height: column width at the frame's aspect, capped so one row plus
+	// its text fits the viewport. Width follows height to keep the aspect.
+	// Uncapped at 1600x900: card 644 px, cell 740, viewport 817.
 	private double CardH(Font f, double colW, double u)
 	{
 		double fit = colW / CARD_AR;
@@ -764,7 +583,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return room > 80 * u ? min(fit, room) : fit;
 	}
 
-	// ONE CARD: their own composite, then its name and what it does.
+	// One card: their composite face, then name and description.
 	private void Card(Font f, String rec, double x, double y, double colW,
 					  double u, bool hot, bool perm)
 	{
@@ -784,18 +603,13 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		double cw = ch * CARD_AR;
 		double cx = x + (colW - cw) * 0.5;
 
-		// The pointer's own card, lit behind the whole cell.
 		if(hot)
 			Screen.Dim(page.skin.hover, 0.30, int(x - 4 * u), int(y - 4 * u),
 					   max(1, int(colW + 8 * u)),
 					   max(1, int(CellH(f, colW, u) - CARD_GAP * u + 8 * u)));
 
-		// THEIR FOUR LAYERS, BACK TO FRONT.
-		//
-		// CC_SELECT.acs posts frame, badge, icon and background in that
-		// order, and ACS attaches each at the head of the message list, so
-		// the engine draws them in the reverse: the background first and the
-		// frame last, through its transparent window.
+		// Layers back to front: background, icon, badge, frame. CC_SELECT.acs
+		// posts them in reverse and ACS draws the message list head-first.
 		double ax = cx + ART_X * cw;
 		double ay = y + ART_Y * ch;
 		double aw = ART_W * cw;
@@ -806,17 +620,14 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 		Face(bg, ax, ay, aw, ah, true);
 
-		// FITTED. A card's icon has a proportion of its own and some of them
-		// are monster sprites, which filling the window distorts.
+		// Icons are fitted; monster sprites distort when stretched.
 		if(!Face(img, ax, ay, aw, ah, false)
 		   && !Face(spr, ax, ay, aw, ah, false))
 			PDA_Text.Draw(f, "NO ART", ax + aw * 0.5, ay + ah * 0.5,
 						  Font.CR_DARKGRAY, PDA_Text.Scale(f, 11.0, u), true,
 						  0.7);
 
-		// Their tier badge, and a drawn pip where this stack has no such
-		// graphic: the tier is the one thing on the face that the payload
-		// also carries as a number.
+		// Tier badge graphic, or a drawn pip when the stack lacks it.
 		String badge = String.Format("CSKL%sAX", tier);
 
 		if(!Face(badge, cx, y, cw, ch, true))
@@ -824,13 +635,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 		Face(CARD_FRAME, cx, y, cw, ch, true);
 
-		// HOW LONG THIS ONE LASTS, banded across the bottom of the face.
-		//
-		// On the card, where it costs no layout: the block beneath is the name
-		// and the prose, and its height is one sum the pointer's hit test
-		// shares (see CellH).
-		//
-		// Both states carry a word, so each card states its own answer.
+		// Duration band across the bottom of the face.
 		double bh = max(9.0, 15.0 * u);
 		double by = y + ch - bh;
 		double bs = PDA_Text.Scale(f, 11.0, u);
@@ -843,8 +648,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 					  cx + cw * 0.5, by + (bh - f.GetHeight() * bs) * 0.5,
 					  perm ? Font.CR_GOLD : Font.CR_GRAY, bs, true, 1.0);
 
-		// BENEATH THE CARD, centred on the cell, which is where a card
-		// carries its name.
+		// Name, centred under the card.
 		double ns = NameScale(f, colW, u);
 		double step = NameStep(f, colW, u);
 		double ty = y + ch + CARD_PAD * u;
@@ -856,8 +660,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 			PDA_Text.Draw(f, nlines.StringAt(i), x + colW * 0.5, ty + i * step,
 						  Font.CR_WHITE, ns, true, 1.0);
 
-		// Their prose, in the READING face: it has real lowercase, and an
-		// allcaps face would shout it. See PDA_Page.ReadFace.
+		// Description in the mixed-case reading face. See PDA_Page.ReadFace.
 		Font bf = PDA_Page.ReadFace(f);
 		double ds = PDA_Text.Scale(bf, 14.0, u);
 
@@ -870,9 +673,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		{
 			String ln = lines.StringAt(i);
 
-			// SAY WHEN IT IS CUT. CARD_LINES is a ceiling and a card can run
-			// past it, and a sentence that simply stops reads as the whole of
-			// what the card does.
+			// Ellipsis marks truncation at CARD_LINES.
 			if(i == cap - 1 && lines.Count() > cap)
 				ln = ln .. "...";
 
@@ -883,9 +684,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		}
 	}
 
-	// One layer of a card face. False means this stack has no such graphic,
-	// which a mod's card may legitimately not - the caller decides whether
-	// that is worth saying.
+	// Draws one face layer; false when the texture is missing.
 	private bool Face(String tex, double x, double y, double w, double h,
 					  bool stretch) const
 	{
@@ -894,10 +693,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		TextureID t = TexMan.CheckForTexture(tex, TexMan.Type_Any);
 		if(!t.IsValid()) return false;
 
-		// OFFSETS OFF. Screen.DrawTexture places a graphic by its own
-		// offsets unless told otherwise, and a card's icon can be a monster
-		// SPRITE, whose offsets are centre-and-feet and put it up and to the
-		// left of the window it was asked for.
+		// Offsets zeroed: sprite offsets would shift a monster icon up-left.
 		if(stretch)
 		{
 			Screen.DrawTexture(t, false, x, y,
@@ -907,7 +703,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 			return true;
 		}
 
-		// FITTED, so a wide icon and a tall one both sit inside the box.
+		// Fitted and centred in the box.
 		Vector2 sz = TexMan.GetScaledSize(t);
 		double k = min(w / max(1.0, sz.x), h / max(1.0, sz.y));
 
@@ -920,11 +716,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return true;
 	}
 
-	// THE TIER, as a pip in the art's corner.
-	//
-	// Geometry and a digit: the digit is one glyph that any face carries, and
-	// everything round it is drawn - see PDA_Chrome's note on why a framework
-	// cannot require a mark.
+	// Tier pip: drawn box plus a digit, so any font can render it.
 	private void Pip(Font f, String tier, double x, double y, double d,
 					 double u)
 	{
@@ -941,8 +733,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 					  Font.CR_GOLD, ts, true, 1.0);
 	}
 
-	// A card class name as something to read: their own prefix off, and the
-	// run-together words spaced on each capital.
+	// Card class name for display: prefix removed, words split at capitals.
 	private static String Pretty(String cls)
 	{
 		String bare = cls;
@@ -955,7 +746,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		{
 			int c = bare.ByteAt(i);
 
-			// A capital that follows a lower-case letter starts a new word.
+			// A capital after a lowercase letter starts a word.
 			if(i > 0 && c >= 65 && c <= 90)
 			{
 				int prev = bare.ByteAt(i - 1);
@@ -969,7 +760,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return nice.MakeUpper();
 	}
 
-	// Where each field sits in pda_cc_state, in the order the ACS writes it.
+	// pda_cc_state field positions, in pda_ccb.acs write order.
 	enum EState
 	{
 		STATE_SIZE,
@@ -1001,17 +792,10 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 				String.Format("%d", Num('ccards_cardamount', 1)),
 				left, right, y, u, Font.CR_GOLD);
 
-		// THE CADENCE IS THE SETTING PLUS ONE, and zero means every level.
-		//
-		// `permacount` starts at `permaProgression + 1` and is decremented
-		// once per level, firing at zero (functions.zscript:409,
-		// main.zscript:869-878) - so a setting of 2 banks the THIRD choice,
-		// and a setting of 0 banks every one.
-		//
-		// The cvar governs a CUSTOM game. The named modes carry their own
-		// figure in rules.zscript - standard is 2, and hardcore, chaos,
-		// collector, daily and master are all 0 - which is why a hardcore run
-		// keeps every card and a standard run of three levels shows one.
+		// Permanent-card period is the cvar + 1; 0 means every level
+		// (functions.zscript:409, main.zscript:869-878). The cvar applies to
+		// custom games; named modes set their own in rules.zscript (standard 2,
+		// the others 0).
 		int perma = Num('ccards_permaprogression', 2) + 1;
 
 		y = Row(f, "PERMANENT CARD",
@@ -1050,9 +834,6 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 			y = Row(f, "LEVELS COMPLETED", Field(STATE_PROGRESS),
 					left, right, y, u, Font.CR_GOLD);
 
-		// WHETHER THE NEXT ONE STICKS. Corruption Cards publishes no per-card
-		// permanent flag - this bool and the cadence above are the whole of
-		// what it says about permanence.
 		if(Field(STATE_PERMA) == "1")
 			y = Row(f, "NEXT CHOICE", "PERMANENT",
 					left, right, y, u, Font.CR_ORANGE);
@@ -1081,8 +862,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return y + SECTION * u;
 	}
 
-	// A record of zero is "never finished one", which is a different thing
-	// from a score of zero and reads wrong as a number.
+	// A record of 0 means never finished; drawn as "-".
 	private double Best(Font f, String label, Name cv, double left,
 						double right, double y, double u)
 	{
@@ -1093,12 +873,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 				   n > 0 ? Font.CR_GOLD : Font.CR_DARKGRAY);
 	}
 
-	// WHAT THE CARDS HAVE PUT ON THE PLAYER.
-	//
-	// The nearest thing to "what is active" that can be read without naming
-	// their classes: an Inventory item is an ENGINE type, so its class name
-	// and amount are readable, and ui may read play state as long as it does
-	// not write it.
+	// CCards_* inventory items on the player.
 	private double DrawCarried(Font f, double left, double right, double y,
 							   double u)
 	{
@@ -1122,14 +897,10 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 			if(n.Left(7) != "CCards_") continue;
 
-			// Their internal prefix is noise on screen; what is left is the
-			// thing's own name.
 			String label = n.Mid(7);
 			label.Replace("Actor_", "");
 			label.Replace("Token_", "");
 
-			// Through the same speller the deck rows use, or a run-together
-			// class name arrives as CHOICEINVULNERABILITY.
 			y = Row(f, Pretty(label),
 					it.Amount > 1 ? String.Format("x%d", it.Amount) : "YES",
 					left, right, y, u, Font.CR_GOLD);
@@ -1144,10 +915,8 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return y + SECTION * u;
 	}
 
-	// ---------------------------------------------------------------- cvars
+	// Cvars, read by name with a fallback: they belong to another mod.
 
-	// Read by NAME, with a default, because every one of these belongs to
-	// another mod and a missing one must read as absent rather than abort.
 	private static int Num(Name which, int fallback)
 	{
 		let c = CVar.FindCVar(which);

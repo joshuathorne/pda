@@ -1,35 +1,10 @@
-// ============================================================================
-//  PDA_Table - rows in a string, read back as columns
-// ============================================================================
+// PDA_Table: read-only parser for the device's cvar-packed tables (bestiary,
+// armoury, loadouts, save stamps) and for strings answered over `Service`.
 //
-// The device keeps every table it owns in a cvar: the bestiary, the armoury,
-// the loadout library, the save-stamp index. Each of those parses its own
-// string today, which is the drift this exists to stop - and it is also what
-// a consumer's data looks like when the device reads it without a dependency.
-//
-// `Open` takes a cvar, `Parse` the string itself - what a mod answers over
-// `Service`, where there is nothing to persist.
-//
-// READ ONLY, on purpose. A writer belongs to whoever owns the data; the
-// device is a reader of other people's tables, and a reader that could write
-// is a reader that will eventually write somebody else's.
-
-// THE WIRE FORMAT, which is not this file's to change:
-//
-//     FORMAT | HEADER;NAMES | row;cells | row;cells
-//
-// `FORMAT` is a version the whole string is rejected on, `HEADER` names the
-// columns in STORED order, and every row carries one cell per column.
-//
-// WHATEVER IS STORED WINS FOR ORDER, so a reader built against a newer header
-// still finds the existing columns where they actually are; a canonical
-// column the stored data lacks is appended empty. That is the entire
-// migration path for a column being added.
-
-// A ROW WHOSE ARITY DOES NOT MATCH THE HEADER IS DROPPED, never padded. One
-// stray delimiter shifts every later field, and a reader that padded would
-// hand back one column's value for another's - losing the row is the honest
-// failure, and the only one a caller can notice.
+// Wire format:  FORMAT | HEADER;NAMES | row;cells | row;cells
+// FORMAT mismatch rejects the whole string. Stored column order wins; canonical
+// columns missing from storage are appended empty. Rows whose cell count
+// differs from the header are dropped, since one stray delimiter shifts fields.
 class PDA_Table
 {
 	const FORMAT = 1;
@@ -38,11 +13,8 @@ class PDA_Table
 	private Array<String> cells;	// flat: row * cols.Size() + col
 	private int nrows;
 
-	// `columns` is the canonical header, e.g. "SPRITE;NAME;KILLS".
-	//
-	// Parses on demand and hands back an object, with no shared cached
-	// instance - which is what makes it legal from either scope. A caller
-	// reading every frame caches the TABLE.
+	// `columns` is the canonical header, e.g. "SPRITE;NAME;KILLS". Parses on
+	// every call; per-frame callers cache the returned table.
 	static PDA_Table Open(Name cvarName, String columns)
 	{
 		let c = CVar.FindCVar(cvarName);
@@ -50,10 +22,7 @@ class PDA_Table
 		return Parse(c ? c.GetString() : "", columns);
 	}
 
-	// The same table, handed over as a string rather than stored in a cvar -
-	// what a mod answers over `Service` when its data is a fact about the
-	// loaded stack and so has nothing to persist. Same format, same reader,
-	// because a second parser is a second set of delimiter bugs.
+	// Parses a packed string directly, e.g. one returned over `Service`.
 	static PDA_Table Parse(String packed, String columns)
 	{
 		let t = new("PDA_Table");
@@ -64,8 +33,6 @@ class PDA_Table
 		Array<String> parts;
 		packed.Split(parts, "|");
 
-		// Anything that does not start with a version this understands is
-		// treated as absent rather than guessed at.
 		bool usable = parts.Size() >= 2 && parts[0].ToInt() == FORMAT;
 
 		if(usable)
@@ -106,10 +73,10 @@ class PDA_Table
 		return t;
 	}
 
-	// Grow every row by one empty cell, after a column was appended.
+	// Appends one empty cell to every row after a column is added.
 	private void Widen()
 	{
-		int w = cols.Size();		// already includes the new one
+		int w = cols.Size();		// includes the new column
 
 		Array<String> grown;
 		for(int r = 0; r < nrows; r++)
@@ -121,14 +88,10 @@ class PDA_Table
 		cells.Copy(grown);
 	}
 
-	// --------------------------------------------------------------- columns
-
 	int Rows() const { return nrows; }
 	int Width() const { return cols.Size(); }
 
-	// Index of a column, or -1. Resolve ONCE and keep the int: this is a
-	// string compare per column, and doing it per cell access is the one way
-	// to make a ten-thousand-row table slow.
+	// Column index or -1. Linear string compare; resolve once and keep the int.
 	int ColOf(String name) const
 	{
 		String n = name.MakeUpper();
@@ -139,8 +102,6 @@ class PDA_Table
 		return -1;
 	}
 
-	// ----------------------------------------------------------------- cells
-
 	String Get(int row, int col) const
 	{
 		if(row < 0 || row >= nrows || col < 0 || col >= cols.Size()) return "";
@@ -150,8 +111,7 @@ class PDA_Table
 
 	int GetInt(int row, int col) const { return Get(row, col).ToInt(); }
 
-	// First row whose `col` equals `value`, or -1. Case-insensitive, because
-	// the keys these tables carry are display names and class names.
+	// First row whose `col` equals `value` case-insensitively, or -1.
 	int Find(int col, String value) const
 	{
 		if(col < 0 || col >= cols.Size()) return -1;
@@ -165,11 +125,8 @@ class PDA_Table
 		return -1;
 	}
 
-	// ------------------------------------------------------- the row format
-
-	// The rows alone, in stored column order, without the version or header -
-	// the SHARED ROW FORMAT the sprite grid reads, `A;B;C` joined by `|`.
-	// The grid has no idea tables exist, which is the point.
+	// Rows only, in stored column order: `A;B;C` joined by `|`. This is the
+	// row format PDA_Grid reads.
 	String PackRows() const
 	{
 		String packed = "";
@@ -184,9 +141,7 @@ class PDA_Table
 		return packed;
 	}
 
-	// ONE row, for a caller building a packed list from somewhere else and
-	// mixing stored rows into it - which is what stops it re-implementing the
-	// field join and getting the delimiter subtly wrong.
+	// One row in the PackRows format.
 	String PackRow(int r) const
 	{
 		if(r < 0 || r >= nrows) return "";

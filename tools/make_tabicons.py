@@ -1,22 +1,6 @@
-"""Generates the rail icons.
+"""Generate rail icons (<name>, <name>H, <name>_r, <name>H_r) into graphics/pdaicon.
 
-The set was vendored before this existed, so the first thing this does is
-REPRODUCE one of the originals and compare - a generator that does not match
-what is already on the rail would make the new destination look imported,
-which is the one thing the set exists to avoid.
-
-Shapes are Font Awesome 6 Free Solid, rasterised out of the OTF. Four PNGs
-per destination, and the treatment is measured off the shipped files:
-
-    <name>      flat fill 165,205,235 + a dilated black outline
-    <name>H     the same mask, brighter fill 220,236,247
-    <name>_r    the bare mask, flat 222,236,240, no outline
-    <name>H_r   the bare mask, flat white
-
-The outline is a DILATION of the glyph's own alpha, not a stroke: stroking
-eats thin geometry, which is what the corner nodes of the layout glyph are.
-
-    pip install --target E:/tmp/pylibs fontawesomefree
+Glyphs: Font Awesome 6 Free Solid (pip install --target E:/tmp/pylibs fontawesomefree).
 """
 import os
 import sys
@@ -31,6 +15,7 @@ SIZE = 72
 OUTLINE = 3
 GLYPH = 0.76
 
+# Measured off the shipped rail icons; check() compares a regenerated icon to the shipped one.
 FILL = (165, 205, 235)
 HOT = (220, 236, 247)
 FLAT = (222, 236, 240)
@@ -63,6 +48,7 @@ def tinted(mask, rgb):
 
 
 def outlined(mask, rgb):
+    # Dilate the alpha for the outline; a stroke erases thin glyph geometry.
     ring = mask.filter(ImageFilter.MaxFilter(OUTLINE * 2 + 1))
 
     out = Image.new("RGBA", mask.size, (0, 0, 0, 0))
@@ -85,7 +71,7 @@ def emit(name, cp, flat_cp=None):
 
 
 def check():
-    """Reproduce the shipped compass and say how close it lands."""
+    """Regenerate pda_tab_map and print its opaque-pixel delta against the shipped file."""
     ref = Image.open(os.path.join(OUT, "pda_tab_map.png")).convert("RGBA")
     mine = outlined(glyph_mask(0xF14E), FILL)
 
@@ -101,14 +87,17 @@ if __name__ == "__main__":
 
     check()
 
-    # U+F5CB vector-square: a rectangle with a node at each corner, which is
-    # what the destination does - put a box where a thing is.
+    # U+F5CB vector-square
     emit("pda_tab_hudmap", 0xF5CB)
 
     print("  wrote pda_tab_hudmap{,H,_r,H_r}.png")
 
-    # U+F362 arrow-right-arrow-left: two ways round, which is what a mode
-    # with exactly two of them looks like.
+    # U+F362 arrow-right-arrow-left
     emit("pda_tab_replaceui", 0xF362)
 
     print("  wrote pda_tab_replaceui{,H,_r,H_r}.png")
+
+    # U+F1DA clock-rotate-left
+    emit("pda_tab_autosave", 0xF1DA)
+
+    print("  wrote pda_tab_autosave{,H,_r,H_r}.png")

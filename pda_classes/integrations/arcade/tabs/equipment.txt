@@ -1,59 +1,42 @@
-// ============================================================================
-//  CSH_TabEquipment - EQUIPMENT: the kit, the ammo, the items
-// ============================================================================
-//
-// ARMORY's sibling and deliberately the same screen - 70/30 shelf and panel,
-// selection moves the panel with no "open" step, wheel scrolls the shelf,
-// click commits the cell under the pointer.
-//
-// It diverges in one place: a cell carries a GAUGE as well as a picture,
-// because "what am I low on" is what the screen is opened with and no sprite
-// answers that. Every entry resolves a picture by one of three routes - see
-// CSH_Kit.
-//
-// The categories are a FILTER on one shelf, drawn as THIS MAP's chip row:
-// the number on a chip is the key that selects it.
+// CSH_TabEquipment: EQUIPMENT tab. Same layout and input as ARMORY (70/30
+// shelf and panel, selection drives the panel, click commits). Cells add an
+// ammo gauge. Picture routes: see CSH_Kit. Categories filter the shelf; a
+// chip's digit is its key.
 class CSH_TabEquipment : CSH_Tab
 {
 	override String Label() { return "EQUIPMENT"; }
 	override String Icon() { return "Graphics/pdaicon/csh_tab_equipment.png"; }
 
-	// Right after ARMORY (40): what I shoot, then what I shoot it with.
+	// Directly after ARMORY (40).
 	override int Order() { return 45; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// OFF THE RAIL WITH NO ARCADE. This destination is about that mod's
-	// figures and draws with its art, so without it there is nothing here to
-	// come to - see PDA_ArcData.
+	// Hidden without the arcade (see PDA_ArcData).
 	override bool Listed() { return PDA_ArcData.Present(); }
 
-	// The panel is the left half here, so the shared renderer draws no card
-	// under the grid - same as BESTIARY.
+	// The left panel replaces the card under the grid, as in BESTIARY.
 	override bool RosterCard() { return false; }
 
-	// The 70/30 split is read from ARMORY, so the two screens line up when
-	// you tab between them and the number cannot drift.
+	// The 70/30 split is read from ARMORY so both screens line up.
 
 
-	const GAUGE_H    = 18.0;	// the gauge, design units
-	const AMMO_ART   = 44.0;	// the ammo pickup's box on the panel
+	const GAUGE_H    = 18.0;	// gauge height, design units
+	const AMMO_ART   = 44.0;	// ammo pickup box on the panel, design units
 
 	private CSH_Kit kit;
 
-	// Which entry the panel describes - an index into CSH_Kit. Follows the
-	// shelf's cursor; there is no "open" step.
+	// CSH_Kit index the panel shows; follows the shelf cursor.
 	private int shown;
 
-	// The chip row, in real pixels, resolved by DrawChips.
+	// Chip row geometry in screen pixels, set by DrawChips.
 	private Array<double> chipX, chipW;
 	private double chipY, chipH;
 	private int chipHover;
 
-	// Which category is on the shelf, or -1 for all of them.
+	// Selected category, -1 for all.
 	private int cat;
 
-	// Cell N is rows[N], rebuilt each frame - the contract ARMORY's and
-	// BESTIARY's shelves both keep.
+	// Cell N shows kit entry rows[N]; rebuilt each frame.
 	private Array<int> rows;
 
 	override void OnAttach()
@@ -70,15 +53,13 @@ class CSH_TabEquipment : CSH_Tab
 		chipHover = -1;
 	}
 
-	// Live numbers, so the kit rebuilds rather than caching.
+	// Amounts are live; resync on entry.
 	override void OnEnter()
 	{
 		Super.OnEnter();
 
 		if(kit) kit.Sync();
 	}
-
-	// ---------------------------------------------------------------- input
 
 	override void HitTest(double mx, double my)
 	{
@@ -87,9 +68,7 @@ class CSH_TabEquipment : CSH_Tab
 		Super.HitTest(mx, my);
 	}
 
-	// No Nav() or Wheel() override: both axes and the wheel belong to the
-	// shelf, for the reasons ARMORY records. The categories are the chips
-	// and the digits, and take no travel.
+	// Arrows and wheel drive the shelf (inherited); categories use chips and digits.
 
 	override void Activate()
 	{
@@ -98,8 +77,7 @@ class CSH_TabEquipment : CSH_Tab
 		Super.Activate();
 	}
 
-	// The digits pick a category, 0 being "all" - bound to the chips AS
-	// DRAWN, so the number on a chip is the key that selects it.
+	// Digit keys select a category; 0 is all. ch is ASCII (48 = '0').
 	override bool TypedChar(int ch)
 	{
 		if(ch == 48) { GoCat(-1); return true; }
@@ -115,8 +93,7 @@ class CSH_TabEquipment : CSH_Tab
 
 	override bool Back()
 	{
-		// A filter unwinds before the destination does, the same way a
-		// changed view does on ARMORY.
+		// Esc clears the filter before leaving the tab.
 		if(cat != -1) { GoCat(-1); return true; }
 
 		return false;
@@ -129,15 +106,13 @@ class CSH_TabEquipment : CSH_Tab
 
 		cat = want;
 
-		// The cursor indexes a list that just changed length.
+		// The filtered list changed length.
 		if(grid) grid.Reset();
 
 		shown = -1;
 
 		CSH_Tab.Tick_();
 	}
-
-	// ----------------------------------------------------------------- draw
 
 	override void Draw(Font f, double left, double right, double top, double u)
 	{
@@ -149,7 +124,6 @@ class CSH_TabEquipment : CSH_Tab
 		double cx = page.cx;
 		double y = top;
 
-		// ----------------------------------------------------------- heading
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 
 		page.PText(f, "EQUIPMENT", cx, y, Font.CR_GRAY, HEAD_S * u, true,
@@ -168,7 +142,6 @@ class CSH_TabEquipment : CSH_Tab
 				   page.LabelAlpha(p));
 		y += f.GetHeight() * 0.40 * u + 12 * u;
 
-		// ------------------------------------------------------- the filters
 		DrawChips(f, left, right, y, u,
 				  page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
 		y += chipH + 14 * u;
@@ -177,8 +150,7 @@ class CSH_TabEquipment : CSH_Tab
 				   int(left), int(y), int(right - left), max(1, int(2 * u)));
 		y += 20 * u;
 
-		// No pawn, so nothing to read - the same state ARMORY names. NOT
-		// "nothing discovered": a locked shelf still draws, see DrawCell.
+		// Empty kit means no pawn; entries the player lacks still draw (DrawCell).
 		if(!kit || kit.Size() == 0)
 		{
 			DrawEmpty(f, left, right, y + 20 * u, u,
@@ -214,23 +186,19 @@ class CSH_TabEquipment : CSH_Tab
 
 		int total = (cat >= 0) ? kit.CountInCat(cat) : kit.Size();
 
-		// CARRIED of KNOWN, because the headline counts what is in hand and a
-		// bare figure would imply the rest does not exist.
 		return String.Format("CARRIED, OF %d IN %s", total,
 							 cat >= 0 ? CSH_Kit.CatLabel(cat) : "THE KIT");
 	}
 
 	private String KeyHint() const
 	{
-		// The digit range comes from CAT_COUNT: it read "1-4" against three
-		// categories the moment one was dropped.
+		// Digit range derives from CAT_COUNT.
 		return "ARROWS WHEEL OR CLICK - PICK AN ENTRY   1-"
 			   .. String.Format("%d", CSH_Kit.CAT_COUNT)
 			   .. " - FILTER   0 - ALL";
 	}
 
-	// One chip per category plus ALL, each carrying its own count - which
-	// makes the filter a readout too.
+	// One chip per category plus ALL, each with its held count.
 	private void DrawChips(Font f, double left, double right, double y,
 						   double u, double a)
 	{
@@ -245,10 +213,7 @@ class CSH_TabEquipment : CSH_Tab
 		chipY = y;
 		chipH = max(f.GetHeight() * scl, 20 * u);
 
-		// Measure, then shrink to fit: a row that runs off the content
-		// column is worse than a smaller one.
-		// The count is what makes a legitimately empty category - ITEMS, on
-		// a fresh pawn - read as empty rather than as a dead control.
+		// Measure, then scale down (floor 0.55) to fit the content column.
 		Array<String> labs;
 
 		labs.Push(String.Format("0 ALL %d", Held()));
@@ -278,7 +243,7 @@ class CSH_TabEquipment : CSH_Tab
 
 		for(int i = 0; i < labs.Size(); i++)
 		{
-			// Chip 0 is ALL, so chip i selects category i-1.
+			// Chip 0 is ALL; chip i selects category i-1.
 			int which = i - 1;
 			bool on = (cat == which);
 
@@ -291,8 +256,6 @@ class CSH_TabEquipment : CSH_Tab
 				Screen.Dim(Sk().hover, 0.35 * a, int(x), int(y - 3 * u),
 						   max(1, int(w)), max(1, int(chipH + 6 * u)));
 
-			// Filled when selected, bare otherwise - the rail's "you are
-			// here".
 			if(on)
 				Screen.Dim(Sk().select, 0.9 * a, int(x), int(y - 3 * u),
 						   max(1, int(w)), max(1, int(chipH + 6 * u)));
@@ -320,9 +283,7 @@ class CSH_TabEquipment : CSH_Tab
 		return -1;
 	}
 
-	// ========================================================================
-	//  THE SHELF AND THE PANEL
-	// ========================================================================
+	// Shelf and panel
 	private void DrawBody(Font f, double left, double right, double y,
 						  double u, double floorY)
 	{
@@ -359,9 +320,8 @@ class CSH_TabEquipment : CSH_Tab
 		int first = grid.FirstVisible();
 		int last = grid.LastVisible();
 
-		// CellLeft/CellTop take the ABSOLUTE index and subtract FirstVisible
-		// themselves; a visible cancel puts every cell off-screen once the
-		// shelf scrolls.
+		// CellLeft/CellTop take the absolute index and subtract FirstVisible
+		// internally; pass `cell` unadjusted.
 		for(int cell = first; cell < last && cell < rows.Size(); cell++)
 			DrawCell(f, grid.CellLeft(cell), grid.CellTop(cell), u,
 					 rows[cell], cell == grid.cursor, cell == grid.hover);
@@ -373,8 +333,7 @@ class CSH_TabEquipment : CSH_Tab
 					   0.22 * u, true, 1.0);
 	}
 
-	// One shelf cell: icon, name, gauge. An entry the player has none of
-	// still draws - hiding what you are out of hides what you came to check.
+	// Shelf cell: icon, name, gauge. Entries with zero held still draw.
 	private void DrawCell(Font f, double cx, double cy, double u, int i,
 						  bool sel, bool hot)
 	{
@@ -391,9 +350,7 @@ class CSH_TabEquipment : CSH_Tab
 					   int(cx), int(cy), max(1, int(cw - 4 * u)),
 					   max(1, int(chh - 4 * u)));
 
-		// CARRIED, framed the same way the armoury frames it, so one shelf
-		// does not teach a treatment the other contradicts. See
-		// CSH_TabArmory.DrawCell for why a frame and not a wash.
+		// Carried: accent frame, matching CSH_TabArmory.DrawCell.
 		if(kit.CarriedAt(i))
 		{
 			Color mark = Sk().accent;
@@ -429,8 +386,8 @@ class CSH_TabEquipment : CSH_Tab
 				{
 					double s = min((cw - 24 * u) / sz.x, artH / sz.y);
 
-					// Silhouetted when the player has none - the treatment
-					// CSH_Tab.DrawCellArt gives a locked cell.
+					// Not held: stencil silhouette, as CSH_Tab.DrawCellArt
+					// draws a locked cell.
 					if(have)
 						Screen.DrawTexture(tex, false, midX,
 										   cy + 10 * u + artH * 0.5,
@@ -453,8 +410,7 @@ class CSH_TabEquipment : CSH_Tab
 			}
 		}
 
-		// On every cell: two entries can look alike and the label is
-		// identity.
+		// Label on every cell; some icons look alike.
 		String lab = kit.NameAt(i);
 
 		double ls = 0.20 * u;
@@ -467,9 +423,7 @@ class CSH_TabEquipment : CSH_Tab
 				   have ? Font.CR_WHITE : Font.CR_GRAY, ls, true,
 				   have ? a : a * 0.7);
 
-		// THE GAUGE, where there is a capacity to gauge. A powerup has none -
-		// you have it or you do not - and an empty track under one would read
-		// as "none of something you could have lots of".
+		// Gauge only for entries with a capacity; powerups show ACTIVE/NOT HELD.
 		if(kit.MaxAt(i) > 0)
 		{
 			Gauge(cx + 8 * u, cy + chh - 34 * u, cw - 20 * u,
@@ -490,9 +444,7 @@ class CSH_TabEquipment : CSH_Tab
 		}
 	}
 
-	// One body, so a cell and the panel cannot disagree about what full looks
-	// like. The colour is the READING, not decoration - a pool under a
-	// quarter goes red without the player comparing two numbers.
+	// Shared by cell and panel. Fill turns amber at <=50% and red at <=25%.
 	private void Gauge(double x, double y, double w, double h, double u,
 					   double frac, double a)
 	{
@@ -512,8 +464,7 @@ class CSH_TabEquipment : CSH_Tab
 				   max(1, int(w * frac)), max(1, int(h)));
 	}
 
-	// Every frame rather than on a change event: the cursor moves from nav,
-	// the pointer and a scroll, and noticing each separately misses one.
+	// Runs every frame: the cursor moves from nav, pointer and scroll.
 	private void Follow()
 	{
 		if(!kit || !grid || rows.Size() == 0) return;
@@ -523,7 +474,7 @@ class CSH_TabEquipment : CSH_Tab
 		shown = rows[cell];
 	}
 
-	// The left-hand panel: the selected entry, large.
+	// Left panel: the selected entry.
 	private void DrawPanel(Font f, PDA_Rect box, double u)
 	{
 		if(!box || box.Empty() || shown < 0 || shown >= kit.Size()) return;
@@ -534,7 +485,6 @@ class CSH_TabEquipment : CSH_Tab
 		PDA_Rect title, body;
 		[title, body] = inner.SplitTop(CARD_TITLE * u);
 
-		// ------------------------------------------------------------- title
 		String nm = kit.NameAt(shown);
 
 		double ns = 0.42 * u;
@@ -560,7 +510,6 @@ class CSH_TabEquipment : CSH_Tab
 		let pane = body.Inset(16 * u);
 		double yy = pane.y + 8 * u;
 
-		// --------------------------------------------------------- the icon
 		String icon = kit.IconAt(shown);
 
 		if(icon.Length() > 0)
@@ -588,9 +537,7 @@ class CSH_TabEquipment : CSH_Tab
 			}
 		}
 
-		// -------------------------------------------------------- the figure
-		//
-		// The amount large, the ceiling small beside it.
+		// Amount, then " / max" and the gauge.
 		bool counted = kit.MaxAt(shown) > 0;
 
 		String amt = counted ? String.Format("%d", kit.AmountAt(shown))
@@ -615,7 +562,6 @@ class CSH_TabEquipment : CSH_Tab
 		}
 		else yy += f.GetHeight() * 0.52 * u + 16 * u;
 
-		// --------------------------------------------------------- the facts
 		double scl = 0.26 * u;
 		double lh = f.GetHeight() * scl + 5 * u;
 		double p = page.Reveal(CSH_Tab.CELL_STEP);
@@ -625,8 +571,7 @@ class CSH_TabEquipment : CSH_Tab
 					 String.Format("%d%%", int(kit.FillAt(shown) * 100 + 0.5)),
 					 Font.CR_WHITE, p);
 
-		// WHICH WEAPONS DRAW ON IT - the one fact the armoury cannot give.
-		// A pool shared by four guns empties four times as fast.
+		// Weapons that draw on this pool.
 		String who = kit.UsersAt(shown);
 
 		if(who.Length() > 0)
@@ -649,16 +594,8 @@ class CSH_TabEquipment : CSH_Tab
 		DrawAmmoBlock(f, pane, yy, u, a, p);
 	}
 
-	// THE AMMO, beside the thing that spends it.
-	//
-	// Ammo as a category of its own is a shelf of pools with nothing
-	// to attach them to. What a player wants is what THIS takes, so the row
-	// carries its own: the floor sprite of the class it spends, and the class
-	// name under it.
-	//
-	// Two pictures, and they say different things. The big one above is PB's
-	// WHEEL ICON - the schematic you see mid-fight. This is the OBJECT you
-	// pick up off the floor. A powerup spends nothing and gets neither.
+	// Ammo block: the ammo class's floor pickup sprite and class name. The large
+	// icon above is PB's wheel icon. Powerups have no ammo and show the class only.
 	private void DrawAmmoBlock(Font f, PDA_Rect pane, double yy, double u,
 							   double a, double p)
 	{
@@ -667,8 +604,6 @@ class CSH_TabEquipment : CSH_Tab
 
 		if(art.Length() == 0)
 		{
-			// No ammo object - a powerup. The class still goes at the foot,
-			// quietly, for anyone who wants to look it up.
 			page.PText(f, cls, pane.x, pane.Bottom() - 18 * u,
 					   Font.CR_DARKGRAY, 0.20 * u, false, a * 0.8);
 			return;
@@ -696,8 +631,7 @@ class CSH_TabEquipment : CSH_Tab
 			{
 				double sc = min(box / sz.x, box / sz.y);
 
-				// A well behind it, so a dark pickup reads against the panel
-				// the way it does against a floor.
+				// Backing well keeps dark pickups visible.
 				Screen.Dim(Sk().well, 0.5 * a, int(pane.x), int(yy),
 						   max(1, int(box)), max(1, int(box)));
 
@@ -711,8 +645,6 @@ class CSH_TabEquipment : CSH_Tab
 			}
 		}
 
-		// The class, beside the picture rather than at the foot: it is the
-		// name of the thing shown, not a footnote about the row.
 		double tx = pane.x + box + 10 * u;
 		double ts = 0.22 * u;
 		double fit = pane.Right() - tx;

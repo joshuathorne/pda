@@ -1,67 +1,32 @@
-// ============================================================================
-//  CSH_TabResults - THIS MAP: the run that just ended
-// ============================================================================
+// CSH_TabResults: THIS MAP tab, the run that just ended. Score, grade,
+// figures column, kill roster, and foot strips (damage sources, hit zones,
+// elements).
 //
-// The destination the whole screen started as. Everything a single run of a
-// single map produced: the score and the grade, a column of figures, the
-// roster of what died here, and three strips along the foot - damage sources,
-// hit zones, elements.
+// Arcade figures come from `csh_last_summary`, a positional pipe-joined string
+// banked by score.txt at map end. Fields are append-only; check sum.Size()
+// before reading any late field. Field 9 is unused and must stay to keep
+// 10-26 in place.
 //
-// It is the LAST of the eight to move onto PDA_Tab and it is the one that made
-// the framework necessary: one page holding this body AND the other seven,
-// dispatched by a `gridView` enum, so adding a destination meant touching an
-// enum, a switch, a Built() table and two per-view save arrays. This file is
-// that enum's last branch, and deleting the switch is what the move was for.
+// Engine figures (MONSTERS, ITEMS, SECRETS, TIME, PAR) come through
+// PDA_Bridge, published by the status screen; ui scope cannot read wbs/Plrs.
 //
-// ---------------------------------------------------------------------------
-// WHERE THE DATA COMES FROM, AND WHY TWO PLACES
-//
-// THIS MOD'S figures come from `csh_last_summary`: one positional, pipe-joined
-// string banked by score.txt at map end. Positional means the reader checks
-// `sum.Size()` before every late field, because a summary written by an older
-// build simply stops early - which is the whole reason fields were only ever
-// APPENDED. Field 9 is dead (it carried NEW RECORD, which is gone) and stays
-// dead rather than being removed, because removing it would shift 10-26 and
-// every index below.
-//
-// THE ENGINE'S figures - MONSTERS, ITEMS, SECRETS, TIME, PAR - come through
-// PDA_Bridge, never off `wbs`/`Plrs`. A Menu is ui scope and cannot read them;
-// the status screen can, and publishes. That indirection is not a workaround,
-// it is the contract that let this body become a tab at all: a tab has no
-// access to an intermission's state and does not need any.
-//
-// ---------------------------------------------------------------------------
-// WHY INTERMISSION ONLY
-//
-// This is the one context where every figure on the screen is true at once.
-// `csh_last_summary` is banked at map END, so anywhere else - in a level, at
-// the title screen - it describes the PREVIOUS map and the label becomes a
-// lie; and the bridge is only valid while the intermission it was published
-// from is up.
-//
-// When the main-menu entry lands, the surface it wants is a LAST RUN
-// destination, which is a different label over much of this body - not this
-// tab with its context widened. Note for whoever writes it: PDA_Page.Discover
-// calls Label() BEFORE it assigns `page`, so a label cannot read the context.
-// Either that assignment moves up, or it is a second class.
+// Intermission only: elsewhere csh_last_summary is the previous map and PDA_Bridge is stale.
+// PDA_Page.Discover calls Label() before assigning `page`, so Label() cannot read the context.
 class CSH_TabResults : CSH_Tab
 {
 	override String Label() { return "THIS MAP"; }
 	override String Icon() { return "Graphics/pdaicon/csh_tab_results.png"; }
 
-	// First on the rail: it is what the screen opens on.
+	// First on the rail; the intermission opens here.
 	override int Order() { return 10; }
 
 	override int Contexts() { return PDA_Page.CTX_INTERMISSION; }
 
-	// OFF THE RAIL WITH NO ARCADE. This destination is about that mod's
-	// figures and draws with its art, so without it there is nothing here to
-	// come to - see PDA_ArcData.
+	// Hidden without the arcade (see PDA_ArcData).
 	override bool Listed() { return PDA_ArcData.Present(); }
 
-	// This map's tally, in the shared row format. The SAME columns as the
-	// bestiary's, so the two roster destinations differ by which cvar is
-	// opened and by nothing else - which is why one renderer serves both.
+	// This map's tally in the shared row format; same columns as csh_bestiary,
+	// so one renderer serves both.
 	private String Rows() const
 	{
 		return PDA_Table.Open('csh_last_tally',
@@ -75,10 +40,7 @@ class CSH_TabResults : CSH_Tab
 		Array<String> sum;
 		PDA_ArcData.Str('csh_last_summary').Split(sum, "|");
 
-		// Built and empty. CSH_StatusScreen.HasContent already stops the page
-		// opening on a map with no run, so this is the belt to that braces -
-		// but a destination that cannot draw says so rather than drawing
-		// nothing, because a blank panel reads as a bug.
+		// CSH_StatusScreen.HasContent normally prevents this case.
 		if(sum.Size() < 10)
 		{
 			DrawEmpty(f, left, right, top + 40 * u, u,
@@ -90,17 +52,13 @@ class CSH_TabResults : CSH_Tab
 		double cx = page.cx;
 		double y = top;
 
-		// ----------------------------------------------------------- heading
-		// Label, figure, sub-line: the same three lines every destination
-		// leads with, because it is one device showing a different page.
+		// Heading: map name, score, grade line.
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 
 		page.PText(f, sum[0], cx, y, Font.CR_GRAY, 0.44 * u, true,
 				   page.LabelAlpha(p));
 		y += f.GetHeight() * 0.44 * u + 10 * u;
 
-		// The score is the point of the screen, so it is the biggest thing on
-		// it, nothing else repeats it, and it gets the longest count.
 		p = page.Reveal(PDA_Page.ROW_STEP * 3);
 
 		page.PText(f, page.Count(sum[1].ToInt(), p), cx, y, Font.CR_GOLD,
@@ -111,8 +69,7 @@ class CSH_TabResults : CSH_Tab
 
 		String grade = "GRADE " .. sum[3] .. "   PAR " .. sum[2];
 
-		// Completion is not inside the grade, so it has to be visible here or
-		// a partial map would look identical to a cleared one.
+		// Field 20: completion percent; the grade does not include it.
 		if(sum.Size() >= 21) grade = grade .. "   CLEARED " .. sum[20] .. "%";
 
 		page.PText(f, grade, cx, y, Font.CR_WHITE, 0.40 * u, true,
@@ -125,7 +82,7 @@ class CSH_TabResults : CSH_Tab
 				   int(left), int(y), int(right - left), max(1, int(2 * u)));
 		y += 20 * u;
 
-		// ------------------------------------------- left column: the figures
+		// Left column: figures.
 		if(leftFit <= 0) leftFit = 1.0;
 
 		double rowScl = 0.34 * u * leftFit;
@@ -133,16 +90,8 @@ class CSH_TabResults : CSH_Tab
 		double colSplit = cx - 40 * u;
 		double ly = y;
 
-		// The grid reveals in PARALLEL with this column, not after it.
-		//
-		// Reveal() hands out slots from one running cursor in draw order and
-		// the figures are drawn first, so a shared counter makes every cell wait
-	// for every
-		// row to arrive before the first monster appeared - on a map with the
-		// engine block and all the optional rows that is most of a second of
-		// watching an empty grid. The cursor is rewound to here before the
-		// grid draws and the two tracks are merged afterwards, so both start
-		// together and pageSpan still covers whichever finishes last.
+		// The roster reveals in parallel with this column: the reveal cursor is
+		// rewound to colStart before the roster draws, then the two are merged.
 		int colStart = page.revealAt;
 
 		ly = DrawEngineFigures(f, left, colSplit, ly, lh, rowScl);
@@ -170,8 +119,7 @@ class CSH_TabResults : CSH_Tab
 					 page.Count(sum[8].ToInt(), p), Font.CR_ORANGE, p);
 		}
 
-		// Field 14, appended after the mapset block, so an older summary
-		// written before it existed simply has no style row.
+		// Field 14: style.
 		if(sum.Size() >= 15 && sum[14].ToInt() > 0)
 		{
 			p = page.Reveal(PDA_Page.ROW_STEP);
@@ -179,8 +127,7 @@ class CSH_TabResults : CSH_Tab
 					 page.Count(sum[14].ToInt(), p), Font.CR_PURPLE, p);
 		}
 
-		// Fields 16/17: the source that finished the most monsters here. The
-		// breakdown behind it is DAMAGE SOURCES, at the foot of this column.
+		// Fields 16/17: source with the most kills; breakdown in DrawSources.
 		if(sum.Size() >= 18 && sum[16].Length() > 0 && sum[17].ToInt() > 0)
 		{
 			p = page.Reveal(PDA_Page.ROW_STEP);
@@ -189,21 +136,14 @@ class CSH_TabResults : CSH_Tab
 					 Font.CR_ICE, p);
 		}
 
-		// Fields 21/22: damage the cancels prevented.
-		//
-		// Only shown when there is some. The intent chain has to have watched
-		// an attack land before it knows what that attack costs, so on a short
-		// map, or with the chain off, this is legitimately zero - and a row
-		// reading DENIED 0 says nothing except that a feature exists.
+		// Fields 21/22: damage prevented by cancels, total and largest single.
+		// Zero on short maps or with the intent chain off.
 		if(sum.Size() >= 23 && sum[21].ToInt() > 0)
 		{
 			p = page.Reveal(PDA_Page.ROW_STEP);
 			ly = Fig(f, left, colSplit, ly, lh, rowScl, "DAMAGE DENIED",
 					 page.Count(sum[21].ToInt(), p), Font.CR_SAPPHIRE, p);
 
-			// The single biggest one, which is the story the total cannot
-			// tell: cancelling one cyberdemon rocket is not the same run as
-			// cancelling thirty zombie punches.
 			if(sum[22].ToInt() > 0)
 			{
 				p = page.Reveal(PDA_Page.ROW_STEP);
@@ -212,12 +152,7 @@ class CSH_TabResults : CSH_Tab
 			}
 		}
 
-		// Field 25: monsters that killed each other.
-		//
-		// Shown whenever there were any, like DAMAGE DENIED - a map with no
-		// infighting reading INFIGHTING 0 would only be telling you a cancel
-		// exists. It sits with the arcade figures rather than the engine block
-		// because it is this mod's measurement, not one the engine keeps.
+		// Field 25: monster-on-monster kills.
 		if(sum.Size() >= 26 && sum[25].ToInt() > 0)
 		{
 			p = page.Reveal(PDA_Page.ROW_STEP);
@@ -225,21 +160,9 @@ class CSH_TabResults : CSH_Tab
 					 page.Count(sum[25].ToInt(), p), Font.CR_GREEN, p);
 		}
 
-		// Field 26: the deaths nobody is credited with.
-		//
-		// This completes the attribution. KILLS, INFIGHTING and ENVIRONMENT
-		// are the three things that can happen to a monster that dies,
-		// resolved from a single source so they cannot overlap
-		// (score.txt SlayerOf), and together they are every monster that died.
-		// That is the sum a player can check, and it is the one that used not
-		// to work: crusher and slime deaths were counted as KILLS, so the
-		// figures nearly agreed and never quite did.
-		//
-		// There is deliberately no SPAWNED or LEFT ALIVE row to total them
-		// against. Field 27 carries the real population, but how many monsters
-		// are left standing is already on this page as the engine's
-		// MONSTERS n / total, and saying it twice in two different words is
-		// the mistake 6e is about.
+		// Field 26: uncredited deaths (crushers, slime). KILLS + INFIGHTING +
+		// ENVIRONMENT partition all deaths (score.txt SlayerOf). Field 27, the
+		// population, is omitted: the engine's MONSTERS row already shows it.
 		if(sum.Size() >= 27 && sum[26].ToInt() > 0)
 		{
 			p = page.Reveal(PDA_Page.ROW_STEP);
@@ -247,8 +170,7 @@ class CSH_TabResults : CSH_Tab
 					 page.Count(sum[26].ToInt(), p), Font.CR_DARKGRAY, p);
 		}
 
-		// Field 15. Only shown when earned - a FLAWLESS row reading "NO" on
-		// every other map would be noise, not information.
+		// Field 15: flawless flag, drawn only when set.
 		if(sum.Size() >= 16 && sum[15].ToInt() != 0)
 		{
 			ly += lh * 0.3;
@@ -262,20 +184,16 @@ class CSH_TabResults : CSH_Tab
 
 		ly = DrawSetFigures(f, left, colSplit, ly, lh, rowScl, sum);
 
-		// The breakdown behind the DEADLIEST row above. At the foot of the
-		// figures because it answers the same question in more detail, and it
-		// returns its own y so it simply takes the room it needs.
 		ly = DrawSources(f, left, colSplit, ly + lh * 0.6, u);
 
-		// What the column actually cost, against the footer it must clear.
-		// Only ever TIGHTENS within a page: a row arriving late in the reveal
-		// must not be able to spring the layout back open under the reader.
+		// Shrink the column to clear the footer. leftFit only decreases within a
+		// page so late reveal rows cannot re-expand the layout.
 		double floorY = H - 186 * u;
 
 		if(ly > floorY && y < floorY)
 			leftFit = min(leftFit, (floorY - y) / max(1.0, ly - y));
 
-		// -------------------------------------------- right column: the dead
+		// Right column: kill roster.
 		int colEnd = page.revealAt;
 		page.revealAt = colStart;
 
@@ -284,7 +202,7 @@ class CSH_TabResults : CSH_Tab
 
 		page.revealAt = max(page.revealAt, colEnd);
 
-		// -------------------------------------------------------- the strips
+		// Foot strips.
 		DrawZones(f, left, H - 186 * u, u);
 		DrawElements(f, left, H - 112 * u, u);
 
@@ -295,16 +213,9 @@ class CSH_TabResults : CSH_Tab
 					   false, 1.0);
 	}
 
-	// ------------------------------------------------- the engine's figures
-	//
-	// MONSTERS, ITEMS, SECRETS, TIME, PAR, TOTAL - the stock tally's own
-	// numbers, read through PDA_Bridge rather than off wbs/Plrs. See the
-	// header: the indirection is what let this body leave the status screen.
-	//
-	// ONLY in mode 1, where this page REPLACES the level tally and nothing
-	// else will show them. In modes 2 and 3 the engine's screen still runs and
-	// printing them here too would put every figure on screen twice - the
-	// exact mistake the second version of this screen made (6e).
+	// Engine tally (MONSTERS, ITEMS, SECRETS, TIME, PAR, TOTAL) via PDA_Bridge.
+	// Drawn only when csh_tally_page is 1; modes 2 and 3 keep the engine's own
+	// tally on screen.
 	private double DrawEngineFigures(Font f, double lx, double rx, double y,
 									 double lh, double scl)
 	{
@@ -331,8 +242,7 @@ class CSH_TabResults : CSH_Tab
 		y = Fig(f, lx, rx, y, lh, scl, "TIME", page.ClockCount(mine, p),
 				Font.CR_WHITE, p);
 
-		// Par is the engine's own; a map with none declared gets no row rather
-		// than a row reading 0:00.
+		// Omitted when the map declares no par.
 		if(br.partime > 0)
 		{
 			int par = br.partime / GameTicRate;
@@ -353,12 +263,8 @@ class CSH_TabResults : CSH_Tab
 		return y + lh * 0.45;
 	}
 
-	// --------------------------------------------------- the mapset figures
-	//
-	// Fields 10-13 and 18/19: where this map sits in its set. All of it needs
-	// the set key, so missing is NORMAL and gets no rows rather than rows
-	// reading zero. PROGRESS is the destination that is about the set; these
-	// four are the glance from inside one of its maps.
+	// Mapset figures, fields 10-13 and 18/19. Omitted when the set key is
+	// missing (sum[10] == "-").
 	private double DrawSetFigures(Font f, double lx, double rx, double y,
 								  double lh, double scl, in Array<String> sum)
 	{
@@ -379,8 +285,7 @@ class CSH_TabResults : CSH_Tab
 						: String.Format("%d", done),
 				Font.CR_WHITE, p);
 
-		// Fields 18/19: the campaign grades, worked out from the per-map table
-		// rather than stored, so they cannot drift from it.
+		// Fields 18/19: set best and average grade, derived from the per-map table.
 		if(sum.Size() < 20) return y;
 
 		int sbest = sum[18].ToInt();
@@ -403,10 +308,7 @@ class CSH_TabResults : CSH_Tab
 		return y;
 	}
 
-	// -------------------------------------------------------- damage sources
-	//
-	// What finished the monsters here, as a bar chart. Returns its own y, so
-	// the caller does not have to know how many rows fitted.
+	// Kills per damage source, as bars. Returns the next y.
 	private double DrawSources(Font f, double lx, double rx, double y, double u)
 	{
 		if(PDA_ArcData.Str('csh_last_sources').Length() == 0) return y;
@@ -415,9 +317,7 @@ class CSH_TabResults : CSH_Tab
 		PDA_ArcData.Str('csh_last_sources').Split(rows, "|");
 		if(rows.Size() == 0) return y;
 
-		// Scaled against the BIGGEST BAR, not against the total: the question
-		// is how the sources compare with each other, and against a total
-		// every bar on a map killed mostly one way would be a stub.
+		// Bars scale to the largest source.
 		int top = 0;
 
 		for(int i = 0; i < rows.Size(); i++)
@@ -433,7 +333,7 @@ class CSH_TabResults : CSH_Tab
 		double scl = 0.26 * u;
 		double lh = f.GetHeight() * scl + 9 * u;
 
-		// Never into the footer, which holds the zone and element strips.
+		// Stops above the footer strips.
 		double limit = Screen.GetHeight() - 200 * u;
 		if(y + lh * 2 > limit) return y;
 
@@ -464,14 +364,12 @@ class CSH_TabResults : CSH_Tab
 
 			page.PText(f, kv[0], lx, y, Font.CR_WHITE, scl, false, a);
 
-			// The bar fills as the number counts, so the two arrive together
-			// rather than the chart appearing finished beside a rolling figure.
+			// Bar fill follows the reveal progress.
 			double w = barMax * (double(n) / top) * clamp(p, 0.0, 1.0);
 			double bh = max(2.0, f.GetHeight() * scl * 0.46);
 			double by = y + f.GetHeight() * scl * 0.28;
 
-			// `accent` is the role a filled quantity wears - the same one the
-			// scrollbar thumb and the active marker use. See PDA_Skin.
+			// `accent` is the skin's filled-quantity role (see PDA_Skin).
 			if(w >= 1.0 && a > 0.01)
 				Screen.Dim(Sk().accent, 0.6 * a, int(lx + nameW), int(by),
 						   max(1, int(w)), max(1, int(bh)));
@@ -485,15 +383,8 @@ class CSH_TabResults : CSH_Tab
 		return y;
 	}
 
-	// ------------------------------------------------------------- hit zones
-	//
-	// Project Brutality's own verdict on where each shot landed, as a labelled
-	// strip.
-	//
-	// Four categories and no more, so a chart would weigh more than the data.
-	// There is deliberately no TORSO entry: PB only renames the damage type
-	// when a hit lands on the head or a limb, so a body shot is
-	// indistinguishable from any other hit and a bar for it would be invented.
+	// Hit zones as reported by PB. PB renames the damage type only for head and
+	// limb hits, so torso hits are indistinguishable and have no entry.
 	private void DrawZones(Font f, double lx, double y, double u)
 	{
 		if(PDA_ArcData.Str('csh_last_zones').Length() == 0) return;
@@ -519,8 +410,7 @@ class CSH_TabResults : CSH_Tab
 			zs[i].Split(kv, "=");
 			if(kv.Size() != 2) continue;
 
-			// Resolved through CSH_Zones rather than a second table of names
-			// here, so the strip cannot drift from what the play side counted.
+			// Zone names resolve through PDA_ArcData so they match the play side.
 			int z = ZoneIndex(kv[0]);
 			if(z < 0) continue;
 
@@ -545,10 +435,7 @@ class CSH_TabResults : CSH_Tab
 		return -1;
 	}
 
-	// -------------------------------------------------------------- elements
-	//
-	// The elemental damage as a strip of the SAME icons that floated over the
-	// monsters, rather than a second list of words.
+	// Elemental damage as the same icons used for the in-world pips.
 	private void DrawElements(Font f, double lx, double y, double u)
 	{
 		if(PDA_ArcData.Str('csh_last_elements').Length() == 0) return;
@@ -567,8 +454,7 @@ class CSH_TabResults : CSH_Tab
 			els[i].Split(kv, "=");
 			if(kv.Size() != 2) continue;
 
-			// Resolved through CSH_Elements rather than a second table of
-			// names here, so the strip cannot drift from the pips.
+			// Element names resolve through PDA_ArcData so they match the pips.
 			int e = ElemIndex(kv[0]);
 			if(e < 0) continue;
 
@@ -602,10 +488,8 @@ class CSH_TabResults : CSH_Tab
 		return -1;
 	}
 
-	// "SET 1A2B - 32 MAPS", or empty when the set could not be fingerprinted.
-	//
-	// PDA_MapName reads the two cvars CSH_MapIdent publishes, which is how a
-	// ui-scope tab reaches a figure settled in play scope.
+	// "SET 1A2B - 32 MAPS", or empty when the set has no fingerprint. Reads the
+	// cvars CSH_MapIdent publishes from play scope.
 	private static String MapsetContext()
 	{
 		int key = PDA_MapName.SetKey();

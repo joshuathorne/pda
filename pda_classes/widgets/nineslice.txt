@@ -1,72 +1,23 @@
-// ============================================================================
-//  PDA_NineSlice - a PNG that can be a UI element at any size
-// ============================================================================
+// PDA_NineSlice: draws a PNG as a resizable panel. Corners keep their size,
+// edges stretch on one axis, the centre on both.
 //
-// Everything structural this device draws is rectangles: Screen.Dim for the
-// plate, the panels, the frame, the rules. That is cheap, it reskins by
-// changing four numbers, and it cannot be ART. A consumer who wants a riveted
-// bezel, a scuffed plate or a drawn button has nowhere to put the picture.
+// Uses DTA_SrcX/SrcY/SrcWidth/SrcHeight, which normalise against display size
+// (v_draw.cpp:1120-1131) and become quad UVs (v_2ddrawer.cpp:458-461).
 //
-// A nine-slice is the standard answer and it is the only one that survives
-// this device's scaling. The art is cut into nine regions by four insets:
-// the four CORNERS draw at a fixed size, the four EDGES stretch along one
-// axis, and the CENTRE stretches on both. So one 64x64 PNG is a correct
-// border at 200x80 and at 1400x600, and the rivet in its corner is the same
-// size on both.
-//
-// ---------------------------------------------------------------------------
-// WHY THIS IS POSSIBLE AT ALL
-//
-// It needs a SOURCE RECTANGLE - the ability to draw one region of a texture
-// rather than all of it - and that is the tag ZDoom-family ports usually do
-// not have. This one does, and it is the good implementation rather than the
-// legacy one:
-//
-//   DTA_SrcX / SrcY / SrcWidth / SrcHeight normalise against the texture's
-//   display size (v_draw.cpp:1120-1131) and become the quad's UVs directly
-//   (v_2ddrawer.cpp:458-461). The engine's own comment on DTA_SrcX says it
-//   "supersedes the poorly implemented DTA_WindowLeft/Right".
-//
-// So the nine cells are nine DrawTexture calls, each with its own source rect
-// and its own destination rect, and the engine does the stretching.
-//
-// ---------------------------------------------------------------------------
-// WHAT A CONSUMER HAS TO GET RIGHT
-//
-// The insets are in the TEXTURE'S OWN pixels, not design units. They are a
-// property of the art - where its border ends - and they do not change when
-// the panel does.
-//
-// Insets should land on whole texels and leave at least a pixel of margin,
-// because a stretched edge samples with filtering: a slice that ends exactly
-// on a hard colour change will bleed its neighbour in along the seam. The
-// usual fix is to author one pixel of bleed on each side of every inset.
-//
-// A TRANSPARENT CENTRE IS SUPPORTED AND IS OFTEN WHAT IS WANTED. A frame-only
-// PNG composes over whatever the caller drew underneath - PDA_Chrome.Panel
-// lays its fill and its scanline ground first for exactly this reason, so a
-// consumer can supply a bezel without also having to supply a background.
-//
-// ui scope, like everything else here that draws.
+// Insets are in texture pixels. Author one pixel of bleed past each inset;
+// filtered edges sample their neighbour. A transparent centre composes over
+// what the caller drew first (PDA_Chrome.Panel draws its fill before the art).
 class PDA_NineSlice ui
 {
-	// The art, and where its border ends. Insets are in texture pixels.
 	TextureID tex;
 	double left, top, right, bottom;
 
-	// Texture size, cached: GetScaledSize is a lookup per call and the draw
-	// needs it nine times.
+	// Cached texture size; Draw needs it nine times.
 	private double tw, th;
 
-	// Build one, or return NULL if the art is not there.
-	//
-	// NULL rather than an object that draws nothing, because every caller
-	// tests the slot anyway to decide between art and its own rectangles -
-	// so an unusable slice has to be indistinguishable from an unset one.
-	//
-	// By PATH, never a bare name: a name containing '/' resolves through
-	// CheckNumForFullName and bypasses the 8-character short name the engine
-	// would otherwise truncate it to (texturemanager.cpp:244-250).
+	// Returns null when the art is missing; callers test for null to fall back
+	// to rectangles. A path containing '/' resolves by full name and skips the
+	// 8-character truncation (texturemanager.cpp:244-250).
 	static PDA_NineSlice Make(String path, double l, double t, double r,
 							  double b)
 	{
@@ -75,16 +26,11 @@ class PDA_NineSlice ui
 		TextureID id = TexMan.CheckForTexture(path, TexMan.Type_Any);
 		if (!id.IsValid()) return null;
 
-		// IsValid is NOT "draws something" - the null texture resolves to a
-		// perfectly valid TextureID and paints nothing. Same guard
-		// PDA_Picker.ArtFor and PDA_Skin.SetEmblem carry.
+		// The null texture is a valid TextureID that paints nothing.
 		Vector2 sz = TexMan.GetScaledSize(id);
 		if (sz.x < 4 || sz.y < 4) return null;
 
-		// Insets that overlap leave the centre inside out, and the cell
-		// widths below would come out negative. Clamped against the art
-		// rather than rejected, so a wrong number is a soft border instead
-		// of a missing panel.
+		// Overlapping insets would make cell widths negative; clamp to half.
 		l = clamp(l, 0, sz.x * 0.5);
 		r = clamp(r, 0, sz.x * 0.5);
 		t = clamp(t, 0, sz.y * 0.5);
@@ -98,17 +44,8 @@ class PDA_NineSlice ui
 		return n;
 	}
 
-	// The corners at their authored size, scaled by the device's unit.
-	//
-	// SCALED, not native. This device draws in design units where u is 1.0 at
-	// 1920x1080, and a border authored at 2px that stayed 2px would vanish at
-	// 4K while every rule beside it grew. The art is authored against the
-	// design canvas and scales with it, which is the same contract
-	// PDA_Skin.ruleWeight has.
-	//
-	// Corners are also clamped to half the destination: a 24px corner in an
-	// 80x30 panel would otherwise overlap its opposite number and draw the
-	// same texels twice.
+	// Corners scale by u (1.0 at 1920x1080), matching PDA_Skin.ruleWeight, and
+	// clamp to half the destination so opposite corners never overlap.
 	void Draw(double x, double y, double w, double h, double u,
 			  double alpha = 1.0)
 	{
@@ -119,15 +56,12 @@ class PDA_NineSlice ui
 		double dt = min(top * u, h * 0.5);
 		double db = min(bottom * u, h * 0.5);
 
-		// The middle spans, in both spaces. A zero-width middle is normal -
-		// a panel exactly as wide as its two corners - and Cell() drops it.
+		// Middle spans in source and destination; Cell() drops zero-width ones.
 		double sMidW = tw - left - right;
 		double sMidH = th - top - bottom;
 		double dMidW = w - dl - dr;
 		double dMidH = h - dt - db;
 
-		// Rows top to bottom, columns left to right. Nine calls, and the
-		// engine stretches each one.
 		Cell(x,            y, dl,    dt,    0,             0,        left,  top,    alpha);
 		Cell(x + dl,       y, dMidW, dt,    left,          0,        sMidW, top,    alpha);
 		Cell(x + w - dr,   y, dr,    dt,    tw - right,    0,        right, top,    alpha);
@@ -141,13 +75,7 @@ class PDA_NineSlice ui
 		Cell(x + w - dr, y + h - db, dr,    db, tw - right, th - bottom, right, bottom, alpha);
 	}
 
-	// One region of the art into one rectangle of the screen.
-	//
-	// Both rectangles are checked, because eight of the nine cells are empty
-	// at some panel size or other - a corner-only slice has no middle, a
-	// panel as tall as its two corners has no side edges - and a zero or
-	// negative extent handed to DrawTexture is a draw call spent on nothing
-	// at best.
+	// One source region into one screen rectangle; skips empty extents.
 	private void Cell(double dx, double dy, double dw, double dh,
 					  double sx, double sy, double sw, double sh,
 					  double alpha)

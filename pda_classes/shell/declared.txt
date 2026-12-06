@@ -1,0 +1,19 @@
+// PDA_Declared: tests whether a loaded mod declares a cvar.
+// The engine turns every unknown key in the ini's archive sections into a String
+// cvar (gameconfigfile.cpp:782-788), so FindCVar succeeds for a mod that is gone.
+// Test a cvar the mod declares as int, bool, float or color.
+class PDA_Declared
+{
+	clearscope static CVar Find(Name cv)
+	{
+		let c = CVar.FindCVar(cv);
+		if(!c || c.GetRealType() == CVar.CVAR_String) return null;
+
+		return c;
+	}
+
+	clearscope static bool Has(Name cv)
+	{
+		return Find(cv) != null;
+	}
+}

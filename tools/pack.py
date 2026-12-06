@@ -3,19 +3,13 @@ import zipfile, os, sys
 src = sys.argv[1]
 out = sys.argv[2]
 
-# .git was 47% of the previous arcade build and carried the whole repo history
-# into a distributed file. tools/ is source-side only, per the mod's own docs.
-# AGENTS.md and CLAUDE.md are instructions for whoever works on the mod, not
-# part of it; README.md and credits.txt are, and credits.txt has to ship for
-# the Font Awesome attribution.
+# Source-side only. credits.txt ships: it carries the Font Awesome attribution.
 SKIP_DIRS = {'.git', 'tools', '__pycache__'}
 SKIP_FILES = {'.gitignore', '.gitattributes'}
 
 
 
-# Working documents are skipped BY RULE, so a newly written one cannot ship
-# inside the build by being forgotten here: a .md is a working document
-# unless it is named as part of the build.
+# Any .md outside KEEP_DOCS is a working document and stays out of the pk3.
 KEEP_DOCS = {'README.md', 'DEVELOPING.md'}
 
 

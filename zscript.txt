@@ -1,204 +1,133 @@
 version "4.12"
 
-// ============================================================================
-//  The PDA - a tabbed console UI for Doom mods
-// ============================================================================
-//
-// Read README.md and UI.md. The short version: every navigable screen in this
-// family is a GenericMenu, because that is the only surface that can take a
-// mouse at the intermission AND exist in-game, and a mod contributes a screen
-// by declaring a class rather than by registering one.
-//
-// LOAD THIS BEFORE ANY MOD THAT USES IT. ZScript resolves a base class only
-// against archives already loaded: a consumer loaded first fails with "Class
-// X has unknown base class Y", which says nothing about load order. Measured,
-// not assumed.
+// PDA: a tabbed console UI for Doom mods. See README.md and UI.md.
+// Load before any mod that subclasses it; an unloaded base class fails with
+// "Class X has unknown base class Y".
 
-// The primitive, then the widgets built on it.
-//
-// Nine-slice first: a skin HOLDS these, so the type has to exist before the
-// palette that declares a field of it.
+// Widgets. nineslice.txt precedes skin.txt, which declares a field of its type.
 #include "pda_classes/widgets/nineslice.txt"
 
-// The turning UAC badge, drawn off Project Brutality's own frames. Before the
-// palette, which names the colour it takes.
+// Rotating UAC badge from PB's frames.
 #include "pda_classes/widgets/mark.txt"
 
-// Why a contribution did not appear. Early, because every protocol below
-// reports through it.
+// Contribution failure reports; every protocol below uses it.
+#include "pda_classes/shell/declared.txt"
 #include "pda_classes/shell/report.txt"
 
-// Which map is loaded, which set it belongs to, and whether its name is
-// its own. The device says what is loaded; a consumer reads it.
-// A scrolling board and the row a ranked one draws. A widget, not a
-// destination: what goes on it is a consumer's decision.
 #include "pda_classes/widgets/board.txt"
 
+// Loaded map, its mapset, and its display name.
 #include "pda_classes/shell/mapname.txt"
 
-// The automap the device draws, and the same renderer laid over the
-// engine's own automap. After mapname.txt, whose lump name it asks for.
+// Device automap and engine automap overlay. Requires mapname.txt.
 #include "pda_classes/screens/tabmap.txt"
 
-// Starting a game: the map to start on, the difficulty, and what to
-// start it with. After mapname.txt, which names the map it would
-// launch.
+// New game: start map, difficulty, starting grants. Requires mapname.txt.
 #include "pda_classes/shell/newgamegrants.txt"
 
-// The loadout library the LOADOUT tab edits, and the stack's own roster
-// of what a set may name. Before the screens that read them.
+// Loadout library and roster, before the screens that read them.
 #include "pda_classes/shell/loadoutsets.txt"
 #include "pda_classes/shell/loadoutroster.txt"
 #include "pda_classes/screens/tabnewgame.txt"
 #include "pda_classes/screens/tabloadout.txt"
 #include "pda_classes/shell/mapoverlay.txt"
 
-// The palette, as roles. Everything that draws takes one.
+// Palette roles.
 #include "pda_classes/shell/skin.txt"
 
-// How a mod contributes one of those over Service, and how one is tuned live.
-// After skin.txt, whose fields it sets.
+// Skins contributed over Service and live tuning. Requires skin.txt.
 #include "pda_classes/shell/skinservice.txt"
 #include "pda_classes/widgets/layout.txt"
 
 #include "pda_classes/widgets/textdraw.txt"
 #include "pda_classes/widgets/text.txt"
 
-// What key does this, drawn as the key. Reads the player's own binds, so a
-// page never states a default that a rebind has already made false, and draws
-// a pad button as the button rather than as the engine's name for it.
+// Key glyphs drawn from the player's current binds.
 #include "pda_classes/widgets/keycap.txt"
 #include "pda_classes/widgets/grid.txt"
 #include "pda_classes/widgets/pager.txt"
 #include "pda_classes/widgets/scroll.txt"
 
-// A cvar holding rows, read back as columns. Read only: a writer
-// belongs to whoever owns the data, and the device is a reader of
-// other people's tables.
+// Read-only cvar-packed tables.
 #include "pda_classes/widgets/table.txt"
 
-// Which texture an actor, a state or a sprite base actually draws.
-// Four traps, each measured - see the header.
+// Texture lookup for an actor, state or sprite base.
 #include "pda_classes/widgets/spriteframe.txt"
 #include "pda_classes/widgets/tabs.txt"
 
-// A short horizontal row of icon-and-label choices - a weapon's fire modes.
-// The bounded sibling of the horizontal RAIL that layout.txt refuses; its
-// header carries the distinction and the measurement behind it.
+// Bounded horizontal icon-and-label row, e.g. fire modes.
 #include "pda_classes/widgets/strip.txt"
 #include "pda_classes/widgets/chrome.txt"
 
-// A live actor preview, for any roster that wants to show what a thing does
-// rather than one still frame.
+// Animated actor preview.
 #include "pda_classes/widgets/spriteview.txt"
 
-// A cropped, zoomable window onto one frame. Needed because first-person
-// weapon art is a SCREEN CANVAS - the gun fills 14-24% of it - so fitting a
-// frame to a panel wastes three quarters of the panel. Its header measures it.
+// Cropped single-frame view for first-person weapon art.
 #include "pda_classes/widgets/viewport.txt"
 
-// Other people's HUDs, put away while no map is being played. The title
-// screen is a MAP, so a HUD that tests neither draws over the title art.
-// The one thing here that writes rather than draws - see its header.
+// Hides other mods' HUDs outside gameplay, including the title map. Writes
+// play state; see its header.
 #include "pda_classes/shell/titlequiet.txt"
 
-// The input mailbox, the play-to-ui mailbox, and the two screens that belong
-// to no single mod.
+// Input mailbox and play-to-ui mailbox.
 #include "pda_classes/shell/input.txt"
 #include "pda_classes/shell/bridge.txt"
-// What was loaded when a save was made. Before savepanel, which reads it.
+// Save stamp; savepanel.txt reads it.
 #include "pda_classes/screens/savestamp.txt"
 
 #include "pda_classes/screens/savepanel.txt"
 
-// The device itself: a destination, then the shell that hosts them. A consumer
-// adds a screen by DECLARING a PDA_Tab - there is no register call.
+// PDA_Tab and the page that hosts tabs. Declaring a PDA_Tab subclass adds it.
 #include "pda_classes/shell/tab.txt"
 #include "pda_classes/shell/page.txt"
 
-// A destination contributed by a mod that CANNOT link to this framework.
-// Subclassing PDA_Tab binds a base class at compile time, so a mod that wants
-// one screen here had to make this pk3 mandatory; a module carries its own
-// entry over the engine's own Service channel instead. After tab.txt, whose
-// PDA_SharedTab it extends.
+// Tabs contributed over Service by mods that do not link to this framework.
+// Extends PDA_SharedTab from tab.txt.
 #include "pda_classes/screens/module.txt"
 
-// The same Service channel, for the other shape a mod needs: a MODAL screen
-// that picks one of a set and commits. A module tab is read-only and lives on
-// a rail; this is opened instead of a menu and has a result.
+// Modal picker contributed over Service; returns a result.
 #include "pda_classes/screens/picker.txt"
 
-// A stack of entries and the page each one opens. The reading primitive, and
-// the third thing a module can contribute over Service - after a destination
-// and a modal picker, an ENTRY in somebody else's guide.
+// Guide entries and pages; modules can add entries over Service.
 #include "pda_classes/screens/guide.txt"
 
-// Save and load, as destinations any page gets for free.
+// Save and load tabs.
 #include "pda_classes/screens/tabsave.txt"
 
-// Every positionable HUD element at once, as boxes the device draws
-// itself - so one can be placed against the others while the game runs.
-// After tab.txt, whose PDA_SharedTab it extends.
+// HUD element placement. Extends PDA_SharedTab from tab.txt.
 #include "pda_classes/screens/hudmap.txt"
 #include "pda_classes/screens/tabreplaceui.txt"
 
-// Settings, as a destination any page gets for free: the ENGINE'S OWN option
-// rows, borrowed out of MENUDEF rather than reimplemented, with a live search
-// over them. See its header for why the items are borrowed and not copied.
-//
-// The two Menu subclasses first: they are engine menus the tab borrows so a
-// key binding and a command row can finish inside the device, and they are
-// not screens.
+// Settings tab: engine option rows borrowed from MENUDEF, with search.
+// borrowedmenus.txt holds the engine menus used to finish key binds and
+// command rows.
 #include "pda_classes/screens/borrowedmenus.txt"
 #include "pda_classes/screens/tabsettings.txt"
 
-// The end-of-level screen. A consumer names its page and its policy and adds
-// information; the intermission handshake is not its problem.
+// Autosave settings. Extends PDA_TabSettings.
+#include "pda_classes/screens/tabautosave.txt"
+
+// End-of-level screen base.
 #include "pda_classes/shell/statscreen.txt"
 
-// ============================================================================
-//  INTEGRATIONS - destinations about a mod that is not this one
-// ============================================================================
-//
-// Kept in their own folder and named after the mod they read, because that is
-// what they are: not framework, and not a screen of the device's own.
-//
-// EVERY ONE OF THEM NAMES NO CLASS OF THE MOD IT READS. A base class or a
-// literal cast resolves at compile time, so one named class would stop this
-// archive loading for everybody who does not have that mod. They read cvars by
-// name, open menus by name, and answer PDA_Tab.Listed() with whether the mod
-// is there at all - so with it absent there is simply no destination.
+// Integrations. These name no class of the mod they read: a missing base class
+// or literal cast fails the whole load. They use cvars, menu names and Listed().
 #include "pda_classes/integrations/ccbridge.txt"
 
-// ---------------------------------------------------------------- Arcade Doom
-//
-// The whole device half of Arcade Doom: its data readers, its nine
-// destinations, its results page, its main-menu gate and its status screen.
-// It lives here rather than in that mod because a PDA_Tab subclass binds this
-// framework at compile time, and the arcade has to load without it.
-//
-// NOTHING HERE NAMES AN ARCADE CLASS. Figures come from cvars the arcade
-// publishes (PDA_ArcData), the species roster comes over Service
-// (PDA_ArcRoster), and every destination's Listed() asks whether the arcade
-// is loaded at all - so with it absent there is simply no destination.
+// Arcade Doom. Data comes from cvars (PDA_ArcData) and Service (PDA_ArcRoster).
 #include "pda_classes/integrations/arcade/data.txt"
 #include "pda_classes/integrations/arcade/roster.txt"
 
-// The data readers. Engine and PB readers, all of them: what records exist
-// per mapset, every weapon the player class can hold, and everything carried
-// that is not a weapon.
+// Readers: mapset progress, weapons, carried items.
 #include "pda_classes/integrations/arcade/progress.txt"
 #include "pda_classes/integrations/arcade/armory.txt"
 #include "pda_classes/integrations/arcade/weapons.txt"
 #include "pda_classes/integrations/arcade/kit.txt"
 
-// What the loaded stack IS, for the save stamp. Found by walking AllClasses,
-// so it needs no registration here.
+// Loaded-stack description for the save stamp, found via AllClasses.
 #include "pda_classes/integrations/arcade/stamp.txt"
 
-// The destinations. Each is a PDA_Tab subclass and is found by being DECLARED
-// - there is no register call and no list to keep in step. The shared base
-// owns the sprite-grid renderer that three of them draw through.
+// Arcade tabs. base.txt owns the sprite-grid renderer.
 #include "pda_classes/integrations/arcade/tabs/base.txt"
 #include "pda_classes/integrations/arcade/tabs/panel.txt"
 #include "pda_classes/integrations/arcade/tabs/results.txt"
@@ -211,20 +140,21 @@ version "4.12"
 
 #include "pda_classes/integrations/arcade/resultspage.txt"
 
-// The main-menu gate: the device takes over the menu when the player asks it
-// to, and the stock menu stays intact underneath either way.
+// Main-menu replacement; the stock menu stays underneath.
 #include "pda_classes/integrations/arcade/mainmenu.txt"
 
-// The arcade's own end screen, which drives this device. After statscreen.txt,
-// whose PDA_StatusScreen it extends.
+// Arcade end screen. Extends PDA_StatusScreen from statscreen.txt.
 #include "pda_classes/integrations/arcade/statscreen.txt"
 
 #include "pda_classes/integrations/corruptioncards.txt"
 
-// The training range. The room is the framework's (see mapinfo.txt);
-// these are what runs in it - the setup runner, the sparring roster, and the
-// picker that offers it.
+// Training range: setup runner, sparring roster, picker, Service hook.
 #include "pda_classes/range/range.zs"
 #include "pda_classes/range/rangemenu.zs"
 #include "pda_classes/range/rangepicker.zs"
 #include "pda_classes/range/rangeservice.zs"
+
+// Autosave: play-side handler (registered in mapinfo.txt) and its SKILLS page.
+#include "pda_classes/temporal/temporal.zs"
+#include "pda_classes/temporal/temporal_guide.zs"
+#include "pda_classes/temporal/temporal_words.zs"

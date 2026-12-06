@@ -66,3 +66,45 @@ PDA_KEY_MAP_FIT = "Map: Fit";
 // Short on purpose: it sits next to NEW GAME and OPTIONS, where every other
 // label is one or two words.
 CSH_PDA_ENTRY = "PDA";
+
+// ------------------------------------------------ the autosave (temporal_)
+// Values are worded by Temporal_Words and help lines by PDA_TabAutosave.
+TT_TITLE     = "Autosave";
+TT_ENABLED   = "Autosave";
+TT_AT_START  = "Save at game start";
+
+TT_H_PRESET  = "PRESET";
+TT_P_OFTEN   = "Save often";
+TT_P_NORMAL  = "Balanced";
+TT_P_RARE    = "Save rarely";
+
+TT_H_OFTEN   = "HOW OFTEN";
+TT_COOLDOWN  = "Time between saves";
+TT_THRESHOLD = "Progress per save";
+
+TT_H_WORTH   = "WHAT COUNTS";
+TT_W_SECRET  = "Secret found";
+TT_W_WEAPON  = "New weapon";
+TT_W_BOSS    = "Boss killed";
+TT_W_AREA    = "New area";
+TT_W_CLOCK   = "Time alive";
+
+TT_H_SAFE    = "WHEN IT IS SAFE";
+TT_DWELL     = "Calm first";
+TT_FLOOR     = "Lowest health";
+TT_LOCKOUT   = "Wait after keys, switches";
+TT_LATENT    = "Wait for sleeping monsters";
+TT_LATENT_R  = "Sleeping monsters within";
+TT_THREAT_R  = "Awake monsters within";
+
+TT_H_NOTICE  = "NOTICE";
+TT_NOTIFY    = "Show AUTOSAVING";
+TT_NOTIFY_SECS = "Shown for";
+
+TT_H_ENGINE  = "ENGINE";
+TT_ENGINE    = "Engine autosave";
+TT_SLOTS     = "Autosave slots";
+
+// The on-screen notice. The ellipsis is animated rather than written, so the
+// string is the word alone - see Temporal_Handler.DrawNotice.
+TT_SAVING = "AUTOSAVING";

@@ -1,35 +1,6 @@
-"""Generate pda_iwadnames.txt - the IWAD's own level names, as the engine
-reports them.
+"""Generate pda_iwadnames.txt: stock IWAD level names (lump|name) as the engine reports them.
 
-WHY THIS EXISTS. A mapset that ships no level names of its own inherits the
-IWAD's, so Equinox MAP01 reports "Entryway" and every reader believes it.
-Measured over the 113-set library: 14 sets / 258 maps (9.4%) are in that
-state. `level.LevelName != level.MapName` cannot see it - "Entryway" passes
-that test - and nothing in ZScript says where a name came from.
-
-So the test is exact: is this name the one the IWAD would have given THIS
-slot? Only an identical string in the same slot is suppressed, which is why
-the key carries the lump name.
-
-WHY NOT A PREFIX TEST. Every stock name is stored as "Level 1: Entryway", so
-a prefix test looks tempting. Measured over the library's DEHACKED and
-LANGUAGE replacements: 365 of 709 KEEP that prefix - Ancient Aliens, Going
-Down, Hadephobia, Drought and Doom 2 Dark World all do - so a prefix test
-would suppress those real titles. Exact text is the only thing that separates
-them.
-
-THE STRIP. The engine does not report the stored string. `LookupLevelName`
-builds a header - "<n>: " for MAPxx, "ExMy: " for ExMy - and strips it
-(g_mapinfo.cpp:318-363), so "Level 1: Entryway" arrives as "Entryway". This
-reproduces that exactly. Verified in-engine: bare DOOM2 MAP01 reports
-`Entryway`, and Ancient Aliens MAP01 - which names its maps via DEHACKED -
-reports `The Ancient Navajo Wolf Warp`.
-
-SOURCE. game_support.pk3, not the engine pk3: uzdoom.pk3's language.def
-declares every HUSTR_* as "" and game_support.pk3 carries the real text.
-
-Run from E:\\M.Doom:
-    python Addons/CUSTOM/joshs_arcade_doom/tools/make_iwadnames.py
+Run from E:\\M.Doom: python Addons/CUSTOM/pda/tools/make_iwadnames.py
 """
 import csv
 import io
@@ -38,15 +9,13 @@ import re
 import sys
 import zipfile
 
+# uzdoom.pk3's language.def declares every HUSTR_* as ""; game_support.pk3 has the text.
 SUPPORT = r"E:\M.Doom\Source Ports\UZDoom 5.0.3\game_support.pk3"
 OUT = os.path.join("Addons", "CUSTOM", "joshs_arcade_doom", "pda_iwadnames.txt")
 
-# Every family is named rather than matched by a wildcard. `[A-Z]*HUSTR` swept
-# in HHUSTR - Heretic's 45 ExMy names - silently, and the table's contents
-# should be a decision.
-#
-# HUSTR covers Doom 2's MAPxx and Doom 1's ExMy in one family, so it appears
-# in both maps below; the identifier's own shape picks which.
+# Families are listed explicitly; a [A-Z]*HUSTR wildcard also matches Heretic's HHUSTR.
+# HUSTR covers both Doom 2 MAPxx and Doom 1 ExMy,
+# so it appears in both tables; the identifier's shape picks which.
 SLOT_FAMILIES = {
     "HUSTR": "MAP{n:02d}",     # Doom 2
     "PHUSTR": "MAP{n:02d}",    # Plutonia
@@ -63,7 +32,7 @@ ID_RE = re.compile(r"^([A-Z]*HUSTR)_(E(\d)M(\d)|\d+)$", re.I)
 
 
 def strip_header(lump, text):
-    """The engine's own strip, from g_mapinfo.cpp:331-358."""
+    """Strip the level-number header as LookupLevelName does (g_mapinfo.cpp:318-363)."""
     if len(lump) > 3 and lump[0] == "E" and lump[2] == "M":
         check = lump + ": "
     elif lump.startswith("MAP") and len(lump) > 3:
@@ -73,8 +42,7 @@ def strip_header(lump, text):
     else:
         return text
 
-    # strstr, not startswith: the engine finds the header anywhere and keeps
-    # what follows it.
+    # The engine uses strstr: the header may appear anywhere in the text.
     at = text.find(check)
     return text[at + len(check):] if at >= 0 else text
 
@@ -120,8 +88,8 @@ def main():
         if not name:
             continue
 
-        # Chex and the rest share a slot; both are legitimate stock names for
-        # it, so the key is the pair and duplicates collapse.
+        # Keyed by (slot, name): several IWADs share a slot. Match exact text:
+        # 365 of 709 library replacements keep the "Level N:" prefix.
         out["%s|%s" % (lump.upper(), name.upper())] = (lump, name)
 
     lines = [

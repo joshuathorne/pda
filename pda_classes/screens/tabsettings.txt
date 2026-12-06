@@ -1,315 +1,151 @@
-// ============================================================================
-//  PDA_TabSettings - the engine's settings, in the device's own hand
-// ============================================================================
+// PDA_TabSettings: the engine's MENUDEF option rows, drawn in the device's PageFont.
+// Rows are real OptionMenuItems from MenuDescriptor.GetDescriptor; this tab reads their state and
+// draws them itself, because item.Draw() hardcodes NewSmallFont and DTA_CleanNoMove_1
+// (menu.zs:346-349, 361-365). An item class with no DrawValue case draws as its label only.
 //
-// A PDA_SharedTab, so every page gets it without asking - settings belong to
-// nobody, and a consumer re-implementing a slider is the duplication this
-// framework exists to delete.
-//
-// ---------------------------------------------------------------------------
-// THE ROWS ARE THE ENGINE'S. THE DRAWING IS NOT.
-//
-// Every row is a real `OptionMenuItem` from a real MENUDEF descriptor, reached
-// with `MenuDescriptor.GetDescriptor(name)`: a cvar added to any MENUDEF
-// appears here with no code, and MenuEvent, Activate and SetSelection are the
-// engine's own, so a slider slides as it does in the stock menu.
-//
-// The DRAWING cannot be borrowed with it. `item.Draw()` renders in
-// `Menu.OptionFont()`, which hardcodes NewSmallFont (menu.zs:346-349), through
-// DrawOptionText, which hardcodes DTA_CleanNoMove_1 and ignores `mDesc.mFont`
-// (menu.zs:361-365) - the engine's pixel font at the engine's scale inside a
-// device drawn in a stylised face, and no descriptor fiddling changes it.
-//
-// So this reads each item's STATE and draws it in PageFont():
-//
-//   OptionMenuItemOptionBase   GetSelection() -> OptionValues.GetText()
-//   OptionMenuSliderBase       GetSliderValue(), mMin, mMax  -> a meter
-//   OptionMenuItemControlBase  mBindings.GetAllKeysForCommand()
-//   OptionMenuFieldBase        Represent()
-//   OptionMenuItemColorPicker  mCVar -> a swatch
-//   OptionMenuItemSubmenu      a chevron
-//   a row that is not selectable and not grayed   a heading, not landable
-//
-// The cost is this list: a control type the engine adds later draws as its
-// label alone until a case is added here. Visible and harmless.
-//
-// ---------------------------------------------------------------------------
-// FIVE KINDS OF ROW ANSWER THROUGH THE CURRENT MENU, AND THAT IS NOT US
-//
-// MEASURED in a running engine on the player's full stack - ReportTree's own
-// numbers, not a reading of MENUDEF: 3167 rows reachable across 149 menus,
-// of which 368 need this screen to host them or they do something other than
-// what the player asked.
-//
-//   179  a key binding stuck on PRESS A KEY for the rest of the session. See
-//        PDA_KeyGrab and Answered().
-//    63  a colour row opened ColorpickerMenu, the engine's own screen, over
-//        the device (optionmenuitems.zs:933-959). Most of them are the
-//        automap colour menus, which are nothing else. See the paint editor.
-//    63  a Command row did nothing. See PDA_CmdRunner.
-//    34  a text field's string was typed and then dropped, through the same
-//        MKEY_Input a key binding uses. See BeginField.
-//    29  a SafeCommand asked its question and then did nothing, because the
-//        answer comes back to the page as MKEY_MBYes and the page routes that
-//        to the tab. See Confirmed().
-//
-// Three doors out of 156 genuinely cannot be hosted - Corruption Cards'
-// compendium, Target Spy's crosshair reference and parry's ListMenu partner
-// picker - because their rows are built by a class at open time or are not
-// option rows at all. Those are LABELLED on the row instead, so the exit is
-// announced rather than sprung. See CanHost(). The engine's own option search
-// was dropped outright - see SearchMenu().
-//
-// The two reverb selectors were on that list until the engine turned out to
-// publish the thing that fills them. See BuildEngineRows().
-//
-// ---------------------------------------------------------------------------
-// EVERY ROW SAYS WHAT IT DOES
-//
-// A meter looks like a meter whether or not Enter types into it, so one line
-// under the list says what the row under the cursor does - keyed off the same
-// classifier the readout counts with. See DrawHint and HintFor. Measured: 1731
-// of 1755 landable rows can state what they do.
-//
-// ---------------------------------------------------------------------------
-// WHY THE SEARCH IS LIVE AND NOT A PROMPT
-//
-// The engine's own option search (os_Menu) is a MENU, which here would be a
-// second screen over the device. So the field IS the tab: PDA_Tab.TypedChar
-// hands over raw keystrokes before the page acts on them and the match list is
-// rebuilt on every one.
-//
-// RESULTS COME BACK UNDER THE MENU THEY LIVE IN, headed by that menu's own
-// `mTitle`. A flat list in walk order is a dozen rows called "Scale" from
-// eight screens with nothing to tell them apart, which reads as broken.
-//
-// AND FROM THE WHOLE TREE: the field REACHES a setting rather than filtering
-// the room you stand in. See Rebuild().
+// Rows that answer through the current menu are hosted here (measured: 3167 rows, 149 menus):
+//   179 key bindings (PDA_KeyGrab, Answered), 63 colours (BeginPaint), 63 Commands
+//   (PDA_CmdRunner), 34 text fields (BeginField), 29 SafeCommands (Confirmed).
+// 3 of 156 doors cannot be hosted and are labelled ENGINE SCREEN (CanHost).
+// Measured: 1731 of 1755 landable rows have a hint (HintFor).
+// Search walks the whole tree from RootMenu per keystroke; results group under each menu's mTitle.
 class PDA_TabSettings : PDA_SharedTab
 {
 	override String Label() { return "SETTINGS"; }
 	override int Order() { return 800; }
 
-	// Everywhere. Settings are never not relevant.
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// The device is out of the way while a row is being watched. See the
-	// bare strip's fields.
+	// True while the bare strip is shown. See DrawBare.
 	override bool Bare() { return peeking; }
 
-	// ------------------------------------------------------ what to override
+	// Overrides
 
-	// Which MENUDEF menu this tab shows when nothing is being searched for.
-	//
-	// "OptionsMenu" is the engine's own root, so out of the box this tab is
-	// the game's options. A consumer that wants its OWN options here returns
-	// the name of its menu instead - one override, and nothing else changes.
+	// MENUDEF menu shown when the search field is empty. A consumer returns its own menu name.
 	virtual String RootMenu() { return "OptionsMenu"; }
 
-	// How deep a search walks from the root. Menus reference each other, and
-	// the walk already refuses to visit one twice, but a bound keeps a
-	// pathological stack from costing a frame.
+	// Search walk depth limit.
 	virtual int SearchDepth() { return 6; }
 
-	// What the breadcrumb calls the root. A descriptor name is not a thing to
-	// show anybody, and a consumer that repoints RootMenu wants to rename it.
+	// Breadcrumb text for the root menu.
 	virtual String RootLabel() { return "OPTIONS"; }
 
-	// THE ENGINE'S OWN OPTION SEARCH, dropped from the list rather than drawn.
-	//
-	// `os_Menu` is the FIRST row of the engine's OptionsMenu
-	// (menudef.txt:359), and it is a door to a search SCREEN - inside a device
-	// whose own search field is drawn directly above it. Two searches, one of
-	// which takes you out of the device, and the one that leaves is the first
-	// thing under the cursor, and the first of the six doors this tab could
-	// not host.
-	//
-	// A name, because there is no computable test for "a door to a thing this
-	// screen already is". Virtual for the same reason RootMenu is: a consumer
-	// pointing this tab at its own tree has no such row and returns "".
+	// Door dropped from the list: the engine's search screen, os_Menu (menudef.txt:359).
+	// A consumer whose tree has no such row returns "".
 	virtual String SearchMenu() { return "os_Menu"; }
 
+	// False hides the search field and ignores typing.
+	virtual bool Searchable() { return true; }
+
+	// Slider value in player terms ("3 MIN"), or "" for the number. Non-empty text replaces
+	// the number and range and disables typed entry. Called every frame.
+	virtual String ValueText(OptionMenuItem item) { return ""; }
+
+	// One line describing the row's effect, shown on the hint line. "" keeps the key hint.
+	virtual String RowHelp(OptionMenuItem item) { return ""; }
+
 	// Row metrics, design units.
-	// HOW WIDE THE COLUMN IS, and it is a column rather than the room: see
-	// Draw. Clamped against the content region, so a narrow device keeps
-	// what it has.
+	// Column width cap; at full width (2032 px) a label sat 1700 px from its control (measured).
 	const LANE_W  = 920.0;
 
-	// ROW HEIGHT, and generous on purpose, because the row IS the click
-	// target. At 34 the page font left six pixels over and under a
-	// 22-pixel line: a band that size reads as a list of text rather than a
-	// row of controls, and you aim at it wondering whether you are about to
-	// hit the one above. 56 puts the band well past the ~44 a pointer wants
-	// and draws the switch at 26 rather than 15. The list scrolls anyway,
-	// so height costs nothing a wheel does not already solve.
+	// Row height; the row is the click target.
 	const ROW_H   = 56.0;
 	const FIELD_H = 46.0;	// the search field
-	const HINT_H  = 26.0;	// the line under the list, as a FLOOR
+	const HINT_H  = 26.0;	// hint line minimum height
 	const SLIDER_W = 190.0;	// the meter a slider draws as
 
-	// A MARGIN INSIDE THE LANE, left and right. Without it the label
-	// starts on the lane's own edge and the chevron all but touches the
-	// scrollbar. See RowLeft and ValueRight.
+	// Inner margin of the lane, left and right. See RowLeft and ValueRight.
 	const ROW_PAD = 14.0;
 	const TOGGLE_W = 64.0;	// the switch a two-state option draws as
 
-	// Past this many choices a radio group is slivers, so the value stays a
-	// word in a well. Four fits SLIDER_W at the page font without clipping.
+	// Option lists with more choices draw as a value well. 4 fits SLIDER_W at the page font.
 	const SEG_MAX = 4;
 
-	// What one arrow key moves a colour channel. The engine's own picker
-	// builds its three sliders with exactly this step
-	// (colorpickermenu.zs:112-114), and 0..255 in ones is 255 presses.
+	// Arrow-key step for a colour channel; matches the engine picker (colorpickermenu.zs:112-114).
 	const CHAN_STEP = 15;
 
-	// ---------------------------------------------------------------- state
+	// State
 
-	// The descriptor the borrowed items live in. Ours, not the engine's:
-	// pushing into a real MENUDEF descriptor would REORDER THE STOCK MENU,
-	// because mItems is the live array the option menu draws.
+	// Private descriptor holding the borrowed items. Pushing into a real descriptor reorders
+	// the stock menu, since its mItems is the array the menu draws.
 	private OptionMenuDescriptor work;
 
-	// What is typed into the field right now. Empty means "show the root".
+	// Search field text. Empty shows the current menu.
 	private String query;
 
-	// The query, split into terms. Held rather than re-split per item: the
-	// walk visits every row of every menu and splitting a string per row is
-	// the one way to make a search feel slow.
+	// The query split into upper-case terms, once per keystroke.
 	private Array<String> terms;
 
-	// How many REAL rows the filter kept, which is not work.mItems.Size():
-	// that counts the group headings the walk inserts, and "31 MATCHES" over
-	// a list of 24 settings and 7 titles is a wrong number.
+	// Matching rows, excluding the group headings in work.mItems.
 	private int hits;
 
-	// Which row the cursor is on.
 	private int cursor;
 
-	// The viewport. A settings list is long by nature and this is the one
-	// screen where "scroll to it" is obviously right.
 	private PDA_Scroll scroll;
 
-	// Where each row ended up in CONTENT space, so the pointer can be tested
-	// and the cursor can be kept on screen. Rebuilt every frame.
+	// Each row's top in content space, rebuilt every frame; read by RowAt and the cursor reveal.
 	private Array<double> rowY;
 	private double rowH;
 
-	// The unit scale the body was last drawn at. A slider's meter is
-	// positioned from this, and the pointer is tested against the rectangle
-	// THIS tab drew - see the grab below.
+	// Unit scale of the last Draw; the pointer tests use it.
 	private double geoU;
 
-	// Where the pointer is. Captured every frame, because Activate and Drag
-	// both need the absolute position and Hover is the only place the page
-	// hands it over (page.txt:887).
+	// Pointer position, captured in Hover (page.txt:887); Activate and Drag read it.
 	private double ptrX, ptrY;
 
-	// The slider row a number is being TYPED into, or -1.
-	//
-	// WHY TYPING EXISTS. A meter 190 design units wide across a range of 0..10
-	// is one pixel per 0.05 at best and snaps to the row's own step, so a
-	// setting can be aimed at but not stated. Reported from play as the
-	// sliders being coarse and hard to set intentionally - which they are,
-	// and which no amount of widening fixes for a range like 0..65535.
-	//
-	// The meter stays the coarse control and the NUMBER becomes the precise
-	// one: Enter on the row, or a click anywhere on it that is not the meter,
-	// opens an entry seeded with the value it already holds.
-	//
-	// While the paint editor is up this is a CHANNEL index instead, and
-	// `paint` is what says which of the two it means.
+	// Slider row with an open number entry, or -1. In the paint editor, the channel index.
 	private int typing;
 
-	// The slider the pointer took hold of, or null.
-	//
-	// The engine keeps this per MENU, in OptionMenu.mFocusControl, and sends
-	// every later mouse event to it until the release (optionmenu.zs:400-403).
-	// A PDA page is a Menu but not an OptionMenu, so that field does not exist
-	// here and the latch has to be ours.
+	// Slider held by the pointer until release. The engine keeps this in
+	// OptionMenu.mFocusControl (optionmenu.zs:400-403), which a PDA page lacks.
 	private OptionMenuSliderBase grab;
 
-	// THE BORROWED ROW WITH A HELPER MENU OUTSTANDING, or null. A key binding
-	// opens `EnterKey` and a text field its own `TextEnterMenu`
-	// (optionmenuitems.zs:1077-1086); both answer with MKEY_Input to the page,
-	// so Answered() hands it back to whichever is waiting.
+	// Row with a helper menu open (EnterKey or TextEnterMenu, optionmenuitems.zs:1077-1086).
+	// Answered() routes the helper's MKEY_Input back to it.
 	private OptionMenuItem foreign;
 
-	// The SafeCommand row that has a question on screen, or null. See
-	// Confirmed().
+	// SafeCommand row with a confirmation open, or null. See Confirmed().
 	private OptionMenuItem asked;
 
-	// -------------------------------------------------- where we have walked
-	//
-	// WHY THIS EXISTS. The root options menu is almost entirely DOORS - a
-	// dozen submenus and barely a setting - and `OptionMenuItemSubmenu`'s own
-	// Activate calls `Menu.SetMenu(mAction)`, which opens the engine's option
-	// menu over the device. So clicking anything on the first screen left the
-	// PDA, which is the one thing a tab that borrows the engine's rows is
-	// meant to avoid: the rows were already native, the NAVIGATION was not.
-	//
-	// The descriptor the submenu points at is reachable by name, so the tab
-	// walks into it instead. `trail` is the menu names, deepest last; `crumbs`
-	// is the labels that were clicked to get there, index for index, because a
-	// descriptor name is not a thing to show anybody.
+	// Submenu walk. A door's own Activate opens the engine menu over the device, so the tab
+	// walks into the descriptor instead. trail: menu names, deepest last; crumbs: their labels.
 	private Array<String> trail;
 	private Array<String> crumbs;
 
-	// The breadcrumb's own rectangle, for the pointer. Drawn outside the
-	// scroll's viewport, so this is absolute like the field and not content
-	// space like rowY.
+	// Breadcrumb rectangle, absolute screen space.
 	private double crumbY, crumbH;
 	private bool crumbHot;
 
-	// Why the last press did nothing, shown on the hint line until the cursor
-	// moves off the row it was about. See DrawHint.
+	// Refusal message, shown on the hint line until the cursor moves. See DrawHint.
 	private String notice;
 
-	// How many rows the last census left out for having nothing on them. Only
-	// the readout reads it. See Blank().
+	// Rows the last census skipped as blank. Read only by the readout. See Blank().
 	private int blanks;
 
-	// ---------------------------------------------------------- the bare strip
-	//
-	// The device moved out of the way so the player can SEE the thing they
-	// are setting. One row at the foot of the screen, over live gameplay,
-	// with the list, the field and the whole chassis gone. See DrawBare.
-	//
-	// `Bare()` answers from this, and the two need different names:
-	// ZScript identifiers are case-insensitive, so a field called `bare`
-	// redefines the method.
+	// Bare strip: the device hides and the cursor's row draws alone over gameplay. See DrawBare.
+	// Named peeking because identifiers are case-insensitive and `bare` would redefine Bare().
 	private bool peeking;
 
-	// Where the button that gets in and out of it was drawn, and whether the
-	// pointer is on it. Absolute, like crumbY.
+	// Bare-strip button rectangle (absolute) and hover state.
 	private double peekX, peekY, peekW, peekH;
 	private bool peekHot;
 
-	// The last peekX the readout named, so pda_dev prints a moved plate once
-	// rather than every frame.
+	// Last peekX printed under pda_dev, so a move prints once.
 	private double peekSaid;
 
-	// ------------------------------------------------------- the paint editor
-	//
-	// The colour row being edited, or null. A colour is three numbers and a
-	// swatch, so this REPLACES the list rather than unfolding inside it.
+	// Paint editor: the colour row being edited, or null. Replaces the list while open.
 	private OptionMenuItemColorPicker paint;
 
-	// Which of the four paint rows the cursor is on: 0..2 are the channels,
-	// PAINT_RESET is the last.
+	// Paint editor cursor: 0..2 channels, PAINT_RESET last.
 	private int paintRow;
 
-	// The channel the pointer holds, or -1. The list's own `grab` is typed to
-	// a slider and a channel is not one.
+	// Channel held by the pointer, or -1.
 	private int chanGrab;
 
-	// Where the channel meters were drawn, absolute, for the pointer. One
-	// number because the three are evenly spaced - see PaintRowAt.
+	// Top of the first channel row, absolute. Rows are evenly spaced; see PaintRowAt.
 	private double paintTop;
 
-	// Where the LIST was when the editor opened. The editor borrows the same
-	// scroll, and its content always fits, so Begin clamps the offset to zero
-	// - which dropped the player back at the top of a 60-row colour menu
-	// after editing one row of it.
+	// List scroll offset saved on entry; Begin clamps the offset to 0 while the editor is open.
 	private int paintScroll;
 
 	enum EPaint
@@ -321,8 +157,7 @@ class PDA_TabSettings : PDA_SharedTab
 		PAINT_ROWS,
 	}
 
-	// Which menu the list is showing: the deepest thing walked into, or the
-	// root when nothing has been.
+	// Menu the list shows: the deepest walked menu, or the root.
 	private String Here() const
 	{
 		return trail.Size() > 0 ? trail[trail.Size() - 1] : RootMenu();
@@ -337,13 +172,11 @@ class PDA_TabSettings : PDA_SharedTab
 		cursor = 0;
 		rowH = 16;
 
-		// -1, not 0: row 0 is a row, and a field defaulting to it would have
-		// the first slider on the screen permanently in edit mode.
+		// -1: row 0 is a valid row.
 		typing = -1;
 		chanGrab = -1;
 
-		// -1: row 0 is a row, and starting equal to it would swallow the
-		// first announcement.
+		// -1 so the first TellRow prints.
 		toldRow = -1;
 
 		Rebuild();
@@ -351,9 +184,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 	override void OnEnter()
 	{
-		// A fresh visit starts at the top with no filter. A search left over
-		// from last time would make the tab look broken - half the settings
-		// missing and no obvious reason.
+		// Each visit starts at the top with an empty search.
 		query = "";
 		cursor = 0;
 		if(scroll) scroll.Reset();
@@ -364,35 +195,9 @@ class PDA_TabSettings : PDA_SharedTab
 		if(PDA_Report.On()) ReportTree();
 	}
 
-	// ROWS THAT ARRIVE FROM A STATIC, built once per visit.
-	//
-	// Some option menus declare a class and a title and leave the rows to
-	// that class's Init, so a device reading MENUDEF finds an empty screen
-	// and has to hand the player back to the engine. Two of them publish the
-	// builder as a STATIC, which anything in ui scope can call:
-	//
-	//   ReverbSelect   nothing but a class and a title in MENUDEF.
-	//                  FillSelectMenu clears the array and fills it with one
-	//                  row per environment (s_reverbedit.cpp:362). It is
-	//                  reached from TWO doors - the reverb screen's SELECT
-	//                  and ReverbNew's "based on" - so one call closes both.
-	//
-	//   ReverbSave     four rows in MENUDEF and a checkbox per environment
-	//                  from FillSaveMenu, which resizes to those four before
-	//                  appending (s_reverbedit.cpp:388). This one was never a
-	//                  door; it was hosted with its checkboxes missing.
-	//
-	// BOTH ARE IDEMPOTENT - each clears or resizes before filling - so a menu
-	// the player later opens for real rebuilds its own rows and nothing is
-	// doubled.
-	//
-	// ONCE PER VISIT, because CanHost is asked by the row's own drawing and
-	// building there would allocate a screenful of items every frame. The
-	// list only moves when the player makes an environment.
-	//
-	// The ones still built out of reach: the MIDI device list, the joystick
-	// config read off live hardware, and the engine's option search, which
-	// this tab answers itself.
+	// Fills ReverbSelect (s_reverbedit.cpp:362) and ReverbSave (s_reverbedit.cpp:388) from their
+	// idempotent static builders. Once per visit, since CanHost runs every frame.
+	// Still unhostable: the MIDI device list and the joystick config.
 	private static void BuildEngineRows()
 	{
 		let sel = OptionMenuDescriptor(
@@ -406,10 +211,8 @@ class PDA_TabSettings : PDA_SharedTab
 		if(sav) ReverbEdit.FillSaveMenu(sav);
 	}
 
-	// Everything borrowed, given back. A key capture is the one that matters:
-	// `mWaiting` is a field on the ENGINE'S item and it outlives this screen,
-	// so a tab switch while a capture was pending would leave PRESS A KEY on
-	// a row in the stock menu.
+	// Releases borrowed state. A pending key capture would leave mWaiting set on the engine's
+	// item, showing PRESS A KEY in the stock menu.
 	override void OnLeave()
 	{
 		Release();
@@ -419,10 +222,8 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		if(foreign)
 		{
-			// Each kind's own abort: a capture clears mWaiting, a text field
-			// drops its entry (optionmenuitems.zs:524-543, 1094-1097). Both
-			// are MKEY_Abort, which neither writes anything nor needs more
-			// than the InMenu this is already inside.
+			// MKEY_Abort: a capture clears mWaiting, a text field drops its entry
+			// (optionmenuitems.zs:524-543, 1094-1097).
 			let it = foreign;
 			foreign = null;
 
@@ -436,31 +237,20 @@ class PDA_TabSettings : PDA_SharedTab
 		typing = -1;
 		notice = "";
 
-		// The device comes back with it. Leaving a destination bare would
-		// hand the next one a shell with no rail and no way back to it.
+		// Restore the device; a bare destination has no rail.
 		peeking = false;
 		peekHot = false;
 	}
 
-	// ------------------------------------------------------------- the list
+	// List
 
-	// Fill `work` with the rows to show.
-	//
-	// No query: the root menu's own items, exactly as the stock menu has them,
-	// so this reads as that menu rather than as a flattened list of
-	// everything.
-	//
-	// A query: a walk from the root, keeping any row whose label contains it,
-	// grouped under the menu each group came out of.
+	// Fills `work`: the current menu's rows when the query is empty, otherwise matching rows
+	// from the whole tree grouped under their menu titles.
 	private void Rebuild()
 	{
 		if(!work) return;
 
-		// NOTHING BORROWED SURVIVES THE LIST CHANGING UNDER IT. The field is
-		// live - typing filters while a button is still down - and every one
-		// of these points at a row that may no longer be on screen: a held
-		// slider would go on editing it, and `typing` is an INDEX into a list
-		// that just moved.
+		// Borrowed state points into the old list (`typing` is an index), so it is released.
 		Release();
 
 		work.mItems.Clear();
@@ -481,30 +271,14 @@ class PDA_TabSettings : PDA_SharedTab
 		}
 		else
 		{
-			// TERMS, not one substring. "mouse sens" has to find "Mouse
-			// sensitivity" - a single contiguous match never would, and a
-			// filter that fails on a second word reads as broken rather than
-			// as strict.
+			// Each term matches independently, so "mouse sens" finds "Mouse sensitivity".
 			terms.Clear();
 			query.MakeUpper().Split(terms, " ", TOK_SKIPEMPTY);
 
-			// FROM THE ROOT, always, whatever room the player walked into.
-			//
-			// NOT from `Here()`, on the argument that the field filters the
-			// list in front of you. In play that reads as broken:
-			// walk into one submenu, type, and the search answers out of that
-			// one room while the breadcrumb above it quietly explains why -
-			// which nobody reads as a scope, they read it as a search that
-			// has stopped working. A search field is a way to REACH a
-			// setting, not a filter on the screen you happen to be standing
-			// in, and it is fast enough to do the whole tree on every
-			// keystroke.
+			// Search walks from the root.
 			Array<String> seen;
 			Collect(RootMenu(), seen, 0);
 
-			// WHAT THE FILTER PRODUCED, for the developer whose cvar does not
-			// turn up in it. Both numbers: matches alone cannot say whether a
-			// result landed in one menu or across six.
 			if(PDA_Report.On())
 				PDA_Report.Note(String.Format(
 					"SETTINGS filter \"%s\" from %s: %d matches in %d groups",
@@ -515,13 +289,8 @@ class PDA_TabSettings : PDA_SharedTab
 		ClampView();
 	}
 
-	// Walk a menu and everything it links to, keeping matching rows.
-	//
-	// `seen` is the guard against a cycle: menus reference each other freely -
-	// MapControlsMenu hangs off both CustomizeControls and AutomapOptions, and
-	// the engine's own search keeps a Dictionary for exactly this - and
-	// without it the walk never ends. It is also what keeps a row that is
-	// reachable twice from being listed twice.
+	// Walks a menu and its submenus, keeping matching rows. `seen` prevents cycles
+	// (MapControlsMenu is reachable from two menus) and duplicate rows.
 	private void Collect(String menuName, out Array<String> seen, int depth)
 	{
 		if(depth > SearchDepth() || menuName.Length() == 0) return;
@@ -536,8 +305,7 @@ class PDA_TabSettings : PDA_SharedTab
 		let desc = MenuDescriptor.GetDescriptor(menuName);
 		if(!desc) return;
 
-		// A ListMenu is a signpost rather than a screen of settings - the main
-		// menu, mostly - so it contributes nothing itself and is followed.
+		// A ListMenu holds no settings; follow its items.
 		let lm = ListMenuDescriptor(desc);
 
 		if(lm)
@@ -555,15 +323,10 @@ class PDA_TabSettings : PDA_SharedTab
 		let om = OptionMenuDescriptor(desc);
 		if(!om || om == work) return;
 
-		// THE HEADING FIRST, AND TAKEN BACK IF NOTHING LANDS UNDER IT. Pushed
-		// before the scan rather than inserted after it, because `mItems` is
-		// the engine's own array and a push-then-pop needs no index
-		// arithmetic to be right.
+		// Heading pushed first and popped below if no row matches.
 		String title = StringTable.Localize(om.mTitle);
 
-		// A menu with no Title gets no heading rather than a blank one: an
-		// empty row of space over a group says less than nothing. Some mod
-		// menus have none.
+		// Menus without a Title get no heading.
 		if(title.Length() > 0)
 		{
 			let head = new("OptionMenuItemStaticText");
@@ -572,8 +335,7 @@ class PDA_TabSettings : PDA_SharedTab
 			work.mItems.Push(head);
 		}
 
-		// Upper-cased once per MENU rather than once per row, for the same
-		// reason the terms are split once per keystroke.
+		// Title upper-cased once per menu.
 		String roomKey = title.MakeUpper();
 
 		int mark = work.mItems.Size();
@@ -583,13 +345,10 @@ class PDA_TabSettings : PDA_SharedTab
 			let item = om.mItems[i];
 			if(!item) continue;
 
-			// Headings and spacers match nothing and would arrive as orphans
-			// with no rows under them.
+			// Headings and spacers would be orphaned in a result list.
 			if(IsHeading(item)) continue;
 
-			// Submenus are FOLLOWED rather than listed: what the player is
-			// looking for is the setting, not the door to it. Followed below,
-			// after this menu's own rows, so a group stays contiguous.
+			// Doors are followed after this menu's rows, keeping each group contiguous.
 			if(IsDoor(item)) continue;
 
 			if(Dropped(item) || Blank(item)) continue;
@@ -600,7 +359,6 @@ class PDA_TabSettings : PDA_SharedTab
 			hits++;
 		}
 
-		// Nothing landed under the heading, so take it back.
 		if(work.mItems.Size() == mark && mark > 0
 		   && IsHeading(work.mItems[mark - 1]))
 			work.mItems.Pop();
@@ -614,20 +372,8 @@ class PDA_TabSettings : PDA_SharedTab
 		}
 	}
 
-	// ------------------------------------------------------------- the readout
-	//
-	// WHAT THIS SCREEN IS ACTUALLY LOOKING AT, counted off the live
-	// descriptors rather than off a reading of MENUDEF.
-	//
-	// This tab's whole content is other people's data - the engine's MENUDEF
-	// plus every mod's - so there is no way to know what it is hosting except
-	// to ask. `pda_dev 1` and entering the destination prints the tally and
-	// NAMES every door the tab had to hand back to the engine, which is the
-	// one line a player reporting "it threw me out to the options menu" can
-	// be asked for.
-	//
-	// Walked here rather than counted during Rebuild, because Rebuild only
-	// ever sees ONE room: the tally is about the whole tree under the root.
+	// Readout: with pda_dev 1, entering the tab prints a tally of the whole tree and names
+	// every door handed to the engine.
 	void ReportTree()
 	{
 		Array<String> seen;
@@ -657,24 +403,18 @@ class PDA_TabSettings : PDA_SharedTab
 			"  option lists  %d toggle  %d segmented  %d value well",
 			tally[KIND_TOGGLE], tally[KIND_SEGMENTS], tally[KIND_OPTION]));
 
-		// SPLIT, because the two run by different routes and only one of them
-		// needs the stand-in menu - see RunCommand.
+		// Command uses the stand-in menu; SafeCommand asks first. See RunCommand.
 		PDA_Report.Note(String.Format(
 			"  verbs         %d command (stand-in)  %d safecommand (asks)",
 			tally[KIND_COMMAND], tally[KIND_SAFECMD]));
 
-		// A MARKER is a heading that is not the engine's StaticText - PB's
-		// pb_tiermarker is most of them. Counted apart because a non-zero
-		// number here is the whole reason IsHeading asks Selectable() rather
-		// than testing for that one class.
+		// Marker: a heading other than StaticText, mostly PB's pb_tiermarker. A non-zero count
+		// is why IsHeading uses Selectable().
 		PDA_Report.Note(String.Format(
 			"  not a row     %d statictext  %d marker  unclaimed %d",
 			tally[KIND_HEADING], tally[KIND_MARKER], tally[KIND_OTHER]));
 
-		// HOW MANY ROWS CAN SAY WHAT THEY DO. Every kind but OTHER has a hint
-		// keyed off the same classifier, so this is the share of landable rows
-		// the screen can describe - which is the number to watch when a mod
-		// adds an item class nobody here has a case for.
+		// Share of landable rows with a hint.
 		int landable = rows - tally[KIND_HEADING] - tally[KIND_MARKER];
 		int described = landable - tally[KIND_OTHER];
 
@@ -683,9 +423,7 @@ class PDA_TabSettings : PDA_SharedTab
 			"dropped", described, landable,
 			landable > 0 ? described * 100 / landable : 0, blanks));
 
-		// NAMED, not counted. "5 doors open the engine's screen" is no use to
-		// somebody who wants to know whether the one they pressed was one of
-		// them.
+		// Each engine door by name, so a reported exit can be identified.
 		PDA_Report.Note(String.Format("  engine screens %d",
 									  engineDoors.Size()));
 
@@ -693,8 +431,7 @@ class PDA_TabSettings : PDA_SharedTab
 			PDA_Report.Note("    " .. engineDoors[i]);
 	}
 
-	// Which of the tab's own paths claims a row. The ORDER is Activate()'s,
-	// because that is what decides which path a press actually takes.
+	// Row kinds, in Activate()'s order of precedence.
 	enum EKind
 	{
 		KIND_HEADING,
@@ -715,9 +452,7 @@ class PDA_TabSettings : PDA_SharedTab
 		KIND_COUNT,
 	}
 
-	// KindOf, refined for an option list by what it will actually be drawn
-	// as. The callers that have a font use this; the ones that do not - Blank,
-	// which only cares about the fall-through - use KindOf.
+	// KindOf, with option lists split by drawn shape. Needs a font; Blank uses KindOf.
 	private int ShapeKind(OptionMenuItem item, Font f, double u) const
 	{
 		int k = KindOf(item);
@@ -750,21 +485,16 @@ class PDA_TabSettings : PDA_SharedTab
 		if(item is "OptionMenuItemSubmenu")             return KIND_DOOR;
 		if(OptionMenuItemOptionBase(item))              return KIND_OPTION;
 
-		// SPLIT, because the two halves of OptionMenuFieldBase behave
-		// differently and only one of them needed claiming - see BeginField.
+		// Text fields need BeginField; number fields work through MenuEvent.
 		if(item is "OptionMenuItemTextField")           return KIND_TEXT;
 		if(OptionMenuFieldBase(item))                   return KIND_NUMBER;
 
-		// THE FALL-THROUGH, which is also Activate's. An unclaimed row with a
-		// label is a row this screen wants a new arm for; one without is not
-		// a row at all. See Blank().
+		// Unclaimed: KIND_OTHER with a label, KIND_BLANK without. See Blank().
 		return StringTable.Localize(item.mLabel).Length() == 0 ? KIND_BLANK
 															   : KIND_OTHER;
 	}
 
-	// The same walk Collect does, counting instead of filtering. Two walks
-	// rather than one shared one on purpose: a diagnostic that changes the
-	// code it is measuring is not a diagnostic.
+	// Same walk as Collect, counting; kept separate from Collect.
 	private void Census(String menuName, out Array<String> seen,
 						out Array<String> doors, out Array<int> tally,
 						int depth)
@@ -800,10 +530,7 @@ class PDA_TabSettings : PDA_SharedTab
 		{
 			let item = om.mItems[i];
 
-			// Not counted, because the tally is about what this screen SHOWS
-			// - see SearchMenu() and Blank(). Blanks keep a count of their
-			// own below, since an unexplained gap between this total and a
-			// menu's own row count is worse than a number nobody reads.
+			// Dropped and blank rows stay out of the tally; blanks have their own count.
 			if(!item || Dropped(item)) continue;
 
 			if(Blank(item)) { blanks++; continue; }
@@ -825,15 +552,8 @@ class PDA_TabSettings : PDA_SharedTab
 		}
 	}
 
-	// WHAT SHAPE AN OPTION LIST TAKES.
-	//
-	// The engine tells us almost nothing about a list - mValues and a count is
-	// the whole of it - so the shape follows the only thing there is to go on:
-	// two states that are an on/off pair are a SWITCH, a handful of named ones
-	// are a RADIO GROUP, and a long list stays a word with an affordance.
-	//
-	// One classifier for three callers - the drawing, the pointer and the hint
-	// - so a row cannot be drawn as one thing and operated as another.
+	// Option list shape: on/off pair -> switch, short list -> segments, else a value well.
+	// One classifier for drawing, pointer and hint.
 	enum EShape
 	{
 		SHAPE_TOGGLE,
@@ -841,9 +561,7 @@ class PDA_TabSettings : PDA_SharedTab
 		SHAPE_WELL,
 	}
 
-	// THE SHAPE, INCLUDING WHETHER IT FITS. Three callers consult this - the
-	// drawing, the pointer and the hint - so it has to give one answer, which
-	// is why the width and the font are arguments.
+	// Shape including fit; font and width are arguments so all callers agree.
 	private int ShapeOf(OptionMenuItemOptionBase op, Font f, double u) const
 	{
 		int n = OptionValues.GetCount(op.mValues);
@@ -853,17 +571,13 @@ class PDA_TabSettings : PDA_SharedTab
 		Array<String> labels;
 		Labels(op, labels);
 
-		// NO FONT MEANS NO FIT TEST, not "nothing fits". A caller without one
-		// gets the count's answer, which is what the fit refines rather than
-		// replaces - the alternative reported every list as a well.
+		// Without a font, decide by count alone.
 		if(!f || u <= 0)
 			return (n == 2 && IsBoolPair(op) && Generic(labels))
 				 ? SHAPE_TOGGLE
 				 : (n <= SEG_MAX ? SHAPE_SEGMENTS : SHAPE_WELL);
 
-		// A SWITCH DISCARDS THE WORDS, so it is right only where the words
-		// say nothing: On/Off, Yes/No. "Stretch / Letterbox" is two states
-		// too, and drawing it as a switch loses which is which.
+		// A switch drops the labels, so it is used only for generic pairs (On/Off, Yes/No).
 		bool two = (n == 2);
 
 		if(two && IsBoolPair(op) && Generic(labels)) return SHAPE_TOGGLE;
@@ -872,13 +586,11 @@ class PDA_TabSettings : PDA_SharedTab
 		   && PDA_Chrome.SegmentsFit(f, SegW(u), labels, SegScale(u)))
 			return SHAPE_SEGMENTS;
 
-		// A bool with names too long to show is still two states, and a well
-		// cycling between them reads better than a meaningless switch.
+		// A boolean whose labels do not fit draws as a switch.
 		return two && IsBoolPair(op) ? SHAPE_TOGGLE : SHAPE_WELL;
 	}
 
-	// The scale a segment's label is drawn at, in one place so the fit test
-	// and the drawing cannot disagree.
+	// Segment label scale, shared by the fit test and the drawing.
 	private double SegScale(double u) const
 	{
 		return 0.30 * u * 0.85 * (page ? page.FaceK() : 1.0);
@@ -894,11 +606,8 @@ class PDA_TabSettings : PDA_SharedTab
 				OptionValues.GetText(op.mValues, i)));
 	}
 
-	// DO THESE TWO WORDS SAY ANYTHING? A switch is right only when they do
-	// not. Matched on the rendered text, because the engine's own lists
-	// disagree about which key they use. It only picks between two ACCEPTABLE
-	// renderings - a game that matches nothing gets segments, which still
-	// name the choices.
+	// True when every label is a generic boolean word. Compared on rendered text because
+	// engine lists use different string keys.
 	private static bool Generic(in Array<String> labels)
 	{
 		for(int i = 0; i < labels.Size(); i++)
@@ -915,12 +624,8 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// ARE THE TWO VALUES A BOOLEAN, or merely two of something?
-	//
-	// THE CVAR'S OWN TYPE - the only answer that does not depend on wording.
-	// Matching the localized text against $OPTVAL_ON/OFF/YES/NO does not work:
-	// the engine's YesNo list uses $TXT_YES/$TXT_NO, the strings carry colour
-	// escapes, and a translated game matches none of them.
+	// Boolean by the cvar's own type. Text matching fails: YesNo uses $TXT_YES/$TXT_NO,
+	// strings carry colour escapes, and translations differ.
 	private static bool IsBoolPair(OptionMenuItemOptionBase op)
 	{
 		let o = OptionMenuItemOption(op);
@@ -928,8 +633,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return o && o.mCVar && o.mCVar.GetRealType() == CVar.CVAR_Bool;
 	}
 
-	// Is the switch on? The cvar's own value, so a list declared OffOn - whose
-	// index 0 IS "on" - is not drawn backwards.
+	// The cvar's value, so an OffOn list (index 0 = on) draws correctly.
 	private static bool BoolOn(OptionMenuItemOptionBase op)
 	{
 		let o = OptionMenuItemOption(op);
@@ -937,24 +641,15 @@ class PDA_TabSettings : PDA_SharedTab
 		return o && o.mCVar && o.mCVar.GetBool();
 	}
 
-	// IS THIS A ROW, OR THE DIVIDER BETWEEN GROUPS OF THEM?
-	//
-	// `Selectable()` is the engine's own answer and catches every kind rather
-	// than the one class a name test would: the base returns true for a real
-	// row (optionmenuitems.zs:83) and StaticText and StaticTextSwitchable
-	// return false (:614, :684) - and so does PB's own `pb_tiermarker`
-	// (MenuStuff.zsc:113-116). Measured on the full stack: 1206 rows are the
-	// engine's StaticText and 205 are something else - and a name test draws
-	// those 205 as settings with no value.
-	//
-	// IsGrayed is the other half, because a DISABLED slider is also not
-	// selectable (:724-727) and is still a row.
+	// Not selectable and not grayed. Base Selectable() is true (optionmenuitems.zs:83); StaticText is
+	// false (:614, :684), and so is PB's pb_tiermarker (MenuStuff.zsc:113-116).
+	// Measured: 1206 StaticText rows, 205 others. Grayed rows are unselectable (:724-727).
 	private static bool IsHeading(OptionMenuItem item)
 	{
 		return item && !item.Selectable() && !item.IsGrayed();
 	}
 
-	// A row this screen replaces rather than shows. See SearchMenu().
+	// True for the door SearchMenu() names.
 	private bool Dropped(OptionMenuItem item) const
 	{
 		String drop = SearchMenu();
@@ -965,29 +660,14 @@ class PDA_TabSettings : PDA_SharedTab
 		return act.MakeUpper() == drop.MakeUpper();
 	}
 
-	// A LANDABLE ROW WITH NO LABEL, NO VALUE AND NO ACTION - left out of the
-	// list entirely rather than drawn.
-	//
-	// Corruption Cards attaches its hover text to its menus AS ITEMS -
-	// OptionMenuItemCCTooltip and two friends, MEASURED at 24 of them across
-	// its two option screens - and they are Selectable() with an empty label,
-	// because its own menu class reads them instead of drawing them. Borrowed
-	// into this list they are 24 invisible stops the cursor lands on, each one
-	// reporting that it has no control.
-	//
-	// Narrow on purpose: unclaimed AND unlabelled. A control with no label is
-	// still claimed by its kind, and an unclaimed row WITH a label is the case
-	// that wants a new DrawValue arm - which is why that one stays counted.
+	// Selectable row with no label and no claimed kind; skipped. Corruption Cards ships 24 of these
+	// (OptionMenuItemCCTooltip and similar) as tooltip carriers.
 	private static bool Blank(OptionMenuItem item)
 	{
 		return KindOf(item) == KIND_BLANK;
 	}
 
-	// A DOOR, in the one order that is right.
-	//
-	// The hierarchy runs SafeCommand -> Command -> Submenu, so a command IS a
-	// submenu by inheritance and must never be followed as one: a command is a
-	// verb and the engine runs it.
+	// Submenu row with an action. Commands inherit from Submenu and are excluded.
 	private static bool IsDoor(OptionMenuItem item)
 	{
 		if(!item || !(item is "OptionMenuItemSubmenu")) return false;
@@ -998,49 +678,19 @@ class PDA_TabSettings : PDA_SharedTab
 		return act.Length() > 0;
 	}
 
-	// EVERY term, anywhere in the haystack, in any order.
-	//
-	// The haystack is three things, and each is there because a player
-	// reaches for it:
-	//
-	//   the LABEL         what they can see
-	//   the CVAR NAME     half of what anybody searches for is the cvar they
-	//                     read in a guide - a cvar prefix finds every row
-	//                     of a feature that no label mentions
-	//   the MENU TITLE    the name of the SCREEN a setting lives on. Without
-	//                     it, "mouse" found 11 rows and none of them was the
-	//                     sensitivity, because that row is called
-	//                     "Sensitivity" and its cvar is m_sensitivity_x -
-	//                     the word "mouse" appears only on the screen's own
-	//                     title. Measured on the full stack: "mouse" 11
-	//                     matches before, 20 after; "mouse sens" 2 before,
-	//                     4 after. "scale" is 45 either way, so the useful
-	//                     case is not diluted.
-	//
-	// The title applies to every row in its menu, so a title match brings the
-	// whole screen - which is what the group heading over it then says.
+	// Every term must appear in the label, cvar name or menu title. The title lets "mouse" find
+	// Sensitivity (m_sensitivity_x): measured "mouse" 11 -> 20 matches, "scale" unchanged at 45.
 	private bool Matches(OptionMenuItem item, String title) const
 	{
 		if(terms.Size() == 0) return true;
 
-		// The action is searched as well as the label, so typing a cvar's name
-		// finds its row. Getting at it is fiddlier than it looks, for two
-		// reasons that both have to be worked around here:
-		//
-		//   `mAction` is PROTECTED (menuitembase.zs:11) and this class is not
-		//   a MenuItemBase, so the field is out of reach and the accessor is
-		//   the only way in.
-		//
-		//   `GetAction()` returns `Name, int` (menuitembase.zs:26) - a
-		//   MULTI-return whose first value is a Name. A multi-return cannot be
-		//   a sub-expression, and a Name has no MakeUpper, so
-		//   `item.GetAction().MakeUpper()` fails with "Invalid expression on
-		//   left hand side of MakeUpper".
+		// mAction is protected (menuitembase.zs:11) and GetAction() returns `Name, int`
+		// (menuitembase.zs:26), so it is unpacked into locals before MakeUpper.
 		Name act;
 		int unused;
 		[act, unused] = item.GetAction();
 
-		// Through locals, because MakeUpper is only callable on a variable.
+		// MakeUpper needs a variable.
 		String lab = StringTable.Localize(item.mLabel);
 		String acts = String.Format("%s", act);
 
@@ -1053,11 +703,8 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// Keep the cursor on a selectable row.
-	//
-	// NOT named Clamp: ZScript identifiers are case-insensitive, so a method
-	// of that name shadows the BUILT-IN clamp(v, lo, hi) - including inside
-	// its own body, which fails as "too many arguments".
+	// Keeps the cursor on a selectable row. A method named Clamp would shadow the built-in
+	// clamp() (identifiers are case-insensitive).
 	private void ClampView()
 	{
 		if(!work) return;
@@ -1068,9 +715,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		cursor = clamp(cursor, 0, n - 1);
 
-		// Land on something that can actually be operated. A search result
-		// list opens on whatever sorted first, and that is now always a group
-		// heading.
+		// Search results start with a heading; move to the first selectable row.
 		for(int i = 0; i < n; i++)
 		{
 			int at = (cursor + i) % n;
@@ -1080,18 +725,16 @@ class PDA_TabSettings : PDA_SharedTab
 		}
 	}
 
-	// ------------------------------------------------------------ live typing
+	// Live typing
 
 	override bool TypedChar(int ch)
 	{
-		// A row's number entry is MODAL and owns the keyboard while it is up.
-		// The field below would otherwise be a second place the same keys
-		// land - belt and braces, since the entry is the current menu and the
-		// page is not, but the two fields must never both be live.
+		// An open number entry owns the keyboard.
 		if(page && page.Entering()) return false;
 
-		// The paint editor is a screen of its own and the field is not on it.
+		// The paint editor has no search field.
 		if(paint) return false;
+		if(!Searchable()) return false;
 
 		if(ch < 32 || ch > 126) return false;
 
@@ -1107,6 +750,7 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		if(page && page.Entering()) return false;
 		if(paint) return false;
+		if(!Searchable()) return false;
 
 		if(key != UIEvent.Key_Backspace) return false;
 		if(query.Length() == 0) return false;
@@ -1119,13 +763,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// Esc unwinds this destination before it leaves it: the paint editor
-	// first, then the field, then one room of the walk. Only when all three
-	// are empty does the page get the key - so a search, a colour and a
-	// submenu are never things the player has to back all the way out of the
-	// device to escape.
-	// The middle of the plate, or 0,0 while it is not offered. For a probe
-	// that has to aim at it, so the aim and the drawing cannot disagree.
+	// Centre of the bare-strip button, or 0,0 when hidden. Used by probes.
 	int, int PeekCentre() const
 	{
 		if(peekW <= 0) return 0, 0;
@@ -1133,8 +771,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return int(peekX + peekW * 0.5), int(peekY + peekH * 0.5);
 	}
 
-	// In and out of the strip. Public because the hint line names it and a
-	// consumer may want its own door to it.
+	// Toggles the bare strip. Public for consumers.
 	void TogglePeek()
 	{
 		peeking = !peeking;
@@ -1145,10 +782,7 @@ class PDA_TabSettings : PDA_SharedTab
 		{
 			let it = Cur();
 
-			// The row's cvar comes off the ITEM, not the CVar: a CVar handle
-			// exposes its value and its type and never its name. GetAction
-			// returns `Name, int`, so it is unpacked rather than called
-			// inline.
+			// The cvar name comes from the item's GetAction (`Name, int`); a CVar handle has no name.
 			String act = "";
 			int unused;
 
@@ -1162,10 +796,9 @@ class PDA_TabSettings : PDA_SharedTab
 		Menu.MenuSound("menu/choose");
 	}
 
+	// Esc unwinds: bare strip, paint editor, search, then one menu level. False passes Esc to the page.
 	override bool Back()
 	{
-		// The device first: Esc out of the strip puts the chassis back
-		// rather than leaving the destination with the screen still bare.
 		if(peeking) { TogglePeek(); return true; }
 
 		if(paint)
@@ -1192,7 +825,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return Ascend();
 	}
 
-	// ---------------------------------------------------------------- input
+	// Input
 
 	override void Nav(int dx, int dy)
 	{
@@ -1200,8 +833,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(!work || work.mItems.Size() == 0) return;
 
-		// LEFT and RIGHT belong to the ROW - that is how a slider moves and
-		// how an option list cycles - so they are handed straight over.
+		// Left/right go to the row: sliders move, option lists cycle.
 		if(dx != 0)
 		{
 			let item = Cur();
@@ -1214,14 +846,13 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(dy == 0) return;
 
-		// A refusal belonged to the row it was about.
+		// A notice applies only to the row it was about.
 		notice = "";
 
 		int n = work.mItems.Size();
 		int step = dy > 0 ? 1 : -1;
 
-		// Walk to the next SELECTABLE row rather than the next row: headings
-		// and spacers are in the list and must not be landable.
+		// Skip headings and spacers.
 		for(int i = 0; i < n; i++)
 		{
 			cursor = (cursor + step + n) % n;
@@ -1230,8 +861,7 @@ class PDA_TabSettings : PDA_SharedTab
 			if(item && item.Selectable()) break;
 		}
 
-		// Keep it on screen. The cursor is the thing the player is moving, so
-		// the view follows it rather than the other way round.
+		// Scroll the cursor into view.
 		if(scroll && cursor >= 0 && cursor < rowY.Size())
 			scroll.Reveal(rowY[cursor], rowY[cursor] + rowH);
 
@@ -1245,11 +875,7 @@ class PDA_TabSettings : PDA_SharedTab
 		if(scroll) scroll.Move(step * 48);
 	}
 
-	// THE METER'S TRACK, and the one place its arithmetic lives.
-	//
-	// DrawValue draws against these and the grab tests against them, so the
-	// slider cannot respond anywhere but where the player can see it. Two
-	// copies of the sum is how that drifts.
+	// Meter geometry, shared by DrawValue and the pointer tests.
 	private double MeterW(double u) const { return SLIDER_W * u; }
 
 	private double MeterX(double rx, double u) const
@@ -1257,18 +883,8 @@ class PDA_TabSettings : PDA_SharedTab
 		return rx - SLIDER_W * u - 70 * u;
 	}
 
-	// WHERE A ROW'S CONTENT STARTS AND ENDS.
-	//
-	// The right edge is NOT the content's: PDA_Scroll draws its bar inside
-	// the viewport at `vx + vw - BAR_W * u`, so a value drawn to `right`
-	// lands under the track - measured on the video menu. Both edges then
-	// carry ROW_PAD, or the label sits on the lane's own edge and the
-	// chevron all but touches the bar.
-	//
-	// IN THE HELPERS, never at the draw site: the pointer tests for a meter,
-	// a segmented group and a switch all come back through ValueRight, so
-	// padding applied anywhere else makes the thing you click stop being the
-	// thing you see.
+	// Row content edges. The right edge excludes the scrollbar, drawn inside the viewport at
+	// vx + vw - BAR_W * u. Padding is applied only here so pointer tests match the drawing.
 	private double RowLeft(double u) const
 	{
 		return scroll ? scroll.ViewLeft() + ROW_PAD * u : 0;
@@ -1282,19 +898,14 @@ class PDA_TabSettings : PDA_SharedTab
 			   - PDA_Scroll.BAR_W * u - 8 * u - ROW_PAD * u;
 	}
 
-	// A SEGMENTED GROUP TAKES THE WHOLE LANE, because it prints no number
-	// beside itself the way a meter does.
+	// Segmented group and switch geometry, right-aligned to rx.
 	private double SegW(double u) const { return SLIDER_W * u; }
 	private double SegX(double rx, double u) const { return rx - SegW(u); }
 
 	private double TogW(double u) const { return TOGGLE_W * u; }
 	private double TogX(double rx, double u) const { return rx - TogW(u); }
 
-	// Which row the pointer is over, or -1.
-	//
-	// Tests the viewport as well as the row bands. Once the list is scrolled a
-	// pointer ABOVE the viewport still maps into some row's band - one clipped
-	// out of sight - and the cursor would land on a row nobody can see.
+	// Row under the pointer, or -1. Tests the viewport too: scrolled-out rows still have bands.
 	private int RowAt(double my) const
 	{
 		if(!work || !scroll) return -1;
@@ -1302,12 +913,10 @@ class PDA_TabSettings : PDA_SharedTab
 		if(my < scroll.ViewTop()
 		   || my >= scroll.ViewTop() + scroll.ViewHeight()) return -1;
 
-		// The strip draws the cursor's row and nothing else, and `rowY` is
-		// still holding the list's offsets for when it comes back.
+		// The bare strip shows only the cursor's row.
 		if(peeking) return cursor;
 
-		// Screen space to content space: the rows were laid out relative to
-		// the top of the body, and the body is offset by the scroll.
+		// Screen to content space.
 		double cy = my - scroll.ViewTop() + scroll.scroll;
 
 		for(int i = 0; i < rowY.Size() && i < work.mItems.Size(); i++)
@@ -1316,11 +925,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return -1;
 	}
 
-	// Is the pointer on the list horizontally? The vertical half is RowAt's.
-	//
-	// BOTH AXES. Testing `my` alone lets the selection track the pointer out
-	// over the rail and the footer at whatever height it is, which reads from
-	// play as the cursor moving by itself.
+	// Pointer inside the list horizontally. RowAt checks vertical.
 	private bool OnList(double mx) const
 	{
 		return scroll && mx >= scroll.ViewLeft()
@@ -1329,20 +934,17 @@ class PDA_TabSettings : PDA_SharedTab
 
 	override void Hover(double mx, double my, bool moved)
 	{
-		// Every frame. See the field.
+		// Every frame; Activate and Drag read it.
 		ptrX = mx;
 		ptrY = my;
 
 		if(paint) { PaintHover(mx, my, moved); return; }
 
-		// The breadcrumb, tested whether or not the pointer MOVED: the row
-		// below returns early on a resting pointer, and a control that only
-		// lights while the mouse is travelling is one nobody sees light.
+		// Tested on a resting pointer too; the row check below needs movement.
 		crumbHot = crumbH > 0 && my >= crumbY && my <= crumbY + crumbH
 				&& mx >= page.left && mx <= page.right;
 
-		// Same rule as the breadcrumb: tested on a resting pointer too, or a
-		// button nobody sees light.
+		// Same for the bare-strip button.
 		peekHot = peekW > 0 && mx >= peekX && mx <= peekX + peekW
 			   && my >= peekY && my <= peekY + peekH;
 
@@ -1366,40 +968,23 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		if(paint) { PaintActivate(); return; }
 
-		// Before the meter: in bare mode the button sits under the row it is
-		// about, and a press on it is not a press on the list.
+		// The bare-strip button sits under a row and takes the press first.
 		if(peekHot) { TogglePeek(); return; }
 
-		// A press on a meter positions that slider and takes the grab, so it
-		// is handled before the selected row's own activation: the pointer
-		// acts on what it is over, and Hover has already run this frame
-		// (page.txt:887-921) so that is this frame's position.
+		// A press on a meter sets the slider and grabs it. Hover has already run this frame
+		// (page.txt:887-921).
 		if(GrabMeter(ptrX, ptrY)) return;
 
-		// A press on a SEGMENT picks that one, which is the whole reason a
-		// short list is drawn as a group rather than as a word: cycling to
-		// the third of three is two presses and a guess.
+		// A press on a segment selects it.
 		if(PickSegment(ptrX, ptrY)) return;
 
-		// The breadcrumb is a control, not a caption: clicking it walks back
-		// out. Tested before the rows because it is not one of them.
+		// The breadcrumb walks back out.
 		if(crumbHot) { Ascend(); return; }
 
 		int over = RowAt(ptrY);
 
-		// A CLICK ACTS ON THE ROW UNDER THE POINTER, always.
-		//
-		// Hover moves the cursor only when the pointer MOVED, which is right
-		// while the keyboard is driving - but at `m_use_mouse 2` the engine
-		// sends no MOUSE_Move at all (menu.zs:242-247), so `moved` is never
-		// true, the cursor never follows the pointer, and every click landed
-		// on whatever row the keyboard was left on. Reported from play as the
-		// change being applied to the highlighted line, and as a search
-		// scoped to one row - that second one because the hijacked click had
-		// walked into a submenu nobody asked for.
-		//
-		// `page.actByPointer` is what separates this from MKEY_Enter, which
-		// must keep acting on the keyboard's row however the mouse is resting.
+		// Clicks act on the row under the pointer. At m_use_mouse 2 the engine sends no MOUSE_Move
+		// (menu.zs:242-247), so Hover never moves the cursor. MKEY_Enter (no actByPointer) keeps the keyboard row.
 		if(page && page.actByPointer && over >= 0 && over != cursor
 		   && work.mItems[over] && work.mItems[over].Selectable()
 		   && OnList(ptrX))
@@ -1408,14 +993,7 @@ class PDA_TabSettings : PDA_SharedTab
 			TellRow();
 		}
 
-		// A PRESS ON A GRAYED ROW IS A PRESS ON THAT ROW.
-		//
-		// Hover refuses to move the cursor onto one, so without this a click
-		// on a disabled setting acted on whichever row the cursor happened to
-		// be left on - a different setting from the one under the pointer.
-		//
-		// Only a grayed row, which is a control. A heading is furniture, and
-		// a pointer resting on a spacer must not stop the keyboard.
+		// A click on a grayed row reports it unavailable instead of acting on the cursor row.
 		if(over >= 0 && over != cursor && work.mItems[over]
 		   && work.mItems[over].IsGrayed())
 		{
@@ -1426,38 +1004,29 @@ class PDA_TabSettings : PDA_SharedTab
 
 		let item = Cur();
 
-		// A heading is in the list and is not a thing to press.
+		// Headings take no press.
 		if(!item || !item.Selectable()) return;
 
 		notice = "";
 
-		// A SLIDER ROW TAKES A TYPED NUMBER. The meter was offered first, so
-		// anything reaching here is a press on the rest of the row - or the
-		// keyboard, which has no meter to press. See `typing`.
+		// Slider row: open a number entry. See `typing`.
 		if(BeginNumber(cursor)) return;
 
-		// THE KINDS OF ROW THAT WOULD ANSWER THROUGH THE CURRENT MENU, hosted
-		// here instead. See the header's tally.
+		// Row kinds that would answer through the current menu, hosted here.
 		if(BeginPaint(item)) return;
 		if(BeginBind(item)) return;
 		if(BeginField(item)) return;
 		if(RunCommand(item)) return;
 
-		// A DOOR IS WALKED THROUGH HERE, not handed to the engine.
-		// OptionMenuItemSubmenu.Activate calls Menu.SetMenu, which opens the
-		// stock option menu over the device - see the trail's header.
+		// Doors are walked into. See trail.
 		if(Descend(item)) return;
 
-		// Activate first - that is what a button wants - and fall back to
-		// Enter, which is what a slider and an option list want.
-		//
-		// A door that reaches here is one CanHost refused, and the row says
-		// so: this is where it hands the player to the engine's own screen.
+		// Fallback: Activate, then MKEY_Enter. A door reaching here is one CanHost refused;
+		// it opens the engine's screen.
 		if(!item.Activate()) item.MenuEvent(Menu.MKEY_Enter, false);
 	}
 
-	// Walk into the menu this row is a door to. False means it was not one,
-	// or was one this tab cannot show.
+	// Walks into the row's submenu. False if it is not a door or cannot be hosted.
 	private bool Descend(OptionMenuItem item)
 	{
 		if(!IsDoor(item)) return false;
@@ -1468,8 +1037,7 @@ class PDA_TabSettings : PDA_SharedTab
 		trail.Push(act);
 		crumbs.Push(StringTable.Localize(item.mLabel));
 
-		// A filter does not survive a change of room: it was typed against
-		// the list you were looking at.
+		// Changing menu clears the search.
 		query = "";
 		cursor = 0;
 		if(scroll) scroll.Home();
@@ -1478,30 +1046,9 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// CAN THIS TAB SHOW THE MENU BEHIND A DOOR?
-	//
-	// Asked by Descend AND by the row's own drawing, so the chevron cannot
-	// promise something the press will not do. Measured on the full stack:
-	// three doors out of 156 answer false, and ReportTree names them.
-	//
-	// ONLY AN OPTION MENU. Some doors lead to screens that are not descriptors
-	// of rows at all - the player setup and parry's ListMenu picker among them,
-	// which M_SetMenu resolves by NAME in C++ - and those still belong to the
-	// engine.
-	//
-	// AND IT HAS TO HAVE ROWS IN IT. Some menus BUILD themselves: the
-	// descriptor is a Class and a Title and nothing else, and the rows arrive
-	// in that class's Init - the engine's own option search (`os_Menu`,
-	// menudef.txt:2910-2914), the MIDI device list, the joystick config read
-	// off live hardware. Walking into one of those borrows an empty array and
-	// draws a blank screen. The reverb selector was one of them until
-	// BuildEngineRows started filling it on the way in.
-	//
-	// The test is the ITEMS and not the class, which is where this landed
-	// first and was wrong: GameplayMenu and CompatibilityMenu both declare a
-	// class AND carry a full menudef body - the class only grays rows out in a
-	// netgame - so a class test would have refused the two menus most worth
-	// having here.
+	// True for an option menu with rows. Measured: 3 of 156 doors fail; ReportTree names them.
+	// Self-building menus (os_Menu menudef.txt:2910-2914, MIDI devices, joystick config) have empty
+	// mItems. Tests items: GameplayMenu and CompatibilityMenu declare a class and also have rows.
 	private bool CanHost(String act) const
 	{
 		if(act.Length() == 0) return false;
@@ -1511,7 +1058,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return om && om != work && om.mItems.Size() > 0;
 	}
 
-	// Open a number entry on a slider row. False when the row is not one.
+	// Opens a number entry on a slider row. False if the row is not one.
 	private bool BeginNumber(int at)
 	{
 		if(!page || !work || at < 0 || at >= work.mItems.Size()) return false;
@@ -1519,34 +1066,27 @@ class PDA_TabSettings : PDA_SharedTab
 		let sl = OptionMenuSliderBase(work.mItems[at]);
 		if(!sl || sl.IsGrayed()) return false;
 
-		// A ScaleSlider showing its word is not a number to type into: it is
-		// an off state the MENUDEF named, and the engine advances it by one.
-		// Same case the grab refuses.
+		// A ScaleSlider showing its 0/-1 word takes no typed value; GrabMeter advances it.
 		let ss = OptionMenuItemScaleSlider(sl);
 		int sv = int(sl.GetSliderValue());
 
 		if(ss && (sv == 0 || sv == -1)) return false;
 
+		if(ValueText(sl).Length() > 0) return false;
+
 		typing = at;
 		cursor = at;
 
-		// SEEDED WITH WHAT IT ALREADY HOLDS, so the common edit is a nudge of
-		// one digit rather than typing the whole thing out.
+		// Seeded with the current value.
 		page.OpenEntry(NumberText(sl));
 
 		return true;
 	}
 
-	// ------------------------------------------------------- borrowed rows
+	// Borrowed rows
 
-	// A KEY BINDING, TAKEN WITH THE DEVICE STILL ON SCREEN.
-	//
-	// See PDA_KeyGrab for why the engine's own capture is the only one that
-	// can read a scan code, and Answered() for where the key comes back.
-	//
-	// VERIFIED IN-ENGINE from a Drawer, which is the same raised InMenu state
-	// the real path runs in: `+attack` went "Mouse1, RTrigger" -> "F12,
-	// Mouse1, RTrigger" with mWaiting cleared, and back again.
+	// Key binding captured with the device on screen; see PDA_KeyGrab, and Answered() for the result.
+	// Verified in-engine: +attack gained and lost F12 with mWaiting cleared.
 	private bool BeginBind(OptionMenuItem item)
 	{
 		let kb = OptionMenuItemControlBase(item);
@@ -1562,12 +1102,8 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// A TEXT FIELD answers through the same MKEY_Input a key capture does
-	// (optionmenuitems.zs:1077-1098), so it needs the same claim.
-	//
-	// Only the TEXT one: a NumberField moves on MKEY_Left/Right/Enter with no
-	// helper menu (:1133-1157). Drawing needs nothing extra - Represent()
-	// returns the typed text while the entry is up.
+	// Text fields answer via MKEY_Input like key captures (optionmenuitems.zs:1077-1098).
+	// Number fields need no helper menu (:1133-1157).
 	private bool BeginField(OptionMenuItem item)
 	{
 		if(!(item is "OptionMenuItemTextField")) return false;
@@ -1578,9 +1114,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// The keystroke, or the escape. `EnterKey` closes itself and sends the
-	// mkey to its PARENT, which is the page - see PDA_Page.MenuEvent for why
-	// it has to be handed back here rather than consumed there.
+	// Result from EnterKey/TextEnterMenu, sent to the parent page. See PDA_Page.MenuEvent.
 	override bool Answered(int mkey, bool fromcontroller)
 	{
 		let it = foreign;
@@ -1588,24 +1122,19 @@ class PDA_TabSettings : PDA_SharedTab
 
 		foreign = null;
 
-		// The ITEM'S OWN handling, whichever kind it is: MKEY_Input binds the
-		// key it was handed or writes the string, MKEY_Abort clears the
-		// in-progress flag (optionmenuitems.zs:524-543, 1087-1097). So what
-		// lands here is what the stock menu would have landed.
+		// The item's own handling: MKEY_Input binds or writes, MKEY_Abort clears
+		// (optionmenuitems.zs:524-543, 1087-1097).
 		it.MenuEvent(mkey, fromcontroller);
 
 		return true;
 	}
 
-	// A COMMAND ROW. See PDA_CmdRunner for why the stand-in is necessary.
+	// Command row. See PDA_CmdRunner.
 	private bool RunCommand(OptionMenuItem item)
 	{
 		if(!(item is "OptionMenuItemCommand") || !page) return false;
 
-		// A SafeCommand ASKS FIRST, in the engine's own wording, and runs on
-		// the answer - which arrives at the page as MKEY_MBYes and is routed
-		// to Confirmed(). Its own Activate() is the question, so it is the
-		// right thing to call here; what it is not is the command.
+		// SafeCommand.Activate() asks the question; the MKEY_MBYes answer reaches Confirmed().
 		if(item is "OptionMenuItemSafeCommand")
 		{
 			asked = item;
@@ -1614,11 +1143,8 @@ class PDA_TabSettings : PDA_SharedTab
 			return true;
 		}
 
-		// ITS OWN DESCRIPTOR, HOLDING ONLY THIS ROW. `work` would do -
-		// GetItem scans mItems for the action (optionmenu.zs:149-157) - but
-		// OptionMenu.Init POPS a trailing empty StaticText off whatever it is
-		// handed (optionmenu.zs:113-127), and the list the player is looking
-		// at is not a thing to mutate behind them.
+		// One-row descriptor: GetItem scans mItems (optionmenu.zs:149-157); OptionMenu.Init pops a
+		// trailing empty StaticText off its descriptor (optionmenu.zs:113-127), and `work` is on screen.
 		let d = OptionMenuDescriptor(new("OptionMenuDescriptor"));
 		d.mItems.Push(item);
 
@@ -1628,28 +1154,14 @@ class PDA_TabSettings : PDA_SharedTab
 
 		item.Activate();
 
-		// ONLY IF IT IS STILL ON TOP. Close() asserts CurrentMenu == this
-		// (menu.cpp:351) and a command is free to change menus, so this
-		// cannot assume it comes back to the same place.
-		//
-		// And the stand-in is what ABSORBS that. A command declared
-		// closeonselect closes `Menu.GetCurrentMenu()` itself
-		// (optionmenuitems.zs:200-204) - which is the runner, not the page.
-		// Without it that line would take the device down from inside its own
-		// Drawer, which is where a mouse click reaches this (page.txt's
-		// DrainInput).
+		// Close only if still on top: Close() asserts CurrentMenu == this (menu.cpp:351). The runner
+		// absorbs a closeonselect close (optionmenuitems.zs:200-204) that would close the page mid-Drawer.
 		if(Menu.GetCurrentMenu() == r) r.Close();
 
 		return true;
 	}
 
-	// The answer to a SafeCommand's question.
-	//
-	// There is no MKEY_MBNo here and none is needed: `asked` is set
-	// immediately before the only call that can put a question, and
-	// Confirmed() and Release() are the only things that read it. So a NO
-	// leaves a pointer nothing can act on, and the next question overwrites
-	// it before it could.
+	// Yes to a SafeCommand. A No leaves `asked` set; the next question overwrites it.
 	override void Confirmed()
 	{
 		let it = asked;
@@ -1657,17 +1169,11 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(!it) return;
 
-		// MKEY_MBYes, not Activate(): Activate is the question, and
-		// SafeCommand.MenuEvent is what calls Super.Activate() - which skips
-		// the current-menu test because GetClass() IS that class
-		// (optionmenuitems.zs:230-236 and 186-188). So this is the one path
-		// that actually runs the command.
+		// MKEY_MBYes runs the command; Activate() only asks (optionmenuitems.zs:230-236, 186-188).
 		it.MenuEvent(Menu.MKEY_MBYes, false);
 	}
 
-	// DEL. On a key binding it unbinds, which is the engine's MKEY_Clear
-	// (optionmenuitems.zs:530-533); on a colour it restores the default.
-	// Everything else has nothing to remove.
+	// DEL: unbinds a key binding (MKEY_Clear, optionmenuitems.zs:530-533) or resets a colour.
 	override void Remove()
 	{
 		if(paint)
@@ -1685,27 +1191,17 @@ class PDA_TabSettings : PDA_SharedTab
 		{
 			notice = "";
 
-			// UnbindACommand fatals outside menu code (vmnatives.cpp:1116-
-			// 1129). This is reached from the page's OnUIEvent and MenuEvent,
-			// both of which the engine wraps in InMenu (measured).
+			// UnbindACommand fatals outside menu code (vmnatives.cpp:1116-1129); both callers run
+			// inside InMenu (measured).
 			kb.MenuEvent(Menu.MKEY_Clear, false);
 			Menu.MenuSound("menu/clear");
 		}
 	}
 
-	// ------------------------------------------------------- the paint editor
+	// Paint editor
 
-	// A COLOUR ROW, HOSTED. `OptionMenuItemColorPicker.Activate` builds a
-	// ColorpickerMenu and activates it (optionmenuitems.zs:933-959), which is
-	// the engine's own screen over the device - and it is 63 rows on the full
-	// stack, most of them the automap colour menus, which contain nothing
-	// else.
-	//
-	// The engine's picker cannot be borrowed the way a slider can: its three
-	// channels are `OptionMenuSliderVar`, whose GetSliderValue casts
-	// Menu.GetCurrentMenu() to ColorpickerMenu (colorpickermenu.zs:54-62), so
-	// they only work inside it. The cvar is public, though, and that is the
-	// whole of what a colour is.
+	// Colour row, edited here in place of ColorpickerMenu (optionmenuitems.zs:933-959). The picker's
+	// sliders require ColorpickerMenu as current menu (colorpickermenu.zs:54-62), so the cvar is edited directly.
 	private bool BeginPaint(OptionMenuItem item)
 	{
 		let cp = OptionMenuItemColorPicker(item);
@@ -1720,12 +1216,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// A colour cvar is 0x00RRGGBB, which is how the engine's own picker reads
-	// it (colorpickermenu.zs:349) and writes it back (:339).
-	//
-	// MEASURED, because the packing is an assumption about the engine:
-	// am_backcolor read 108/84/64, took 18/200/77 and read it back exactly,
-	// and CPF_RESET put 108/84/64 back.
+	// Colour cvar is 0x00RRGGBB (colorpickermenu.zs:339, 349). Round-trip measured on am_backcolor.
 	private int PaintChan(int which) const
 	{
 		if(!paint || !paint.mCVar) return 0;
@@ -1753,9 +1244,7 @@ class PDA_TabSettings : PDA_SharedTab
 		paint.mCVar.SetInt(Color(r, g, b));
 	}
 
-	// The engine's own names for the three, so a translated game gets them.
-	// A switch and not an array: a static const array is unreadable from a
-	// static function, and three strings do not earn a field.
+	// Engine string keys. A switch because a static const array is unreadable from a static function.
 	private static String ChanName(int which)
 	{
 		switch(which)
@@ -1772,8 +1261,7 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		if(!paint) return;
 
-		// The item's own reset, which is ResetToDefault on the cvar behind a
-		// SetValue selector (optionmenuitems.zs:923-931).
+		// ResetToDefault on the cvar (optionmenuitems.zs:923-931).
 		paint.SetValue(OptionMenuItemColorPicker.CPF_RESET, 1);
 		Menu.MenuSound("menu/change");
 	}
@@ -1793,8 +1281,7 @@ class PDA_TabSettings : PDA_SharedTab
 		Menu.MenuSound("menu/change");
 	}
 
-	// Which paint row the pointer is over, or -1. The four are evenly spaced
-	// from paintTop, so this is arithmetic rather than four stored bands.
+	// Paint row under the pointer, or -1.
 	private int PaintRowAt(double my) const
 	{
 		if(paintTop <= 0 || rowH <= 0) return -1;
@@ -1824,9 +1311,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(paintRow == PAINT_RESET) { PaintReset(); return; }
 
-		// The meter under the pointer takes the channel, the same way the
-		// list's own meters work. A press anywhere else on the row opens the
-		// number.
+		// The meter takes the channel; elsewhere on the row opens a number entry.
 		if(PaintGrab(ptrX, ptrY)) return;
 
 		typing = paintRow;
@@ -1864,33 +1349,17 @@ class PDA_TabSettings : PDA_SharedTab
 		PaintSet(chanGrab, int(round(clamp((mx - bx) / bw, 0.0, 1.0) * 255)));
 	}
 
-	// The answer, and WHERE IT MAY BE CALLED FROM.
-	//
-	// This writes a cvar the engine owns, and a non-mod cvar may only be
-	// written while `DMenu::InMenu` is raised - which the engine does around
-	// OnUIEvent, OnInputEvent, MenuEvent and Drawer, and NOT around Ticker.
-	// MEASURED both ways here, because the checkouts in Repos disagree on
-	// the Drawer. The real path is MKEY_Input -> MenuEvent -> here, so it is
-	// inside; from a Ticker a probe got "Attempt to change CVAR
-	// 'm_sensitivity_y' outside of menu code" and a VM abort. Anything that
-	// drives this from somewhere new has to check that first.
-	//
-	// Clamped to the row's own range, and NOT snapped to its step
-	// - the step is how far an arrow key travels, not what the cvar can hold,
-	// and a player who typed 1.37 meant 1.37.
+	// Writes an engine cvar, legal only inside DMenu::InMenu: OnUIEvent, OnInputEvent, MenuEvent,
+	// Drawer. From Ticker it aborts the VM (measured). Clamped to the row's range, unsnapped.
 	override void TextEntered(String text)
 	{
 		int at = typing;
 		typing = -1;
 
-		// `ToDouble` answers 0.0 for anything it cannot read (base.zs:926),
-		// so an empty field or a typo would silently set the row to zero -
-		// which for a sensitivity is the setting that looks like a broken
-		// mouse. Nothing is written unless the text IS a number.
+		// ToDouble returns 0.0 for unparsable text (base.zs:926); write only a valid number.
 		if(!IsNumber(text)) return;
 
-		// IN THE PAINT EDITOR `typing` IS A CHANNEL, not a row index. The two
-		// cannot be confused because the editor replaces the list.
+		// In the paint editor `typing` is a channel.
 		if(paint)
 		{
 			PaintSet(at, int(text.ToDouble()));
@@ -1913,7 +1382,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 	override void TextAborted() { typing = -1; }
 
-	// Digits, one optional sign, one optional point, and nothing else.
+	// Digits, an optional leading sign and one optional point.
 	private static bool IsNumber(String t)
 	{
 		int n = t.Length();
@@ -1927,7 +1396,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 			if(c >= 48 && c <= 57) { digits++; continue; }
 
-			// A sign is only a sign in front.
+			// Sign only at index 0.
 			if((c == 45 || c == 43) && i == 0) continue;
 
 			if(c == 46 && dots == 0) { dots++; continue; }
@@ -1938,9 +1407,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return digits > 0;
 	}
 
-	// How many decimals this row's STEP can actually express. A step of 1
-	// printed as "2.00" is false precision, and a step of 0.05 printed as "2"
-	// hides every move the arrow keys make.
+	// Decimals the step can express.
 	private static int Decimals(double step)
 	{
 		if(step <= 0) return 2;
@@ -1950,11 +1417,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return 2;
 	}
 
-	// The value, at the precision its step justifies.
-	//
-	// Built through a format string rather than "%.*f": String.Format has no
-	// star syntax, which the engine's own slider says in as many words
-	// (optionmenuitems.zs:744).
+	// Value at its step's precision. String.Format has no %.*f (optionmenuitems.zs:744).
 	private String NumberText(OptionMenuSliderBase sl) const
 	{
 		String fmt = String.Format("%%.%df", Decimals(sl.mStep));
@@ -1962,8 +1425,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return String.Format(fmt, sl.GetSliderValue());
 	}
 
-	// Back out one level. False when there is nowhere to go, which is what
-	// lets Esc fall through to the page.
+	// Up one menu level. False at the root, so Esc reaches the page.
 	private bool Ascend()
 	{
 		if(trail.Size() == 0) return false;
@@ -1979,12 +1441,8 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// Take hold of the slider under the pointer, if there is one. True means
-	// the press was spent here.
-	//
-	// ZScript identifiers are case-insensitive within one namespace, so a
-	// method `Grab` collides with the field `grab` at its own declaration -
-	// hence the longer name.
+	// Grabs the slider under the pointer; true if the press was used.
+	// A method named Grab would collide with the field `grab` (case-insensitive).
 	private bool GrabMeter(double mx, double my)
 	{
 		grab = null;
@@ -2002,10 +1460,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		cursor = at;
 
-		// A ScaleSlider at 0 or -1 shows a word - "Off", whatever the MENUDEF
-		// named - and a click there ADVANCES it by one, which is the engine's
-		// own behaviour (optionmenuitems.zs:1203-1226). There is no track
-		// under the pointer to position against, so it takes no grab.
+		// A ScaleSlider at 0/-1 shows a word; a click advances it (optionmenuitems.zs:1203-1226).
 		let ss = OptionMenuItemScaleSlider(sl);
 		int sv = int(sl.GetSliderValue());
 
@@ -2022,10 +1477,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// Choose the segment under the pointer. True means the press was spent.
-	//
-	// Tests against PDA_Chrome.SegmentAt, which is the arithmetic Segments
-	// drew with, so a click cannot land on a segment nobody can see.
+	// Selects the segment under the pointer via PDA_Chrome.SegmentAt; true if the press was used.
 	private bool PickSegment(double mx, double my)
 	{
 		bool tell = PDA_Report.On();
@@ -2034,10 +1486,6 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(at < 0 || !work || !scroll)
 		{
-			// WHERE THE POINTER ACTUALLY IS, against the row bands it is
-			// tested on. A press that lands between rows and a press on a
-			// heading look the same from outside, and three mis-aimed probes
-			// were read as a bug in this function before it printed.
 			if(tell)
 				PDA_Report.Note(String.Format(
 					"PICK: no row at my=%.0f  view %.0f..%.0f  rows=%d",
@@ -2051,8 +1499,7 @@ class PDA_TabSettings : PDA_SharedTab
 		let op = OptionMenuItemOptionBase(work.mItems[at]);
 		if(!op || op.IsGrayed() || !page) return false;
 
-		// THE SAME CLASSIFIER THE DRAWING USED, so a click cannot pick a
-		// segment that was never on screen.
+		// Same classifier as the drawing.
 		if(ShapeOf(op, page.PageFont(), geoU) != SHAPE_SEGMENTS) return false;
 
 		double bx = SegX(ValueRight(geoU), geoU);
@@ -2060,9 +1507,6 @@ class PDA_TabSettings : PDA_SharedTab
 
 		int seg = PDA_Chrome.SegmentAt(bx, SegW(geoU), n, mx);
 
-		// The band the drawing used, and which of its cells the press fell
-		// in. This is what tells picking apart from the cycle it falls
-		// through to.
 		if(tell)
 			PDA_Report.Note(String.Format(
 				"PICK: band %.0f..%.0f  mx=%.0f  n=%d  seg=%d",
@@ -2074,8 +1518,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(seg != op.GetSelection())
 		{
-			// SetSelection, which is what the engine's own MenuEvent calls
-			// once it has worked out the index (optionmenuitems.zs:325-334).
+			// As the engine's MenuEvent does (optionmenuitems.zs:325-334).
 			op.SetSelection(seg);
 			Menu.MenuSound("menu/change");
 		}
@@ -2083,11 +1526,8 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// Set the held slider from where the pointer is.
-	//
-	// Silent. A pointer sweep crosses dozens of steps and one tick per step is
-	// a machine gun - the engine left its own call commented out in the drag
-	// path for this (optionmenuitems.zs:839).
+	// Sets the held slider from the pointer, silently; the engine's drag path omits the sound
+	// (optionmenuitems.zs:839).
 	private void SetFromPointer(double mx)
 	{
 		if(!grab || !scroll) return;
@@ -2101,11 +1541,8 @@ class PDA_TabSettings : PDA_SharedTab
 		double was = grab.GetSliderValue();
 		double v = lo + clamp((mx - bx) / bw, 0.0, 1.0) * (hi - lo);
 
-		// Snapped to the row's OWN step, so the pointer lands on the same
-		// stops the arrow keys do and the number printed beside the meter is
-		// one the setting can actually hold. The engine's slider does not snap
-		// (optionmenuitems.zs:835) and does not need to - its glyph bar prints
-		// no number at that width.
+		// Snap to the row's step, matching arrow-key stops. The engine slider is unsnapped
+		// (optionmenuitems.zs:835).
 		if(grab.mStep > 0)
 			v = lo + round((v - lo) / grab.mStep) * grab.mStep;
 
@@ -2120,9 +1557,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 	override void Drag(double dx, double dy)
 	{
-		// Reads the absolute position against the meter's own rectangle, which
-		// is self-correcting: a dropped frame cannot leave the fill behind the
-		// cursor. That is what makes `dx`/`dy` surplus here.
+		// Uses the absolute pointer against the meter; dx/dy are unused.
 		if(chanGrab >= PAINT_RED) { PaintFromPointer(ptrX); return; }
 
 		if(grab) SetFromPointer(ptrX);
@@ -2132,10 +1567,7 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		Super.Press(down);
 
-		// The release. `down` is the engine's own mMouseCapture, which
-		// Menu.Init clears for every new menu (menu.zs:159), so a press let go
-		// over another screen cannot leave this latched - which is the bug a
-		// flag of our own caused in the 3D map (input.txt).
+		// Release. `down` is mMouseCapture, which Menu.Init clears for each new menu (menu.zs:159).
 		if(!down)
 		{
 			grab = null;
@@ -2143,11 +1575,7 @@ class PDA_TabSettings : PDA_SharedTab
 		}
 	}
 
-	// The design unit, for a caller that runs BEFORE a frame has been drawn.
-	//
-	// `geoU` is set by Draw, and the readout runs from OnEnter - so a tally
-	// that trusted it judged every fit against a width of zero and reported
-	// every option list as a well.
+	// Design unit before the first Draw: the readout runs from OnEnter, when geoU is still 0.
 	private double UnitNow() const
 	{
 		return geoU > 0 ? geoU
@@ -2162,11 +1590,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return work.mItems[cursor];
 	}
 
-	// WHAT THE CURSOR IS ON, once per change, behind the gate.
-	//
-	// Every row here is somebody else's, so "which row is row 14" has no
-	// answer that can be worked out from outside. Printed on CHANGE and not
-	// per frame, because Hover runs every frame.
+	// Report: the cursor's row, printed on change.
 	private int toldRow;
 
 	private void TellRow()
@@ -2209,19 +1633,15 @@ class PDA_TabSettings : PDA_SharedTab
 		return "other";
 	}
 
-	// ----------------------------------------------------------------- draw
+	// Draw
 
 	override void Draw(Font f, double left, double right, double top, double u)
 	{
 		if(!page || !work) return;
 
-		// Kept for the pointer. The grab tests against the meter drawn here,
-		// so the two have to agree about the scale.
 		geoU = u;
 
-		// FIRST, because the strip is the whole screen's business rather than
-		// the content rectangle's: the heading, the lane clamp and the floor
-		// below all describe a list that is not being drawn.
+		// The bare strip replaces the whole screen.
 		if(peeking && !paint)
 		{
 			DrawBare(f, u);
@@ -2232,40 +1652,25 @@ class PDA_TabSettings : PDA_SharedTab
 		double cx = page.cx;
 		double y = top;
 
-		// A COLUMN, not the whole room.
-		//
-		// The content region is the full width of the device, and a settings
-		// row filling it puts the label and the thing it controls at opposite
-		// ends of the screen: measured on a 2032-wide capture, MOUSE OPTIONS
-		// sat 1700 pixels from its own chevron and the SIMPLE OPTIONS switch
-		// was a chip against the far edge. Reading a row meant crossing the
-		// screen twice, and the middle was empty.
-		//
-		// Narrowed HERE rather than per draw call, because scroll.Begin takes
-		// these and ValueRight reads back out of the viewport - so the field,
-		// the breadcrumb, the rows, the value column, the hint and every
-		// pointer test follow from this one clamp.
+		// Centred lane of at most LANE_W. scroll.Begin takes these bounds and all later geometry
+		// and pointer tests read from it.
 		double lane = min(right - left, LANE_W * u);
 		double mid = (left + right) * 0.5;
 
 		left = mid - lane * 0.5;
 		right = mid + lane * 0.5;
 
-		// ----------------------------------------------------------- heading
+		// Heading
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 
-		page.PText(f, "SETTINGS", cx, y, Font.CR_GRAY, 0.44 * u, true,
+		page.PText(f, Label(), cx, y, Font.CR_GRAY, 0.44 * u, true,
 				   page.LabelAlpha(p));
 		y += f.GetHeight() * 0.44 * u + 12 * u;
 
-		// THE SAME FLOOR the cards tab's RowH applies, and for the same
-		// reason: the rows must stay uniform for RowAt to work, but a face
-		// taller than ROW_H would overflow the cell into the row below.
+		// Floor: a face taller than ROW_H would overflow into the next row. Rows stay uniform for RowAt.
 		rowH = max(ROW_H * u, f.GetHeight() * 0.30 * u + 8 * u);
 
-		// The content region's own bottom, from the layout. `H - 150 * u` was
-		// a constant of our own that both overran it and left the chassis
-		// rule drawn across the list - see PDA_Layout.Resolve.
+		// Content region bottom from the layout. See PDA_Layout.Resolve.
 		let content = page.lay.Region(PDA_Layout.REG_CONTENT);
 		double floorY = content ? content.Bottom() : H - 150 * u;
 
@@ -2275,50 +1680,25 @@ class PDA_TabSettings : PDA_SharedTab
 			return;
 		}
 
-		// -------------------------------------------------------- the field
-		//
-		// Always drawn, empty or not, so the player can SEE that typing does
-		// something before they try it. A search box you have to discover is
-		// not a search box.
-		y = DrawField(f, left, right, y, u);
+		// Search field, drawn even when empty.
+		if(Searchable()) y = DrawField(f, left, right, y, u);
 
-		// ----------------------------------------------------- the breadcrumb
-		//
-		// Where the walk is, and the way back out of it. A CONTROL: the mouse
-		// has no Esc, so without this a pointer-only player could walk into a
-		// submenu and never leave it.
-		//
-		// HIDDEN WHILE A QUERY IS LIVE. The search walks from the root, so
-		// the rows on screen are no longer the room the walk is standing in -
-		// and a path over them would be describing somewhere the results did
-		// not come from. The walk is kept, not cleared: emptying the field
-		// puts the player back where they were.
+		// Breadcrumb, clickable for pointer-only players. Hidden while a query is live, since
+		// results come from the whole tree; the walk is kept.
 		y = DrawCrumb(f, left, right, y,
 					  (trail.Size() > 0 && query.Length() == 0)
 					  ? PathText() : "", u);
 
-		// ---------------------------------------------------------- the rows
-		//
-		// The hint keeps its own band under the list, drawn before the rows so
-		// the two early returns below cannot lose it.
-		// A FLOOR, like the row height: the band has to hold whatever face
-		// the consumer handed over, or the line prints over the last row.
+		// Rows. The hint draws first so the early returns keep it; its height floors at the face height.
 		double hintY = floorY - max(HINT_H * u, f.GetHeight() * 0.22 * u
 										 * page.FaceK() + 10 * u);
 
-		DrawHint(f, left, hintY, u, HintFor(f, u, Cur()));
+		DrawHint(f, left, hintY, u, LineFor(f, u, Cur()));
 
-		// The way out of the device, offered only on a row where standing and
-		// watching means anything. See Peekable.
+		// Bare-strip button, only on rows that change in place. See Peekable.
 		DrawPeek(f, right, hintY, u, Peekable(f, u, Cur()));
 
-		// A WHOLE NUMBER OF ROWS, so none of them straddles the bottom edge.
-		//
-		// Partly for the look - a list ending on a half-drawn row reads as
-		// broken rather than as scrollable - and partly because a straddling
-		// row is the one case the cull below cannot help: it IS visible, so
-		// it draws, and its meter then runs past the edge the way the rows
-		// under it used to.
+		// Viewport is a whole number of rows; a straddling row draws and its meter overruns the edge.
 		double avail = max(60 * u, hintY - y);
 
 		double vTop = scroll.Begin(left, y, right - left,
@@ -2331,10 +1711,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(n == 0)
 		{
-			// Two different nothings. A filter that matched nothing is the
-			// player's own doing; an empty menu is not, and telling them
-			// their search failed when they never made one is a screen
-			// blaming them for its own state.
+			// Distinct messages for an empty search and an empty menu.
 			String none = query.Length() > 0
 						? "NO SETTING MATCHES \"" .. query.MakeUpper() .. "\""
 						: "NOTHING IN HERE";
@@ -2346,18 +1723,8 @@ class PDA_TabSettings : PDA_SharedTab
 			return;
 		}
 
-		// CULL WHAT CANNOT BE SEEN, rather than trusting the clip to hide it.
-		//
-		// A scrolled list draws every row and lets the viewport cut the ones
-		// past its edge, which holds for labels and values - and does NOT
-		// hold for the chrome beside them: measured, a slider's meter and a
-		// switch drew over the HUD a hundred pixels below the list while
-		// their own labels were correctly cut. Skipping the row outright is
-		// both the fix and the cheaper thing to do.
-		//
-		// `rowY` is still pushed for every row, visible or not: it is what
-		// RowAt and the cursor index read, and a hole in it would renumber
-		// the list under the pointer.
+		// Skip rows outside the viewport: the clip cuts labels, but meters and switches draw past it (measured).
+		// rowY gets every row so indices stay aligned.
 		double vBot = scroll.ViewTop() + scroll.ViewHeight();
 
 		for(int i = 0; i < n; i++)
@@ -2375,17 +1742,8 @@ class PDA_TabSettings : PDA_SharedTab
 		scroll.Draw(f, page.skin, u, 1.0);
 	}
 
-	// Does another row in this list say the same words about a DIFFERENT
-	// setting?
-	//
-	// MEASURED on the player's stack: the minimap labels both of its
-	// position sliders "X Position" (lk_ucminimap MENUDEF:20-21), so the
-	// screen offers two X rows and no Y and the vertical one is unreachable
-	// by reading. A mod's own typo, and the device draws every label itself
-	// (see the header), so this is the one place it can be answered.
-	//
-	// By LABEL AND ACTION both: a row repeated in two menus of a search
-	// result is the same setting twice and wants no decoration.
+	// True when another row has the same label and a different action. Measured: lk_ucminimap
+	// labels both position sliders "X Position" (MENUDEF:20-21).
 	private bool Ambiguous(OptionMenuItem item, int rowOf) const
 	{
 		if(!work || !item) return false;
@@ -2416,11 +1774,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return false;
 	}
 
-	// ONE ROW, in the device's own font.
-	//
-	// See the header for why this is not item.Draw(). The item is still the
-	// authority on its VALUE - every read below is a call into it - so this
-	// cannot drift from what the engine thinks the setting is.
+	// One row in the page font. Values are read from the item on every draw.
 	private void DrawRow(Font f, OptionMenuItem item, double lx, double rx,
 						 double y, double u, bool sel, int rowOf)
 	{
@@ -2429,8 +1783,7 @@ class PDA_TabSettings : PDA_SharedTab
 		double scl = 0.30 * u;
 		double ty = y + (rowH - f.GetHeight() * scl) * 0.5;
 
-		// A heading is not a row: it is the divider between groups of them,
-		// and in a search result list it is the menu each group came out of.
+		// Heading: a group divider, or the source menu in search results.
 		if(IsHeading(item))
 		{
 			String h = StringTable.Localize(item.mLabel);
@@ -2451,9 +1804,7 @@ class PDA_TabSettings : PDA_SharedTab
 			Screen.Dim(page.skin.select, 0.55,
 					   int(lx), int(y), int(rx - lx), max(1, int(rowH)));
 
-		// The label, with its cvar appended when another row in this list
-		// carries the SAME words. See Ambiguous: a mod that labels two rows
-		// alike leaves the player with no way to tell them apart.
+		// Duplicate labels get the cvar appended. See Ambiguous.
 		String lab = StringTable.Localize(item.mLabel);
 
 		if(Ambiguous(item, rowOf))
@@ -2470,21 +1821,18 @@ class PDA_TabSettings : PDA_SharedTab
 						: (sel ? Font.CR_WHITE : Font.CR_GRAY),
 				   scl, false, 1.0);
 
-		DrawValue(f, item, rx, y, ty, u, scl, sel, grey, rowOf);
+		DrawValue(f, item, rx, y, ty, u, scl, sel, grey, rowOf,
+				  lx + 10 * u + f.StringWidth(lab) * scl);
 	}
 
-	// The right-hand half: whatever this particular control shows.
+	// The value side of a row.
 	private void DrawValue(Font f, OptionMenuItem item, double rx, double y,
 						   double ty, double u, double scl, bool sel,
-						   bool grey, int rowOf)
+						   bool grey, int rowOf, double labRight)
 	{
 		int col = grey ? Font.CR_DARKGRAY : (sel ? Font.CR_WHITE : Font.CR_GRAY);
 
-		// --------------------------------------------------------- a slider
-		//
-		// Drawn as a METER rather than as the engine's row of glyphs, because
-		// the framework already has one and two bar styles in one device is
-		// one too many.
+		// Slider: a PDA_Chrome meter.
 		let sl = OptionMenuSliderBase(item);
 
 		if(sl)
@@ -2493,11 +1841,7 @@ class PDA_TabSettings : PDA_SharedTab
 			double lo = sl.mMin, hi = sl.mMax;
 			double frac = (hi > lo) ? (v - lo) / (hi - lo) : 0.0;
 
-			// A ScaleSlider at 0 or -1 shows the word the MENUDEF gave it and
-			// hides the bar, as the engine has it
-			// (optionmenuitems.zs:1189-1199). Drawn as a meter it read as a
-			// slider parked hard left, and gave the pointer a track to aim at
-			// that means nothing.
+			// ScaleSlider at 0/-1 shows its MENUDEF word and no bar (optionmenuitems.zs:1189-1199).
 			let ss = OptionMenuItemScaleSlider(sl);
 			int sv = int(v);
 
@@ -2518,14 +1862,32 @@ class PDA_TabSettings : PDA_SharedTab
 			double bw = MeterW(u);
 			double bx = MeterX(rx, u);
 
-			// THE SCALE THE NUMBER SITS ON, left of the meter.
-			//
-			// A row reading "2" says nothing about what 2 is: the engine
-			// carries no units for a slider - mMin, mMax and mStep are the
-			// whole of what a MENUDEF declares (optionmenuitems.zs:696-713) -
-			// so the range is the most this screen can honestly state, and
-			// without it the same 2 could be half of the scale or a fiftieth
-			// of it.
+			// ValueText words, right-aligned before the meter, shrunk to fit.
+			String words = ValueText(item);
+
+			if(words.Length() > 0)
+			{
+				double room = bx - 12 * u - (labRight + 16 * u);
+				double ws = scl;
+				double ww = f.StringWidth(words) * ws;
+
+				if(ww > room && room > 0) { ws *= room / ww; ww = room; }
+
+				page.PText(f, words, bx - 12 * u - ww,
+						   y + (rowH - f.GetHeight() * ws) * 0.5,
+						   grey ? Font.CR_DARKGRAY
+								: (sel ? Font.CR_WHITE : Font.CR_GOLD),
+						   ws, false, 1.0);
+
+				PDA_Chrome.Meter(bx, y + rowH * 0.5 - 5 * u, bw, 10 * u,
+								 page.skin, frac,
+								 grey ? page.skin.inkDim : page.skin.accent,
+								 1.0);
+				return;
+			}
+
+			// Range label left of the meter. A MENUDEF slider declares only mMin, mMax and mStep
+			// (optionmenuitems.zs:696-713).
 			String span = String.Format(Decimals(sl.mStep) > 0 ? "%.1f - %.1f"
 															   : "%d - %d",
 										lo, hi);
@@ -2538,12 +1900,8 @@ class PDA_TabSettings : PDA_SharedTab
 							 page.skin, frac,
 							 grey ? page.skin.inkDim : page.skin.accent, 1.0);
 
-			// ------------------------------------------- the number, or the field
-			//
-			// While this row is being typed into, the value column IS the
-			// field: TextEnterMenu draws nothing of its own on the keyboard
-			// path (textentermenu.zs:301-303), so the row it is editing has
-			// to show what has been typed.
+			// Number, or the entry text while typing: TextEnterMenu draws nothing on the keyboard path
+			// (textentermenu.zs:301-303).
 			bool mine = page.Entering() && typing == rowOf;
 
 			String num = mine ? page.EntryText() : NumberText(sl);
@@ -2552,11 +1910,7 @@ class PDA_TabSettings : PDA_SharedTab
 			return;
 		}
 
-		// ---------------------------------------------------- an option list
-		//
-		// A SWITCH, A RADIO GROUP OR A WORD IN A WELL - see ShapeOf. The
-		// engine's own row is a word and nothing else, which says what the
-		// setting is and nothing about what else it could be.
+		// Option list: switch, segments or value well. See ShapeOf.
 		let op = OptionMenuItemOptionBase(item);
 
 		if(op)
@@ -2586,10 +1940,8 @@ class PDA_TabSettings : PDA_SharedTab
 
 			String v = StringTable.Localize(OptionValues.GetText(op.mValues, s));
 
-			// GetSelection answers -1 when the cvar holds something that is
-			// not in the list (optionmenuitems.zs:362-397), and the engine
-			// draws its own word for that (:310-312). This printed the raw
-			// index, so such a row read "-1".
+			// GetSelection returns -1 for a value outside the list (optionmenuitems.zs:362-397);
+			// the engine shows $TXT_UNKNOWN (:310-312).
 			if(v.Length() == 0) v = StringTable.Localize("$TXT_UNKNOWN");
 
 			PDA_Chrome.ValueWell(f, SegX(rx, u), y + rowH * 0.19, SegW(u),
@@ -2598,7 +1950,7 @@ class PDA_TabSettings : PDA_SharedTab
 			return;
 		}
 
-		// ---------------------------------------------------- a key binding
+		// Key binding
 		let kb = OptionMenuItemControlBase(item);
 
 		if(kb)
@@ -2621,11 +1973,7 @@ class PDA_TabSettings : PDA_SharedTab
 			return;
 		}
 
-		// --------------------------------------------------------- a colour
-		//
-		// The value IS the colour, so it is drawn rather than named: a colour
-		// cvar's string form is three numbers, which tells a player nothing
-		// they can use.
+		// Colour: a swatch.
 		let cp = OptionMenuItemColorPicker(item);
 
 		if(cp && cp.mCVar)
@@ -2643,7 +1991,7 @@ class PDA_TabSettings : PDA_SharedTab
 			return;
 		}
 
-		// -------------------------------------------- a text / number field
+		// Text or number field
 		let fd = OptionMenuFieldBase(item);
 
 		if(fd)
@@ -2655,22 +2003,12 @@ class PDA_TabSettings : PDA_SharedTab
 			return;
 		}
 
-		// ------------------------------------------------- a door, or a verb
-		//
-		// Checked in this order because the hierarchy runs
-		// SafeCommand -> Command -> Submenu: a command is a submenu by
-		// inheritance and would otherwise get a chevron it does not deserve.
+		// Doors. Commands inherit from Submenu and get no chevron.
 		if(item is "OptionMenuItemCommand") return;
 
 		if(!(item is "OptionMenuItemSubmenu")) return;
 
-		// A DOOR THIS TAB CANNOT HOST SAYS SO BEFORE IT IS PRESSED.
-		//
-		// Five of them on the full stack, and pressing one opens the engine's
-		// own option menu over the device. That is the honest fallback - its
-		// rows do not exist until its own class builds them - but it is only
-		// honest if the player can see it coming. Reported from play as
-		// things pulling you out to the stock settings menu.
+		// Doors CanHost refuses are labelled; pressing one opens the engine's option menu.
 		if(!CanHost(item.GetAction()))
 		{
 			String tag = "ENGINE SCREEN";
@@ -2679,20 +2017,14 @@ class PDA_TabSettings : PDA_SharedTab
 					   ty, Font.CR_DARKGRAY, scl * 0.8, false, 0.8);
 		}
 
-		// A SKIN COLOUR, not `col`. That is a Font.CR_* constant - a small
-		// integer - and handing it to something that wants a Color makes a
-		// near-black at almost no alpha: measured, the mark drew but could
-		// not be seen. The text path above is fine because PText takes the
-		// constant; anything drawn as GEOMETRY needs the real colour.
+		// Chevron takes a skin Color. A Font.CR_* constant is a small int and renders invisible (measured).
 		PDA_Chrome.Chevron(rx - 14 * u, y + (rowH - 12 * u) * 0.5, 12 * u,
 				grey ? page.skin.rule
 					 : (sel ? page.skin.accent : page.skin.ink),
 				grey ? 0.5 : (sel ? 1.0 : 0.7), u, false);
 	}
 
-	// The value column as a FIELD while it is being typed into, and as a
-	// number otherwise. One routine because the slider rows and the paint
-	// channels both do it and a second copy drifts.
+	// Value column: a field while typing, a number otherwise. Shared by sliders and paint channels.
 	private void DrawWell(Font f, String num, double rx, double y, double u,
 						  double scl, int col, bool mine)
 	{
@@ -2700,14 +2032,12 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(mine)
 		{
-			// A lit well, so an editable row in the middle of a list of
-			// settings cannot be mistaken for one that merely reads out.
+			// Lit well marks the row being edited.
 			Screen.Dim(page.skin.select, 0.85,
 					   int(rx - 70 * u), int(y + 2 * u),
 					   max(1, int(70 * u)), max(1, int(rowH - 4 * u)));
 
-			// The caret blinks on the PAGE's clock, which runs while the
-			// engine is paused - the only state this is ever seen in.
+			// Caret blinks on page.pageTic, which advances while the engine is paused.
 			if((page.pageTic / 12) & 1)
 				Screen.Dim(page.skin.ink, 0.9, int(rx + 2 * u),
 						   int(y + 6 * u), max(1, int(2 * u)),
@@ -2719,12 +2049,8 @@ class PDA_TabSettings : PDA_SharedTab
 				   mine ? Font.CR_WHITE : col, scl, false, 1.0);
 	}
 
-	// WHERE YOU ARE, and the way back. Nothing when there is nowhere to go:
-	// a breadcrumb reading "OPTIONS" on the options screen is a row of
-	// furniture that says what the heading above it already said.
-	//
-	// The path is passed rather than read, because the paint editor's runs one
-	// step past the walk's - the colour's own label is not a room.
+	// Breadcrumb; nothing at the root. Path is a parameter because the paint editor appends
+	// the colour's label.
 	private double DrawCrumb(Font f, double left, double right, double y,
 							 String path, double u)
 	{
@@ -2752,16 +2078,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return y + crumbH + 6 * u;
 	}
 
-	// The walk, as a path, always including the root.
-	//
-	// The whole path, not just the room: two menus deep with the same name on
-	// the last row is a place you cannot tell apart from another.
-	//
-	// A SLASH, and not the ">" this was. A path separator is TYPED, so it has
-	// to be a mark the consumer's face actually carries - an arcade face
-	// measured here has "/" and no angle brackets at all, and ">" came out as
-	// two labels with a gap between them and no relationship stated. The arrow
-	// beside it is geometry for the same reason.
+	// Root label plus each crumb, separated by "/". Arcade faces lack ">".
 	private String PathText() const
 	{
 		String path = RootLabel();
@@ -2772,20 +2089,9 @@ class PDA_TabSettings : PDA_SharedTab
 		return path;
 	}
 
-	// THE ONE LINE THAT SAYS WHAT THIS ROW DOES - PDA_SavePanel.DrawNotice's
-	// shape, for the same reason: a borrowed row carries no affordance of its
-	// own, and this screen has eleven kinds of row.
-	//
-	// A refusal OUTRANKS the hint: the hint is already on screen when the key
-	// is pressed, so leaving it there is indistinguishable from nothing
-	// happening.
-	// ---------------------------------------------------------- the bare strip
+	// Bare strip
 
-	// Is this a row worth watching while it changes?
-	//
-	// The kinds whose value moves IN PLACE under LEFT and RIGHT. A door, a
-	// binding and a command all open something of their own, and a colour
-	// has its own editor - none of them is a thing to stand and nudge.
+	// Rows whose value changes in place under left/right.
 	private bool Peekable(Font f, double u, OptionMenuItem item) const
 	{
 		if(!item || !item.Selectable() || item.IsGrayed()) return false;
@@ -2809,8 +2115,7 @@ class PDA_TabSettings : PDA_SharedTab
 						 : "SHIFT ENTER - WATCH IT CHANGE";
 	}
 
-	// SHIFT+ENTER does what the plate does, so the strip is reachable
-	// without a pointer - every other control on this screen is.
+	// Shift+Enter toggles the bare strip, same as the button.
 	override void Toggled()
 	{
 		if(paint) return;
@@ -2822,8 +2127,7 @@ class PDA_TabSettings : PDA_SharedTab
 		TogglePeek();
 	}
 
-	// The button, at the right-hand end of the hint line. Drawn there because
-	// the hint is already the line that says what the row does.
+	// Bare-strip button at the right end of the hint line.
 	private void DrawPeek(Font f, double right, double y, double u, bool show)
 	{
 		peekW = 0;
@@ -2841,9 +2145,6 @@ class PDA_TabSettings : PDA_SharedTab
 		PDA_Chrome.Plate(f, page, s, peekX, peekY, peekW, peekH, u,
 						 peekHot, 0.22);
 
-		// PRINT THE GEOMETRY BEFORE CONCLUDING ANYTHING about a pointer that
-		// will not land - the lesson this tab's own PickSegment carries. Once
-		// per move, so it is a readout rather than a spew.
 		if(pda_dev && peekX != peekSaid)
 		{
 			peekSaid = peekX;
@@ -2857,13 +2158,8 @@ class PDA_TabSettings : PDA_SharedTab
 		}
 	}
 
-	// THE DEVICE OUT OF THE WAY: one row, at the foot of the screen, over
-	// whatever it is adjusting.
-	//
-	// The SAME row loop as the list, with a viewport one row tall. RowLeft,
-	// ValueRight and RowAt all read back through `scroll`, so a strip drawn
-	// anywhere but through it would respond somewhere else - the meter grab
-	// and the segment pick would land on the list's old geometry.
+	// Bare strip: the cursor's row alone at the screen foot, drawn through `scroll` with a
+	// one-row viewport so RowLeft, ValueRight and RowAt match the drawing.
 	private void DrawBare(Font f, double u)
 	{
 		if(!work || !scroll) return;
@@ -2883,10 +2179,7 @@ class PDA_TabSettings : PDA_SharedTab
 		PDA_Chrome.Panel(lx - 18 * u, y - 14 * u, lane + 36 * u,
 						 rowH + hintH + 28 * u, u, page.skin, 1.0);
 
-		// ONE row, at the top of a viewport one row tall, with the offset
-		// forced flat - there is nothing to scroll past. `rowY` is left
-		// holding the LIST's offsets so coming back out restores it; RowAt
-		// answers `cursor` directly while the strip is up.
+		// Scroll offset forced to 0. rowY keeps the list's offsets; RowAt returns cursor while bare.
 		scroll.scroll = 0;
 
 		double vTop = scroll.Begin(lx, y, lane, rowH);
@@ -2901,10 +2194,11 @@ class PDA_TabSettings : PDA_SharedTab
 
 		double hy = y + rowH + 6 * u;
 
-		DrawHint(f, lx, hy, u, HintFor(f, u, Cur()) .. "   UP DOWN - ANOTHER");
+		DrawHint(f, lx, hy, u, LineFor(f, u, Cur()) .. "   UP DOWN - ANOTHER");
 		DrawPeek(f, lx + lane, hy, u, true);
 	}
 
+	// Hint line: a pending notice takes precedence over the row's hint.
 	private void DrawHint(Font f, double left, double y, double u, String hint)
 	{
 		String msg = notice;
@@ -2921,11 +2215,18 @@ class PDA_TabSettings : PDA_SharedTab
 		page.PText(f, msg, left, y, col, 0.22 * u, false, 1.0);
 	}
 
-	// WHAT THE KEYS DO ON THIS ROW, keyed off the same classifier the readout
-	// counts with - so a new row kind gets a hint and a tally in one edit.
+	// The row's RowHelp if any, else the key hint.
+	private String LineFor(Font f, double u, OptionMenuItem item)
+	{
+		String help = item ? RowHelp(item) : "";
+
+		return help.Length() > 0 ? help : HintFor(f, u, item);
+	}
+
+	// Key hint per row kind, from the same classifier as the readout.
 	private String HintFor(Font f, double u, OptionMenuItem item)
 	{
-		if(!item) return "TYPE TO SEARCH";
+		if(!item) return Searchable() ? "TYPE TO SEARCH" : "";
 
 		switch(ShapeKind(item, f, u))
 		{
@@ -2966,16 +2267,14 @@ class PDA_TabSettings : PDA_SharedTab
 					 : "ENTER - THE ENGINE'S OWN SCREEN   ESC - BACK";
 
 			case KIND_OTHER:
-				// An item class from a mod that this screen has no case for.
-				// It draws as a label and does nothing, and saying so is
-				// better than a hint that promises a key.
+				// Item class with no case here: label only, no control.
 				return "NO CONTROL ON THIS ROW";
 		}
 
-		return "TYPE TO SEARCH";
+		return Searchable() ? "TYPE TO SEARCH" : "";
 	}
 
-	// The search field: a label, what has been typed, and a blinking caret.
+	// Search field: label, query and blinking caret.
 	private double DrawField(Font f, double left, double right, double y,
 							 double u)
 	{
@@ -2995,8 +2294,7 @@ class PDA_TabSettings : PDA_SharedTab
 			page.PText(f, "TYPE TO FILTER", tx, y + 12 * u, Font.CR_DARKGRAY,
 					   scl, false, 0.7);
 
-		// The caret, blinking on the page's own clock so it keeps moving while
-		// the engine is paused - which is the only state this is ever seen in.
+		// Caret blinks on page.pageTic, which advances while the engine is paused.
 		if((page.pageTic / 12) & 1)
 		{
 			double cxp = tx + f.StringWidth(query.MakeUpper()) * scl + 2 * u;
@@ -3005,9 +2303,7 @@ class PDA_TabSettings : PDA_SharedTab
 					   max(1, int(2 * u)), int(f.GetHeight() * scl));
 		}
 
-		// How much the filter removed. Only when filtering - "47 OF 47" over
-		// an unfiltered list is noise. `hits` and not the list's size: the
-		// group headings are in the list and are not matches.
+		// Match count while filtering; `hits` excludes group headings.
 		if(query.Length() > 0)
 		{
 			String n = String.Format("%d MATCHES", hits);
@@ -3019,8 +2315,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return y + FIELD_H * u + 12 * u;
 	}
 
-	// THE PAINT EDITOR. The swatch, the three channels and the reset, in place
-	// of the list - see BeginPaint.
+	// Paint editor: swatch, three channels and reset, in place of the list. See BeginPaint.
 	private void DrawPaint(Font f, double left, double right, double y,
 						   double floorY, double u)
 	{
@@ -3040,17 +2335,13 @@ class PDA_TabSettings : PDA_SharedTab
 				 : "LEFT RIGHT - ADJUST   ENTER - TYPE A VALUE   "
 				   "DEL - RESET   ESC - BACK");
 
-		// The viewport is still the scroll's, because the meters are
-		// positioned from ViewLeft/ViewWidth the same way the list's are and
-		// there is one place that arithmetic lives.
+		// Viewport from scroll, so meters share MeterX/ValueRight with the list.
 		double vTop = scroll.Begin(left, y, right - left,
 								   max(60 * u, hintY - y));
 
 		int v = paint.mCVar ? paint.mCVar.GetInt() : 0;
 		int r = (v >> 16) & 0xFF, g = (v >> 8) & 0xFF, b = v & 0xFF;
 
-		// THE SWATCH, large. It is the whole subject of the screen, and a
-		// colour judged against a 54-pixel chip is a colour judged wrong.
 		double sh = 90 * u;
 
 		PDA_Chrome.Panel(left, vTop, right - left, sh, u, page.skin, 0.9);
