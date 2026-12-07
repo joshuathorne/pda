@@ -1,14 +1,15 @@
-// PDA_TabSettings: the engine's MENUDEF option rows, drawn in the device's PageFont.
+// PDA_TabSettings: the engine's MENUDEF option rows, drawn in the device face.
 // Rows are real OptionMenuItems from MenuDescriptor.GetDescriptor; this tab reads their state and
-// draws them itself, because item.Draw() hardcodes NewSmallFont and DTA_CleanNoMove_1
-// (menu.zs:346-349, 361-365). An item class with no DrawValue case draws as its label only.
+// draws them itself, because item.Draw() hardcodes the option font and DTA_CleanNoMove_1
+// (menu.zs, Menu.DrawOptionText). An item class with no DrawValue case draws as its label only.
+// Engine classes and methods cited here are the player's engine's: uzdoom.pk3, optionmenuitems.zs.
 //
-// Rows that answer through the current menu are hosted here (measured: 3167 rows, 149 menus):
-//   179 key bindings (PDA_KeyGrab, Answered), 63 colours (BeginPaint), 63 Commands
-//   (PDA_CmdRunner), 34 text fields (BeginField), 29 SafeCommands (Confirmed).
-// 3 of 156 doors cannot be hosted and are labelled ENGINE SCREEN (CanHost).
-// Measured: 1731 of 1755 landable rows have a hint (HintFor).
-// Search walks the whole tree from RootMenu per keystroke; results group under each menu's mTitle.
+// Rows that answer through the current menu are hosted here: key bindings (EnterKey, Answered),
+// colours (BeginPaint), Commands (PDA_Page.DeferCommand), text fields (BeginField, page.OpenEntry) and
+// SafeCommands (page.Confirm, Confirmed). Doors CanHost refuses are labelled ENGINE SCREEN.
+// `pda_dev 1` prints the live tally of each kind (ReportTree).
+// Search walks the tree from RootMenu as browsing reaches it (Reachable), per keystroke; results
+// group under each menu's mTitle.
 class PDA_TabSettings : PDA_SharedTab
 {
 	override String Label() { return "SETTINGS"; }
@@ -30,7 +31,7 @@ class PDA_TabSettings : PDA_SharedTab
 	// Breadcrumb text for the root menu.
 	virtual String RootLabel() { return "OPTIONS"; }
 
-	// Door dropped from the list: the engine's search screen, os_Menu (menudef.txt:359).
+	// Door dropped from the list: the engine's search screen, os_Menu (uzdoom.pk3 menudef.txt, OptionsMenu).
 	// A consumer whose tree has no such row returns "".
 	virtual String SearchMenu() { return "os_Menu"; }
 
@@ -39,7 +40,11 @@ class PDA_TabSettings : PDA_SharedTab
 
 	// Slider value in player terms ("3 MIN"), or "" for the number. Non-empty text replaces
 	// the number and range and disables typed entry. Called every frame.
-	virtual String ValueText(OptionMenuItem item) { return ""; }
+	virtual String ValueText(OptionMenuItem item)
+	{
+		let ws = PDA_WordSlider(item);
+		return ws ? ws.Words() : "";
+	}
 
 	// One line describing the row's effect, shown on the hint line. "" keeps the key hint.
 	virtual String RowHelp(OptionMenuItem item) { return ""; }
@@ -52,16 +57,48 @@ class PDA_TabSettings : PDA_SharedTab
 	const ROW_H   = 56.0;
 	const FIELD_H = 46.0;	// the search field
 	const HINT_H  = 26.0;	// hint line minimum height
-	const SLIDER_W = 190.0;	// the meter a slider draws as
+	const HINT_PAD = 10.0;	// space around the hint line's text
+	const PEEK_PAD = 8.0;	// space around the search peek plate's text
+	const SLIDER_W = 190.0;	// the meter a slider draws as, and a segmented group or value well
+	const METER_H = 10.0;
+	const WELL_W  = 70.0;	// the number column right of a meter, minimum width
+	const WELL_PAD = 8.0;	// a lit well's margin around a long entry
+
+	// Key hint pieces shared by slider rows and the paint editor.
+	const HINT_ADJUST = "LEFT RIGHT - ADJUST";
+	const HINT_TYPE   = "   ENTER - TYPE A VALUE";
+	const HINT_DRAG   = "   DRAG - THE BAR";
+	const HINT_RESET  = "   DEL - DEFAULT";
+
+	// Text scales, PText raw scale per u: row labels and values, and the hint line.
+	const ROW_SCL  = 0.30;
+	const HINT_SCL = 0.22;
+
+	// Relative to ROW_SCL: segment labels, value-well text, group headings, and
+	// the range and ENGINE SCREEN tags.
+	const SEG_K     = 0.85;
+	const WELL_K    = 0.9;
+	const HEADING_K = 0.9;
+	const TAG_K     = 0.8;
+
+	// Caret blink half-period, in page tics.
+	const CARET_TICS = 12;
 
 	// Inner margin of the lane, left and right. See RowLeft and ValueRight.
 	const ROW_PAD = 14.0;
+	const BAR_GAP = 8.0;	// between the value edge and the scrollbar
+	const LABEL_GAP = 16.0;	// least room between a label and the text right of it
+	const FACE_PAD = 8.0;	// a row's minimum room around its label face
 	const TOGGLE_W = 64.0;	// the switch a two-state option draws as
+
+	// Control heights as shares of the row, centred in it.
+	const TOGGLE_H = 0.46;
+	const CTRL_H   = 0.62;	// segmented group and value well
 
 	// Option lists with more choices draw as a value well. 4 fits SLIDER_W at the page font.
 	const SEG_MAX = 4;
 
-	// Arrow-key step for a colour channel; matches the engine picker (colorpickermenu.zs:112-114).
+	// Arrow-key step for a colour channel; matches the engine picker (ColorpickerMenu.Init).
 	const CHAN_STEP = 15;
 
 	// State
@@ -81,46 +118,48 @@ class PDA_TabSettings : PDA_SharedTab
 
 	private int cursor;
 
-	private PDA_Scroll scroll;
+	// "- 2 OF 3" for a row whose label other rows share with a different action (GetAction: cvar,
+	// command or menu), else "". Filled by Rebuild.
+	private Array<String> dupNote;
 
-	// Each row's top in content space, rebuilt every frame; read by RowAt and the cursor reveal.
-	private Array<double> rowY;
+	// One scroll per view, so the paint editor and the bare strip never move the list. See View.
+	private PDA_Scroll scroll;
+	private PDA_Scroll paintScroll;
+	private PDA_Scroll bareScroll;
+
+	// Row height of the last frame; row i spans [i, i + 1) * rowH in content space.
 	private double rowH;
 
 	// Unit scale of the last Draw; the pointer tests use it.
 	private double geoU;
 
-	// Pointer position, captured in Hover (page.txt:887); Activate and Drag read it.
+	// Pointer position, captured in Hover; Activate and Drag read it.
 	private double ptrX, ptrY;
 
-	// Slider row with an open number entry, or -1. In the paint editor, the channel index.
+	// Slider or text-field row with an open entry, or -1. In the paint editor, the channel index.
 	private int typing;
 
 	// Slider held by the pointer until release. The engine keeps this in
-	// OptionMenu.mFocusControl (optionmenu.zs:400-403), which a PDA page lacks.
+	// OptionMenu.mFocusControl, which a PDA page lacks.
 	private OptionMenuSliderBase grab;
 
-	// Row with a helper menu open (EnterKey or TextEnterMenu, optionmenuitems.zs:1077-1086).
-	// Answered() routes the helper's MKEY_Input back to it.
+	// Key binding row with EnterKey open. Answered() routes its MKEY_Input back to it.
 	private OptionMenuItem foreign;
 
-	// SafeCommand row with a confirmation open, or null. See Confirmed().
-	private OptionMenuItem asked;
+	// SafeCommand row last asked about; the next question overwrites it, Release clears it.
+	private OptionMenuItemSafeCommand asked;
 
 	// Submenu walk. A door's own Activate opens the engine menu over the device, so the tab
 	// walks into the descriptor instead. trail: menu names, deepest last; crumbs: their labels.
 	private Array<String> trail;
 	private Array<String> crumbs;
 
-	// Breadcrumb rectangle, absolute screen space.
-	private double crumbY, crumbH;
+	// Breadcrumb rectangle, absolute screen space; crumbH is 0 on a frame that drew none.
+	private double crumbX, crumbY, crumbW, crumbH;
 	private bool crumbHot;
 
 	// Refusal message, shown on the hint line until the cursor moves. See DrawHint.
 	private String notice;
-
-	// Rows the last census skipped as blank. Read only by the readout. See Blank().
-	private int blanks;
 
 	// Bare strip: the device hides and the cursor's row draws alone over gameplay. See DrawBare.
 	// Named peeking because identifiers are case-insensitive and `bare` would redefine Bare().
@@ -136,7 +175,10 @@ class PDA_TabSettings : PDA_SharedTab
 	// Paint editor: the colour row being edited, or null. Replaces the list while open.
 	private OptionMenuItemColorPicker paint;
 
-	// Paint editor cursor: 0..2 channels, PAINT_RESET last.
+	// Its colour on entry, for the undo row.
+	private int paintWas;
+
+	// Paint editor cursor: 0..2 channels, PAINT_UNDO last.
 	private int paintRow;
 
 	// Channel held by the pointer, or -1.
@@ -145,15 +187,12 @@ class PDA_TabSettings : PDA_SharedTab
 	// Top of the first channel row, absolute. Rows are evenly spaced; see PaintRowAt.
 	private double paintTop;
 
-	// List scroll offset saved on entry; Begin clamps the offset to 0 while the editor is open.
-	private int paintScroll;
-
 	enum EPaint
 	{
 		PAINT_RED,
 		PAINT_GREEN,
 		PAINT_BLUE,
-		PAINT_RESET,
+		PAINT_UNDO,
 		PAINT_ROWS,
 	}
 
@@ -163,10 +202,20 @@ class PDA_TabSettings : PDA_SharedTab
 		return trail.Size() > 0 ? trail[trail.Size() - 1] : RootMenu();
 	}
 
+	// The scroll of the view on screen; geometry and pointer tests read through it.
+	private PDA_Scroll View() const
+	{
+		if(paint) return paintScroll;
+
+		return peeking ? bareScroll : scroll;
+	}
+
 	override void OnAttach()
 	{
 		work = OptionMenuDescriptor(new("OptionMenuDescriptor"));
 		scroll = PDA_Scroll.Create();
+		paintScroll = PDA_Scroll.Create();
+		bareScroll = PDA_Scroll.Create();
 
 		query = "";
 		cursor = 0;
@@ -189,26 +238,102 @@ class PDA_TabSettings : PDA_SharedTab
 		cursor = 0;
 		if(scroll) scroll.Reset();
 
-		BuildEngineRows();
 		Rebuild();
 
 		if(PDA_Report.On()) ReportTree();
 	}
 
-	// Fills ReverbSelect (s_reverbedit.cpp:362) and ReverbSave (s_reverbedit.cpp:388) from their
-	// idempotent static builders. Once per visit, since CanHost runs every frame.
-	// Still unhostable: the MIDI device list and the joystick config.
-	private static void BuildEngineRows()
+	// Fills ReverbSelect or ReverbSave, as their engine menus do on opening (reverbedit.zs, Init).
+	private ui static void FillReverb(String act)
 	{
-		let sel = OptionMenuDescriptor(
-			MenuDescriptor.GetDescriptor('ReverbSelect'));
+		bool pick = act ~== "ReverbSelect";
+		if(!pick && !(act ~== "ReverbSave")) return;
 
-		if(sel) ReverbEdit.FillSelectMenu("selectenvironment", sel);
+		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(act));
+		if(!om) return;
 
-		let sav = OptionMenuDescriptor(
-			MenuDescriptor.GetDescriptor('ReverbSave'));
+		if(pick) ReverbEdit.FillSelectMenu("selectenvironment", om);
+		else     ReverbEdit.FillSaveMenu(om);
+	}
 
-		if(sav) ReverbEdit.FillSaveMenu(sav);
+	// Names the selected reverb environment in its menu's two text rows (ReverbEdit.OnReturn).
+	private void ShowEnvironment()
+	{
+		String env;
+		int id;
+		[env, id] = ReverbEdit.GetSelectedEnvironment();
+
+		for(int i = 0; i < work.mItems.Size(); i++)
+		{
+			let item = work.mItems[i];
+			Name act = item.GetAction();
+
+			if(act != 'EnvironmentName' && act != 'EnvironmentID') continue;
+
+			item.SetValue(0, id != -1);
+			item.SetString(0, act == 'EnvironmentName' ? env
+				: String.Format("%d, %d", (id >> 8) & 255, id & 255));
+		}
+	}
+
+	override void Tick()
+	{
+		if(!page || page.ActiveTab() != self) return;
+
+		if(typing < 0 && !grab && !foreign && !paint && Stale()) Refill();
+
+		if(Here() ~== "ReverbEdit") ShowEnvironment();
+
+		// Ends a slider's held-key acceleration, as OptionMenu.Ticker does.
+		for(int i = 0; i < work.mItems.Size(); i++)
+		{
+			let sl = OptionMenuSliderBase(work.mItems[i]);
+			if(sl) sl.Ticker();
+		}
+	}
+
+	// True when the list no longer matches its menu: a cvar hid or showed a row, or the engine
+	// refilled the menu, as it does when a controller is plugged in. Search rows can only leave.
+	private bool Stale() const
+	{
+		int n = work.mItems.Size();
+
+		if(query.Length() > 0)
+		{
+			for(int i = 0; i < n; i++)
+				if(!PDA_EngineCaps.RowVisible(work.mItems[i])) return true;
+
+			return false;
+		}
+
+		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(Here()));
+		if(!om) return false;
+
+		int at = 0;
+
+		for(int i = 0; i < om.mItems.Size(); i++)
+		{
+			let item = om.mItems[i];
+			if(Omitted(item)) continue;
+
+			if(at >= n || work.mItems[at] != item) return true;
+			at++;
+		}
+
+		return at != n;
+	}
+
+	// Fill, keeping the cursor on its row.
+	private void Refill()
+	{
+		let was = Cur();
+
+		Fill();
+
+		int at = work.mItems.Find(was);
+		if(at < work.mItems.Size()) cursor = at;
+
+		if(peeking && !CurPeekable()) LeavePeek();
 	}
 
 	// Releases borrowed state. A pending key capture would leave mWaiting set on the engine's
@@ -222,8 +347,7 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		if(foreign)
 		{
-			// MKEY_Abort: a capture clears mWaiting, a text field drops its entry
-			// (optionmenuitems.zs:524-543, 1094-1097).
+			// MKEY_Abort clears the capture's mWaiting (OptionMenuItemControlBase.MenuEvent).
 			let it = foreign;
 			foreign = null;
 
@@ -237,22 +361,32 @@ class PDA_TabSettings : PDA_SharedTab
 		typing = -1;
 		notice = "";
 
-		// Restore the device; a bare destination has no rail.
+		LeavePeek();
+	}
+
+	// Restores the device; a bare destination has no rail.
+	private void LeavePeek()
+	{
 		peeking = false;
 		peekHot = false;
 	}
 
 	// List
 
-	// Fills `work`: the current menu's rows when the query is empty, otherwise matching rows
-	// from the whole tree grouped under their menu titles.
+	// Fill for a changed menu or query. Borrowed state points into the old list (`typing` is an
+	// index), so it is released.
 	private void Rebuild()
 	{
 		if(!work) return;
 
-		// Borrowed state points into the old list (`typing` is an index), so it is released.
 		Release();
+		Fill();
+	}
 
+	// Fills `work`: the current menu's rows when the query is empty, otherwise matching rows
+	// from the whole tree grouped under their menu titles.
+	private void Fill()
+	{
 		work.mItems.Clear();
 		hits = 0;
 
@@ -264,7 +398,7 @@ class PDA_TabSettings : PDA_SharedTab
 				for(int i = 0; i < here.mItems.Size(); i++)
 				{
 					let item = here.mItems[i];
-					if(!item || Dropped(item) || Blank(item)) continue;
+					if(Omitted(item)) continue;
 
 					work.mItems.Push(item);
 				}
@@ -276,8 +410,7 @@ class PDA_TabSettings : PDA_SharedTab
 			query.MakeUpper().Split(terms, " ", TOK_SKIPEMPTY);
 
 			// Search walks from the root.
-			Array<String> seen;
-			Collect(RootMenu(), seen, 0);
+			Collect();
 
 			if(PDA_Report.On())
 				PDA_Report.Note(String.Format(
@@ -286,89 +419,140 @@ class PDA_TabSettings : PDA_SharedTab
 					int(work.mItems.Size()) - hits));
 		}
 
+		MarkAmbiguous();
 		ClampView();
 	}
 
-	// Walks a menu and its submenus, keeping matching rows. `seen` prevents cycles
-	// (MapControlsMenu is reachable from two menus) and duplicate rows.
-	private void Collect(String menuName, out Array<String> seen, int depth)
+	// Filled once per Rebuild; Draw reads it.
+	private void MarkAmbiguous()
+	{
+		int n = work.mItems.Size();
+
+		// Distinct actions under a label, and the 1-based place of each label and action pair among them.
+		Map<String, int> count, place;
+
+		Array<String> labs;
+		Array<int> at;
+		labs.Resize(n);
+		at.Resize(n);
+
+		for(int i = 0; i < n; i++)
+		{
+			let item = work.mItems[i];
+			if(!item || IsHeading(item)) continue;
+
+			String lab = StringTable.Localize(item.mLabel);
+			String act = "";
+			int unused;
+			[act, unused] = item.GetAction();
+
+			if(lab.Length() == 0 || act.Length() == 0) continue;
+
+			String key = lab .. "\n" .. act;
+
+			if(!place.CheckKey(key))
+			{
+				int k = count.CheckKey(lab) ? count.Get(lab) + 1 : 1;
+				count.Insert(lab, k);
+				place.Insert(key, k);
+			}
+
+			labs[i] = lab;
+			at[i] = place.Get(key);
+		}
+
+		dupNote.Resize(n);
+
+		for(int i = 0; i < n; i++)
+		{
+			int of = at[i] > 0 ? count.Get(labs[i]) : 0;
+
+			dupNote[i] = of > 1 ? String.Format("- %d OF %d", at[i], of) : "";
+		}
+	}
+
+	// Option menus reachable from `menuName` the way browsing reaches them: list menus are walked
+	// through, a door only when Descend would take it. Pre-order, each menu before its doors.
+	// `seen` prevents cycles (MapControlsMenu is reachable from two menus).
+	private void Reachable(String menuName, out Array<String> seen,
+						   out Array<OptionMenuDescriptor> menus, int depth)
 	{
 		if(depth > SearchDepth() || menuName.Length() == 0) return;
 
 		String key = menuName.MakeUpper();
-
-		for(int i = 0; i < seen.Size(); i++)
-			if(seen[i] == key) return;
+		if(seen.Find(key) != seen.Size()) return;
 
 		seen.Push(key);
 
-		let desc = MenuDescriptor.GetDescriptor(menuName);
-		if(!desc) return;
-
-		// A ListMenu holds no settings; follow its items.
-		let lm = ListMenuDescriptor(desc);
+		let lm = ListMenuDescriptor(MenuDescriptor.GetDescriptor(menuName));
 
 		if(lm)
 		{
 			for(int i = 0; i < lm.mItems.Size(); i++)
-			{
-				if(!lm.mItems[i]) continue;
-
-				Collect(lm.mItems[i].GetAction(), seen, depth + 1);
-			}
+				if(lm.mItems[i])
+					Reachable(lm.mItems[i].GetAction(), seen, menus, depth + 1);
 
 			return;
 		}
 
-		let om = OptionMenuDescriptor(desc);
-		if(!om || om == work) return;
+		if(!CanHost(menuName)) return;
 
-		// Heading pushed first and popped below if no row matches.
-		String title = StringTable.Localize(om.mTitle);
-
-		// Menus without a Title get no heading.
-		if(title.Length() > 0)
-		{
-			let head = new("OptionMenuItemStaticText");
-			head.Init(title, 1);
-
-			work.mItems.Push(head);
-		}
-
-		// Title upper-cased once per menu.
-		String roomKey = title.MakeUpper();
-
-		int mark = work.mItems.Size();
+		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(menuName));
+		menus.Push(om);
 
 		for(int i = 0; i < om.mItems.Size(); i++)
 		{
 			let item = om.mItems[i];
-			if(!item) continue;
-
-			// Headings and spacers would be orphaned in a result list.
-			if(IsHeading(item)) continue;
-
-			// Doors are followed after this menu's rows, keeping each group contiguous.
-			if(IsDoor(item)) continue;
-
-			if(Dropped(item) || Blank(item)) continue;
-
-			if(!Matches(item, roomKey)) continue;
-
-			work.mItems.Push(item);
-			hits++;
+			if(IsDoor(item) && !Omitted(item))
+				Reachable(item.GetAction(), seen, menus, depth + 1);
 		}
+	}
 
-		if(work.mItems.Size() == mark && mark > 0
-		   && IsHeading(work.mItems[mark - 1]))
-			work.mItems.Pop();
+	// Fills `work` with the rows of every reachable menu that match, each group under its title.
+	private void Collect()
+	{
+		Array<String> seen;
+		Array<OptionMenuDescriptor> menus;
+		Reachable(RootMenu(), seen, menus, 0);
 
-		for(int i = 0; i < om.mItems.Size(); i++)
+		for(int m = 0; m < menus.Size(); m++)
 		{
-			let item = om.mItems[i];
-			if(!item || !IsDoor(item)) continue;
+			let om = menus[m];
 
-			Collect(item.GetAction(), seen, depth + 1);
+			// Heading pushed first and popped below if no row matches.
+			String title = StringTable.Localize(om.mTitle);
+
+			// Menus without a Title get no heading.
+			if(title.Length() > 0)
+			{
+				let head = new("OptionMenuItemStaticText");
+				head.Init(title, 1);
+
+				work.mItems.Push(head);
+			}
+
+			// Title upper-cased once per menu.
+			String roomKey = title.MakeUpper();
+
+			int mark = work.mItems.Size();
+
+			for(int i = 0; i < om.mItems.Size(); i++)
+			{
+				let item = om.mItems[i];
+				if(Omitted(item)) continue;
+
+				// Headings, spacers and doors would be orphaned in a result list.
+				if(IsHeading(item) || IsDoor(item)) continue;
+
+				if(!Matches(item, roomKey)) continue;
+
+				work.mItems.Push(item);
+				hits++;
+			}
+
+			if(work.mItems.Size() == mark && mark > 0
+			   && IsHeading(work.mItems[mark - 1]))
+				work.mItems.Pop();
 		}
 	}
 
@@ -377,21 +561,44 @@ class PDA_TabSettings : PDA_SharedTab
 	void ReportTree()
 	{
 		Array<String> seen;
-		Array<int> tally;
+		Array<OptionMenuDescriptor> menus;
+		Reachable(RootMenu(), seen, menus, 0);
 
+		Array<int> tally;
 		tally.Resize(KIND_COUNT);
 
 		Array<String> engineDoors;
+		int blanks = 0;
 
-		blanks = 0;
-		Census(RootMenu(), seen, engineDoors, tally, 0);
+		Font f = page ? PDA_Page.DeviceFace(page.skin) : null;
+		double u = UnitNow();
+
+		for(int m = 0; m < menus.Size(); m++)
+			for(int i = 0; i < menus[m].mItems.Size(); i++)
+			{
+				let item = menus[m].mItems[i];
+
+				// Omitted rows stay out of the tally; blanks have their own count.
+				if(!item || !PDA_EngineCaps.RowVisible(item) || Dropped(item)) continue;
+
+				if(Blank(item)) { blanks++; continue; }
+
+				tally[ShapeKind(item, f, u)]++;
+
+				if(!IsDoor(item)) continue;
+
+				String act = item.GetAction();
+				if(!CanHost(act))
+					engineDoors.Push(String.Format("%s -> %s",
+						StringTable.Localize(item.mLabel), act));
+			}
 
 		int rows = 0;
 		for(int i = 0; i < KIND_COUNT; i++) rows += tally[i];
 
 		PDA_Report.Note(String.Format(
 			"SETTINGS: %d rows under %s in %d menus",
-			rows, RootMenu(), seen.Size()));
+			rows, RootMenu(), menus.Size()));
 
 		PDA_Report.Note(String.Format(
 			"  hosted here   %d slider  %d bind  %d colour  %d text  "
@@ -403,9 +610,9 @@ class PDA_TabSettings : PDA_SharedTab
 			"  option lists  %d toggle  %d segmented  %d value well",
 			tally[KIND_TOGGLE], tally[KIND_SEGMENTS], tally[KIND_OPTION]));
 
-		// Command uses the stand-in menu; SafeCommand asks first. See RunCommand.
+		// Command defers to the page; SafeCommand asks first. See RunCommand.
 		PDA_Report.Note(String.Format(
-			"  verbs         %d command (stand-in)  %d safecommand (asks)",
+			"  verbs         %d command (deferred)  %d safecommand (asks)",
 			tally[KIND_COMMAND], tally[KIND_SAFECMD]));
 
 		// Marker: a heading other than StaticText, mostly PB's pb_tiermarker. A non-zero count
@@ -471,7 +678,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return KIND_OPTION;
 	}
 
-	private static int KindOf(OptionMenuItem item)
+	private ui static int KindOf(OptionMenuItem item)
 	{
 		if(IsHeading(item))
 			return item is "OptionMenuItemStaticText" ? KIND_HEADING
@@ -494,65 +701,7 @@ class PDA_TabSettings : PDA_SharedTab
 															   : KIND_OTHER;
 	}
 
-	// Same walk as Collect, counting; kept separate from Collect.
-	private void Census(String menuName, out Array<String> seen,
-						out Array<String> doors, out Array<int> tally,
-						int depth)
-	{
-		if(depth > SearchDepth() || menuName.Length() == 0) return;
-
-		String key = menuName.MakeUpper();
-
-		for(int i = 0; i < seen.Size(); i++)
-			if(seen[i] == key) return;
-
-		seen.Push(key);
-
-		let desc = MenuDescriptor.GetDescriptor(menuName);
-		if(!desc) return;
-
-		let lm = ListMenuDescriptor(desc);
-
-		if(lm)
-		{
-			for(int i = 0; i < lm.mItems.Size(); i++)
-				if(lm.mItems[i])
-					Census(lm.mItems[i].GetAction(), seen, doors, tally,
-						   depth + 1);
-
-			return;
-		}
-
-		let om = OptionMenuDescriptor(desc);
-		if(!om || om == work) return;
-
-		for(int i = 0; i < om.mItems.Size(); i++)
-		{
-			let item = om.mItems[i];
-
-			// Dropped and blank rows stay out of the tally; blanks have their own count.
-			if(!item || Dropped(item)) continue;
-
-			if(Blank(item)) { blanks++; continue; }
-
-			tally[ShapeKind(item, page ? page.PageFont() : null, UnitNow())]++;
-
-			if(!IsDoor(item)) continue;
-
-			String act = item.GetAction();
-
-			if(CanHost(act))
-			{
-				Census(act, seen, doors, tally, depth + 1);
-				continue;
-			}
-
-			doors.Push(String.Format("%s -> %s",
-									 StringTable.Localize(item.mLabel), act));
-		}
-	}
-
-	// Option list shape: on/off pair -> switch, short list -> segments, else a value well.
+	// Option list shape: on/off words on a bool cvar -> switch, short list -> segments, else a value well.
 	// One classifier for drawing, pointer and hint.
 	enum EShape
 	{
@@ -571,32 +720,27 @@ class PDA_TabSettings : PDA_SharedTab
 		Array<String> labels;
 		Labels(op, labels);
 
-		// Without a font, decide by count alone.
-		if(!f || u <= 0)
-			return (n == 2 && IsBoolPair(op) && Generic(labels))
-				 ? SHAPE_TOGGLE
-				 : (n <= SEG_MAX ? SHAPE_SEGMENTS : SHAPE_WELL);
+		// A switch drops the labels, so it needs one on-word and one off-word.
+		if(n == 2 && IsBoolCvar(op) && BoolWord(labels[0]) + BoolWord(labels[1]) == 0
+		   && BoolWord(labels[0]) != 0)
+			return SHAPE_TOGGLE;
 
-		// A switch drops the labels, so it is used only for generic pairs (On/Off, Yes/No).
-		bool two = (n == 2);
+		if(n > SEG_MAX) return SHAPE_WELL;
 
-		if(two && IsBoolPair(op) && Generic(labels)) return SHAPE_TOGGLE;
+		// Without a font or a page, decide by count alone.
+		if(!f || !page || u <= 0) return SHAPE_SEGMENTS;
 
-		if(n <= SEG_MAX && f
-		   && PDA_Chrome.SegmentsFit(f, SegW(u), labels, SegScale(u)))
-			return SHAPE_SEGMENTS;
-
-		// A boolean whose labels do not fit draws as a switch.
-		return two && IsBoolPair(op) ? SHAPE_TOGGLE : SHAPE_WELL;
+		return PDA_Chrome.SegmentsFit(f, MeterW(u), labels, SegScale(f, u), u)
+			 ? SHAPE_SEGMENTS : SHAPE_WELL;
 	}
 
-	// Segment label scale, shared by the fit test and the drawing.
-	private double SegScale(double u) const
+	// Segment label draw scale, shared by the fit test and the drawing.
+	private double SegScale(Font f, double u) const
 	{
-		return 0.30 * u * 0.85 * (page ? page.FaceK() : 1.0);
+		return page.PScale(f, ROW_SCL * SEG_K * u);
 	}
 
-	private static void Labels(OptionMenuItemOptionBase op,
+	private ui static void Labels(OptionMenuItemOptionBase op,
 							   out Array<String> labels)
 	{
 		labels.Clear();
@@ -606,47 +750,61 @@ class PDA_TabSettings : PDA_SharedTab
 				OptionValues.GetText(op.mValues, i)));
 	}
 
-	// True when every label is a generic boolean word. Compared on rendered text because
-	// engine lists use different string keys.
-	private static bool Generic(in Array<String> labels)
+	// 1 for a word meaning on, -1 for one meaning off, else 0. Takes rendered text: lists use different
+	// string keys and carry colour escapes.
+	private clearscope static int BoolWord(String label)
 	{
-		for(int i = 0; i < labels.Size(); i++)
-		{
-			String w = labels[i];
-			w = PDA_Text.Plain(w);
-			w = w.MakeUpper();
+		String w = Word(label);
 
-			if(w != "ON" && w != "OFF" && w != "YES" && w != "NO"
-			   && w != "TRUE" && w != "FALSE"
-			   && w != "ENABLED" && w != "DISABLED") return false;
-		}
+		if(w == "ON" || w == "YES" || w == "TRUE" || w == "ENABLED"
+		   || w == Word("$OPTVAL_ON") || w == Word("$TXT_YES")) return 1;
 
-		return true;
+		if(w == "OFF" || w == "NO" || w == "FALSE" || w == "DISABLED"
+		   || w == Word("$OPTVAL_OFF") || w == Word("$TXT_NO")) return -1;
+
+		return 0;
 	}
 
-	// Boolean by the cvar's own type. Text matching fails: YesNo uses $TXT_YES/$TXT_NO,
-	// strings carry colour escapes, and translations differ.
-	private static bool IsBoolPair(OptionMenuItemOptionBase op)
+	// Localized, upper-case, without colour escapes.
+	private clearscope static String Word(String s)
+	{
+		String w = PDA_Text.Plain(StringTable.Localize(s));
+
+		return w.MakeUpper();
+	}
+
+	private ui static bool IsBoolCvar(OptionMenuItemOptionBase op)
 	{
 		let o = OptionMenuItemOption(op);
 
 		return o && o.mCVar && o.mCVar.GetRealType() == CVar.CVAR_Bool;
 	}
 
-	// The cvar's value, so an OffOn list (index 0 = on) draws correctly.
-	private static bool BoolOn(OptionMenuItemOptionBase op)
+	// Lit by the shown word: OffOn and NoYes map a false cvar to On and Yes (uzdoom.pk3 menudef.txt).
+	private ui static bool BoolOn(OptionMenuItemOptionBase op)
 	{
-		let o = OptionMenuItemOption(op);
-
-		return o && o.mCVar && o.mCVar.GetBool();
+		return BoolWord(OptionValues.GetText(op.mValues, op.GetSelection())) > 0;
 	}
 
-	// Not selectable and not grayed. Base Selectable() is true (optionmenuitems.zs:83); StaticText is
-	// false (:614, :684), and so is PB's pb_tiermarker (MenuStuff.zsc:113-116).
-	// Measured: 1206 StaticText rows, 205 others. Grayed rows are unselectable (:724-727).
-	private static bool IsHeading(OptionMenuItem item)
+	// Not selectable and not grayed: StaticText, StaticTextSwitchable and PB's
+	// OptionMenuItemPB_TierMarker (MenuStuff.zsc). A grayed control is also unselectable.
+	private ui static bool IsHeading(OptionMenuItem item)
 	{
 		return item && !item.Selectable() && !item.IsGrayed();
+	}
+
+	// A heading's text; a switchable one carries two (OptionMenuItemStaticTextSwitchable.Draw).
+	private ui static String HeadingText(OptionMenuItem item)
+	{
+		let sw = OptionMenuItemStaticTextSwitchable(item);
+
+		return StringTable.Localize(sw && sw.mCurrent ? sw.mAltText : item.mLabel);
+	}
+
+	// Rows browsing and search leave out.
+	private bool Omitted(OptionMenuItem item) const
+	{
+		return !item || !PDA_EngineCaps.RowVisible(item) || Dropped(item) || Blank(item);
 	}
 
 	// True for the door SearchMenu() names.
@@ -660,15 +818,15 @@ class PDA_TabSettings : PDA_SharedTab
 		return act.MakeUpper() == drop.MakeUpper();
 	}
 
-	// Selectable row with no label and no claimed kind; skipped. Corruption Cards ships 24 of these
-	// (OptionMenuItemCCTooltip and similar) as tooltip carriers.
-	private static bool Blank(OptionMenuItem item)
+	// Selectable row with no label and no claimed kind; skipped. Corruption Cards uses them as tooltip
+	// carriers (OptionMenuItemCCTooltip).
+	private ui static bool Blank(OptionMenuItem item)
 	{
 		return KindOf(item) == KIND_BLANK;
 	}
 
 	// Submenu row with an action. Commands inherit from Submenu and are excluded.
-	private static bool IsDoor(OptionMenuItem item)
+	private ui static bool IsDoor(OptionMenuItem item)
 	{
 		if(!item || !(item is "OptionMenuItemSubmenu")) return false;
 		if(item is "OptionMenuItemCommand") return false;
@@ -679,13 +837,10 @@ class PDA_TabSettings : PDA_SharedTab
 	}
 
 	// Every term must appear in the label, cvar name or menu title. The title lets "mouse" find
-	// Sensitivity (m_sensitivity_x): measured "mouse" 11 -> 20 matches, "scale" unchanged at 45.
+	// Sensitivity (m_sensitivity_x).
 	private bool Matches(OptionMenuItem item, String title) const
 	{
-		if(terms.Size() == 0) return true;
-
-		// mAction is protected (menuitembase.zs:11) and GetAction() returns `Name, int`
-		// (menuitembase.zs:26), so it is unpacked into locals before MakeUpper.
+		// GetAction() returns `Name, int`, so it is unpacked into locals before MakeUpper.
 		Name act;
 		int unused;
 		[act, unused] = item.GetAction();
@@ -736,9 +891,10 @@ class PDA_TabSettings : PDA_SharedTab
 		if(paint) return false;
 		if(!Searchable()) return false;
 
-		if(ch < 32 || ch > 126) return false;
+		// A code point. A leading space would be a query with no terms, which matches every row.
+		if(ch < 32 || ch == 127 || (ch == 32 && query.Length() == 0)) return false;
 
-		query = query .. String.Format("%c", ch);
+		query.AppendCharacter(ch);
 		cursor = 0;
 		if(scroll) scroll.Home();
 		Rebuild();
@@ -755,20 +911,12 @@ class PDA_TabSettings : PDA_SharedTab
 		if(key != UIEvent.Key_Backspace) return false;
 		if(query.Length() == 0) return false;
 
-		query = query.Left(int(query.Length()) - 1);
+		query.DeleteLastCharacter();
 		cursor = 0;
 		if(scroll) scroll.Home();
 		Rebuild();
 
 		return true;
-	}
-
-	// Centre of the bare-strip button, or 0,0 when hidden. Used by probes.
-	int, int PeekCentre() const
-	{
-		if(peekW <= 0) return 0, 0;
-
-		return int(peekX + peekW * 0.5), int(peekY + peekH * 0.5);
 	}
 
 	// Toggles the bare strip. Public for consumers.
@@ -778,7 +926,10 @@ class PDA_TabSettings : PDA_SharedTab
 		peekHot = false;
 		notice = "";
 
-		if(pda_dev)
+		// Up and down move the cursor while bare.
+		if(!peeking) RevealCursor();
+
+		if(PDA_Report.On())
 		{
 			let it = Cur();
 
@@ -788,9 +939,9 @@ class PDA_TabSettings : PDA_SharedTab
 
 			if(it) [act, unused] = it.GetAction();
 
-			Console.Printf("PDA settings: bare %d on \"%s\" (%s)",
+			PDA_Report.Note(String.Format("settings: bare %d on \"%s\" (%s)",
 						   peeking,
-						   it ? StringTable.Localize(it.mLabel) : "", act);
+						   it ? StringTable.Localize(it.mLabel) : "", act));
 		}
 
 		Menu.MenuSound("menu/choose");
@@ -807,8 +958,7 @@ class PDA_TabSettings : PDA_SharedTab
 			chanGrab = -1;
 			typing = -1;
 
-			if(scroll) scroll.Restore(paintScroll);
-
+			RevealCursor();
 			return true;
 		}
 
@@ -838,7 +988,7 @@ class PDA_TabSettings : PDA_SharedTab
 		{
 			let item = Cur();
 
-			if(item)
+			if(!Refused(item))
 				item.MenuEvent(dx < 0 ? Menu.MKEY_Left : Menu.MKEY_Right, false);
 
 			return;
@@ -846,61 +996,112 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(dy == 0) return;
 
-		// A notice applies only to the row it was about.
-		notice = "";
+		SetCursor(Travel(dy));
+		RevealCursor();
+	}
 
+	// The selectable row `dy` selectable rows from the cursor. One step wraps; a longer move (a page
+	// key) is at most one screen and stops at the ends.
+	private int Travel(int dy) const
+	{
 		int n = work.mItems.Size();
 		int step = dy > 0 ? 1 : -1;
+		bool wrap = abs(dy) == 1;
+		int left = min(abs(dy), max(1, int(scroll.ViewHeight() / rowH)));
+		int to = cursor;
 
-		// Skip headings and spacers.
-		for(int i = 0; i < n; i++)
+		for(int i = 1; i <= n && left > 0; i++)
 		{
-			cursor = (cursor + step + n) % n;
+			int at = cursor + step * i;
 
-			let item = work.mItems[cursor];
-			if(item && item.Selectable()) break;
+			if(wrap) at = (at + n) % n;
+			else if(at < 0 || at >= n) break;
+
+			let item = work.mItems[at];
+			if(!item || !item.Selectable()) continue;
+
+			to = at;
+			left--;
 		}
 
-		// Scroll the cursor into view.
-		if(scroll && cursor >= 0 && cursor < rowY.Size())
-			scroll.Reveal(rowY[cursor], rowY[cursor] + rowH);
+		return to;
+	}
 
+	// Every cursor move. A notice applies only to the row it was about.
+	private void SetCursor(int at)
+	{
+		cursor = at;
+		notice = "";
 		TellRow();
+	}
+
+	// True for a row that takes no input; a grayed one says so on the hint line.
+	private bool Refused(OptionMenuItem item)
+	{
+		if(!item || IsHeading(item)) return true;
+		if(!item.IsGrayed()) return false;
+
+		notice = "THAT SETTING IS NOT AVAILABLE RIGHT NOW";
+		Menu.MenuSound("menu/invalid");
+		return true;
+	}
+
+	// Scrolls the list so the cursor's row is visible.
+	private void RevealCursor()
+	{
+		if(scroll) scroll.Reveal(cursor * rowH, (cursor + 1) * rowH);
 	}
 
 	override void Wheel(int step)
 	{
-		if(paint) return;
+		let v = View();
 
-		if(scroll) scroll.Move(step * 48);
+		if(v) v.WheelRows(step, rowH);
 	}
 
-	// Meter geometry, shared by DrawValue and the pointer tests.
+	// Meter geometry. Drawing and every pointer test go through MeterX, so they share one edge.
 	private double MeterW(double u) const { return SLIDER_W * u; }
 
-	private double MeterX(double rx, double u) const
+	private double MeterX(double u) const
 	{
-		return rx - SLIDER_W * u - 70 * u;
+		return ValueRight(u) - MeterW(u) - WELL_W * u;
 	}
 
-	// Row content edges. The right edge excludes the scrollbar, drawn inside the viewport at
-	// vx + vw - BAR_W * u. Padding is applied only here so pointer tests match the drawing.
+	// Top of a control of height h centred in a row.
+	private clearscope static double MidTop(double y, double rowH, double h) { return y + (rowH - h) * 0.5; }
+
+	// Row content edges of the view on screen. The right edge excludes the scrollbar, drawn inside
+	// the viewport at vx + vw - BAR_W * u.
 	private double RowLeft(double u) const
 	{
-		return scroll ? scroll.ViewLeft() + ROW_PAD * u : 0;
+		let v = View();
+
+		return v ? v.ViewLeft() + ROW_PAD * u : 0;
 	}
 
 	private double ValueRight(double u) const
 	{
-		if(!scroll) return 0;
+		let v = View();
+		if(!v) return 0;
 
-		return scroll.ViewLeft() + scroll.ViewWidth()
-			   - PDA_Scroll.BAR_W * u - 8 * u - ROW_PAD * u;
+		return v.ViewLeft() + v.ViewWidth()
+			   - PDA_Scroll.BAR_W * u - BAR_GAP * u - ROW_PAD * u;
+	}
+
+	// Row height: the floor keeps a face taller than ROW_H inside its row; rows stay uniform for RowAt.
+	private double RowHeight(Font f, double u) const
+	{
+		return max(ROW_H * u, page.PHeight(f, ROW_SCL * u) + FACE_PAD * u);
+	}
+
+	// Hint band height, floored at the face height; `pad` is the space around the text.
+	private double HintHeight(Font f, double u, double pad) const
+	{
+		return max(HINT_H * u, page.PHeight(f, HINT_SCL * u) + pad * u);
 	}
 
 	// Segmented group and switch geometry, right-aligned to rx.
-	private double SegW(double u) const { return SLIDER_W * u; }
-	private double SegX(double rx, double u) const { return rx - SegW(u); }
+	private double SegX(double rx, double u) const { return rx - MeterW(u); }
 
 	private double TogW(double u) const { return TOGGLE_W * u; }
 	private double TogX(double rx, double u) const { return rx - TogW(u); }
@@ -908,28 +1109,31 @@ class PDA_TabSettings : PDA_SharedTab
 	// Row under the pointer, or -1. Tests the viewport too: scrolled-out rows still have bands.
 	private int RowAt(double my) const
 	{
-		if(!work || !scroll) return -1;
+		let v = View();
+		if(!work || !v) return -1;
 
-		if(my < scroll.ViewTop()
-		   || my >= scroll.ViewTop() + scroll.ViewHeight()) return -1;
+		if(my < v.ViewTop() || my >= v.ViewTop() + v.ViewHeight()) return -1;
 
 		// The bare strip shows only the cursor's row.
-		if(peeking) return cursor;
+		if(peeking) return Cur() ? cursor : -1;
 
-		// Screen to content space.
-		double cy = my - scroll.ViewTop() + scroll.scroll;
+		int at = int(v.Content(my) / rowH);
 
-		for(int i = 0; i < rowY.Size() && i < work.mItems.Size(); i++)
-			if(cy >= rowY[i] && cy < rowY[i] + rowH) return i;
+		return at < work.mItems.Size() ? at : -1;
+	}
 
-		return -1;
+	private bool CrumbAt(double mx, double my) const
+	{
+		return crumbH > 0 && mx >= crumbX && mx <= crumbX + crumbW
+			&& my >= crumbY && my <= crumbY + crumbH;
 	}
 
 	// Pointer inside the list horizontally. RowAt checks vertical.
 	private bool OnList(double mx) const
 	{
-		return scroll && mx >= scroll.ViewLeft()
-			&& mx < scroll.ViewLeft() + scroll.ViewWidth();
+		let v = View();
+
+		return v && mx >= v.ViewLeft() && mx < v.ViewLeft() + v.ViewWidth();
 	}
 
 	override void Hover(double mx, double my, bool moved)
@@ -941,8 +1145,7 @@ class PDA_TabSettings : PDA_SharedTab
 		if(paint) { PaintHover(mx, my, moved); return; }
 
 		// Tested on a resting pointer too; the row check below needs movement.
-		crumbHot = crumbH > 0 && my >= crumbY && my <= crumbY + crumbH
-				&& mx >= page.left && mx <= page.right;
+		crumbHot = CrumbAt(mx, my);
 
 		// Same for the bare-strip button.
 		peekHot = peekW > 0 && mx >= peekX && mx <= peekX + peekW
@@ -958,64 +1161,52 @@ class PDA_TabSettings : PDA_SharedTab
 		let item = work.mItems[at];
 		if(!item || !item.Selectable() || at == cursor) return;
 
-		cursor = at;
-		notice = "";
-
-		TellRow();
+		SetCursor(at);
 	}
 
 	override void Activate()
 	{
 		if(paint) { PaintActivate(); return; }
 
-		// The bare-strip button sits under a row and takes the press first.
-		if(peekHot) { TogglePeek(); return; }
-
-		// A press on a meter sets the slider and grabs it. Hover has already run this frame
-		// (page.txt:887-921).
-		if(GrabMeter(ptrX, ptrY)) return;
-
-		// A press on a segment selects it.
-		if(PickSegment(ptrX, ptrY)) return;
-
-		// The breadcrumb walks back out.
-		if(crumbHot) { Ascend(); return; }
-
-		int over = RowAt(ptrY);
-
-		// Clicks act on the row under the pointer. At m_use_mouse 2 the engine sends no MOUSE_Move
-		// (menu.zs:242-247), so Hover never moves the cursor. MKEY_Enter (no actByPointer) keeps the keyboard row.
-		if(page && page.actByPointer && over >= 0 && over != cursor
-		   && work.mItems[over] && work.mItems[over].Selectable()
-		   && OnList(ptrX))
+		// Pointer-only controls; Hover ran before the click latched (PDA_Page.DispatchClick).
+		if(ByPointer())
 		{
-			cursor = over;
-			TellRow();
+			// The bare-strip button sits under a row and takes the press first.
+			if(peekHot) { TogglePeek(); return; }
+
+			// A press on a meter sets the slider and grabs it.
+			if(GrabMeter(ptrX, ptrY)) return;
+
+			// A press on a segment selects it.
+			if(PickSegment(ptrX, ptrY)) return;
+
+			// The breadcrumb walks back out.
+			if(crumbHot) { Ascend(); return; }
 		}
 
-		// A click on a grayed row reports it unavailable instead of acting on the cursor row.
-		if(over >= 0 && over != cursor && work.mItems[over]
-		   && work.mItems[over].IsGrayed())
+		// A click takes the row under the pointer; Enter takes the cursor.
+		int at = ActTarget(OnList(ptrX) ? RowAt(ptrY) : -1, cursor);
+		let item = ItemAt(at);
+
+		if(Refused(item)) return;
+
+		SetCursor(at);
+
+		// The slider's own MKEY_Enter opens the engine's text-entry menu (OptionMenuSliderBase.MenuEvent).
+		let sl = OptionMenuSliderBase(item);
+
+		if(sl)
 		{
-			notice = "THAT SETTING IS NOT AVAILABLE RIGHT NOW";
-			Menu.MenuSound("menu/invalid");
+			if(AtWord(sl)) LeaveWord(sl);
+			else           BeginNumber(cursor);
+
 			return;
 		}
-
-		let item = Cur();
-
-		// Headings take no press.
-		if(!item || !item.Selectable()) return;
-
-		notice = "";
-
-		// Slider row: open a number entry. See `typing`.
-		if(BeginNumber(cursor)) return;
 
 		// Row kinds that would answer through the current menu, hosted here.
 		if(BeginPaint(item)) return;
 		if(BeginBind(item)) return;
-		if(BeginField(item)) return;
+		if(BeginField(cursor)) return;
 		if(RunCommand(item)) return;
 
 		// Doors are walked into. See trail.
@@ -1034,6 +1225,8 @@ class PDA_TabSettings : PDA_SharedTab
 		String act = item.GetAction();
 		if(!CanHost(act)) return false;
 
+		FillReverb(act);
+
 		trail.Push(act);
 		crumbs.Push(StringTable.Localize(item.mLabel));
 
@@ -1046,47 +1239,65 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// True for an option menu with rows. Measured: 3 of 156 doors fail; ReportTree names them.
-	// Self-building menus (os_Menu menudef.txt:2910-2914, MIDI devices, joystick config) have empty
-	// mItems. Tests items: GameplayMenu and CompatibilityMenu declare a class and also have rows.
+	// True for an option menu with rows; ReportTree names the doors that fail. Menus their own class
+	// builds on opening (os_Menu, MIDI devices) have none; GameplayMenu declares a class and has rows.
 	private bool CanHost(String act) const
 	{
-		if(act.Length() == 0) return false;
+		// Holds the rows of the last pad opened, whose engine object dies with the pad
+		// (joystickmenu.zs, OptionMenuItemJoyConfigMenu.SetController).
+		if(act.Length() == 0 || act ~== "JoystickConfigMenu") return false;
 
 		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(act));
+		if(!om || om == work) return false;
 
-		return om && om != work && om.mItems.Size() > 0;
+		if(om.mItems.Size() == 0) FillReverb(act);
+
+		return om.mItems.Size() > 0;
 	}
 
-	// Opens a number entry on a slider row. False if the row is not one.
-	private bool BeginNumber(int at)
+	// Opens a number entry on a slider row that takes one (Typable).
+	private void BeginNumber(int at)
 	{
-		if(!page || !work || at < 0 || at >= work.mItems.Size()) return false;
-
-		let sl = OptionMenuSliderBase(work.mItems[at]);
-		if(!sl || sl.IsGrayed()) return false;
-
-		// A ScaleSlider showing its 0/-1 word takes no typed value; GrabMeter advances it.
-		let ss = OptionMenuItemScaleSlider(sl);
-		int sv = int(sl.GetSliderValue());
-
-		if(ss && (sv == 0 || sv == -1)) return false;
-
-		if(ValueText(sl).Length() > 0) return false;
+		let sl = OptionMenuSliderBase(ItemAt(at));
+		if(!page || !Typable(sl)) return;
 
 		typing = at;
-		cursor = at;
 
-		// Seeded with the current value.
+		// Seeded with the number as drawn; TextEntered skips an unchanged entry.
 		page.OpenEntry(NumberText(sl));
+	}
 
-		return true;
+	// False for a slider that shows no number: grayed, at its word (AtWord), ValueText words, or a
+	// hidden value (Decimals).
+	private bool Typable(OptionMenuSliderBase sl)
+	{
+		if(!sl || sl.IsGrayed() || Decimals(sl) < 0 || AtWord(sl)) return false;
+
+		return ValueText(sl).Length() == 0;
+	}
+
+	// A ScaleSlider at its minimum, or at 0 and below, draws its MENUDEF word in place of the bar
+	// (OptionMenuItemScaleSlider.Draw).
+	private ui static bool AtWord(OptionMenuSliderBase sl)
+	{
+		if(!(sl is "OptionMenuItemScaleSlider")) return false;
+
+		double v = sl.GetSliderValue();
+
+		return v <= sl.mMin || v <= 0;
+	}
+
+	// Enter or a click on a slider at its word advances it one step.
+	private void LeaveWord(OptionMenuSliderBase sl)
+	{
+		sl.SetSliderValue(clamp(sl.GetSliderValue() + sl.mStep, sl.mMin, sl.mMax));
+		Menu.MenuSound("menu/change");
 	}
 
 	// Borrowed rows
 
-	// Key binding captured with the device on screen; see PDA_KeyGrab, and Answered() for the result.
-	// Verified in-engine: +attack gained and lost F12 with mWaiting cleared.
+	// Key binding captured with the device on screen: EnterKey's Drawer draws its parent.
+	// Answered() takes the result.
 	private bool BeginBind(OptionMenuItem item)
 	{
 		let kb = OptionMenuItemControlBase(item);
@@ -1095,26 +1306,32 @@ class PDA_TabSettings : PDA_SharedTab
 		foreign = kb;
 		kb.mWaiting = true;
 
-		let g = new("PDA_KeyGrab");
+		let g = new("EnterKey");
 		g.Init(page, kb);
 		g.ActivateMenu();
 
 		return true;
 	}
 
-	// Text fields answer via MKEY_Input like key captures (optionmenuitems.zs:1077-1098).
-	// Number fields need no helper menu (:1133-1157).
-	private bool BeginField(OptionMenuItem item)
+	// Text field row: a page entry seeded with the cvar's text; TextEntered writes it back through
+	// SetString. Number fields step through OptionMenuItemNumberField.MenuEvent.
+	private bool BeginField(int at)
 	{
-		if(!(item is "OptionMenuItemTextField")) return false;
+		let item = ItemAt(at);
+		if(!(item is "OptionMenuItemTextField") || !page) return false;
 
-		foreign = item;
-		item.MenuEvent(Menu.MKEY_Enter, false);
+		bool ok;
+		String text;
+		[ok, text] = item.GetString(0);
+
+		typing = at;
+		page.OpenEntry(text, PDA_Page.ENTRY_FREE);
+		Menu.MenuSound("menu/choose");
 
 		return true;
 	}
 
-	// Result from EnterKey/TextEnterMenu, sent to the parent page. See PDA_Page.MenuEvent.
+	// MKEY_Input or MKEY_Abort from EnterKey, sent to the parent page (EnterKey.OnInputEvent). See PDA_Page.MenuEvent.
 	override bool Answered(int mkey, bool fromcontroller)
 	{
 		let it = foreign;
@@ -1122,58 +1339,53 @@ class PDA_TabSettings : PDA_SharedTab
 
 		foreign = null;
 
-		// The item's own handling: MKEY_Input binds or writes, MKEY_Abort clears
-		// (optionmenuitems.zs:524-543, 1087-1097).
+		// The item's own handling: MKEY_Input binds, MKEY_Abort clears (OptionMenuItemControlBase.MenuEvent).
 		it.MenuEvent(mkey, fromcontroller);
 
 		return true;
 	}
 
-	// Command row. See PDA_CmdRunner.
+	// Command row: runs through PDA_Page.DeferCommand, which refuses UNSAFE_CCMD commands like
+	// the engine's own Command row (VkDoom c_dispatch.cpp:488-495).
 	private bool RunCommand(OptionMenuItem item)
 	{
 		if(!(item is "OptionMenuItemCommand") || !page) return false;
 
-		// SafeCommand.Activate() asks the question; the MKEY_MBYes answer reaches Confirmed().
-		if(item is "OptionMenuItemSafeCommand")
+		// OptionMenuItemSafeCommand.Activate's question on the device prompt; YES reaches Confirmed().
+		let safe = OptionMenuItemSafeCommand(item);
+
+		if(safe)
 		{
-			asked = item;
-			item.Activate();
+			String prompt = safe.mPrompt.Length() > 0 ? safe.mPrompt : "$SAFEMESSAGE";
+
+			asked = safe;
+			page.Confirm(StringTable.Localize(safe.mLabel) .. "\n\n"
+						 .. StringTable.Localize(prompt));
 
 			return true;
 		}
 
-		// One-row descriptor: GetItem scans mItems (optionmenu.zs:149-157); OptionMenu.Init pops a
-		// trailing empty StaticText off its descriptor (optionmenu.zs:113-127), and `work` is on screen.
-		let d = OptionMenuDescriptor(new("OptionMenuDescriptor"));
-		d.mItems.Push(item);
+		// A Command row's action is its console line (OptionMenuItemCommand.Init).
+		Name line = item.GetAction();
+		page.DeferCommand(line);
 
-		let r = new("PDA_CmdRunner");
-		r.Init(page, d);
-		r.ActivateMenu();
-
-		item.Activate();
-
-		// Close only if still on top: Close() asserts CurrentMenu == this (menu.cpp:351). The runner
-		// absorbs a closeonselect close (optionmenuitems.zs:200-204) that would close the page mid-Drawer.
-		if(Menu.GetCurrentMenu() == r) r.Close();
+		// The engine closes the row's menu; a search result's menu is not the one on screen.
+		if(query.Length() == 0 && OptionMenuItemCommand(item).mCloseOnSelect) Ascend();
 
 		return true;
 	}
 
-	// Yes to a SafeCommand. A No leaves `asked` set; the next question overwrites it.
+	// YES runs the command (OptionMenuItemSafeCommand.MenuEvent); DoCommand needs DMenu::InMenu
+	// (vmnatives.cpp:1138-1141), which OnUIEvent/MenuEvent set (menu.cpp:285-288, 322-324).
 	override void Confirmed()
 	{
 		let it = asked;
 		asked = null;
 
-		if(!it) return;
-
-		// MKEY_MBYes runs the command; Activate() only asks (optionmenuitems.zs:230-236, 186-188).
-		it.MenuEvent(Menu.MKEY_MBYes, false);
+		if(it) it.MenuEvent(Menu.MKEY_MBYes, false);
 	}
 
-	// DEL: unbinds a key binding (MKEY_Clear, optionmenuitems.zs:530-533) or resets a colour.
+	// DEL: MKEY_Clear to the cursor's row, which unbinds a key binding or restores a cvar's default.
 	override void Remove()
 	{
 		if(paint)
@@ -1183,40 +1395,43 @@ class PDA_TabSettings : PDA_SharedTab
 		}
 
 		let item = Cur();
-		if(!item) return;
+		bool bind = item is "OptionMenuItemControlBase";
 
-		let kb = OptionMenuItemControlBase(item);
+		if((!bind && !PDA_EngineCaps.RowResets(item)) || Refused(item)) return;
 
-		if(kb)
-		{
-			notice = "";
+		notice = "";
 
-			// UnbindACommand fatals outside menu code (vmnatives.cpp:1116-1129); both callers run
-			// inside InMenu (measured).
-			kb.MenuEvent(Menu.MKEY_Clear, false);
-			Menu.MenuSound("menu/clear");
-		}
+		// UnbindACommand fatals outside menu code (vmnatives.cpp:1116-1129); both callers run
+		// inside InMenu (measured).
+		item.MenuEvent(Menu.MKEY_Clear, false);
+
+		// The other rows play their own sound.
+		if(bind) Menu.MenuSound("menu/clear");
 	}
 
 	// Paint editor
 
-	// Colour row, edited here in place of ColorpickerMenu (optionmenuitems.zs:933-959). The picker's
-	// sliders require ColorpickerMenu as current menu (colorpickermenu.zs:54-62), so the cvar is edited directly.
+	// Colour row, edited here in place of ColorpickerMenu, whose sliders require it as the current menu
+	// (OptionMenuSliderVar.SetSliderValue), so the cvar is edited directly.
 	private bool BeginPaint(OptionMenuItem item)
 	{
 		let cp = OptionMenuItemColorPicker(item);
 		if(!cp || !cp.mCVar || cp.IsGrayed()) return false;
 
 		paint = cp;
+		paintWas = cp.mCVar.GetInt();
 		paintRow = PAINT_RED;
 		chanGrab = -1;
 		typing = -1;
-		paintScroll = scroll ? scroll.scroll : 0;
+		paintScroll.Reset();
+
+		// The editor replaces the strip as well as the list.
+		LeavePeek();
 
 		return true;
 	}
 
-	// Colour cvar is 0x00RRGGBB (colorpickermenu.zs:339, 349). Round-trip measured on am_backcolor.
+	// Colour cvar is 0x00RRGGBB (ColorpickerMenu.ResetColor). Round-trip measured on am_backcolor.
 	private int PaintChan(int which) const
 	{
 		if(!paint || !paint.mCVar) return 0;
@@ -1245,7 +1460,7 @@ class PDA_TabSettings : PDA_SharedTab
 	}
 
 	// Engine string keys. A switch because a static const array is unreadable from a static function.
-	private static String ChanName(int which)
+	private clearscope static String ChanName(int which)
 	{
 		switch(which)
 		{
@@ -1257,11 +1472,16 @@ class PDA_TabSettings : PDA_SharedTab
 		return "";
 	}
 
+	// Back to the colour the editor opened on, as the engine picker's row of this name does.
+	private void PaintUndo()
+	{
+		paint.mCVar.SetInt(paintWas);
+		Menu.MenuSound("menu/change");
+	}
+
+	// The cvar's shipped default.
 	private void PaintReset()
 	{
-		if(!paint) return;
-
-		// ResetToDefault on the cvar (optionmenuitems.zs:923-931).
 		paint.SetValue(OptionMenuItemColorPicker.CPF_RESET, 1);
 		Menu.MenuSound("menu/change");
 	}
@@ -1270,7 +1490,10 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		if(dy != 0)
 		{
-			paintRow = clamp(paintRow + (dy > 0 ? 1 : -1), 0, PAINT_ROWS - 1);
+			paintRow = clamp(paintRow + dy, 0, PAINT_ROWS - 1);
+
+			double ry = paintTop + rowH * paintRow;
+			paintScroll.RevealScreen(ry, ry + rowH);
 			return;
 		}
 
@@ -1281,10 +1504,14 @@ class PDA_TabSettings : PDA_SharedTab
 		Menu.MenuSound("menu/change");
 	}
 
-	// Paint row under the pointer, or -1.
-	private int PaintRowAt(double my) const
+	// Paint row under the pointer, or -1. Tests the editor's viewport, as RowAt does; the swatch
+	// above paintTop is no row.
+	private int PaintRowAt(double mx, double my) const
 	{
-		if(paintTop <= 0 || rowH <= 0) return -1;
+		if(paintTop <= 0 || rowH <= 0 || !OnList(mx)) return -1;
+
+		if(my < max(paintTop, paintScroll.ViewTop())
+		   || my >= paintScroll.ViewTop() + paintScroll.ViewHeight()) return -1;
 
 		int at = int((my - paintTop) / rowH);
 
@@ -1293,26 +1520,28 @@ class PDA_TabSettings : PDA_SharedTab
 
 	private void PaintHover(double mx, double my, bool moved)
 	{
-		crumbHot = crumbH > 0 && my >= crumbY && my <= crumbY + crumbH
-				&& mx >= page.left && mx <= page.right;
+		crumbHot = CrumbAt(mx, my);
 
 		if(!moved) return;
 
-		int at = PaintRowAt(my);
+		int at = PaintRowAt(mx, my);
 		if(at >= 0) paintRow = at;
 	}
 
 	private void PaintActivate()
 	{
-		if(crumbHot) { Back(); return; }
+		if(ByPointer() && crumbHot) { Back(); return; }
 
-		int at = PaintRowAt(ptrY);
-		if(at >= 0) paintRow = at;
+		int at = ActTarget(PaintRowAt(ptrX, ptrY), paintRow);
+		if(at < 0) return;
 
-		if(paintRow == PAINT_RESET) { PaintReset(); return; }
+		paintRow = at;
 
-		// The meter takes the channel; elsewhere on the row opens a number entry.
-		if(PaintGrab(ptrX, ptrY)) return;
+		if(paintRow == PAINT_UNDO) { PaintUndo(); return; }
+
+		// A click on the meter takes the channel; Enter, or a click elsewhere on the row, opens a
+		// number entry.
+		if(ByPointer() && PaintGrab(ptrX, ptrY)) return;
 
 		typing = paintRow;
 		if(page) page.OpenEntry(String.Format("%d", PaintChan(paintRow)));
@@ -1322,10 +1551,10 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		chanGrab = -1;
 
-		int at = PaintRowAt(my);
-		if(at < PAINT_RED || at > PAINT_BLUE || !scroll) return false;
+		int at = PaintRowAt(mx, my);
+		if(at < PAINT_RED || at > PAINT_BLUE) return false;
 
-		double bx = MeterX(ValueRight(geoU), geoU);
+		double bx = MeterX(geoU);
 		double bw = MeterW(geoU);
 
 		if(bw <= 0 || mx < bx || mx >= bx + bw) return false;
@@ -1339,9 +1568,9 @@ class PDA_TabSettings : PDA_SharedTab
 
 	private void PaintFromPointer(double mx)
 	{
-		if(chanGrab < PAINT_RED || chanGrab > PAINT_BLUE || !scroll) return;
+		if(chanGrab < PAINT_RED || chanGrab > PAINT_BLUE) return;
 
-		double bx = MeterX(ValueRight(geoU), geoU);
+		double bx = MeterX(geoU);
 		double bw = MeterW(geoU);
 
 		if(bw <= 0) return;
@@ -1349,30 +1578,39 @@ class PDA_TabSettings : PDA_SharedTab
 		PaintSet(chanGrab, int(round(clamp((mx - bx) / bw, 0.0, 1.0) * 255)));
 	}
 
-	// Writes an engine cvar, legal only inside DMenu::InMenu: OnUIEvent, OnInputEvent, MenuEvent,
-	// Drawer. From Ticker it aborts the VM (measured). Clamped to the row's range, unsnapped.
+	// Writes an engine cvar, legal only inside DMenu::InMenu (PDA_Page.pendingCmd). From Ticker it
+	// aborts the VM (measured). Clamped to the row's range, unsnapped.
 	override void TextEntered(String text)
 	{
 		int at = typing;
 		typing = -1;
 
-		// ToDouble returns 0.0 for unparsable text (base.zs:926); write only a valid number.
-		if(!IsNumber(text)) return;
-
-		// In the paint editor `typing` is a channel.
+		// In the paint editor `typing` is a channel. ToDouble returns 0.0 for unparsable text
+		// (base.zs:926); only a valid number is written.
 		if(paint)
 		{
+			if(!PDA_Text.IsNumber(text)) return;
+
 			PaintSet(at, int(text.ToDouble()));
 			Menu.MenuSound("menu/change");
 			return;
 		}
 
-		if(!work || at < 0 || at >= work.mItems.Size()) return;
+		let item = ItemAt(at);
+		if(!item || item.IsGrayed()) return;
 
-		let sl = OptionMenuSliderBase(work.mItems[at]);
-		if(!sl || sl.IsGrayed()) return;
+		if(item is "OptionMenuItemTextField")
+		{
+			item.SetString(0, text);
+			Menu.MenuSound("menu/change");
+			return;
+		}
 
-		double v = clamp(text.ToDouble(), sl.mMin, sl.mMax);
+		// An unchanged entry writes nothing, so the drawn precision never rounds the cvar.
+		let sl = OptionMenuSliderBase(item);
+		if(!sl || text == NumberText(sl) || !PDA_Text.IsNumber(text)) return;
+
+		double v = clamp(text.ToDouble() / PDA_EngineCaps.SliderScale(sl), sl.mMin, sl.mMax);
 
 		if(v ~== 0) v = 0;		// the engine's own guard against -0.0001
 
@@ -1382,47 +1620,30 @@ class PDA_TabSettings : PDA_SharedTab
 
 	override void TextAborted() { typing = -1; }
 
-	// Digits, an optional leading sign and one optional point.
-	private static bool IsNumber(String t)
+	// Decimals a slider shows: its MENUDEF showval, negative for no number.
+	private ui static int Decimals(OptionMenuSliderBase sl) { return sl.mShowValue; }
+
+	// `v` as the number the row shows (OptionMenuSliderBase.FormatSliderValue); String.Format has no %.*f.
+	private ui static String Digits(OptionMenuSliderBase sl, double v)
 	{
-		int n = t.Length();
-		if(n == 0) return false;
+		String fmt = String.Format("%%.%df", max(0, Decimals(sl)));
 
-		int digits, dots;
-
-		for(int i = 0; i < n; i++)
-		{
-			int c = t.ByteAt(i);
-
-			if(c >= 48 && c <= 57) { digits++; continue; }
-
-			// Sign only at index 0.
-			if((c == 45 || c == 43) && i == 0) continue;
-
-			if(c == 46 && dots == 0) { dots++; continue; }
-
-			return false;
-		}
-
-		return digits > 0;
+		return String.Format(fmt, v * PDA_EngineCaps.SliderScale(sl));
 	}
 
-	// Decimals the step can express.
-	private static int Decimals(double step)
+	// Digits with the row's unit, a MENUDEF string such as "%s fps".
+	private ui static String WithUnit(OptionMenuSliderBase sl, double v)
 	{
-		if(step <= 0) return 2;
-		if(step >= 1.0) return 0;
-		if(step >= 0.1) return 1;
+		String num = Digits(sl, v);
+		String unit = PDA_EngineCaps.SliderUnit(sl);
 
-		return 2;
+		return unit.Length() > 0 ? String.Format(StringTable.Localize(unit), num) : num;
 	}
 
-	// Value at its step's precision. String.Format has no %.*f (optionmenuitems.zs:744).
-	private String NumberText(OptionMenuSliderBase sl) const
+	// The number a typed entry starts from.
+	private ui static String NumberText(OptionMenuSliderBase sl)
 	{
-		String fmt = String.Format("%%.%df", Decimals(sl.mStep));
-
-		return String.Format(fmt, sl.GetSliderValue());
+		return Digits(sl, sl.GetSliderValue());
 	}
 
 	// Up one menu level. False at the root, so Esc reaches the page.
@@ -1453,21 +1674,16 @@ class PDA_TabSettings : PDA_SharedTab
 		let sl = OptionMenuSliderBase(work.mItems[at]);
 		if(!sl || sl.IsGrayed()) return false;
 
-		double bx = MeterX(ValueRight(geoU), geoU);
+		double bx = MeterX(geoU);
 		double bw = MeterW(geoU);
 
 		if(bw <= 0 || mx < bx || mx >= bx + bw) return false;
 
-		cursor = at;
+		SetCursor(at);
 
-		// A ScaleSlider at 0/-1 shows a word; a click advances it (optionmenuitems.zs:1203-1226).
-		let ss = OptionMenuItemScaleSlider(sl);
-		int sv = int(sl.GetSliderValue());
-
-		if(ss && (sv == 0 || sv == -1))
+		if(AtWord(sl))
 		{
-			ss.SetSliderValue(sv + 1);
-			Menu.MenuSound("menu/change");
+			LeaveWord(sl);
 			return true;
 		}
 
@@ -1484,14 +1700,14 @@ class PDA_TabSettings : PDA_SharedTab
 
 		int at = RowAt(my);
 
-		if(at < 0 || !work || !scroll)
+		if(at < 0)
 		{
-			if(tell)
+			let v = View();
+
+			if(tell && v)
 				PDA_Report.Note(String.Format(
 					"PICK: no row at my=%.0f  view %.0f..%.0f  rows=%d",
-					my, scroll ? scroll.ViewTop() : -1,
-					scroll ? scroll.ViewTop() + scroll.ViewHeight() : -1,
-					rowY.Size()));
+					my, v.ViewTop(), v.ViewTop() + v.ViewHeight(), work.mItems.Size()));
 
 			return false;
 		}
@@ -1500,25 +1716,26 @@ class PDA_TabSettings : PDA_SharedTab
 		if(!op || op.IsGrayed() || !page) return false;
 
 		// Same classifier as the drawing.
-		if(ShapeOf(op, page.PageFont(), geoU) != SHAPE_SEGMENTS) return false;
+		if(ShapeOf(op, PDA_Page.DeviceFace(page.skin), geoU) != SHAPE_SEGMENTS)
+			return false;
 
 		double bx = SegX(ValueRight(geoU), geoU);
 		int n = OptionValues.GetCount(op.mValues);
 
-		int seg = PDA_Chrome.SegmentAt(bx, SegW(geoU), n, mx);
+		int seg = PDA_Chrome.SegmentAt(bx, MeterW(geoU), n, mx);
 
 		if(tell)
 			PDA_Report.Note(String.Format(
 				"PICK: band %.0f..%.0f  mx=%.0f  n=%d  seg=%d",
-				bx, bx + SegW(geoU), mx, n, seg));
+				bx, bx + MeterW(geoU), mx, n, seg));
 
 		if(seg < 0) return false;
 
-		cursor = at;
+		SetCursor(at);
 
 		if(seg != op.GetSelection())
 		{
-			// As the engine's MenuEvent does (optionmenuitems.zs:325-334).
+			// As OptionMenuItemOptionBase.MenuEvent does.
 			op.SetSelection(seg);
 			Menu.MenuSound("menu/change");
 		}
@@ -1526,13 +1743,12 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// Sets the held slider from the pointer, silently; the engine's drag path omits the sound
-	// (optionmenuitems.zs:839).
+	// Sets the held slider from the pointer, silently, as OptionMenuSliderBase.MouseEvent does.
 	private void SetFromPointer(double mx)
 	{
-		if(!grab || !scroll) return;
+		if(!grab) return;
 
-		double bx = MeterX(ValueRight(geoU), geoU);
+		double bx = MeterX(geoU);
 		double bw = MeterW(geoU);
 		double lo = grab.mMin, hi = grab.mMax;
 
@@ -1541,8 +1757,7 @@ class PDA_TabSettings : PDA_SharedTab
 		double was = grab.GetSliderValue();
 		double v = lo + clamp((mx - bx) / bw, 0.0, 1.0) * (hi - lo);
 
-		// Snap to the row's step, matching arrow-key stops. The engine slider is unsnapped
-		// (optionmenuitems.zs:835).
+		// Snap to the row's step, matching arrow-key stops. The engine's drag is unsnapped.
 		if(grab.mStep > 0)
 			v = lo + round((v - lo) / grab.mStep) * grab.mStep;
 
@@ -1567,7 +1782,7 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		Super.Press(down);
 
-		// Release. `down` is mMouseCapture, which Menu.Init clears for each new menu (menu.zs:159).
+		// Release. `down` is mMouseCapture (PDA_Page.DrainInput).
 		if(!down)
 		{
 			grab = null;
@@ -1583,12 +1798,14 @@ class PDA_TabSettings : PDA_SharedTab
 										   Screen.GetHeight());
 	}
 
-	private OptionMenuItem Cur() const
+	private OptionMenuItem ItemAt(int i) const
 	{
-		if(!work || cursor < 0 || cursor >= work.mItems.Size()) return null;
+		if(!work || i < 0 || i >= work.mItems.Size()) return null;
 
-		return work.mItems[cursor];
+		return work.mItems[i];
 	}
+
+	private OptionMenuItem Cur() const { return ItemAt(cursor); }
 
 	// Report: the cursor's row, printed on change.
 	private int toldRow;
@@ -1604,13 +1821,13 @@ class PDA_TabSettings : PDA_SharedTab
 
 		PDA_Report.Note(String.Format(
 			"SETTINGS row %d  %-12s %-28s -> %s%s",
-			cursor, KindName(ShapeKind(item, page ? page.PageFont() : null,
+			cursor, KindName(ShapeKind(item, page ? PDA_Page.DeviceFace(page.skin) : null,
 									   UnitNow())),
 			StringTable.Localize(item.mLabel), item.GetAction(),
 			item.IsGrayed() ? "  GRAYED" : ""));
 	}
 
-	private static String KindName(int k)
+	private clearscope static String KindName(int k)
 	{
 		switch(k)
 		{
@@ -1640,15 +1857,17 @@ class PDA_TabSettings : PDA_SharedTab
 		if(!page || !work) return;
 
 		geoU = u;
+		crumbH = 0;
+
+		rowH = RowHeight(f, u);
 
 		// The bare strip replaces the whole screen.
-		if(peeking && !paint)
+		if(peeking)
 		{
 			DrawBare(f, u);
 			return;
 		}
 
-		double H = Screen.GetHeight();
 		double cx = page.cx;
 		double y = top;
 
@@ -1663,16 +1882,11 @@ class PDA_TabSettings : PDA_SharedTab
 		// Heading
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 
-		page.PText(f, Label(), cx, y, Font.CR_GRAY, 0.44 * u, true,
+		page.PText(f, Label(), cx, y, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, true,
 				   page.LabelAlpha(p));
-		y += f.GetHeight() * 0.44 * u + 12 * u;
+		y += page.PHeight(f, PDA_Page.TITLE_SCL * u) + 12 * u;
 
-		// Floor: a face taller than ROW_H would overflow into the next row. Rows stay uniform for RowAt.
-		rowH = max(ROW_H * u, f.GetHeight() * 0.30 * u + 8 * u);
-
-		// Content region bottom from the layout. See PDA_Layout.Resolve.
-		let content = page.lay.Region(PDA_Layout.REG_CONTENT);
-		double floorY = content ? content.Bottom() : H - 150 * u;
+		double floorY = page.bottom;
 
 		if(paint)
 		{
@@ -1689,132 +1903,83 @@ class PDA_TabSettings : PDA_SharedTab
 					  (trail.Size() > 0 && query.Length() == 0)
 					  ? PathText() : "", u);
 
-		// Rows. The hint draws first so the early returns keep it; its height floors at the face height.
-		double hintY = floorY - max(HINT_H * u, f.GetHeight() * 0.22 * u
-										 * page.FaceK() + 10 * u);
-
-		DrawHint(f, left, hintY, u, LineFor(f, u, Cur()));
+		// Rows. The hint draws first so the early returns keep it.
+		double hintY = floorY - HintHeight(f, u, HINT_PAD);
 
 		// Bare-strip button, only on rows that change in place. See Peekable.
 		DrawPeek(f, right, hintY, u, Peekable(f, u, Cur()));
 
-		// Viewport is a whole number of rows; a straddling row draws and its meter overruns the edge.
+		DrawHint(f, left, peekW > 0 ? peekX - LABEL_GAP * u : right, hintY, u,
+				 LineFor(f, u, Cur()));
+
+		// Viewport is a whole number of rows.
 		double avail = max(60 * u, hintY - y);
 
 		double vTop = scroll.Begin(left, y, right - left,
 								   max(1.0, floor(avail / rowH)) * rowH);
-		double cy = vTop;
-
-		rowY.Clear();
 
 		int n = work.mItems.Size();
 
 		if(n == 0)
 		{
 			// Distinct messages for an empty search and an empty menu.
-			String none = query.Length() > 0
-						? "NO SETTING MATCHES \"" .. query.MakeUpper() .. "\""
-						: "NOTHING IN HERE";
+			String none = query.Length() > 0 ? "NO SETTINGS MATCH"
+											 : "NOTHING IN HERE";
 
-			page.PText(f, none, cx, cy + 24 * u, Font.CR_DARKGRAY, 0.30 * u,
+			page.PText(f, none, cx, vTop + 24 * u, Font.CR_DARKGRAY, ROW_SCL * u,
 					   true, 1.0);
 
 			scroll.End(60 * u);
 			return;
 		}
 
-		// Skip rows outside the viewport: the clip cuts labels, but meters and switches draw past it (measured).
-		// rowY gets every row so indices stay aligned.
+		// Draws only rows in the viewport.
 		double vBot = scroll.ViewTop() + scroll.ViewHeight();
 
-		for(int i = 0; i < n; i++)
-		{
-			rowY.Push(cy - vTop);
+		for(int i = int(scroll.Content(scroll.ViewTop()) / rowH);
+			i < n && vTop + i * rowH < vBot; i++)
+			DrawRow(f, work.mItems[i], vTop + i * rowH, u, i == cursor, i);
 
-			if(cy + rowH > scroll.ViewTop() && cy < vBot)
-				DrawRow(f, work.mItems[i], RowLeft(u), ValueRight(u), cy, u,
-						i == cursor, i);
-
-			cy += rowH;
-		}
-
-		scroll.End(cy - vTop);
+		scroll.End(n * rowH);
 		scroll.Draw(f, page.skin, u, 1.0);
 	}
 
-	// True when another row has the same label and a different action. Measured: lk_ucminimap
-	// labels both position sliders "X Position" (MENUDEF:20-21).
-	private bool Ambiguous(OptionMenuItem item, int rowOf) const
-	{
-		if(!work || !item) return false;
-
-		String lab = StringTable.Localize(item.mLabel);
-		if(lab.Length() == 0) return false;
-
-		String act = "";
-		int unused;
-		[act, unused] = item.GetAction();
-		if(act.Length() == 0) return false;
-
-		for(int i = 0; i < work.mItems.Size(); i++)
-		{
-			if(i == rowOf) continue;
-
-			let other = work.mItems[i];
-			if(!other || !other.Selectable()) continue;
-
-			if(StringTable.Localize(other.mLabel) != lab) continue;
-
-			String oact = "";
-			[oact, unused] = other.GetAction();
-
-			if(oact.Length() > 0 && oact != act) return true;
-		}
-
-		return false;
-	}
-
 	// One row in the page font. Values are read from the item on every draw.
-	private void DrawRow(Font f, OptionMenuItem item, double lx, double rx,
-						 double y, double u, bool sel, int rowOf)
+	private void DrawRow(Font f, OptionMenuItem item, double y, double u, bool sel, int rowOf)
 	{
 		if(!item) return;
 
-		double scl = 0.30 * u;
-		double ty = y + (rowH - f.GetHeight() * scl) * 0.5;
+		double lx = RowLeft(u);
+		double rx = ValueRight(u);
+		double scl = ROW_SCL * u;
+		double ty = y + (rowH - page.PHeight(f, scl)) * 0.5;
 
 		// Heading: a group divider, or the source menu in search results.
 		if(IsHeading(item))
 		{
-			String h = StringTable.Localize(item.mLabel);
+			String h = HeadingText(item);
 
 			if(h.Length() == 0) return;		// a spacer
 
-			page.PText(f, h, lx, ty, Font.CR_GOLD, scl * 0.9, false, 0.9);
+			DrawHeading(f, h, lx, y, rx - lx, u);
 
-			Screen.Dim(page.skin.divider, 0.30,
-					   int(lx), int(y + rowH - 2 * u), int(rx - lx),
-					   max(1, int(1 * u)));
+			PDA_Clip.Fill(page.skin.divider, 0.30,
+					      int(lx), int(y + rowH - 2 * u), int(rx - lx),
+					      max(1, int(1 * u)));
 			return;
 		}
 
 		bool grey = item.IsGrayed();
 
 		if(sel)
-			Screen.Dim(page.skin.select, 0.55,
-					   int(lx), int(y), int(rx - lx), max(1, int(rowH)));
+			PDA_Clip.Fill(page.skin.select, 0.55,
+					      int(lx), int(y), int(rx - lx), max(1, int(rowH)));
 
-		// Duplicate labels get the cvar appended. See Ambiguous.
+		// Duplicate labels get their ordinal appended. See MarkAmbiguous.
 		String lab = StringTable.Localize(item.mLabel);
 
-		if(Ambiguous(item, rowOf))
-		{
-			String act = "";
-			int unused;
-			[act, unused] = item.GetAction();
-
-			if(act.Length() > 0) lab = lab .. "  [" .. act .. "]";
-		}
+		if(rowOf < dupNote.Size() && dupNote[rowOf].Length() > 0)
+			lab = lab .. "  " .. dupNote[rowOf];
 
 		page.PText(f, lab, lx + 10 * u, ty,
 				   grey ? Font.CR_DARKGRAY
@@ -1822,7 +1987,47 @@ class PDA_TabSettings : PDA_SharedTab
 				   scl, false, 1.0);
 
 		DrawValue(f, item, rx, y, ty, u, scl, sel, grey, rowOf,
-				  lx + 10 * u + f.StringWidth(lab) * scl);
+				  lx + 10 * u + page.PWidth(f, lab, scl));
+	}
+
+	// A heading, or a note wider than the row wrapped inside it.
+	private void DrawHeading(Font f, String h, double lx, double y, double room, double u)
+	{
+		double scl = ROW_SCL * HEADING_K * u;
+
+		if(page.PWidth(f, h, scl) <= room)
+		{
+			page.PText(f, h, lx, MidTop(y, rowH, page.PHeight(f, scl)), Font.CR_GOLD, scl,
+					   false, 0.9);
+			return;
+		}
+
+		Font tf = PDA_Page.ReadFace(f);
+		scl = FaceScl(f, tf, HINT_SCL * u);
+
+		// BreakLines takes a width in font units.
+		double drawn = page.PScale(tf, scl);
+		double lineH = page.PHeight(tf, scl);
+		let lines = tf.BreakLines(h, int(room / drawn));
+
+		int n = clamp(int(rowH / lineH), 1, lines.Count());
+		double ty = MidTop(y, rowH, n * lineH);
+
+		for(int i = 0; i < n; i++)
+		{
+			String s = lines.StringAt(i);
+
+			if(i == n - 1 && n < lines.Count())
+				s = PDA_Text.Fit(tf, s .. " " .. lines.StringAt(n), room, drawn);
+
+			page.PText(tf, s, lx, ty + i * lineH, Font.CR_GOLD, scl, false, 0.9);
+		}
+	}
+
+	// Raw scale that draws `tf` as tall as `f` at `scl`.
+	private clearscope static double FaceScl(Font f, Font tf, double scl)
+	{
+		return scl * f.GetHeight() / max(1, tf.GetHeight());
 	}
 
 	// The value side of a row.
@@ -1841,72 +2046,68 @@ class PDA_TabSettings : PDA_SharedTab
 			double lo = sl.mMin, hi = sl.mMax;
 			double frac = (hi > lo) ? (v - lo) / (hi - lo) : 0.0;
 
-			// ScaleSlider at 0/-1 shows its MENUDEF word and no bar (optionmenuitems.zs:1189-1199).
-			let ss = OptionMenuItemScaleSlider(sl);
-			int sv = int(v);
-
-			if(ss && (sv == 0 || sv == -1))
+			if(AtWord(sl))
 			{
-				String w = StringTable.Localize(sv == 0 ? ss.TextZero
-															: ss.TextNegOne);
+				let ss = OptionMenuItemScaleSlider(sl);
+				String w = StringTable.Localize(v <= -1 ? ss.TextNegOne : ss.TextZero);
 
-				if(w.Length() > 0)
-				{
-					page.PText(f, w, rx - f.StringWidth(w) * scl, ty,
-							   grey ? Font.CR_DARKGRAY : Font.CR_GOLD, scl,
-							   false, 1.0);
-					return;
-				}
+				page.PText(f, w, rx - page.PWidth(f, w, scl), ty,
+						   grey ? Font.CR_DARKGRAY : Font.CR_GOLD, scl, false, 1.0);
+				return;
 			}
 
 			double bw = MeterW(u);
-			double bx = MeterX(rx, u);
+			double bx = MeterX(u);
 
 			// ValueText words, right-aligned before the meter, shrunk to fit.
 			String words = ValueText(item);
 
 			if(words.Length() > 0)
 			{
-				double room = bx - 12 * u - (labRight + 16 * u);
-				double ws = scl;
-				double ww = f.StringWidth(words) * ws;
+				double room = bx - 12 * u - (labRight + LABEL_GAP * u);
 
-				if(ww > room && room > 0) { ws *= room / ww; ww = room; }
+				// Shrinks to the legible floor, then truncates.
+				double ws = page.PShrink(f, words, scl, room);
+				words = PDA_Text.Fit(f, words, room, page.PScale(f, ws));
 
-				page.PText(f, words, bx - 12 * u - ww,
-						   y + (rowH - f.GetHeight() * ws) * 0.5,
+				page.PText(f, words, bx - 12 * u - page.PWidth(f, words, ws),
+						   y + (rowH - page.PHeight(f, ws)) * 0.5,
 						   grey ? Font.CR_DARKGRAY
 								: (sel ? Font.CR_WHITE : Font.CR_GOLD),
 						   ws, false, 1.0);
 
-				PDA_Chrome.Meter(bx, y + rowH * 0.5 - 5 * u, bw, 10 * u,
+				PDA_Chrome.Meter(bx, MidTop(y, rowH, METER_H * u), bw, METER_H * u,
 								 page.skin, frac,
 								 grey ? page.skin.inkDim : page.skin.accent,
 								 1.0);
 				return;
 			}
 
-			// Range label left of the meter. A MENUDEF slider declares only mMin, mMax and mStep
-			// (optionmenuitems.zs:696-713).
-			String span = String.Format(Decimals(sl.mStep) > 0 ? "%.1f - %.1f"
-															   : "%d - %d",
-										lo, hi);
-
-			page.PText(f, span, bx - 12 * u - f.StringWidth(span) * scl * 0.8,
-					   ty, grey ? Font.CR_DARKGRAY : Font.CR_DARKGRAY,
-					   scl * 0.8, false, 0.8);
-
-			PDA_Chrome.Meter(bx, y + rowH * 0.5 - 5 * u, bw, 10 * u,
+			PDA_Chrome.Meter(bx, MidTop(y, rowH, METER_H * u), bw, METER_H * u,
 							 page.skin, frac,
 							 grey ? page.skin.inkDim : page.skin.accent, 1.0);
 
-			// Number, or the entry text while typing: TextEnterMenu draws nothing on the keyboard path
-			// (textentermenu.zs:301-303).
+			// A slider that hides its number hides its range too.
+			if(Decimals(sl) < 0) return;
+
+			// Range label left of the meter, where the row's label leaves room.
+			String span = WithUnit(sl, lo) .. " - " .. WithUnit(sl, hi);
+
+			double ts = scl * TAG_K;
+
+			double spanX = bx - 12 * u - page.PWidth(f, span, ts);
+
+			if(spanX >= labRight + LABEL_GAP * u)
+				page.PText(f, span, spanX, ty, Font.CR_DARKGRAY, ts, false, 0.8);
+
+			// Number, or the page entry while typing; the tab draws the entry (PDA_Page.OpenEntry).
 			bool mine = page.Entering() && typing == rowOf;
 
-			String num = mine ? page.EntryText() : NumberText(sl);
+			String num = mine ? page.EntryText() : WithUnit(sl, v);
 
-			DrawWell(f, num, rx, y, u, scl, col, mine);
+			// A value ends clear of the meter; an open entry covers it.
+			DrawWell(f, num, rx, labRight, y, u,
+					 mine ? scl : page.PShrink(f, num, scl, (WELL_W - WELL_PAD) * u), col, mine);
 			return;
 		}
 
@@ -1919,8 +2120,8 @@ class PDA_TabSettings : PDA_SharedTab
 
 			if(shape == SHAPE_TOGGLE)
 			{
-				PDA_Chrome.Toggle(TogX(rx, u), y + rowH * 0.27, TogW(u),
-								  rowH * 0.46, page.skin, BoolOn(op), grey);
+				PDA_Chrome.Toggle(TogX(rx, u), MidTop(y, rowH, rowH * TOGGLE_H), TogW(u),
+								  rowH * TOGGLE_H, page.skin, BoolOn(op), grey);
 				return;
 			}
 
@@ -1931,21 +2132,21 @@ class PDA_TabSettings : PDA_SharedTab
 				Array<String> labels;
 				Labels(op, labels);
 
-				PDA_Chrome.Segments(f, SegX(rx, u), y + rowH * 0.19,
-									SegW(u), rowH * 0.62, page.skin,
-									labels, s, grey, SegScale(u) / page.FaceK(),
+				PDA_Chrome.Segments(f, SegX(rx, u), MidTop(y, rowH, rowH * CTRL_H),
+									MeterW(u), rowH * CTRL_H, page.skin,
+									labels, s, grey, SegScale(f, u),
 									u);
 				return;
 			}
 
 			String v = StringTable.Localize(OptionValues.GetText(op.mValues, s));
 
-			// GetSelection returns -1 for a value outside the list (optionmenuitems.zs:362-397);
-			// the engine shows $TXT_UNKNOWN (:310-312).
+			// GetSelection is -1 for a value outside the list; the engine shows the same word
+			// (OptionMenuItemOptionBase.Draw).
 			if(v.Length() == 0) v = StringTable.Localize("$TXT_UNKNOWN");
 
-			PDA_Chrome.ValueWell(f, SegX(rx, u), y + rowH * 0.19, SegW(u),
-								 rowH * 0.62, page.skin, v, grey, scl * 0.9,
+			PDA_Chrome.ValueWell(f, SegX(rx, u), MidTop(y, rowH, rowH * CTRL_H), MeterW(u),
+								 rowH * CTRL_H, page.skin, v, grey, page.PScale(f, scl * WELL_K),
 								 u);
 			return;
 		}
@@ -1968,8 +2169,12 @@ class PDA_TabSettings : PDA_SharedTab
 
 			if(kb.mWaiting) v = "PRESS A KEY";
 
-			page.PText(f, v, rx - f.StringWidth(v) * scl, ty,
-					   kb.mWaiting ? Font.CR_FIRE : col, scl, false, 1.0);
+			// Key names include punctuation the display face lacks.
+			Font tf = PDA_Page.ReadFace(f);
+			double ts = FaceScl(f, tf, scl);
+
+			page.PText(tf, v, rx - page.PWidth(tf, v, ts), ty,
+					   kb.mWaiting ? Font.CR_FIRE : col, ts, false, 1.0);
 			return;
 		}
 
@@ -1981,9 +2186,9 @@ class PDA_TabSettings : PDA_SharedTab
 			int v = cp.mCVar.GetInt();
 			double sw = 54 * u;
 
-			Screen.Dim(Color((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF),
-					   grey ? 0.4 : 1.0, int(rx - sw), int(y + 6 * u),
-					   max(1, int(sw)), max(1, int(rowH - 12 * u)));
+			PDA_Clip.Fill(Color((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF),
+					      grey ? 0.4 : 1.0, int(rx - sw), int(y + 6 * u),
+					      max(1, int(sw)), max(1, int(rowH - 12 * u)));
 
 			PDA_Chrome.Chevron(rx - sw - 20 * u, y + (rowH - 12 * u) * 0.5, 12 * u,
 					sel ? page.skin.accent : page.skin.ink,
@@ -1996,10 +2201,13 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(fd)
 		{
-			String v = fd.Represent();
+			bool mine = page.Entering() && typing == rowOf;
 
-			page.PText(f, v, rx - f.StringWidth(v) * scl, ty, col, scl, false,
-					   1.0);
+			// Class names and lists need the case and punctuation the display face lacks.
+			Font tf = PDA_Page.ReadFace(f);
+
+			DrawWell(tf, mine ? page.EntryText() : fd.Represent(), rx, labRight, y, u,
+					 FaceScl(f, tf, scl), col, mine);
 			return;
 		}
 
@@ -2008,13 +2216,44 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(!(item is "OptionMenuItemSubmenu")) return;
 
+		double tagX = rx - 22 * u;
+
 		// Doors CanHost refuses are labelled; pressing one opens the engine's option menu.
 		if(!CanHost(item.GetAction()))
 		{
 			String tag = "ENGINE SCREEN";
 
-			page.PText(f, tag, rx - 22 * u - f.StringWidth(tag) * scl * 0.8,
-					   ty, Font.CR_DARKGRAY, scl * 0.8, false, 0.8);
+			double ts = scl * TAG_K;
+
+			tagX -= page.PWidth(f, tag, ts);
+			page.PText(f, tag, tagX, ty, Font.CR_DARKGRAY, ts, false, 0.8);
+
+			tagX -= 12 * u;
+		}
+
+		// A door that shows a value: its cvar's (OptionMenuItemLabeledSubmenu.Draw), or the selected
+		// reverb environment (reverbedit.zs, OptionMenuItemReverbSelect.Draw).
+		let ls = OptionMenuItemLabeledSubmenu(item);
+		bool env = item is "OptionMenuItemReverbSelect";
+
+		if(env || (ls && ls.mLabelCVar))
+		{
+			String v;
+			if(env) v = ReverbEdit.GetSelectedEnvironment();
+			else    v = ls.mLabelCVar.GetString();
+
+			if(v.Length() == 0) v = "NOT SET";	// the engine's $notset has no text in language.csv
+
+			double room = tagX - labRight - LABEL_GAP * u;
+
+			if(room > 0)
+			{
+				Font tf = PDA_Page.ReadFace(f);
+				double ts = FaceScl(f, tf, scl);
+
+				v = PDA_Text.Fit(tf, v, room, page.PScale(tf, ts));
+				page.PText(tf, v, tagX - page.PWidth(tf, v, ts), ty, col, ts, false, 1.0);
+			}
 		}
 
 		// Chevron takes a skin Color. A Font.CR_* constant is a small int and renders invisible (measured).
@@ -2024,29 +2263,43 @@ class PDA_TabSettings : PDA_SharedTab
 				grey ? 0.5 : (sel ? 1.0 : 0.7), u, false);
 	}
 
-	// Value column: a field while typing, a number otherwise. Shared by sliders and paint channels.
-	private void DrawWell(Font f, String num, double rx, double y, double u,
+	// Value column: the entry while typing, the value otherwise. Shared by sliders, text fields and
+	// paint channels. The lit well widens to fit a long entry, as far as the label ending at labRight;
+	// past that an entry shows its tail, under the caret, and a value is truncated.
+	private void DrawWell(Font f, String num, double rx, double labRight, double y, double u,
 						  double scl, int col, bool mine)
 	{
-		double nw = f.StringWidth(num) * scl;
+		double room = max(WELL_W * u, rx - labRight - LABEL_GAP * u);
+
+		if(!mine) num = PDA_Text.Fit(f, num, room, page.PScale(f, scl));
+
+		double nw = page.PWidth(f, num, scl);
+
+		int cx, cy, cw, ch;
+		[cx, cy, cw, ch] = PDA_Clip.Save();
 
 		if(mine)
 		{
-			// Lit well marks the row being edited.
-			Screen.Dim(page.skin.select, 0.85,
-					   int(rx - 70 * u), int(y + 2 * u),
-					   max(1, int(70 * u)), max(1, int(rowH - 4 * u)));
+			double ww = clamp(nw + WELL_PAD * u, WELL_W * u, room);
+
+			PDA_Clip.Fill(page.skin.select, 0.85,
+					      int(rx - ww), int(y + 2 * u),
+					      max(1, int(ww)), max(1, int(rowH - 4 * u)));
 
 			// Caret blinks on page.pageTic, which advances while the engine is paused.
-			if((page.pageTic / 12) & 1)
-				Screen.Dim(page.skin.ink, 0.9, int(rx + 2 * u),
-						   int(y + 6 * u), max(1, int(2 * u)),
-						   max(1, int(rowH - 12 * u)));
+			if((page.pageTic / CARET_TICS) & 1)
+				PDA_Clip.Fill(page.skin.ink, 0.9, int(rx + 2 * u),
+						      int(y + 6 * u), max(1, int(2 * u)),
+						      max(1, int(rowH - 12 * u)));
+
+			PDA_Clip.Narrow(rx - ww, y, ww, rowH);
 		}
 
 		page.PText(f, num, rx - nw,
-				   y + (rowH - f.GetHeight() * scl) * 0.5,
+				   y + (rowH - page.PHeight(f, scl)) * 0.5,
 				   mine ? Font.CR_WHITE : col, scl, false, 1.0);
+
+		PDA_Clip.Pop(cx, cy, cw, ch);
 	}
 
 	// Breadcrumb; nothing at the root. Path is a parameter because the paint editor appends
@@ -2054,19 +2307,19 @@ class PDA_TabSettings : PDA_SharedTab
 	private double DrawCrumb(Font f, double left, double right, double y,
 							 String path, double u)
 	{
-		crumbH = 0;
-
 		if(path.Length() == 0) return y;
 
+		crumbX = left;
 		crumbY = y;
+		crumbW = right - left;
 		crumbH = 30 * u;
 
 		if(crumbHot)
-			Screen.Dim(page.skin.hover, 0.35, int(left), int(crumbY),
-					   int(right - left), max(1, int(crumbH)));
+			PDA_Clip.Fill(page.skin.hover, 0.35, int(left), int(crumbY),
+					      int(right - left), max(1, int(crumbH)));
 
 		double scl = 0.26 * u;
-		double ty = crumbY + (crumbH - f.GetHeight() * scl) * 0.5;
+		double ty = crumbY + (crumbH - page.PHeight(f, scl)) * 0.5;
 
 		PDA_Chrome.Chevron(left + 10 * u, crumbY + (crumbH - 12 * u) * 0.5, 12 * u,
 				crumbHot ? page.skin.ink : page.skin.accent, 1.0, u, true);
@@ -2109,6 +2362,11 @@ class PDA_TabSettings : PDA_SharedTab
 		return false;
 	}
 
+	private bool CurPeekable() const
+	{
+		return Peekable(page ? PDA_Page.DeviceFace(page.skin) : null, UnitNow(), Cur());
+	}
+
 	private String PeekLabel() const
 	{
 		return peeking ? "SHIFT ENTER - SHOW DEVICE"
@@ -2120,9 +2378,7 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		if(paint) return;
 
-		Font f = page ? page.PageFont() : null;
-
-		if(!peeking && !Peekable(f, geoU, Cur())) return;
+		if(!peeking && !CurPeekable()) return;
 
 		TogglePeek();
 	}
@@ -2135,71 +2391,65 @@ class PDA_TabSettings : PDA_SharedTab
 		if(!show) return;
 
 		String s = PeekLabel();
-		double scl = 0.22 * u;
+		double scl = HINT_SCL * u;
 
-		peekW = f.StringWidth(s) * scl * page.FaceK() + 26 * u;
-		peekH = max(HINT_H * u, f.GetHeight() * scl * page.FaceK() + 8 * u);
+		peekW = page.PWidth(f, s, scl) + 26 * u;
+		peekH = HintHeight(f, u, PEEK_PAD);
 		peekX = right - peekW;
 		peekY = y - 4 * u;
 
-		PDA_Chrome.Plate(f, page, s, peekX, peekY, peekW, peekH, u,
-						 peekHot, 0.22);
+		PDA_Chrome.Plate(f, page.skin, s, peekX, peekY, peekW, peekH, u,
+						 peekHot, page.PScale(f, scl));
 
-		if(pda_dev && peekX != peekSaid)
+		if(peekX != peekSaid && PDA_Report.On())
 		{
 			peekSaid = peekX;
 
 			let p = PDA_Input.Get();
 
-			Console.Printf("PDA settings: peek plate %.0f,%.0f %.0fx%.0f "
+			PDA_Report.Note(String.Format("settings: peek plate %.0f,%.0f %.0fx%.0f "
 						   "ptr %d,%d hot %d",
 						   peekX, peekY, peekW, peekH,
-						   p ? p.curX : -1, p ? p.curY : -1, peekHot);
+						   p ? p.curX : -1, p ? p.curY : -1, peekHot));
 		}
 	}
 
-	// Bare strip: the cursor's row alone at the screen foot, drawn through `scroll` with a
+	// Bare strip: the cursor's row alone at the screen foot, drawn through `bareScroll` with a
 	// one-row viewport so RowLeft, ValueRight and RowAt match the drawing.
 	private void DrawBare(Font f, double u)
 	{
-		if(!work || !scroll) return;
+		if(!work || !bareScroll) return;
 
 		double W = Screen.GetWidth();
 		double H = Screen.GetHeight();
 
-		rowH = max(ROW_H * u, f.GetHeight() * 0.30 * u + 8 * u);
-
 		double lane = min(W - 120 * u, LANE_W * u);
 		double lx = (W - lane) * 0.5;
 
-		double hintH = max(HINT_H * u, f.GetHeight() * 0.22 * u
-								 * page.FaceK() + 10 * u);
-		double y = H - rowH - hintH - 40 * u;
+		double hintBand = HintHeight(f, u, HINT_PAD);
+		double y = H - rowH - hintBand - 40 * u;
 
 		PDA_Chrome.Panel(lx - 18 * u, y - 14 * u, lane + 36 * u,
-						 rowH + hintH + 28 * u, u, page.skin, 1.0);
+						 rowH + hintBand + 28 * u, u, page.skin, 1.0);
 
-		// Scroll offset forced to 0. rowY keeps the list's offsets; RowAt returns cursor while bare.
-		scroll.scroll = 0;
-
-		double vTop = scroll.Begin(lx, y, lane, rowH);
+		// One row tall with a one-row body, so the strip never scrolls.
+		double vTop = bareScroll.Begin(lx, y, lane, rowH);
 
 		let item = Cur();
 
-		if(item)
-			DrawRow(f, item, RowLeft(u), ValueRight(u), vTop, u, true,
-					cursor);
+		if(item) DrawRow(f, item, vTop, u, true, cursor);
 
-		scroll.End(rowH);
+		bareScroll.End(rowH);
 
 		double hy = y + rowH + 6 * u;
 
-		DrawHint(f, lx, hy, u, LineFor(f, u, Cur()) .. "   UP DOWN - ANOTHER");
 		DrawPeek(f, lx + lane, hy, u, true);
+		DrawHint(f, lx, peekX - LABEL_GAP * u, hy, u,
+				 LineFor(f, u, Cur()) .. "   UP DOWN - ANOTHER");
 	}
 
-	// Hint line: a pending notice takes precedence over the row's hint.
-	private void DrawHint(Font f, double left, double y, double u, String hint)
+	// Hint line, fitted to left..right: a pending notice takes precedence over the row's hint.
+	private void DrawHint(Font f, double left, double right, double y, double u, String hint)
 	{
 		String msg = notice;
 		int col = Font.CR_BRICK;
@@ -2212,7 +2462,10 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(msg.Length() == 0) return;
 
-		page.PText(f, msg, left, y, col, 0.22 * u, false, 1.0);
+		double scl = page.PShrink(f, msg, HINT_SCL * u, right - left);
+
+		page.PText(f, PDA_Text.Fit(f, msg, right - left, page.PScale(f, scl)), left, y, col,
+				   scl, false, 1.0);
 	}
 
 	// The row's RowHelp if any, else the key hint.
@@ -2220,7 +2473,9 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		String help = item ? RowHelp(item) : "";
 
-		return help.Length() > 0 ? help : HintFor(f, u, item);
+		if(help.Length() > 0) return help;
+
+		return HintFor(f, u, item) .. (PDA_EngineCaps.RowResets(item) ? HINT_RESET : "");
 	}
 
 	// Key hint per row kind, from the same classifier as the readout.
@@ -2231,8 +2486,11 @@ class PDA_TabSettings : PDA_SharedTab
 		switch(ShapeKind(item, f, u))
 		{
 			case KIND_SLIDER:
-				return "LEFT RIGHT - ADJUST   ENTER - TYPE A VALUE   "
-					   "DRAG - THE BAR";
+				if(AtWord(OptionMenuSliderBase(item))) return HINT_ADJUST;
+
+				return Typable(OptionMenuSliderBase(item))
+					 ? HINT_ADJUST .. HINT_TYPE .. HINT_DRAG
+					 : HINT_ADJUST .. HINT_DRAG;
 
 			case KIND_TOGGLE:
 				return "ENTER - TOGGLE";
@@ -2247,28 +2505,28 @@ class PDA_TabSettings : PDA_SharedTab
 				return "ENTER - BIND   DEL - UNBIND";
 
 			case KIND_COLOUR:
-				return "ENTER - COLOUR";
+				return "ENTER - PICK A COLOUR";
 
 			case KIND_TEXT:
 				return "ENTER - EDIT";
 
 			case KIND_NUMBER:
-				return "LEFT RIGHT - ADJUST";
+				return HINT_ADJUST;
 
 			case KIND_SAFECMD:
-				return "ENTER - RUN   CONFIRMS FIRST";
+				return "ENTER - RUN, AFTER ASKING";
 
 			case KIND_COMMAND:
 				return "ENTER - RUN";
 
 			case KIND_DOOR:
 				return CanHost(item.GetAction())
-					 ? "ENTER - FORWARD   ESC - BACK"
-					 : "ENTER - THE ENGINE'S OWN SCREEN   ESC - BACK";
+					 ? "ENTER - OPEN   ESC - BACK"
+					 : "ENTER - OPEN THE ENGINE'S OWN SCREEN   ESC - BACK";
 
 			case KIND_OTHER:
 				// Item class with no case here: label only, no control.
-				return "NO CONTROL ON THIS ROW";
+				return "NOTHING TO CHANGE ON THIS ROW";
 		}
 
 		return Searchable() ? "TYPE TO SEARCH" : "";
@@ -2279,28 +2537,33 @@ class PDA_TabSettings : PDA_SharedTab
 							 double u)
 	{
 		double scl = 0.32 * u;
+		double tagScl = 0.24 * u;
 
 		PDA_Chrome.Panel(left, y, right - left, FIELD_H * u, u, page.skin, 0.9);
 
 		page.PText(f, "SEARCH", left + 14 * u, y + 14 * u, Font.CR_DARKGRAY,
-				   0.24 * u, false, 1.0);
+				   tagScl, false, 1.0);
 
 		double tx = left + 130 * u;
 
+		// A cvar name needs the underscore the display face lacks.
+		Font tf = PDA_Page.ReadFace(f);
+		double ts = FaceScl(f, tf, scl);
+
 		if(query.Length() > 0)
-			page.PText(f, query.MakeUpper(), tx, y + 12 * u, Font.CR_WHITE,
-					   scl, false, 1.0);
+			page.PText(tf, query.MakeUpper(), tx, y + 12 * u, Font.CR_WHITE,
+					   ts, false, 1.0);
 		else
 			page.PText(f, "TYPE TO FILTER", tx, y + 12 * u, Font.CR_DARKGRAY,
 					   scl, false, 0.7);
 
 		// Caret blinks on page.pageTic, which advances while the engine is paused.
-		if((page.pageTic / 12) & 1)
+		if((page.pageTic / CARET_TICS) & 1)
 		{
-			double cxp = tx + f.StringWidth(query.MakeUpper()) * scl + 2 * u;
+			double cxp = tx + page.PWidth(tf, query.MakeUpper(), ts) + 2 * u;
 
-			Screen.Dim(page.skin.ink, 0.8, int(cxp), int(y + 12 * u),
-					   max(1, int(2 * u)), int(f.GetHeight() * scl));
+			PDA_Clip.Fill(page.skin.ink, 0.8, int(cxp), int(y + 12 * u),
+					      max(1, int(2 * u)), int(page.PHeight(f, scl)));
 		}
 
 		// Match count while filtering; `hits` excludes group headings.
@@ -2308,36 +2571,38 @@ class PDA_TabSettings : PDA_SharedTab
 		{
 			String n = String.Format("%d MATCHES", hits);
 
-			page.PText(f, n, right - 14 * u - f.StringWidth(n) * 0.24 * u,
-					   y + 14 * u, Font.CR_GOLD, 0.24 * u, false, 1.0);
+			page.PText(f, n, right - 14 * u - page.PWidth(f, n, tagScl),
+					   y + 14 * u, Font.CR_GOLD, tagScl, false, 1.0);
 		}
 
 		return y + FIELD_H * u + 12 * u;
 	}
 
-	// Paint editor: swatch, three channels and reset, in place of the list. See BeginPaint.
+	// Paint editor: swatch, three channels and undo, in place of the list. See BeginPaint.
+	// Rows span RowLeft..ValueRight of `paintScroll`, and the meters sit at MeterX, the edge
+	// PaintGrab and PaintFromPointer test.
 	private void DrawPaint(Font f, double left, double right, double y,
 						   double floorY, double u)
 	{
-		double scl = 0.30 * u;
+		double scl = ROW_SCL * u;
 
 		String here = StringTable.Localize(paint.mLabel);
 
 		y = DrawCrumb(f, left, right, y,
 					  PathText() .. "  /  " .. here.MakeUpper(), u);
 
-		double hintY = floorY - max(HINT_H * u, f.GetHeight() * 0.22 * u
-										 * page.FaceK() + 10 * u);
+		double hintY = floorY - HintHeight(f, u, HINT_PAD);
 
-		DrawHint(f, left, hintY, u,
-				 paintRow == PAINT_RESET
-				 ? "ENTER - RESTORE THE DEFAULT   ESC - BACK"
-				 : "LEFT RIGHT - ADJUST   ENTER - TYPE A VALUE   "
-				   "DEL - RESET   ESC - BACK");
+		DrawHint(f, left, right, hintY, u,
+				 (paintRow == PAINT_UNDO ? "ENTER - THE COLOUR YOU STARTED WITH"
+										 : HINT_ADJUST .. HINT_TYPE)
+				 .. "   DEL - THE DEFAULT   ESC - BACK");
 
-		// Viewport from scroll, so meters share MeterX/ValueRight with the list.
-		double vTop = scroll.Begin(left, y, right - left,
-								   max(60 * u, hintY - y));
+		double vTop = paintScroll.Begin(left, y, right - left,
+										max(60 * u, hintY - y));
+
+		double lx = RowLeft(u);
+		double rx = ValueRight(u);
 
 		int v = paint.mCVar ? paint.mCVar.GetInt() : 0;
 		int r = (v >> 16) & 0xFF, g = (v >> 8) & 0xFF, b = v & 0xFF;
@@ -2346,9 +2611,9 @@ class PDA_TabSettings : PDA_SharedTab
 
 		PDA_Chrome.Panel(left, vTop, right - left, sh, u, page.skin, 0.9);
 
-		Screen.Dim(Color(r, g, b), 1.0, int(left + 8 * u), int(vTop + 8 * u),
-				   max(1, int(right - left - 16 * u)),
-				   max(1, int(sh - 16 * u)));
+		PDA_Clip.Fill(Color(r, g, b), 1.0, int(left + 8 * u), int(vTop + 8 * u),
+				      max(1, int(right - left - 16 * u)),
+				      max(1, int(sh - 16 * u)));
 
 		paintTop = vTop + sh + 16 * u;
 
@@ -2358,38 +2623,40 @@ class PDA_TabSettings : PDA_SharedTab
 			bool sel = (paintRow == i);
 
 			if(sel)
-				Screen.Dim(page.skin.select, 0.55, int(left), int(ry),
-						   int(right - left), max(1, int(rowH)));
+				PDA_Clip.Fill(page.skin.select, 0.55, int(lx), int(ry),
+						      int(rx - lx), max(1, int(rowH)));
 
-			page.PText(f, StringTable.Localize(ChanName(i)), left + 10 * u,
-					   ry + (rowH - f.GetHeight() * scl) * 0.5,
+			String chan = StringTable.Localize(ChanName(i));
+
+			page.PText(f, chan, lx + 10 * u,
+					   ry + (rowH - page.PHeight(f, scl)) * 0.5,
 					   sel ? Font.CR_WHITE : Font.CR_GRAY, scl, false, 1.0);
 
 			int lvl = (i == PAINT_RED) ? r : (i == PAINT_GREEN) ? g : b;
 
-			PDA_Chrome.Meter(MeterX(right, u), ry + rowH * 0.5 - 5 * u,
-							 MeterW(u), 10 * u, page.skin, lvl / 255.0,
+			PDA_Chrome.Meter(MeterX(u), MidTop(ry, rowH, METER_H * u),
+							 MeterW(u), METER_H * u, page.skin, lvl / 255.0,
 							 page.skin.accent, 1.0);
 
 			bool mine = page.Entering() && typing == i;
 
 			DrawWell(f, mine ? page.EntryText() : String.Format("%d", lvl),
-					 right, ry, u, scl,
+					 rx, lx + 10 * u + page.PWidth(f, chan, scl), ry, u, scl,
 					 sel ? Font.CR_WHITE : Font.CR_GRAY, mine);
 		}
 
-		double ry = paintTop + rowH * PAINT_RESET;
-		bool on = (paintRow == PAINT_RESET);
+		double ry = paintTop + rowH * PAINT_UNDO;
+		bool on = (paintRow == PAINT_UNDO);
 
 		if(on)
-			Screen.Dim(page.skin.select, 0.55, int(left), int(ry),
-					   int(right - left), max(1, int(rowH)));
+			PDA_Clip.Fill(page.skin.select, 0.55, int(lx), int(ry),
+					      int(rx - lx), max(1, int(rowH)));
 
-		page.PText(f, StringTable.Localize("$TXT_UNDOCHANGES"), left + 10 * u,
-				   ry + (rowH - f.GetHeight() * scl) * 0.5,
+		page.PText(f, StringTable.Localize("$TXT_UNDOCHANGES"), lx + 10 * u,
+				   ry + (rowH - page.PHeight(f, scl)) * 0.5,
 				   on ? Font.CR_WHITE : Font.CR_GRAY, scl, false, 1.0);
 
-		scroll.End(paintTop - vTop + rowH * PAINT_ROWS);
-		scroll.Draw(f, page.skin, u, 1.0);
+		paintScroll.End(paintTop - vTop + rowH * PAINT_ROWS);
+		paintScroll.Draw(f, page.skin, u, 1.0);
 	}
 }

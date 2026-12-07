@@ -1,37 +1,72 @@
-// CSH_TabQuit: rail action that opens the engine's quit confirmation. The
-// device replaces the main menu at the title, so it carries the QUIT row.
-// IsAction() sends a rail click straight to Activate(); keyboard focus draws a
-// prompt and Enter does the same.
+// CSH_TabQuit: rail action that leaves the game after the device's own yes/no.
+// The device replaces the main menu at the title, so it carries the QUIT row.
+// A rail click (IsAction), Enter, or a click on the panel asks; a click elsewhere
+// does nothing.
 class CSH_TabQuit : CSH_Tab
 {
 	override String Label() { return "QUIT"; }
 	override String Icon() { return "Graphics/pdaicon/csh_tab_quit.png"; }
 
 	// Last on the rail, after SETTINGS 800, SAVE 900 and LOAD 910
-	// (pda/zscript/tabsave.txt, tabsettings.txt).
+	// (screens/tabsettings.txt, screens/tabsave.txt).
 	override int Order() { return 990; }
 
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
 	override bool IsAction() { return true; }
 
-	override bool RosterCard() { return false; }
-
-	// Keyboard prompt box, design units.
+	// Prompt panel, design units.
 	const BOX_W = 640.0;
 	const BOX_H = 220.0;
 
+	// The panel last drawn, pixels, and whether the pointer is on it.
+	private PDA_Rect box;
+	private bool boxHot;
+
 	override void Nav(int dx, int dy) {}
 
+	override void Hover(double mx, double my, bool moved)
+	{
+		boxHot = box && box.Contains(mx, my);
+	}
+
+	const LOSS_NOTE = "NOTHING IS SAVED ON THE WAY OUT.";
+
+	// m_quickexit skips the question, as the engine's menu_quit does
+	// (messagebox.cpp:45, doommenu.cpp:381-384).
 	override void Activate()
 	{
+		if(!page) return;
+
+		// rail.hover still holds the click's entry: PDA_Page performs a click before it
+		// hit-tests the rail again.
+		int me = page.tabs.Find(self);
+
+		if(ByPointer() && !boxHot && page.rail.hover != me) return;
+
 		CSH_Tab.Tick_();
 
-		// SetMenu('Quitmenu') runs C_DoCommand("menu_quit"), which opens the
-		// engine's confirmation and honours m_quickexit
-		// (doommenu.cpp:262-265, 379-400). Name spelled as in namedef.h.
-		Name quit = 'Quitmenu';
-		Menu.SetMenu(quit);
+		let quick = CVar.FindCVar('m_quickexit');
+
+		if(quick && quick.GetBool())
+		{
+			Confirmed();
+			return;
+		}
+
+		// YES reaches only the active tab (PDA_Page.CloseAsk), so a rail click
+		// takes focus before asking.
+		page.Focus(me);
+
+		page.Confirm("QUIT THE GAME?\n\n" .. LOSS_NOTE .. "\n\n"
+					 .. Stringtable.Localize("$PRESSYN"));
+	}
+
+	// `quit` throws CExitEvent (c_enginecmds.cpp:60-63), skipping ENDOOM and the quit sound that
+	// menu_quit plays (doommenu.cpp:364-371, 404-413). Runs through PDA_Page.DeferCommand.
+	override void Confirmed()
+	{
+		if(page) page.DeferCommand("quit");
 	}
 
 	override void Draw(Font f, double left, double right, double top, double u)
@@ -46,21 +81,22 @@ class CSH_TabQuit : CSH_Tab
 		double boxY = top + max(0.0, (page.lay.Region(PDA_Layout.REG_CONTENT)
 									  .Bottom() - top - boxH) * 0.40);
 
+		box = PDA_Rect.Make(boxX, boxY, boxW, boxH);
+
 		PDA_Chrome.Panel(boxX, boxY, boxW, boxH, u, Sk(), 0.95);
+
+		if(boxHot)
+			Screen.Dim(Sk().hover, 0.35, int(boxX), int(boxY), int(boxW), int(boxH));
 
 		double y = boxY + 34 * u;
 
+		y = DrawTitle(f, y, u, Label(), Font.CR_GOLD) + 8 * u;
+
 		double p = page.Reveal(PDA_Page.ROW_STEP);
-
-		page.PText(f, "QUIT", cx, y, Font.CR_GOLD, 0.44 * u, true,
-				   page.LabelAlpha(p));
-		y += f.GetHeight() * 0.44 * u + 8 * u;
-
-		p = page.Reveal(PDA_Page.ROW_STEP);
 
 		page.PText(f, "LEAVE THE GAME", cx, y, Font.CR_WHITE, 0.28 * u, true,
 				   page.LabelAlpha(p));
-		y += f.GetHeight() * 0.28 * u + 14 * u;
+		y += page.PHeight(f, 0.28 * u) + 14 * u;
 
 		Screen.Dim(Sk().divider, 0.5, int(boxX + 28 * u), int(y),
 				   max(1, int(boxW - 56 * u)), max(1, int(2 * u)));
@@ -68,11 +104,11 @@ class CSH_TabQuit : CSH_Tab
 
 		p = page.Reveal(PDA_Page.ROW_STEP * 2);
 
-		page.PText(f, "NOTHING IS SAVED ON THE WAY OUT.", cx, y,
+		page.PText(f, LOSS_NOTE, cx, y,
 				   Font.CR_DARKGRAY, 0.24 * u, true, page.LabelAlpha(p));
-		y += f.GetHeight() * 0.24 * u + 18 * u;
+		y += page.PHeight(f, 0.24 * u) + 18 * u;
 
-		page.PText(f, "ENTER - QUIT", cx, y, Font.CR_GOLD, 0.28 * u,
+		page.PText(f, "ENTER OR CLICK - QUIT", cx, y, Font.CR_GOLD, 0.28 * u,
 				   true, page.LabelAlpha(p));
 	}
 }

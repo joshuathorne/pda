@@ -14,15 +14,19 @@ TT = os.path.join("pda_classes", "temporal")
 # Console-only diagnostic.
 NOT_IN_MENU = {"temporal_dev"}
 
-# Cvars the SKILLS page (temporal_guide.zs) does not quote by name.
+# Cvars the SKILLS page (temporal_guide.zs) does not read.
 NOT_IN_GUIDE = {
     "temporal_dev",
-    "temporal_at_start",       # described in prose
-    "temporal_latent",         # described in prose
     "temporal_latent_range",
     "temporal_threat_range",
     "temporal_notify",
     "temporal_notify_tics",
+}
+
+# Clamped reads the SKILLS page makes through Temporal_Handler (temporal.zs).
+GUIDE_HELPERS = {
+    "Temporal_Handler.Threshold()": "temporal_threshold",
+    "Temporal_Handler.Cooldown()": "temporal_cooldown",
 }
 
 # README Autosave table label -> cvar.
@@ -72,16 +76,24 @@ def main():
             r"^\s*(server|user|nosave)(?:\s+noarchive)?\s+\w+\s+(temporal_\w+)"
             r"\s*=\s*([^;]+);", ci, re.M):
         decl[m.group(2)] = m.group(3).strip()
-        # Play scope reads these; a `user` cvar read from play desyncs co-op and demos.
-        if m.group(1) != "server":
-            bad.append("%s is `%s`; play reads it, so it must be `server`"
+        # Settings outlive savegames: a `server` cvar is written into each save and
+        # restored on load (VkDoom g_game.cpp:1966-2009). Per-machine values stay
+        # safe while Attempt refuses multiplayer (checked below).
+        if m.group(1) != "nosave":
+            bad.append("%s is `%s`; a save would revert it, so it must be `nosave`"
                        % (m.group(2), m.group(1)))
+
+    attempt = section(zs, "void Attempt(", "\n\t}")
+    if not re.search(r"if\s*\(\s*multiplayer\s*\)\s*\{[^}]*return", attempt):
+        bad.append("Temporal_Handler.Attempt no longer refuses multiplayer; "
+                   "the nosave settings differ per machine")
 
     if not menu:
         bad.append('MENUDEF.txt has no OptionMenu "TT_Options"')
 
     in_menu = set(re.findall(r"\b(temporal_\w+)\b", menu))
-    in_guide = set(re.findall(r"'(temporal_\w+)'", gs))
+    in_guide = set(re.findall(r"\b(temporal_\w+)\b", gs))
+    in_guide |= {cv for call, cv in GUIDE_HELPERS.items() if call in gs}
     in_code = set(re.findall(r"\b(temporal_\w+)\b", zs))
 
     for c in sorted(set(decl) - in_menu - NOT_IN_MENU):

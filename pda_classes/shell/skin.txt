@@ -1,8 +1,11 @@
-// PDA_Skin - the device palette as named roles. A consumer overrides
-// PDA_Page.MakeSkin() to restyle every screen.
+// PDA_Skin - the device palette as named roles. PDA_SkinService.Resolve builds the one in
+// use; a mod restyles the device by contributing a skin (skinservice.txt).
 // Passed per page (ZScript has no mutable statics). Helpers draw nothing for a null skin.
 class PDA_Skin ui
 {
+	// The built-in base this skin was made from, as Base() spells it; "" is Default.
+	String baseName;
+
 	// Device
 	Color ground;		// the whole-screen ground the device sits on
 	Color chassis;		// the title bar's own fill
@@ -31,7 +34,6 @@ class PDA_Skin ui
 	// Tints need four-argument Color(): Color(r,g,b) packs alpha 0 (codegen.cpp:10616-10637),
 	// and SetColorOverlay skips alpha 0 (v_2ddrawer.cpp:400-411). headerInk too.
 	Color inkHover;
-	Color inkPress;
 
 	Color ink;			// a bright small mark - a thumb, a caret
 	Color inkDim;		// its track
@@ -39,9 +41,8 @@ class PDA_Skin ui
 	Color absent;		// a slot whose art is missing
 
 	// Opacities
-	double dim;			// the whole-screen ground under the device
+	double dim;			// the whole-screen ground under the device; Backdrop sets it from pda_dim
 	double scanAlpha;
-	double chromeAlpha;
 
 	// Graticule and gradient wash over the glass, after PB's PDA (20x20 cyan grid,
 	// bottom-weighted gradient). Both default off.
@@ -64,8 +65,10 @@ class PDA_Skin ui
 	bool washFromTop;	// false weights the bottom
 
 	// Structure line weight in design units (frame, brackets, chassis rules, panel
-	// edges). The unit is 1.0 at the 1920x1080 design canvas (layout.txt:189-190).
+	// edges). The unit is 1.0 at the 1920x1080 design canvas (PDA_Layout.UnitFor).
+	// PDA_Chrome.RuleT draws a value of 0 or less at RULE_WEIGHT.
 	double ruleWeight;
+	const RULE_WEIGHT = 2.0;
 
 	// Header lettering tint; 0 keeps the lit readout (UAC in CR_ORANGE, greys).
 	// When set, PDA_Chrome.Header draws an opaque plate, drops the black ring, and
@@ -95,8 +98,10 @@ class PDA_Skin ui
 	String statusLive;
 	Color statusLiveInk;
 
-	// Panel ground opacity. 0 draws outlines only, with the graticule through them.
+	// Panel ground opacity. 0 draws outlines only, with the graticule through them;
+	// PDA_Chrome.Panel draws a negative value at PANEL_FILL.
 	double panelFill;
+	const PANEL_FILL = 0.72;
 
 	// Scanline ground inside panels, drawn in `well`; keeps text legible at panelFill 0.
 	// Independent of the full-field scanAlpha texture.
@@ -159,18 +164,22 @@ class PDA_Skin ui
 		plateArt = PDA_NineSlice.Make(path, l, t, r, b);
 	}
 
-	// Watermark under the glass content. The framework ships none; a consumer sets one
-	// with SetEmblem(). An unresolved path leaves it empty.
+	// Watermark under the glass content, set with SetEmblem(); Station() carries one.
+	// An unresolved path leaves it empty.
 	TextureID emblem;
 	double emblemAlpha;		// 0 is off
 	double emblemFrac;		// its height, as a fraction of the glass
 	double emblemBiasX;		// horizontal centre across the glass, 0..1
 
+	const EMBLEM_ALPHA  = 0.055;
+	const EMBLEM_FRAC   = 0.64;
+	const EMBLEM_BIAS_X = 0.72;
+
 	// Resolved once at build. A path with '/' goes through CheckNumForFullName and
 	// skips the 8-char short name (texturemanager.cpp:244-250). The null texture is
 	// valid, so the size is checked too (as PDA_Picker.ArtFor does).
-	void SetEmblem(String path, double alpha = 0.055, double frac = 0.64,
-				   double biasX = 0.72)
+	void SetEmblem(String path, double alpha = EMBLEM_ALPHA, double frac = EMBLEM_FRAC,
+				   double biasX = EMBLEM_BIAS_X)
 	{
 		TextureID none;
 		emblem = none;
@@ -191,7 +200,7 @@ class PDA_Skin ui
 	}
 
 	// Default: instrument blue on near-black.
-	static PDA_Skin Default()
+	ui static PDA_Skin Default()
 	{
 		let s = new("PDA_Skin");
 
@@ -222,15 +231,13 @@ class PDA_Skin ui
 
 		// Tints need alpha; see inkHover.
 		s.inkHover    = Color(255, 255, 255, 255);
-		s.inkPress    = Color(255, 170, 215, 245);
 
 		s.markInk     = Color(255, 0, 191, 255);
 
-		s.dim         = 0.72;
+		s.dim         = Backdrop(1.0);
 		s.scanAlpha   = 0.16;
-		s.chromeAlpha = 1.0;
 
-		s.ruleWeight  = 2.0;
+		s.ruleWeight  = RULE_WEIGHT;
 
 		// Lit readout: orange plate, ringed lettering, no status legend.
 		s.headerInk   = 0;
@@ -243,7 +250,7 @@ class PDA_Skin ui
 		s.statusLiveInk = Color(255, 240, 160, 32);
 
 		// Solid square panels.
-		s.panelFill   = 0.72;
+		s.panelFill   = PANEL_FILL;
 		s.panelScan   = 0.0;
 		s.cornerCut   = 0.0;
 
@@ -265,8 +272,8 @@ class PDA_Skin ui
 
 		// No watermark; placement defaults for SetEmblem().
 		s.emblemAlpha = 0.0;
-		s.emblemFrac  = 0.64;
-		s.emblemBiasX = 0.72;
+		s.emblemFrac  = EMBLEM_FRAC;
+		s.emblemBiasX = EMBLEM_BIAS_X;
 
 		return s;
 
@@ -275,17 +282,18 @@ class PDA_Skin ui
 	// Project Brutality palette, sampled from project_brutality-PB_Staging-11-1-26.pk3:
 	//   cyan        HUD AmmoGeneric (0,224,224), Health (0,192,224)
 	//   gunmetal    VISOR/Off (80,64,48), (128,112,80)
-	//   ground      VISOR/Dark is 68.5% pure black
+	//   ground      VISOR/Dark, mostly pure black
 	//   pale cyan   VISOR (160,208,208)
 	//   red         LOWHEALTH (144,0,0), DDwheel_bg (192,64,64)
 	//   amber       Ammo3 (240,144,0), Ammo1 (208,160,32)
-	//   bone white  (252,252,252), 6.7% of opaque HUD pixels
-	// Text: cyan normal, white selected (gb_text_*_color, PB CVARINFO:299-300).
+	//   bone white  (252,252,252)
+	// Text: cyan normal, white selected (gb_text_*_color, PB CVARINFO).
 	// References no PB asset or class.
-	static PDA_Skin Brutal()
+	ui static PDA_Skin Brutal()
 	{
 		// From Default() so roles added later inherit nonzero defaults.
 		let s = Default();
+		s.baseName = NAME_BRUTAL;
 
 		s.ground    = Color(0, 0, 0);
 		s.chassis   = Color(40, 34, 28);
@@ -312,15 +320,10 @@ class PDA_Skin ui
 		s.cursor    = Color(224, 32, 32);
 		s.absent    = Color(80, 70, 58);
 
-		// Glyph colours from PB's dormant PDA: CR_RED hover, CR_CYAN press (PBPDA.zc:365-372).
+		// PB's PDA hover glyphs, CR_RED (PBPDA.zc).
 		s.inkHover  = Color(255, 224, 32, 32);
-		s.inkPress  = Color(255, 0, 216, 224);
-
-		// The wash supplies density in place of a heavier dim.
-		s.dim         = 0.50;
 
 		s.scanAlpha   = 0.13;
-		s.chromeAlpha = 1.0;
 
 		// PB's grid (drawn at alpha 0.5 over the raw screen) is too bright over dimmed
 		// glass, so the grid is off and the bottom wash carries the look.
@@ -341,33 +344,58 @@ class PDA_Skin ui
 
 	}
 
-	// Skin by pda_palette index, with the player's backdrop (pda_dim) applied.
-	// Station scales the backdrop by pda_station_dim_gain.
-	static PDA_Skin ByIndex(int which)
-	{
-		PDA_Skin s;
+	// pda_palette values, 0 being Default; MENUDEF's PDA_Palette option lists the same numbers.
+	const SKIN_BRUTAL  = 1;
+	const SKIN_PLAIN   = 2;
+	const SKIN_STATION = 3;
 
+	// Base names: skin.base and pick.skin spell a base this way.
+	const NAME_BRUTAL  = "brutal";
+	const NAME_PLAIN   = "plain";
+	const NAME_STATION = "station";
+
+	// pda_palette index as a base name.
+	clearscope static String PaletteName(int which)
+	{
 		switch(which)
 		{
-			case 1:  s = Brutal();  break;
-			case 2:  s = Plain();   break;
-			case 3:  s = Station(); break;
-			default: s = Default(); break;
+			case SKIN_BRUTAL:  return NAME_BRUTAL;
+			case SKIN_PLAIN:   return NAME_PLAIN;
+			case SKIN_STATION: return NAME_STATION;
 		}
 
-		double gain = (which == 3) ? max(0.0, pda_station_dim_gain) : 1.0;
+		return "";
+	}
 
-		s.dim = clamp(pda_dim * gain, 0.0, 1.0);
+	// Built-in base by name (skin.base); any other name is Default.
+	ui static PDA_Skin Base(String n)
+	{
+		if(n == NAME_BRUTAL)  return Brutal();
+		if(n == NAME_PLAIN)   return Plain();
+		if(n == NAME_STATION) return Station();
 
-		return s;
+		return Default();
+	}
+
+	// The player's backdrop darkening (pda_dim) times a skin's gain, as an opacity.
+	private clearscope static double Backdrop(double gain)
+	{
+		return clamp(pda_dim * max(0.0, gain), 0.0, 1.0);
+	}
+
+	ui static PDA_Skin ByIndex(int which)
+	{
+		return Base(PaletteName(which));
 	}
 
 	// UAC Station: slate, square 28-cell grid, hairline rules, no wash or scanlines.
-	static PDA_Skin Station()
+	ui static PDA_Skin Station()
 	{
 		let s = Default();
+		s.baseName = NAME_STATION;
 
-		// Slate ground. At dim 0.95 its luminance (19) is the device's floor.
+		// Slate ground. At the default backdrop (pda_dim x pda_station_dim_gain, about 0.95)
+		// its luminance (19) is the device's floor.
 		s.ground    = Color(14, 20, 23);
 
 		s.chassis   = Color(40, 53, 60);
@@ -399,11 +427,9 @@ class PDA_Skin ui
 		s.absent    = Color(68, 84, 89);
 
 		s.inkHover  = Color(255, 255, 255, 255);
-		s.inkPress  = Color(255, 96, 206, 214);
 
-		// A 255 highlight behind the device reads 93 at dim 0.72, 31 here (page.txt:1236,
-		// v_draw.cpp:1716-1727). ByIndex rescales by pda_station_dim_gain.
-		s.dim         = 0.95;
+		// Darker than pda_dim by pda_station_dim_gain; cvarinfo.txt has the measurement.
+		s.dim         = Backdrop(pda_station_dim_gain);
 
 		s.scanAlpha   = 0.0;
 
@@ -435,8 +461,15 @@ class PDA_Skin ui
 
 		s.cornerCut   = 14.0;
 
-		// Face left to the consumer: it must match the 65-unit height layouts assume
-		// (NewConsoleFont is 16). See PDA_Page.FaceK.
+		// PDAMONO: tools/make_mono_font.py, at PDAFACE's 65-unit height (PDA_Page.FaceK).
+		let mono = Font.FindFont("PDAMONO");
+		if (mono) s.face = mono;
+
+		s.SetEmblem("Graphics/pdaui/pda_emblem.png");
+
+		// Insets are art pixels, printed by tools/make_ui_slices.py.
+		s.SetPanelArt("Graphics/pdaui/pda_panel9.png", 28, 28, 28, 28);
+		s.SetPlateArt("Graphics/pdaui/pda_plate9.png", 6, 23, 30, 23);
 
 		s.edgeGround    = 0.55;
 
@@ -459,9 +492,10 @@ class PDA_Skin ui
 	}
 
 	// Plain greys: the device's behaviour without its look.
-	static PDA_Skin Plain()
+	ui static PDA_Skin Plain()
 	{
 		let s = Default();
+		s.baseName = NAME_PLAIN;
 
 		s.ground    = Color(0, 0, 0);
 		s.chassis   = Color(28, 28, 28);
@@ -483,7 +517,6 @@ class PDA_Skin ui
 		s.flare     = Color(230, 230, 230);
 
 		s.inkHover  = Color(255, 255, 255, 255);
-		s.inkPress  = Color(255, 200, 200, 200);
 
 		s.scanAlpha = 0.0;
 
@@ -493,7 +526,6 @@ class PDA_Skin ui
 		s.ruleWeight = 1.0;
 		s.panelFill  = 0.55;
 		s.cornerCut  = 0.0;
-		s.dim        = 0.85;
 
 		return s;
 

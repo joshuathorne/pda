@@ -1,0 +1,68 @@
+// PDA_MenuRows: takes the device's option rows that need an absent mod out of their menus, for the
+// engine's screens and PDA_TabSettings alike. Rows are named by their MENUDEF label.
+class PDA_MenuRows : StaticEventHandler
+{
+	private ui bool done;
+
+	override void UiTick()
+	{
+		if(done) return;
+		done = true;
+
+		if(!PDA_Presence.Cards())
+		{
+			Drop('PDA_Options', "$PDA_CC_BRIDGE");
+			Drop('PDA_Options', "$PDA_CC_NOTE");
+		}
+
+		if(!PDA_TitleQuiet.AnyHud())
+		{
+			Drop('PDA_Options', "$PDA_TITLE_QUIET");
+			Drop('PDA_Options', "$PDA_TITLE_QUIET_NOTE");
+		}
+
+		if(!PDA_Presence.Arcade()) Drop('ParryRangeMenu', "$RANGE_MODE");
+
+		if(!PDA_Presence.Parry())
+		{
+			Drop('ParryRangeMenu', "$RANGE_PARTNER_ATTACK");
+			Drop('ParryRangeMenu', "$RANGE_AUTO_FIRE_AT_YOU");
+			Drop('ParryRangeMenu', "$RANGE_SHOT_SPEED");
+			Drop('ParryRangeMenu', "$RANGE_FIRING_DISTANCE");
+			Drop('ParryRangeMenu', "$RANGE_TIME_BETWEEN_SHOTS");
+		}
+
+		// The pen help's example names a monster this stack has.
+		Drop('ParryRangeMenu', PDA_Presence.MonsterPack() ? "$RANGE_PEN_SYNTAX"
+														  : "$RANGE_PEN_SYNTAX_PACK");
+	}
+
+	// Removes the row, then a blank line left beside another or at the end.
+	private ui void Drop(Name menuName, String label)
+	{
+		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(menuName));
+		if(!om) return;
+
+		for(int i = 0; i < om.mItems.Size(); i++)
+		{
+			if(om.mItems[i].mLabel != label) continue;
+
+			om.mItems.Delete(i);
+			if(Blank(om, i) && Blank(om, i - 1)) om.mItems.Delete(i);
+			else if(i == om.mItems.Size() && Blank(om, i - 1)) om.mItems.Delete(i - 1);
+			return;
+		}
+
+		if(PDA_Report.On())
+			PDA_Report.Note(String.Format("menu rows: no %s in %s", label, menuName));
+	}
+
+	private ui static bool Blank(OptionMenuDescriptor om, int i)
+	{
+		if(i < 0 || i >= om.mItems.Size() || !(om.mItems[i] is "OptionMenuItemStaticText")) return false;
+
+		String l = om.mItems[i].mLabel;
+		l.StripLeftRight();
+		return l.Length() == 0;
+	}
+}

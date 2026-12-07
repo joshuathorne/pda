@@ -1,53 +1,44 @@
 // PDA_Viewport: draws a cropped region of a texture scaled to fill a box.
 //
-// PB first-person weapon frames are HUD canvases (median 421x200, up to
-// 640x426) where the weapon covers 14-24%; e.g. SH0DA0 320x200, alpha bbox
-// (73,70)-(179,200), 21.5%. Callers pass the union of a chain's alpha bounds as
-// the crop so the weapon holds still across frames (mean fill 38.4%).
-// A zero-size crop draws the whole texture.
-//
-// The engine exposes no model drawing to ZScript, and 23,557 of PB's
-// 23,758 weapon sprites are rotation 0, so there is no zoom or orbit.
+// PB first-person weapon frames are mostly empty HUD canvases. Callers pass the union of a chain's
+// alpha bounds as the crop so the weapon holds still across frames. A zero-size crop draws the
+// whole texture.
 class PDA_Viewport ui
 {
 	// `box`      destination, screen pixels
 	// `tex`      the frame
-	// `crop`     source window in the texture's scaled pixels; zero size = whole
-	// `sprScale` actor sprite scale; PB ships half- and double-size actors
+	// `crop`     source window in scaled pixels from the sprite's anchor: the texture's
+	//            top-left is at -offset. Zero size = whole
 	//
 	// Returns false when nothing was drawn.
-	static bool Draw(PDA_Rect box, TextureID tex, PDA_Rect crop, double alpha,
-					 vector2 sprScale = (1, 1), bool flip = false)
+	ui static bool Draw(PDA_Rect box, TextureID tex, PDA_Rect crop, double alpha,
+					 bool flip = false)
 	{
 		if (!box || box.Empty() || alpha <= 0.01) return false;
 		if (!tex.IsValid()) return false;
 
 		vector2 sz = TexMan.GetScaledSize(tex);
-		if (sz.x <= 0 || sz.y <= 0) return false;
-
-		double sx = sprScale.x != 0 ? sprScale.x : 1.0;
-		double sy = sprScale.y != 0 ? sprScale.y : 1.0;
-
-		double texW = sz.x * sx;
-		double texH = sz.y * sy;
+		double texW = sz.x;
+		double texH = sz.y;
+		if (texW <= 0 || texH <= 0) return false;
 
 		// Frames align by sprite offset, as Doom positions a psprite. PB's DMR
 		// FIRE chain uses three offsets over five frames. The texture's top-left
 		// sits at -offset in anchor space; crop and draw both use that space.
 		vector2 off = TexMan.GetScaledOffset(tex);
 
-		double ax = -off.x * sx;
-		double ay = -off.y * sy;
+		double ax = -off.x;
+		double ay = -off.y;
 
 		// Source window; a missing or empty crop is the whole frame.
 		double cx, cy, cw, ch;
 
 		if (crop && !crop.Empty())
 		{
-			cx = crop.x * sx;
-			cy = crop.y * sy;
-			cw = crop.w * sx;
-			ch = crop.h * sy;
+			cx = crop.x;
+			cy = crop.y;
+			cw = crop.w;
+			ch = crop.h;
 		}
 		else
 		{
@@ -81,8 +72,69 @@ class PDA_Viewport ui
 		return true;
 	}
 
-	// Draws the view's current frame cropped. Returns false when there is none.
-	static bool DrawView(PDA_Rect box, PDA_SpriteView view, PDA_Rect crop,
+	// DrawFitted / FitIn anchors; 0 centres on both axes.
+	const FIT_TOP    = 1;
+	const FIT_BOTTOM = 2;
+	const FIT_RIGHT  = 4;
+
+	// True when `tex` is valid and has a size, so a fit can draw it.
+	clearscope static bool Drawable(TextureID tex)
+	{
+		if (!tex.IsValid()) return false;
+
+		vector2 sz = TexMan.GetScaledSize(tex);
+		return sz.x > 0 && sz.y > 0;
+	}
+
+	// `tex` fitted inside w x h at its own aspect: the drawn size, or (0, 0) when the texture
+	// is invalid or has no size. The one aspect fit for every picture the device draws.
+	clearscope static vector2 FitSize(TextureID tex, double w, double h)
+	{
+		if (w <= 0 || h <= 0 || !Drawable(tex)) return (0, 0);
+
+		vector2 sz = TexMan.GetScaledSize(tex);
+		double s = min(w / sz.x, h / sz.y);
+		return (sz.x * s, sz.y * s);
+	}
+
+	// Where `tex` lands fitted in `box` at `anchor` (FIT_* flags); null when it cannot draw.
+	ui static PDA_Rect FitIn(PDA_Rect box, TextureID tex, int anchor = 0)
+	{
+		if (!box) return null;
+
+		vector2 d = FitSize(tex, box.w, box.h);
+		if (d.x <= 0) return null;
+
+		double x = (anchor & FIT_RIGHT) ? box.Right() - d.x : box.MidX() - d.x * 0.5;
+		double y = (anchor & FIT_TOP) ? box.y
+				 : (anchor & FIT_BOTTOM) ? box.Bottom() - d.y
+				 : box.MidY() - d.y * 0.5;
+
+		return PDA_Rect.Make(x, y, d.x, d.y);
+	}
+
+	// Draws `tex` fitted in `box` at `anchor`, ignoring its offsets. Returns the drawn size,
+	// (0, 0) when nothing was drawn.
+	ui static vector2 DrawFitted(PDA_Rect box, TextureID tex, double alpha,
+							  bool masked = true, int anchor = 0)
+	{
+		if (alpha <= 0.01) return (0, 0);
+
+		let r = FitIn(box, tex, anchor);
+		if (!r) return (0, 0);
+
+		Screen.DrawTexture(tex, false, r.x, r.y,
+						   DTA_DestWidthF, r.w,
+						   DTA_DestHeightF, r.h,
+						   DTA_TopLeft, true,
+						   DTA_Masked, masked,
+						   DTA_Alpha, alpha);
+		return (r.w, r.h);
+	}
+
+	// The view's current frame cropped at the texture's aspect; false when there is none. A psprite scales by
+	// WeaponScaleX/Y (weapons.zs:236-237; hw_weapon.cpp:515,538), which PB sets per instance (BaseWeapon_Functions.zsc).
+	ui static bool DrawView(PDA_Rect box, PDA_SpriteView view, PDA_Rect crop,
 						 double alpha, int rotation = 0)
 	{
 		if (!view || !view.Live()) return false;
@@ -94,10 +146,9 @@ class PDA_Viewport ui
 
 		TextureID tex;
 		bool flip;
-		vector2 scale;
 
-		[tex, flip, scale] = st.GetSpriteTexture(rotation);
+		[tex, flip] = st.GetSpriteTexture(rotation);
 
-		return Draw(box, tex, crop, alpha, scale, flip);
+		return Draw(box, tex, crop, alpha, flip);
 	}
 }

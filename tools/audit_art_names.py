@@ -1,6 +1,6 @@
 """Fail when graphics/ art whose 8-char lump name is truncated or colliding is referenced by bare name.
 
-Run: python tools/audit_art_names.py. Exit 1 on a violation, 0 otherwise.
+Run: python tools/audit_art_names.py [mod dir]. Default: this mod. Exit 1 on a violation, 0 otherwise.
 """
 import io
 import os
@@ -8,7 +8,7 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MOD = os.path.normpath(os.path.join(HERE, ".."))
+MOD = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, ".."))
 ART = os.path.join(MOD, "graphics")
 
 LINE_COMMENT = re.compile(r"//[^\n]*")
@@ -16,10 +16,11 @@ BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
 STRING_LIT = re.compile(r'"([^"\n]*)"')
 
 SRC = []
-for sub in (os.path.join(MOD, "pda_classes"),):
-    if not os.path.isdir(sub):
-        continue
-    for dp, dn, fn in os.walk(sub):
+# The folders zscript.txt includes from.
+with io.open(os.path.join(MOD, "zscript.txt"), encoding="utf-8") as f:
+    TOPS = sorted(set(re.findall(r'^\s*#include\s+"([^"/]+)/', f.read(), re.M)))
+for top in TOPS:
+    for dp, dn, fn in os.walk(os.path.join(MOD, top)):
         dn[:] = [d for d in dn if d != ".git"]
         for f in fn:
             if f.lower().endswith((".txt", ".zsc", ".zs")):

@@ -1,7 +1,7 @@
 // CSH_TabProgress: PROGRESS tab, one page per recorded map (score, grade,
 // clear meters, kill roster). LEFT/RIGHT page maps; UP/DOWN walk the roster.
-// Figures come from CSH_SetRecords (csh_classes/progress.txt), banked by
-// CSH_Records.RecordHighScore for the record-holding run.
+// Every figure describes the record-holding run: the arcade writes csh_score_table and
+// csh_map_tally together (score.txt SaveProgress), read by CSH_SetRecords.
 class CSH_TabProgress : CSH_Tab
 {
 	override String Label() { return "PROGRESS"; }
@@ -16,6 +16,21 @@ class CSH_TabProgress : CSH_Tab
 
 	private CSH_SetRecords set;
 	private PDA_Pager pager;
+
+	// Pager strip top, design units above page.bottom; PREV/NEXT run into the footer band.
+	const PAGER_RISE = 12.0;
+
+	// Text scales, PText raw scale per u. CardHeight measures with the same ones.
+	const NAME_SCL       = 0.52;	// map name
+	const MAP_TITLE_SCL  = 0.34;
+	const SCORE_SCL      = 0.86;
+	const RANK_SCL       = 0.70;
+	const CLOCK_SCL      = 0.34;
+	const CAPTION_SCL    = 0.24;	// SCORE, GRADE, DETAIL, NOT RECORDED
+	const TAG_SCL        = 0.26;	// CURRENT MAP, TIME, the key line, strip entries
+	const FIGURE_SCL     = 0.28;	// meter labels and counts, par and gap
+	const STRIP_HEAD_SCL = 0.22;
+	const DETAIL_SCL     = 0.30;
 
 	// Viewport for the card; a map with many species exceeds the screen height.
 	private PDA_Scroll scroll;
@@ -64,7 +79,8 @@ class CSH_TabProgress : CSH_Tab
 
 		if(g && g.cursor != was) { RevealCursor(); return; }
 
-		if(scroll && scroll.Scrollable()) scroll.Move(dy * 40);
+		if(scroll && page && scroll.Scrollable())
+			scroll.WheelRows(dy, PDA_Scroll.WHEEL_ROW * page.u);
 	}
 
 	// Scrolls the region to the selected cell. The cell box is in screen pixels
@@ -79,16 +95,10 @@ class CSH_TabProgress : CSH_Tab
 		scroll.RevealScreen(top, top + g.cellH);
 	}
 
-	// Wheel scrolls the card when it overflows; otherwise pages.
+	// Wheel scrolls the region; the unbounded grid has nothing to scroll.
 	override void Wheel(int step)
 	{
-		if(scroll && scroll.Scrollable())
-		{
-			scroll.Move(step * 48);
-			return;
-		}
-
-		Super.Wheel(step);
+		if(scroll && page) scroll.WheelRows(step, PDA_Scroll.WHEEL_ROW * page.u);
 	}
 
 	override void Hover(double mx, double my, bool moved)
@@ -109,7 +119,7 @@ class CSH_TabProgress : CSH_Tab
 	// Click on the pager strip goes to that page; elsewhere picks a roster cell.
 	override void Activate()
 	{
-		if(pager && pager.hover >= 0)
+		if(ByPointer() && pager && pager.hover >= 0)
 		{
 			if(pager.Go(pager.hover)) CSH_Tab.Tick_();
 			return;
@@ -127,11 +137,11 @@ class CSH_TabProgress : CSH_Tab
 	}
 
 	// Hidden from the rail until a map is recorded. Read fresh each discovery so
-	// a newly finished map brings the row back.
+	// a newly finished map brings the row back; Sync skips the detail parse.
 	override bool Listed()
 	{
 		// Without the arcade the records cvar does not exist.
-		if(!PDA_ArcData.Present()) return false;
+		if(!PDA_Presence.Arcade()) return false;
 
 		let r = CSH_SetRecords.Create();
 
@@ -146,7 +156,14 @@ class CSH_TabProgress : CSH_Tab
 	{
 		if(!page || !set || !pager) return;
 
-		set.Sync();
+		// A rebuild can reorder the pages; stay on the same map.
+		String was = set.MapName(pager.page);
+
+		if(set.SyncDetail() && was.Length() > 0)
+		{
+			pager.SetCount(set.Rows());
+			pager.Go(set.IndexOf(was));
+		}
 
 		if(set.Rows() == 0)
 		{
@@ -161,27 +178,10 @@ class CSH_TabProgress : CSH_Tab
 		double cx = page.cx;
 		double y = top;
 
-		// Heading: label, set total, sub-line.
-		double p = page.Reveal(PDA_Page.ROW_STEP);
-
-		page.PText(f, "PROGRESS", cx, y, Font.CR_GRAY, 0.44 * u, true,
-				   page.LabelAlpha(p));
-		y += f.GetHeight() * 0.44 * u + 10 * u;
-
-		p = page.Reveal(PDA_Page.ROW_STEP * 3);
-
-		page.PText(f, page.Count(set.Total(), p), cx, y, Font.CR_GOLD,
-				   1.15 * u, true, page.LabelAlpha(p));
-		y += f.GetHeight() * 1.15 * u + 6 * u;
-
-		p = page.Reveal(PDA_Page.ROW_STEP);
-
-		page.PText(f, SubLine(p), cx, y, Font.CR_WHITE, 0.40 * u, true,
-				   page.LabelAlpha(p));
-		y += f.GetHeight() * 0.40 * u + 10 * u;
+		y = DrawHeading(f, y, u, Label()) + 10 * u;
 
 		// Pager strip is pinned to the footer band.
-		double stripY = H - 150 * u;
+		double stripY = page.bottom - PAGER_RISE * u;
 
 		pager.SetCount(set.Rows());
 
@@ -200,12 +200,17 @@ class CSH_TabProgress : CSH_Tab
 		pager.Layout(cx, stripY, u);
 		pager.Draw(f, Sk(), page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
 
-		page.PText(f, "LEFT RIGHT - MAPS   WHEEL OR ARROWS - KILLS",
-				   left, H - 54 * u, Font.CR_DARKGRAY, 0.26 * u, false, 1.0);
+		String keys = "LEFT RIGHT - MAPS   UP DOWN - KILLS";
+		if(scroll && scroll.Scrollable()) keys = keys .. "   WHEEL - SCROLL";
+
+		page.PText(f, keys, left, H - PDA_Layout.FOOT_INSET * u, Font.CR_DARKGRAY, TAG_SCL * u, false,
+				   1.0);
 	}
 
+	override String HeadFigure(double p) { return page.Count(set.Total(), p); }
+
 	// "9 / 32 MAPS   BEST SLAYER   AVG S"
-	private String SubLine(double p)
+	override String HeadSub(double p)
 	{
 		String s = page.Count(set.Done(), p);
 
@@ -287,26 +292,26 @@ class CSH_TabProgress : CSH_Tab
 		bool here = name == PDA_ArcData.MapNameNow();
 
 		page.PText(f, name, lx, cy, here ? Font.CR_GOLD : Font.CR_WHITE,
-				   0.52 * u, false, a);
+				   NAME_SCL * u, false, a);
 
-		double nameW = f.StringWidth(name) * 0.52 * u + 16 * u;
+		double nameW = page.PWidth(f, name, NAME_SCL * u) + 16 * u;
 
 		if(title.Length() > 0)
 			page.PText(f, title, lx + nameW, cy + 6 * u, Font.CR_GRAY,
-					   0.34 * u, false, a);
+					   MAP_TITLE_SCL * u, false, a);
 
 		if(here)
 		{
 			String tag = "CURRENT MAP";
 
-			page.PText(f, tag, rx - f.StringWidth(tag) * 0.26 * u,
-					   cy + 8 * u, Font.CR_GOLD, 0.26 * u, false, a);
+			page.PText(f, tag, rx - page.PWidth(f, tag, TAG_SCL * u),
+					   cy + 8 * u, Font.CR_GOLD, TAG_SCL * u, false, a);
 		}
 
-		cy += f.GetHeight() * 0.52 * u + 14 * u;
+		cy += page.PHeight(f, NAME_SCL * u) + 14 * u;
 
-		Screen.Dim(Sk().divider, 0.45 * a,
-				   int(lx), int(cy), int(rx - lx), max(1, int(1 * u)));
+		PDA_Clip.Fill(Sk().divider, 0.45 * a,
+				      int(lx), int(cy), int(rx - lx), max(1, int(1 * u)));
 		cy += 22 * u;
 
 		// Band 2: score and grade.
@@ -314,28 +319,28 @@ class CSH_TabProgress : CSH_Tab
 		a = page.LabelAlpha(p);
 
 		page.PText(f, page.Count(set.Score(i), p), lx, cy, Font.CR_GOLD,
-				   0.86 * u, false, a);
+				   SCORE_SCL * u, false, a);
 
-		page.PText(f, "SCORE", lx, cy + f.GetHeight() * 0.86 * u + 2 * u,
-				   Font.CR_DARKGRAY, 0.24 * u, false, a);
+		page.PText(f, "SCORE", lx, cy + page.PHeight(f, SCORE_SCL * u) + 2 * u,
+				   Font.CR_DARKGRAY, CAPTION_SCL * u, false, a);
 
 		String rank = set.Rank(i);
 
 		if(rank.Length() > 0)
 		{
-			double rs = 0.70 * u;
-			double rw = f.StringWidth(rank) * rs;
+			double rs = RANK_SCL * u;
+			double rw = page.PWidth(f, rank, rs);
 
 			page.PText(f, rank, rx - rw, cy, Font.CR_WHITE, rs, false, a);
 
 			String lab = "GRADE";
 
-			page.PText(f, lab, rx - f.StringWidth(lab) * 0.24 * u,
-					   cy + f.GetHeight() * rs + 2 * u, Font.CR_DARKGRAY,
-					   0.24 * u, false, a);
+			page.PText(f, lab, rx - page.PWidth(f, lab, CAPTION_SCL * u),
+					   cy + page.PHeight(f, rs) + 2 * u, Font.CR_DARKGRAY,
+					   CAPTION_SCL * u, false, a);
 		}
 
-		cy += f.GetHeight() * 0.86 * u + 34 * u;
+		cy += page.PHeight(f, SCORE_SCL * u) + 34 * u;
 
 		// Band 3: clear meters.
 		cy = Meter(f, lx, rx, cy, u, "MONSTERS",
@@ -356,120 +361,58 @@ class CSH_TabProgress : CSH_Tab
 		p = page.Reveal(PDA_Page.ROW_STEP);
 		a = page.LabelAlpha(p);
 
-		page.PText(f, "TIME", lx, cy, Font.CR_DARKGRAY, 0.26 * u, false, a);
+		page.PText(f, "TIME", lx, cy, Font.CR_DARKGRAY, TAG_SCL * u, false, a);
 
 		String clk = PDA_Page.Clock(t);
 
 		page.PText(f, clk, lx + 120 * u, cy,
 				   par <= 0 ? Font.CR_WHITE
 							: (t <= par ? Font.CR_GREEN : Font.CR_BRICK),
-				   0.34 * u, false, a);
+				   CLOCK_SCL * u, false, a);
 
 		if(par <= 0)
 			return Killed(f, left, right, x0, cw, y, ch, u, i, twoCol);
 
 		String ps = "PAR " .. PDA_Page.Clock(par);
 
-		page.PText(f, ps, lx + 300 * u, cy + 2 * u, Font.CR_GRAY, 0.28 * u,
+		page.PText(f, ps, lx + 300 * u, cy + 2 * u, Font.CR_GRAY, FIGURE_SCL * u,
 				   false, a);
 
 		int gap = t - par;
 		String gs = (gap <= 0 ? "-" : "+") .. PDA_Page.Clock(abs(gap));
 
-		page.PText(f, gs, rx - f.StringWidth(gs) * 0.28 * u, cy + 2 * u,
-				   gap <= 0 ? Font.CR_GREEN : Font.CR_BRICK, 0.28 * u, false,
+		page.PText(f, gs, rx - page.PWidth(f, gs, FIGURE_SCL * u), cy + 2 * u,
+				   gap <= 0 ? Font.CR_GREEN : Font.CR_BRICK, FIGURE_SCL * u, false,
 				   a);
 
 		return Killed(f, left, right, x0, cw, y, ch, u, i, twoCol);
 	}
 
-	// Detail stats under the card, from the banked summary. Indices are
-	// positional per score.txt and documented in tabs/results.txt. Records
-	// older than the columns have a short or empty summary; every read is
-	// length-guarded.
+	// Detail stats under the card, from the banked summary (PDA_ArcData.ESummary).
 	private double DetailTable(Font f, double lx, double rx, double y,
 							   double u, int i)
 	{
 		Array<String> sum;
 		set.SummaryFor(i).Split(sum, "|");
 
-		if(sum.Size() < 10) return y;
+		if(sum.Size() < PDA_ArcData.SUM_COUNT) return y;
 
-		double scl = 0.30 * u;
-		double lh = f.GetHeight() * scl + 7 * u;
+		double scl = DETAIL_SCL * u;
+		double lh = page.PHeight(f, scl) + 7 * u;
 		double split = rx - 20 * u;
 
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 
-		page.PText(f, "DETAIL", lx, y, Font.CR_DARKGRAY, 0.24 * u, false,
+		page.PText(f, "DETAIL", lx, y, Font.CR_DARKGRAY, CAPTION_SCL * u, false,
 				   page.LabelAlpha(p));
-		y += f.GetHeight() * 0.24 * u + 8 * u;
+		y += page.PHeight(f, CAPTION_SCL * u) + 8 * u;
 
-		y = Stat(f, lx, split, y, lh, scl, "KILLS", sum[4], Font.CR_WHITE);
-		y = Stat(f, lx, split, y, lh, scl, "HEADSHOTS", sum[5], Font.CR_WHITE);
-		y = Stat(f, lx, split, y, lh, scl, "SPECIALS", sum[6], Font.CR_WHITE);
-		y = Stat(f, lx, split, y, lh, scl, "BEST CHAIN", "X" .. sum[7],
-				 Font.CR_GOLD);
-
-		if(sum[8].ToInt() > 0)
-			y = Stat(f, lx, split, y, lh, scl, "GLORY CHAIN", sum[8],
-					 Font.CR_ORANGE);
-
-		// Fields past 9 are optional; guard each on summary length.
-		if(sum.Size() >= 15 && sum[14].ToInt() > 0)
-			y = Stat(f, lx, split, y, lh, scl, "STYLE", sum[14],
-					 Font.CR_PURPLE);
-
-		if(sum.Size() >= 18 && sum[16].Length() > 0 && sum[17].ToInt() > 0)
-			y = Stat(f, lx, split, y, lh, scl, "DEADLIEST",
-					 sum[16] .. " " .. sum[17], Font.CR_ICE);
-
-		if(sum.Size() >= 23 && sum[21].ToInt() > 0)
-		{
-			y = Stat(f, lx, split, y, lh, scl, "DAMAGE DENIED", sum[21],
-					 Font.CR_SAPPHIRE);
-
-			if(sum[22].ToInt() > 0)
-				y = Stat(f, lx, split, y, lh, scl, "BIGGEST SAVE", sum[22],
-						 Font.CR_SAPPHIRE);
-		}
-
-		if(sum.Size() >= 26 && sum[25].ToInt() > 0)
-			y = Stat(f, lx, split, y, lh, scl, "INFIGHTING", sum[25],
-					 Font.CR_GREEN);
-
-		if(sum.Size() >= 27 && sum[26].ToInt() > 0)
-			y = Stat(f, lx, split, y, lh, scl, "ENVIRONMENT", sum[26],
-					 Font.CR_DARKGRAY);
-
-		if(sum.Size() >= 16 && sum[15].ToInt() != 0)
-		{
-			p = page.Reveal(PDA_Page.ROW_STEP);
-
-			page.PText(f, "FLAWLESS", lx, y + 4 * u, Font.CR_FIRE, scl * 1.1,
-					   false, page.LabelAlpha(p));
-			y += lh + 4 * u;
-		}
+		y = SummaryFigures(f, lx, split, y, lh, scl, sum);
 
 		y = Strip(f, lx, rx, y + 8 * u, u, "HIT ZONES", set.ZonesFor(i));
 		y = Strip(f, lx, rx, y + 4 * u, u, "ELEMENTS", set.ElementsFor(i));
 
 		return y;
-	}
-
-	// "LABEL        value" row, value right-aligned.
-	private double Stat(Font f, double lx, double rx, double y, double lh,
-						double scl, String label, String value, int col)
-	{
-		double p = page.Reveal(PDA_Page.ROW_STEP);
-		double a = page.LabelAlpha(p);
-
-		page.PText(f, label, lx, y, Font.CR_GRAY, scl, false, a);
-
-		page.PText(f, value, rx - f.StringWidth(value) * scl, y, col, scl,
-				   false, a);
-
-		return y + lh;
 	}
 
 	// Wrapping "NAME n   NAME n" text strip for a pipe-joined key=value list.
@@ -482,12 +425,12 @@ class CSH_TabProgress : CSH_Tab
 		packed.Split(ents, "|");
 		if(ents.Size() == 0) return y;
 
-		double scl = 0.26 * u;
+		double scl = TAG_SCL * u;
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 		double a = page.LabelAlpha(p);
 
-		page.PText(f, head, lx, y, Font.CR_DARKGRAY, 0.22 * u, false, a);
-		y += f.GetHeight() * 0.22 * u + 5 * u;
+		page.PText(f, head, lx, y, Font.CR_DARKGRAY, STRIP_HEAD_SCL * u, false, a);
+		y += page.PHeight(f, STRIP_HEAD_SCL * u) + 5 * u;
 
 		double x = lx;
 
@@ -498,12 +441,12 @@ class CSH_TabProgress : CSH_Tab
 			if(kv.Size() != 2) continue;
 
 			String s = kv[0] .. " " .. kv[1];
-			double w = f.StringWidth(s) * scl;
+			double w = page.PWidth(f, s, scl);
 
 			if(x + w > rx && x > lx)
 			{
 				x = lx;
-				y += f.GetHeight() * scl + 4 * u;
+				y += page.PHeight(f, scl) + 4 * u;
 			}
 
 			page.PText(f, s, x, y, Font.CR_WHITE, scl, false, a);
@@ -511,7 +454,7 @@ class CSH_TabProgress : CSH_Tab
 			x += w + 22 * u;
 		}
 
-		return y + f.GetHeight() * scl + 6 * u;
+		return y + page.PHeight(f, scl) + 6 * u;
 	}
 
 	// Kill roster (beside the card in two-column mode, under it otherwise) and
@@ -526,9 +469,13 @@ class CSH_TabProgress : CSH_Tab
 		double gr = twoCol ? right : x0 + cw;
 		double gy = twoCol ? y : y + ch + 18 * u;
 
-		double gh = rows.Length() > 0
-				  ? DrawRoster(f, gx, gr, gy, u, "KILLED HERE", rows)
-				  : gy;
+		double gh = gy;
+
+		// Only DrawRoster lays the grid out, so an empty page drops the last page's cells.
+		if(rows.Length() > 0)
+			gh = DrawRoster(f, gx, gr, gy, u, "KILLED HERE", rows);
+		else
+			grid.Reset();
 
 		double dy = twoCol ? y + ch + 18 * u : gh + 18 * u;
 		double db = DetailTable(f, x0 + 8 * u, x0 + cw - 8 * u, dy, u, i);
@@ -544,17 +491,17 @@ class CSH_TabProgress : CSH_Tab
 	{
 		double h = 28 * u;							// top padding
 
-		h += f.GetHeight() * 0.52 * u + 14 * u;		// map name
+		h += page.PHeight(f, NAME_SCL * u) + 14 * u;		// map name
 		h += 22 * u;								// divider
 
 		// Score plus its label.
-		h += f.GetHeight() * 0.86 * u + 34 * u;
-		h += f.GetHeight() * 0.24 * u;
+		h += page.PHeight(f, SCORE_SCL * u) + 34 * u;
+		h += page.PHeight(f, CAPTION_SCL * u);
 
 		h += METER_H * u * 3;						// monsters, items, secrets
 
 		// Clock band and bottom padding.
-		h += 10 * u + f.GetHeight() * 0.34 * u + 28 * u;
+		h += 10 * u + page.PHeight(f, CLOCK_SCL * u) + 28 * u;
 
 		return h;
 	}
@@ -562,8 +509,8 @@ class CSH_TabProgress : CSH_Tab
 	// Meter row height, design units. Used by Meter and CardHeight.
 	const METER_H = 34.0;
 
-	// Labelled meter with "have / total". total <= 0 means the record predates
-	// the column; it draws "NOT RECORDED". Returns the next y.
+	// Labelled meter with "have / total", or NOT RECORDED for a negative cell
+	// (CSH_SetRecords.Build). 0 / 0 is complete. Returns the next y.
 	private double Meter(Font f, double lx, double rx, double y, double u,
 						 String label, int have, int total)
 	{
@@ -576,17 +523,17 @@ class CSH_TabProgress : CSH_Tab
 		double barW = max(40 * u, (rx - lx) - labW - numW);
 		double h = 14 * u;
 
-		page.PText(f, label, lx, y, Font.CR_GRAY, 0.28 * u, false, a);
+		page.PText(f, label, lx, y, Font.CR_GRAY, FIGURE_SCL * u, false, a);
 
-		if(total <= 0)
+		if(have < 0 || total < 0)
 		{
-			page.PText(f, "NOT RECORDED", barX, y, Font.CR_DARKGRAY, 0.24 * u,
+			page.PText(f, "NOT RECORDED", barX, y, Font.CR_DARKGRAY, CAPTION_SCL * u,
 					   false, a);
 
 			return y + METER_H * u;
 		}
 
-		double frac = double(have) / total;
+		double frac = total > 0 ? double(have) / total : 1.0;
 		bool full = have >= total;
 
 		// Bar fill follows the reveal progress.
@@ -597,7 +544,7 @@ class CSH_TabProgress : CSH_Tab
 		String fig = String.Format("%d / %d", have, total);
 
 		page.PText(f, fig, barX + barW + 14 * u, y,
-				   full ? Font.CR_GREEN : Font.CR_WHITE, 0.28 * u, false, a);
+				   full ? Font.CR_GREEN : Font.CR_WHITE, FIGURE_SCL * u, false, a);
 
 		return y + METER_H * u;
 	}

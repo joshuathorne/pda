@@ -20,7 +20,7 @@ class PDA_Mark ui
 	const MID_X  = 0.499;		// badge centre, horizontal
 	const MID_Y  = 0.468;		// badge centre, vertical
 
-	private static int Tick()
+	private clearscope static int Tick()
 	{
 		return int((MSTime() / MS_PER_FRAME) % FRAMES);
 	}
@@ -28,20 +28,20 @@ class PDA_Mark ui
 	// Name built at runtime so a missing frame yields an invalid id. PB declares
 	// these 32x32 with 512x512 hi-res replacements; a local 512x512
 	// redeclaration measures identical.
-	static TextureID Frame(int i)
+	clearscope static TextureID Frame(int i)
 	{
 		String nm = String.Format("uac_%02dp", i % FRAMES);
 		return TexMan.CheckForTexture(nm, TexMan.Type_Any);
 	}
 
-	static double Width(double size)
+	clearscope static double Width(double size)
 	{
 		return size * ASPECT;
 	}
 
 	// Draws the badge `size` tall centred on (cx, cy) in screen pixels. Returns
 	// the width covered, or 0 when PB's frames are absent.
-	static double Draw(double cx, double cy, double size, Color ink,
+	ui static double Draw(double cx, double cy, double size, Color ink,
 					   double alpha = 1.0)
 	{
 		TextureID t = Frame(Tick());

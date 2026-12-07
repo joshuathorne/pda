@@ -27,8 +27,7 @@ class PDA_TabSaveBase : PDA_SharedTab
 		if(panel) panel.Shutdown();
 	}
 
-	// Runs the deferred save. DoSave from a key handler breaks the level being
-	// drawn over (loadsavemenu.zs:540).
+	// Runs the deferred save (PDA_SavePanel.pendingSave).
 	override void Tick()
 	{
 		if(panel) panel.Tick();
@@ -38,24 +37,21 @@ class PDA_TabSaveBase : PDA_SharedTab
 	{
 		if(!panel || !page) return;
 
-		double H = Screen.GetHeight();
 		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
 
-		page.PText(f, Label(), left, top, Font.CR_GRAY, 0.44 * u, false, a);
-		top += f.GetHeight() * 0.44 * u + 14 * u;
+		page.PText(f, Label(), left, top, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, false, a);
+		top += page.PHeight(f, PDA_Page.TITLE_SCL * u) + 14 * u;
 
 		Screen.Dim(page.skin.divider, 0.5 * a,
 				   int(left), int(top), int(right - left), max(1, int(2 * u)));
 		top += 20 * u;
 
-		// The only call that opens and closes the panel's engine state
-		// (inserted node, extracted savegame).
-		panel.Sync(SaveMode(), true);
+		// Opens the panel's engine state (inserted node, extracted savegame); OnLeave closes it.
+		panel.Sync(SaveMode());
 
-		// Floor clears the notice line and the page footer.
-		panel.Layout(left, right, top, H - 170 * u, u);
+		panel.Layout(left, right, top, page.bottom, u);
 
-		// TextEnterMenu draws nothing; the panel draws the row being typed.
+		// page.OpenEntry draws nothing itself; the panel draws the row being typed.
 		panel.entering = page.Entering();
 		panel.enterText = page.EntryText();
 
@@ -90,11 +86,17 @@ class PDA_TabSaveBase : PDA_SharedTab
 	{
 		if(!panel || !page) return;
 
+		int row = ActTarget(panel.list.hover, panel.list.cursor);
+		if(row < 0) return;
+
 		// A click on an unselected row selects it; a second click acts.
-		if(panel.ClickSelect()) return;
+		if(panel.Select(row)) return;
 
-		int act = panel.Activate();
+		Perform(panel.Activate());
+	}
 
+	private void Perform(int act)
+	{
 		if(act == PDA_SavePanel.ACT_NAME)
 		{
 			page.OpenEntry(panel.inputSeed);
@@ -110,9 +112,29 @@ class PDA_TabSaveBase : PDA_SharedTab
 		}
 	}
 
+	// An empty pendingSave means nothing pending, so an empty name is refused and the entry
+	// reopened.
 	override void TextEntered(String text)
 	{
-		if(panel) panel.pendingSave = text;
+		if(!panel || !page) return;
+
+		String bare = text;
+		bare.StripLeftRight();
+
+		if(bare.Length() == 0)
+		{
+			panel.notice = "A SAVE NEEDS A NAME";
+			Menu.MenuSound("menu/invalid");
+			page.OpenEntry(panel.inputSeed);
+			return;
+		}
+
+		panel.pendingSave = text;
+	}
+
+	override void TextAborted()
+	{
+		if(panel) panel.Abandon();
 	}
 
 	// The open question; MKEY_MBYes reaches a single Confirmed().
@@ -128,7 +150,7 @@ class PDA_TabSaveBase : PDA_SharedTab
 	// DEL or MKEY_Clear. Uses the engine's delete-confirm strings.
 	override void Remove()
 	{
-		if(!panel || !page || !panel.CanDelete()) return;
+		if(!panel || !page || !panel.AimDelete()) return;
 
 		asked = ASK_DELETE;
 
@@ -146,15 +168,14 @@ class PDA_TabSaveBase : PDA_SharedTab
 		int was = asked;
 		asked = ASK_NONE;
 
-		if(was == ASK_DELETE)    panel.ConfirmDelete();
-		else if(was == ASK_LOAD) panel.Load();
+		if(was == ASK_DELETE)    Perform(panel.ConfirmDelete());
+		else if(was == ASK_LOAD) Perform(panel.Load());
 	}
 }
 
 class PDA_TabSave : PDA_TabSaveBase
 {
 	override String Label() { return "SAVE"; }
-	override String Icon() { return ""; }
 	override int Order() { return 900; }
 	override bool SaveMode() { return true; }
 
@@ -165,7 +186,6 @@ class PDA_TabSave : PDA_TabSaveBase
 class PDA_TabLoad : PDA_TabSaveBase
 {
 	override String Label() { return "LOAD"; }
-	override String Icon() { return ""; }
 	override int Order() { return 910; }
-	override bool SaveMode() { return false; }
+	override bool LandsWhenDead() { return true; }
 }

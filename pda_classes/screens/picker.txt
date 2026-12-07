@@ -1,41 +1,8 @@
 // PDA_Picker: modal grid chooser driven by one Service module, with optional mode tabs and a
-// left panel showing the selection over a mode clip. The module supplies rows and performs the commit.
-//
-// Routing: the module answers pick.for with the opener's Menu class name, e.g.
-//     GetStringUI("pick.for")   ->  "ParryRange_Picker"
-//
-// Protocol. All calls are ui; GetStringUI is `virtual ui` (service.zs:44-47), so pick.choose may
-// write a CVAR_MOD cvar and send a network event.
-//
-//   GetStringUI("pick.for")                  the opener's class name. "" opts out
-//   GetStringUI("pick.head")                 "TITLE;SUBTITLE"
-//   GetStringUI("pick.skin")                 "", "brutal", "station", "plain"
-//   GetStringUI("pick.rows")                 "REC|REC|..." - the whole table
-//   GetIntUI   ("pick.start")                the row already chosen, or 0
-//   GetStringUI("pick.modes")                "LABEL;SUB|LABEL;SUB" - "" for none
-//   GetIntUI   ("pick.mode")                 which mode is current
-//   GetStringUI("pick.pane",   "", mode)     a .ivf clip or a texture path
-//   GetStringUI("pick.choose", "", row, mode) commits; "" keeps the picker open
-//
-//   REC = "CLASS;CHAINS;NAME;ART;CARD,CARD,..."
-//
-// CLASS: actor class animated in the cell. CHAINS: optional comma list of state labels to
-// animate. ART: texture path for a row without a class. CARD: left-panel lines, first is the
-// title, up to CARD_MAX drawn.
-//
-// pick.rows returns the whole table in one call, so a module without a cache parses once.
-// A module may cache in a `ui`-qualified field (measured, UZDoom 5.0.3, E:/tmp/svcui); an
-// unqualified field is play scope and read-only from a ui call.
-// Separators: "|" records, ";" fields, "," within a field. A nested list never reuses its
-// parent's separator.
-// The mode is sent only with pick.choose, so Esc commits nothing.
-//
-// The opening mod's MENUDEF targets its own ListMenu, which finds this class through a variable:
-//
-//     Name want = 'PDA_Picker';
-//     let cls = (class<Menu>)(want);     // null when absent
-//
-// A Name literal in the cast binds at compile time: null if the class exists, a load error if not.
+// left panel showing the selection over a mode clip. The module supplies rows and commits.
+// The pick.* protocol and the opener are DEVELOPING.md "Picker".
+// Row and mode indices sent to the module are positions in its own pick.rows and pick.modes
+// answers; rowSrc and modeSrc translate.
 class PDA_Picker : GenericMenu
 {
 	// Sized for two-line class-name captions such as PB_ZombieScientistChainsawGK.
@@ -43,24 +10,29 @@ class PDA_Picker : GenericMenu
 	const CELL_H     = 168.0;
 	const CELL_ART_H =  92.0;
 
-	// Text sizes are design-pixel heights, converted per font by S(). The framework's scale
-	// factors assume a 72pt face (tools/make_font.py:33); a stock font is about 1/6 of that.
+	// Text sizes are design-pixel heights, converted per font by PDA_Text.Scale. The framework's
+	// scale factors assume a 72pt face (tools/make_font.py, PT);
+	// a stock font is about 1/6 of that.
 	const NAME_PX = 20.0;
 	const SUB_PX  = 24.0;
 	const CARD_PX = 26.0;
 	const BODY_PX = 22.0;
 	const FOOT_PX = 20.0;
+	const EMPTY_PX = 34.0;
 
 	// Layout: mode tabs under the heading; left panel holds portrait, card and mode clip; the grid
 	// fills the rest.
 	const PANEL_W = 430.0;		// left column
 	const MODE_GAP =  12.0;		// below the tab row
+	// Chassis rule inset from the header and footer bands; the key hint rests on the lower rule.
+	const BAND_GAP = 6.0;
 
-	// Clears the status bar drawn over this menu (PB's measured ~115 design px).
-	// Equals PDA_Layout.FOOT_BAND.
-	const FOOT_H   = 124.0;
+	const CARD_MAX = 7;			// card lines as drawn, wraps included
+	const CARD_GAP = 4.0;		// between card lines
+	const PART_GAP = 10.0;		// portrait to card
+	const SUB_GAP  = 6.0;		// mode clip to its subtitle
 
-	const CARD_MAX = 6;
+	const IDLE_ALPHA = 0.5;		// grid cursor while the mode strip has the keys
 
 	// Module
 	private Service mod;
@@ -68,8 +40,8 @@ class PDA_Picker : GenericMenu
 	private String title, sub;
 
 	private Array<String> rowName;
-	private Array<String> rowArt;
 	private Array<String> rowCard;
+	private Array<int> rowSrc;			// the row's index in pick.rows
 	private Array<PDA_LabelView> views;
 
 	// Resolved once per row; TexMan.CheckForTexture misses are costly at 150 cells a frame.
@@ -78,27 +50,22 @@ class PDA_Picker : GenericMenu
 	private PDA_Grid grid;
 	private PDA_Strip modes;
 	private Array<String> modeSub;
+	private Array<int> modeSrc;			// the mode's index in pick.modes
 
 	private PDA_Skin skin;
 
 	private int pickTic;
 	private int cellFlareTic;
 
-	// Pointer position. A GenericMenu receives MouseEvent directly, so PDA_Input is unneeded.
-	private double curX, curY;
-	private bool curLive;
+	// Last pointer position; off the screen until the mouse moves. See Point.
+	private double ptrX, ptrY;
 
 	// True when the cursor is in the mode strip; Up from the grid's top row enters it.
 	private bool modeZone;
 
-	// Pane clip. MoviePlayer needs a ui owner; EventHandler fields are play scope and reject
-	// writes from RenderOverlay ("Expression must be a modifiable value").
-	private MoviePlayer clip;
-	private String clipName;
-	private int clipStart;
-	private bool clipMissing;
-
-	// Texture pane, when the module names a texture.
+	// Last pick.pane answer: a clip on PDA_ClipShelf, or a texture.
+	private String paneName;
+	private bool paneClip;
 	private TextureID paneTex;
 
 	// Init
@@ -112,12 +79,15 @@ class PDA_Picker : GenericMenu
 		grid = PDA_Grid.Create(CELL_W, CELL_H);
 		modes = PDA_Strip.Create();
 
+		ptrX = -1;
+		ptrY = -1;
+
 		Bind(parent);
 		Load();
 	}
 
 	// Binds the service whose pick.for equals the opener's class name. Find("") matches every
-	// service (IndexOf, service.zs:139-141).
+	// service (IndexOf, service.zs:147).
 	private void Bind(Menu parent)
 	{
 		if (!parent) return;
@@ -132,8 +102,6 @@ class PDA_Picker : GenericMenu
 
 		while (s = it.Next())
 		{
-			if (!s) continue;
-
 			String want = s.GetStringUI("pick.for");
 			if (want.Length() == 0) continue;
 
@@ -177,7 +145,7 @@ class PDA_Picker : GenericMenu
 		title = h.Size() > 0 ? h[0] : "";
 		sub = h.Size() > 1 ? h[1] : "";
 
-		skin = SkinNamed(mod.GetStringUI("pick.skin"));
+		skin = PDA_Skin.Base(mod.GetStringUI("pick.skin"));
 
 		// Modes
 		String ms = mod.GetStringUI("pick.modes");
@@ -187,18 +155,25 @@ class PDA_Picker : GenericMenu
 			Array<String> recs;
 			ms.Split(recs, "|");
 
-			for (int i = 0; i < recs.Size() && i < PDA_Strip.MAX_ENTRIES; i++)
+			for (int i = 0; i < recs.Size(); i++)
 			{
 				Array<String> p;
 				recs[i].Split(p, ";");
 
-				if (p.Size() < 1 || p[0].Length() == 0) continue;
+				if (p.Size() < 1 || p[0].Length() == 0)
+				{
+					PDA_Report.Bad(mod, "pick.modes", recs[i],
+								   String.Format("mode %d has no LABEL.", i));
+					continue;
+				}
 
-				modes.Push("", p[0]);
+				if (!modes.Push("", p[0])) continue;
+
 				modeSub.Push(p.Size() > 1 ? p[1] : "");
+				modeSrc.Push(i);
 			}
 
-			modes.Go(mod.GetIntUI("pick.mode"));
+			modes.Go(Compact(modeSrc, mod.GetIntUI("pick.mode")));
 		}
 
 		// Rows
@@ -212,20 +187,24 @@ class PDA_Picker : GenericMenu
 			Array<String> p;
 			recs[i].Split(p, ";");
 
-			// Rows without a NAME are skipped.
-			if (p.Size() < 3 || p[2].Length() == 0) continue;
+			if (p.Size() < 3 || p[2].Length() == 0)
+			{
+				PDA_Report.Bad(mod, "pick.rows", recs[i],
+							   String.Format("row %d has no NAME.", i));
+				continue;
+			}
 
 			String art = p.Size() > 3 ? p[3] : "";
 
+			rowSrc.Push(i);
 			rowName.Push(p[2]);
-			rowArt.Push(art);
 			rowCard.Push(p.Size() > 4 ? p[4] : "");
 
 			// One animator per row so scrolling preserves animation phase. PDA_LabelView takes
 			// its chain set as a string.
 			let v = PDA_LabelView.CreateLabels(p.Size() > 1 ? p[1] : "");
 
-			// Name via a variable; see the header.
+			// Via a variable: a Name literal binds the class at compile time.
 			Name cn = p[0];
 			class<Actor> ac = p[0].Length() > 0 ? (class<Actor>)(cn) : null;
 
@@ -234,19 +213,36 @@ class PDA_Picker : GenericMenu
 
 			// Still for cells with no animation: named art, then the class's own states.
 			TextureID t = ArtFor(art);
-			if (!t.IsValid()) t = ArtFromClass(ac);
+
+			if (!t.IsValid())
+			{
+				State st = PDA_SpriteFrame.DrawableState(ac);
+				if (st) t = st.GetSpriteTexture(0);
+			}
 
 			pic.Push(t);
 		}
 
-		grid.cursor = clamp(mod.GetIntUI("pick.start"), 0,
-							max(0, int(rowName.Size()) - 1));
-		grid.FollowCursor();
+		grid.cursor = Compact(rowSrc, mod.GetIntUI("pick.start"));
+	}
+
+	// The compacted index of the module's record `i`; 0 when that record was refused.
+	private clearscope static int Compact(Array<int> src, int i)
+	{
+		int at = src.Find(i);
+		return at < src.Size() ? at : 0;
+	}
+
+	// The module's index for the current mode; 0 without a mode strip.
+	private int ModeIndex() const
+	{
+		return modes.cursor >= 0 && modes.cursor < modeSrc.Size()
+			 ? modeSrc[modes.cursor] : 0;
 	}
 
 	// Full texture path with extension. Bare lump names collide on the 8-character shortName; a
 	// name containing "/" uses CheckNumForFullName (texturemanager.cpp:244-250).
-	private static TextureID ArtFor(String path)
+	private clearscope static TextureID ArtFor(String path)
 	{
 		TextureID t;
 		if (path.Length() == 0) return t;
@@ -263,55 +259,6 @@ class PDA_Picker : GenericMenu
 		}
 
 		return t;
-	}
-
-	// First drawable frame from the class's state chains. Spawn often begins with a zero-tic
-	// frame, so each chain is walked up to 16 states. GetSpriteTexture and GetDefaultByType are
-	// ui-legal (playerdisplay.zs:96-99, :293). FindStateByString is required because a StateLabel
-	// binds at compile time (actor.zs:823-824).
-	private static TextureID ArtFromClass(class<Actor> c)
-	{
-		TextureID none;
-		if (!c) return none;
-
-		let def = GetDefaultByType(c);
-		if (!def) return none;
-
-		static const String LABELS[] = { "Spawn", "See", "Missile", "Melee",
-										 "Pain", "Raise" };
-
-		for (int L = 0; L < LABELS.Size(); L++)
-		{
-			State st = def.FindStateByString(LABELS[L]);
-
-			for (int n = 0; n < 16 && st; n++, st = st.NextState)
-			{
-				TextureID tex;
-				bool flip;
-				vector2 sc;
-				[tex, flip, sc] = st.GetSpriteTexture(0);
-
-				if (!tex.IsValid()) continue;
-
-				// TNT1A0 is a valid TextureID that draws nothing.
-				Vector2 sz = TexMan.GetScaledSize(tex);
-				if (sz.x < 2 || sz.y < 2) continue;
-
-				return tex;
-			}
-		}
-
-		return none;
-	}
-
-	// Palette by the name the module answers; the consumer owns the setting.
-	private static PDA_Skin SkinNamed(String n)
-	{
-		if (n == "brutal") return PDA_Skin.Brutal();
-		if (n == "plain") return PDA_Skin.Plain();
-		if (n == "station") return PDA_Skin.Station();
-
-		return PDA_Skin.Default();
 	}
 
 	// Ticker
@@ -352,12 +299,7 @@ class PDA_Picker : GenericMenu
 			case MKEY_Right:
 				if (modeZone)
 				{
-					if (modes.Move(mkey == MKEY_Left ? -1 : 1))
-					{
-						// Reset the pane; a clip cannot rewind (see DrawClip).
-						clipName = "";
-						Tick_();
-					}
+					if (modes.Move(mkey == MKEY_Left ? -1 : 1)) Tick_();
 					return true;
 				}
 				break;
@@ -396,18 +338,13 @@ class PDA_Picker : GenericMenu
 
 	override bool MouseEvent(int type, int mx, int my)
 	{
-		curX = mx;
-		curY = my;
-		curLive = true;
-
-		int overMode = modes.CellAt(mx, my);
-		grid.hover = overMode >= 0 ? -1 : grid.CellAt(mx, my);
+		Point(mx, my);
 
 		if (type == MOUSE_Click)
 		{
-			if (overMode >= 0)
+			if (modes.hover >= 0)
 			{
-				if (modes.Go(overMode)) { clipName = ""; Tick_(); }
+				if (modes.Go(modes.hover)) Tick_();
 				modeZone = true;
 				return true;
 			}
@@ -429,12 +366,25 @@ class PDA_Picker : GenericMenu
 		return true;
 	}
 
+	private void Point(double mx, double my)
+	{
+		ptrX = mx;
+		ptrY = my;
+
+		modes.hover = modes.CellAt(mx, my);
+		grid.hover = modes.hover >= 0 ? -1 : grid.CellAt(mx, my);
+	}
+
 	override bool OnUIEvent(UIEvent ev)
 	{
+		// At m_use_mouse 2 a bare move never reaches MouseEvent (menu.zs:245).
+		if (ev.Type == UIEvent.Type_MouseMove) Point(ev.MouseX, ev.MouseY);
+
 		// Menu.OnUIEvent forwards no wheel events to MouseEvent.
 		if (ev.Type == UIEvent.Type_WheelUp && grid.ScrollView(-1)) return true;
 		if (ev.Type == UIEvent.Type_WheelDown && grid.ScrollView(1)) return true;
 
+		if (PDA_Page.MouseWithoutBack(self, ev)) return true;
 		return Super.OnUIEvent(ev);
 	}
 
@@ -443,8 +393,8 @@ class PDA_Picker : GenericMenu
 	{
 		if (!mod || grid.cursor < 0 || grid.cursor >= rowName.Size()) return;
 
-		String done = mod.GetStringUI("pick.choose", "", grid.cursor,
-									  modes.Size() > 0 ? modes.cursor : 0);
+		String done = mod.GetStringUI("pick.choose", "", rowSrc[grid.cursor],
+									  ModeIndex());
 
 		if (done.Length() == 0) return;
 
@@ -452,21 +402,22 @@ class PDA_Picker : GenericMenu
 		Close();
 	}
 
-	private static void Tick_()
+	private ui static void Tick_()
 	{
 		MenuSound("menu/cursor");
 	}
 
-	// Releases the native decoder.
 	override void OnDestroy()
 	{
-		if (clip)
-		{
-			clip.Destroy();
-			clip = null;
-		}
-
+		ParkClip();
 		Super.OnDestroy();
+	}
+
+	// Stops the shown clip's clock.
+	private void ParkClip()
+	{
+		let shelf = PDA_ClipShelf.Get();
+		if (shelf && paneClip) shelf.Park(paneName);
 	}
 
 	// Draw
@@ -482,14 +433,16 @@ class PDA_Picker : GenericMenu
 		Font f = PickerFont();
 		if (!f) return;
 
-		// Chassis rules bound the content band: below the title bar, above the foot.
-		// See PDA_Chrome.Chassis.
+		// Chassis rules bound the content band: below the title bar, above the device's
+		// footer band, which clears PB's status bar (about 115 design px, measured).
+		double foot = PDA_Layout.FOOT_BAND * u;
+
 		PDA_Chrome.Draw(0, 0, W, H, u, pickTic, false, skin,
-						(PDA_Chrome.HEADER_BAR + 3 + 6) * u,
-						H - (FOOT_H + 6) * u);
+						PDA_Chrome.HeaderBand(u) + BAND_GAP * u,
+						H - foot - BAND_GAP * u);
 
 		double headH = PDA_Chrome.Header(f, 0, 0, W, u, title, skin, 1.0,
-										 S(f, CARD_PX, u));
+										 PDA_Text.Scale(f, CARD_PX, u));
 
 		double lx = 60 * u;
 		double rx = W - 60 * u;
@@ -500,13 +453,13 @@ class PDA_Picker : GenericMenu
 		{
 			PDA_Text.Draw(f, mod ? "NOTHING TO CHOOSE FROM" : "NO MODULE",
 						  W * 0.5, H * 0.45, Font.CR_DARKGRAY,
-						  S(f, 34, u), true, 1.0);
+						  PDA_Text.Scale(f, EMPTY_PX, u), true, 1.0);
 			return;
 		}
 
 		if (sub.Length() > 0)
 		{
-			double ss = S(f, SUB_PX, u);
+			double ss = PDA_Text.Scale(f, SUB_PX, u);
 
 			PDA_Text.Draw(f, sub, lx, y, Font.CR_GRAY, ss, false, 0.9);
 			y += f.GetHeight() * ss + 10 * u;
@@ -519,7 +472,17 @@ class PDA_Picker : GenericMenu
 								PDA_Strip.CELL_W * u * modes.Size());
 
 			modes.Layout(lx + stripW * 0.5, y, u, stripW);
-			modes.Draw(f, skin, 1.0, S(f, BODY_PX, u));
+			modes.Draw(f, skin, 1.0, PDA_Text.Scale(f, BODY_PX, u));
+
+			if (modeZone)
+			{
+				double cw = stripW / modes.Size();
+				double gap = PDA_Strip.GAP * u;
+
+				PDA_Grid.DrawCursor(PDA_Rect.Make(lx + modes.cursor * cw + gap * 0.5, y,
+												  cw - gap, modes.Height(u)),
+									u, pickTic, skin.cursor);
+			}
 
 			y += modes.Height(u) + MODE_GAP * u;
 		}
@@ -528,9 +491,9 @@ class PDA_Picker : GenericMenu
 				   max(1, int(rx - lx)), max(1, int(2 * u)));
 		y += 16 * u;
 
-		// Columns. The key hint sits above FOOT_H, offset by its own font height.
-		double footH = f.GetHeight() * S(f, FOOT_PX, u);
-		double footY = H - FOOT_H * u - footH - 6 * u;
+		// Columns. The key hint sits above the footer band, offset by its own font height.
+		double footH = f.GetHeight() * PDA_Text.Scale(f, FOOT_PX, u);
+		double footY = H - foot - footH - BAND_GAP * u;
 
 		double floorY = footY - 12 * u;
 		double panelW = PANEL_W * u;
@@ -538,6 +501,10 @@ class PDA_Picker : GenericMenu
 
 		// Grid first: the panel reads the cursor Layout settles; reversed, it lags one frame.
 		grid.Layout(gridX, rx, y, floorY, u, int(rowName.Size()));
+
+		// The wheel and the keys move cells under a resting pointer; a wheel event carries no
+		// position (VkDoom i_mouse.cpp:377-382).
+		Point(ptrX, ptrY);
 
 		int first = grid.FirstVisible();
 		int last = grid.LastVisible();
@@ -550,7 +517,7 @@ class PDA_Picker : GenericMenu
 
 		DrawPartner(f, lx, lx + panelW, y, floorY, u);
 
-		DrawFoot(f, lx, rx, footY, u);
+		DrawFoot(f, lx, footY, u);
 	}
 
 	// Left panel: portrait and card at top, mode clip anchored to the floor. The clip keeps its
@@ -571,7 +538,7 @@ class PDA_Picker : GenericMenu
 		int i = grid.cursor;
 
 		// Mode clip, measured first from the floor. Aspect 1.864 = 384x206, the size
-		// tools/make_clips.py writes.
+		// parry/tools/make_clips.py writes.
 		double clipH = iw / 1.864;
 		double clipY = floorY - 14 * u - clipH;
 
@@ -579,12 +546,16 @@ class PDA_Picker : GenericMenu
 
 		if (ms.Length() > 0)
 		{
-			double ss = S(f, BODY_PX, u);
+			double ss = PDA_Text.Scale(f, BODY_PX, u);
+			double lineH = f.GetHeight() * ss;
+			let rows = f.BreakLines(ms, int(iw / ss));
 
-			clipY -= f.GetHeight() * ss + 6 * u;
+			clipY -= rows.Count() * lineH + SUB_GAP * u;
 
-			PDA_Text.Draw(f, ms, ix, clipY + clipH + 6 * u, Font.CR_DARKGRAY,
-						  ss, false, 0.9);
+			for (int k = 0; k < rows.Count(); k++)
+				PDA_Text.Draw(f, rows.StringAt(k), ix,
+							  clipY + clipH + SUB_GAP * u + k * lineH,
+							  Font.CR_DARKGRAY, ss, false, 0.9);
 		}
 
 		if (modes.Size() > 0)
@@ -592,8 +563,11 @@ class PDA_Picker : GenericMenu
 		else
 			clipY = floorY;			// no clip: portrait takes the full height
 
-		// Portrait
-		double artH = max(80 * u, clipY - y - 150 * u);
+		// Portrait, above a full card's height.
+		double headScl = PDA_Text.Scale(f, CARD_PX, u);
+		double bodyScl = PDA_Text.Scale(f, BODY_PX, u);
+		double cardH = CARD_MAX * (f.GetHeight() * headScl + CARD_GAP * u);
+		double artH = max(80 * u, clipY - y - PART_GAP * u - cardH);
 
 		let v = i >= 0 && i < views.Size() ? views[i] : null;
 
@@ -603,17 +577,11 @@ class PDA_Picker : GenericMenu
 		}
 		else if (i >= 0 && i < pic.Size() && pic[i].IsValid())
 		{
-			Vector2 sz = TexMan.GetScaledSize(pic[i]);
-			double s = min(iw / max(1.0, sz.x), artH / max(1.0, sz.y));
-
-			Screen.DrawTexture(pic[i], false, ix + iw * 0.5, y + artH,
-							   DTA_DestWidth, int(sz.x * s),
-							   DTA_DestHeight, int(sz.y * s),
-							   DTA_CenterBottomOffset, 1,
-							   DTA_KeepRatio, true);
+			PDA_Viewport.DrawFitted(PDA_Rect.Make(ix, y, iw, artH), pic[i], 1.0, true,
+									PDA_Viewport.FIT_BOTTOM);
 		}
 
-		y += artH + 10 * u;
+		y += artH + PART_GAP * u;
 
 		// Card
 		if (i < 0 || i >= rowCard.Size()) return;
@@ -621,29 +589,28 @@ class PDA_Picker : GenericMenu
 		Array<String> lines;
 		rowCard[i].Split(lines, ",");
 
-		double scl = S(f, CARD_PX, u);
+		int drawn = 0;
 
-		for (int k = 0; k < lines.Size() && k < CARD_MAX; k++)
+		for (int k = 0; k < lines.Size(); k++)
 		{
-			if (y + f.GetHeight() * scl > clipY) break;
+			double scl = k == 0 ? headScl : bodyScl;
+			double lineH = f.GetHeight() * scl;
+			let rows = f.BreakLines(lines[k], int(iw / scl));
 
-			PDA_Text.Draw(f, lines[k], ix, y,
-						  k == 0 ? Font.CR_GOLD : Font.CR_GRAY, scl, false,
-						  1.0);
+			for (int r = 0; r < rows.Count(); r++, drawn++)
+			{
+				if (drawn >= CARD_MAX || y + lineH > clipY) return;
 
-			y += f.GetHeight() * scl + 4 * u;
-			scl = S(f, BODY_PX, u);
+				PDA_Text.Draw(f, rows.StringAt(r), ix, y,
+							  k == 0 ? Font.CR_GOLD : Font.CR_GRAY, scl, false, 1.0);
+
+				y += lineH + CARD_GAP * u;
+			}
 		}
 	}
 
 	// Override to use a consumer font. BigFont exists in every game.
 	virtual Font PickerFont() { return BigFont; }
-
-	// Design-pixel height as a scale for font `f`. See NAME_PX.
-	private static double S(Font f, double px, double u)
-	{
-		return px * u / max(1.0, f.GetHeight());
-	}
 
 	private void DrawCell(Font f, int i, double u)
 	{
@@ -658,43 +625,36 @@ class PDA_Picker : GenericMenu
 
 		bool on = (i == grid.cursor);
 
-		if (on && cellFlareTic > 0)
-			PDA_Chrome.Flare(cx + 3 * u, cy - 2 * u, cw - 6 * u, ch - 8 * u, u,
-							 pickTic - cellFlareTic, skin);
+		let cur = PDA_Grid.CursorBox(cx, cy, cw, ch, u);
 
-		if (on) CursorBox(cx + 3 * u, cy - 2 * u, cw - 6 * u, ch - 8 * u, u);
+		if (on && cellFlareTic > 0)
+			PDA_Chrome.Flare(cur.x, cur.y, cur.w, cur.h, u, pickTic - cellFlareTic, skin);
+
+		// Steady and dim while the keys are on the mode strip; tic 0 stops the pulse.
+		if (on) PDA_Grid.DrawCursor(cur, u, modeZone ? 0 : pickTic, skin.cursor,
+									modeZone ? IDLE_ALPHA : 1.0);
 		else if (i == grid.hover)
-			Screen.Dim(skin.hover, 0.22, int(cx + 3 * u), int(cy - 2 * u),
-					   max(1, int(cw - 6 * u)), max(1, int(ch - 8 * u)));
+			Screen.Dim(skin.hover, 0.22, int(cur.x), int(cur.y),
+					   max(1, int(cur.w)), max(1, int(cur.h)));
 
 		// Live animation, else still art, else a placeholder.
 		let v = i < views.Size() ? views[i] : null;
+		let art = PDA_Grid.ArtBox(midX, baseY, cw, artH);
 
 		if (v && v.Live())
-		{
-			v.Draw(cx + cw * 0.09, cy, cw * 0.82, artH, 1.0);
-		}
-		else if (i < pic.Size() && pic[i].IsValid())
-		{
-			Vector2 sz = TexMan.GetScaledSize(pic[i]);
-			double s = min(cw * 0.82 / max(1.0, sz.x), artH / max(1.0, sz.y));
-
-			Screen.DrawTexture(pic[i], false, midX, baseY,
-							   DTA_DestWidth, int(sz.x * s),
-							   DTA_DestHeight, int(sz.y * s),
-							   DTA_CenterBottomOffset, 1,
-							   DTA_KeepRatio, true);
-		}
+			v.Draw(art.x, art.y, art.w, art.h, 1.0);
 		else
 		{
-			Screen.Dim(skin.absent, 0.22, int(midX - cw * 0.26),
-					   int(baseY - artH * 0.72), max(1, int(cw * 0.52)),
-					   max(1, int(artH * 0.64)));
+			vector2 d = (0, 0);
+			if (i < pic.Size())
+				d = PDA_Viewport.DrawFitted(art, pic[i], 1.0, true, PDA_Viewport.FIT_BOTTOM);
+
+			if (d.x <= 0) PDA_Grid.EmptySlot(skin, midX, baseY, cw, artH);
 		}
 
 		// Wrap to two lines: the end of a PB class name (GK suffix, variant) distinguishes cells.
 		double room = cw - 8 * u;
-		double ns = S(f, NAME_PX, u);
+		double ns = PDA_Text.Scale(f, NAME_PX, u);
 
 		String top, bot;
 		[top, bot] = Split2(f, rowName[i], room, ns);
@@ -760,132 +720,69 @@ class PDA_Picker : GenericMenu
 		String s = String.Format("%d-%d OF %d", first + 1, last,
 								 int(rowName.Size()));
 
-		double scl = S(f, FOOT_PX, u);
+		double scl = PDA_Text.Scale(f, FOOT_PX, u);
 
 		PDA_Text.Draw(f, s, rx - f.StringWidth(s) * scl, floorY - 22 * u,
 					  Font.CR_GRAY, scl, false, 0.9);
 	}
 
-	private void DrawFoot(Font f, double lx, double rx, double y, double u)
+	private void DrawFoot(Font f, double lx, double y, double u)
 	{
 		String keys = modes.Size() > 0
 					? "ARROWS - MOVE   UP FROM THE TOP ROW - SWITCH MODE   ENTER - CHOOSE"
 					: "ARROWS - MOVE   ENTER - CHOOSE";
 
-		PDA_Text.Draw(f, keys, lx, y, Font.CR_DARKGRAY, S(f, FOOT_PX, u),
+		PDA_Text.Draw(f, keys, lx, y, Font.CR_DARKGRAY, PDA_Text.Scale(f, FOOT_PX, u),
 					  false, 0.8);
 	}
 
-	// Mode pane from pick.pane: .ivf clip, else texture, else a NOT FOUND panel naming the path.
+	// Mode pane from pick.pane: .ivf clip, else texture, else a panel naming why neither shows.
 	private void DrawPane(Font f, double x, double y, double w, double h,
 						  double u)
 	{
-		String want = mod.GetStringUI("pick.pane", "",
-									  modes.Size() > 0 ? modes.cursor : 0);
+		String want = mod.GetStringUI("pick.pane", "", ModeIndex());
+
+		if (want != paneName)
+		{
+			ParkClip();
+
+			paneName = want;
+			paneClip = want.IndexOf(".ivf") >= 0;
+
+			TextureID none;
+			paneTex = paneClip ? none : ArtFor(want);
+		}
 
 		if (want.Length() == 0) return;
 
 		PDA_Chrome.Panel(x, y, w, h, u, skin, 0.95);
 
-		if (want.IndexOf(".ivf") >= 0)
+		let shelf = PDA_ClipShelf.Get();
+		TextureID tex = paneTex;
+
+		if (paneClip && shelf) tex = shelf.Show(want);
+
+		if (!tex.IsValid())
 		{
-			DrawClip(f, want, x, y, w, h, u);
+			Warn(f, (paneClip && shelf) ? shelf.Fault(want) : PDA_ClipShelf.Missing(want),
+				 x, y, w, h, u);
 			return;
 		}
 
-		if (clipName != want)
-		{
-			clipName = want;
-			paneTex = ArtFor(want);
-		}
-
-		if (!paneTex.IsValid())
-		{
-			Missing(f, want, x, y, w, h, u);
-			return;
-		}
-
-		Vector2 sz = TexMan.GetScaledSize(paneTex);
-		double fit = min(w / max(1.0, sz.x), h / max(1.0, sz.y));
-
-		Screen.DrawTexture(paneTex, false, x + w * 0.5, y + h * 0.5,
-						   DTA_DestWidthF, sz.x * fit,
-						   DTA_DestHeightF, sz.y * fit,
-						   DTA_CenterOffset, 1);
+		// Letterboxed. Clip frames draw unmasked, as MoviePlayerJob draws them (screenjob.zs:270).
+		PDA_Viewport.DrawFitted(PDA_Rect.Make(x, y, w, h), tex, 1.0, !paneClip);
 	}
 
-	// Letterboxed clip. MoviePlayer has no rewind: Frame returns false at the end and the texture
-	// holds the last frame (measured: 0.0% pixel change), so a loop is Destroy + Create.
-	private void DrawClip(Font f, String want, double x, double y, double w,
-						  double h, double u)
+	// Draws `text` wrapped and centred in the pane, in place of art that cannot be shown.
+	private void Warn(Font f, String text, double x, double y, double w, double h, double u)
 	{
-		if (clipName != want || (!clip && !clipMissing))
-		{
-			if (clip) { clip.Destroy(); clip = null; }
+		double scl = PDA_Text.Scale(f, BODY_PX, u);
+		double lineH = f.GetHeight() * scl;
+		let lines = f.BreakLines(text, int(w / scl));
 
-			clipName = want;
-			clipMissing = false;
-			clipStart = MenuTime();
-
-			Array<int> snd;
-			clip = MoviePlayer.Create(want, snd, 0, -1, -1, -1);
-
-			if (!clip) clipMissing = true;
-			else clip.Start();
-		}
-
-		if (!clip || clipMissing)
-		{
-			Missing(f, want, x, y, w, h, u);
-			return;
-		}
-
-		// Nanoseconds, the convention MoviePlayerJob uses (screenjob.zs:291).
-		double clock = double(MenuTime() - clipStart) * 1000000000.0
-					 / GameTicRate;
-
-		if (!clip.Frame(clock))
-		{
-			// End of clip: clearing the name recreates it next frame.
-			clipName = "";
-			return;
-		}
-
-		TextureID tex = clip.GetTexture();
-		if (!tex.IsValid()) return;
-
-		Vector2 sz = TexMan.GetScaledSize(tex);
-		double fit = min(w / max(1.0, sz.x), h / max(1.0, sz.y));
-
-		Screen.DrawTexture(tex, false, x + (w - sz.x * fit) * 0.5,
-						   y + (h - sz.y * fit) * 0.5,
-						   DTA_DestWidthF, sz.x * fit,
-						   DTA_DestHeightF, sz.y * fit,
-						   DTA_Masked, false);
+		double ty = y + (h - lines.Count() * lineH) * 0.5;
+		for (int i = 0; i < lines.Count(); i++, ty += lineH)
+			PDA_Text.Draw(f, lines.StringAt(i), x + w * 0.5, ty, Font.CR_DARKGRAY, scl, true, 0.9);
 	}
 
-	private void Missing(Font f, String want, double x, double y, double w,
-						 double h, double u)
-	{
-		PDA_Text.Draw(f, "NOT FOUND", x + w * 0.5, y + h * 0.38,
-					  Font.CR_DARKGRAY, S(f, 28, u), true, 1.0);
-
-		PDA_Text.Draw(f, want, x + w * 0.5, y + h * 0.38 + 24 * u,
-					  Font.CR_DARKGRAY, S(f, FOOT_PX, u), true, 0.8);
-	}
-
-	// Outline only, keeping the sprite visible. Screen.Dim draws rectangles, so four edges.
-	private void CursorBox(double x, double y, double w, double h, double u)
-	{
-		double t = 0.72 + 0.28 * sin(pickTic * 9.0);
-		int th = max(2, int(3 * u));
-		Color c = skin.cursor;
-
-		int ix = int(x), iy = int(y), iw = max(1, int(w)), ih = max(1, int(h));
-
-		Screen.Dim(c, t, ix, iy, iw, th);
-		Screen.Dim(c, t, ix, iy + ih - th, iw, th);
-		Screen.Dim(c, t, ix, iy, th, ih);
-		Screen.Dim(c, t, ix + iw - th, iy, th, ih);
-	}
 }

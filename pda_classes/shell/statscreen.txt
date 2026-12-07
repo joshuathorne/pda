@@ -1,11 +1,11 @@
 // PDA_StatusScreen: intermission that opens a consumer's Menu page. The Menu owns
-// clock, drawing and input (a StatusScreen gets no cursor, menu.cpp:784); this
-// owns dismissal and exit. They share PDA_Bridge's skip, revealDone, dismiss, menuGone.
+// clock, drawing and input (a ScreenJob gets only InputEvents, screenjob.zs:49); this
+// owns dismissal and exit. They share PDA_Bridge's handshake flags.
 // Selected by gameinfo statscreen_single (gi.cpp:477). A subclass: RenderOverlay runs only while the status bar draws (shared_sbar.cpp:1226).
 //
 // Consumer overrides:
 //   PageClassName()  Menu class to open, cast at runtime
-//   PageMode()       0 off, 1 instead of the engine tally, 2 after it, 3 before it
+//   PageMode()       an EPageMode
 //   Animate()        false draws the settled state at once
 //   HasContent()     false behaves as stock
 class PDA_StatusScreen : DoomStatusScreen
@@ -21,15 +21,29 @@ class PDA_StatusScreen : DoomStatusScreen
 
 	protected int pdaPage;
 
+	// Where the page sits against the engine tally.
+	enum EPageMode
+	{
+		PM_OFF,
+		PM_INSTEAD,
+		PM_AFTER,
+		PM_BEFORE,
+	}
+
+	// The tally has finished counting (statscreen_sp.zs:24, :116).
+	const SP_TALLY_DONE = 10;
+
 	// Whether the page has been opened for this intermission.
 	protected bool menuUp;
 
-	// Must be a GenericMenu: Menu.Init is non-virtual (menu.zs:152, 376), so a plain
+	// The page OpenPage opened; reads null once it is destroyed.
+	protected GenericMenu page;
+
+	// Must be a GenericMenu: Menu.Init is non-virtual (menu.zs:156, 381-386), so a plain
 	// Menu skips the page's Init and aborts with "address zero" (measured).
 	virtual Name PageClassName() { return 'None'; }
 
-	// 0 off, 1 instead of the tally, 2 after it, 3 before it.
-	virtual int PageMode() { return 0; }
+	virtual int PageMode() { return PM_OFF; }
 
 	virtual bool Animate() { return true; }
 
@@ -44,8 +58,8 @@ class PDA_StatusScreen : DoomStatusScreen
 
 		int mode = PageMode();
 
-		// Modes 1 and 3 open immediately; they differ on dismissal (updateStats).
-		pdaPage = ((mode == 1 || mode == 3) && HasContent())
+		// INSTEAD and BEFORE open immediately; they differ on dismissal (updateStats).
+		pdaPage = ((mode == PM_INSTEAD || mode == PM_BEFORE) && HasContent())
 				  ? PAGE_OPEN : PAGE_NONE;
 
 		menuUp = false;
@@ -59,39 +73,65 @@ class PDA_StatusScreen : DoomStatusScreen
 					   wbs.maxsecret, wbs.partime, wbs.totaltime);
 	}
 
-	// Opens the page at once; the menu drives the reveal clock.
-	protected void OpenPage()
+	// Opens the page at once; the menu drives the reveal clock. False when no
+	// page can open, and the screen then runs as stock.
+	protected bool OpenPage()
 	{
-		if(menuUp || pdaPage != PAGE_OPEN || PageMode() == 0) return;
+		if(menuUp) return true;
 
 		// Cast through a Name variable: a missing consumer class yields null.
 		class<GenericMenu> cls = (class<GenericMenu>)(PageClassName());
-		if(!cls) return;
-
 		let br = PDA_Bridge.Get();
-		if(br) br.menuGone = false;
-
-		menuUp = true;
+		if(!cls || !br) return false;
 
 		let m = GenericMenu(new(cls));
-		if(!m) return;
+		if(!m) return false;
 
+		// The handshake starts with each page.
+		br.menuGone = false;
+		br.revealDone = false;
+		br.skip = false;
+		menuUp = true;
+		page = m;
+
+		br.pageOwned = true;
 		m.Init(null);
+		br.pageOwned = false;
+
 		m.ActivateMenu();
+		return true;
 	}
 
-	// Closes the page when the screen leaves on its own (autoadvance).
+	// Closes the page when the screen leaves on its own (wi_autoadvance), with any
+	// child menu on it (Menu.SetMenu, ActivateMenu): Close pops only the top (menu.cpp:351-352).
 	protected void ClosePage()
 	{
 		if(!menuUp) return;
 
 		menuUp = false;
 
-		class<GenericMenu> cls = (class<GenericMenu>)(PageClassName());
-		if(!cls) return;
+		for(let m = Menu.GetCurrentMenu(); m; m = m.mParentMenu)
+		{
+			if(m != page) continue;
 
-		let cur = Menu.GetCurrentMenu();
-		if(cur && cur is cls) cur.Close();
+			while(true)
+			{
+				let cur = Menu.GetCurrentMenu();
+				bool last = cur == page;
+				cur.Close();
+				if(last) return;
+			}
+		}
+	}
+
+	// Stamps the heartbeat PDA_Bridge.AtIntermission reads. Runs with a menu open:
+	// G_Ticker ticks the screen job regardless (g_game.cpp:1347-1353).
+	override void Ticker()
+	{
+		let br = PDA_Bridge.Get();
+		if(br) br.Beat();
+
+		Super.Ticker();
 	}
 
 	override void updateStats()
@@ -100,59 +140,58 @@ class PDA_StatusScreen : DoomStatusScreen
 
 		if(pdaPage == PAGE_OPEN)
 		{
-			OpenPage();
+			if(!OpenPage())
+			{
+				pdaPage = PAGE_DONE;
+
+				// AFTER opened on the leaving keypress; hand it back.
+				if(mode == PM_AFTER) acceleratestage = 1;
+
+				super.updateStats();
+				return;
+			}
 
 			let br = PDA_Bridge.Get();
 
 			// Skip the reveal on autoadvance, gameinfo intermissioncounter 0, or !Animate().
-			if(br && (autoSkip() || intermissioncounter == 0 || !Animate()))
+			// An autoadvance then closes the page and its child menus below (ClosePage).
+			if(autoSkip() || intermissioncounter == 0 || !Animate())
 				br.skip = true;
 
-			// Page dismissal feeds acceleratestage so the per-mode exit below
-			// handles it. Seen only after the menu closes; an open menu pauses this ticker.
-			if(br && br.dismiss)
-			{
-				br.dismiss = false;
-				menuUp = false;
-				acceleratestage = 1;
-			}
+			// The page was destroyed: by Leave, a load or closemenu.
+			bool gone = br.menuGone;
+			if(gone) menuUp = false;
 
 			// acceleratestage may also come from nextStage() or the level-ending keypress.
-			if(!br || !br.revealDone)
+			if(!gone && !br.revealDone)
 			{
 				// A press during the reveal finishes it, as the stock screen does.
 				if(acceleratestage)
 				{
 					acceleratestage = 0;
-					if(br) br.skip = true;
+					br.skip = true;
 				}
 				return;
 			}
 
-			if(acceleratestage || autoSkip())
+			if(gone || acceleratestage || autoSkip())
 			{
 				acceleratestage = 0;
 				pdaPage = PAGE_DONE;
 				ClosePage();
 				PlayCue(PageCue());
 
-				// Cleared here so a page opened from the main menu between maps shows no CONTINUE.
-				let b2 = PDA_Bridge.Get();
-				if(b2) b2.atIntermission = false;
-
-				// Dismissal per mode:
-				//   1  End() leaves the intermission (statscreen.zs:873)
-				//   2  initShowNextLoc() ends the stat half (statscreen_sp.zs:116-123)
-				//   3  the engine tally starts counting
-				if(mode == 1)      End();
-				else if(mode == 2) initShowNextLoc();
+				// INSTEAD leaves the intermission (statscreen.zs:873); AFTER ends the
+				// stat half (statscreen_sp.zs:116-123); BEFORE starts the engine tally.
+				if(mode == PM_INSTEAD)     End();
+				else if(mode == PM_AFTER)  initShowNextLoc();
 			}
 			return;
 		}
 
-		// Mode 2: at sp_state 10 (tally done) the leaving keypress opens the page.
-		if(mode == 2 && pdaPage == PAGE_NONE &&
-		   sp_state == 10 && acceleratestage && HasContent())
+		// AFTER: once the tally is done, the leaving keypress opens the page.
+		if(mode == PM_AFTER && pdaPage == PAGE_NONE &&
+		   sp_state == SP_TALLY_DONE && acceleratestage && HasContent())
 		{
 			acceleratestage = 0;
 			pdaPage = PAGE_OPEN;
@@ -168,11 +207,36 @@ class PDA_StatusScreen : DoomStatusScreen
 	{
 		if(pdaPage == PAGE_OPEN) return;
 
-		super.drawStats();
+		if(gameinfo.gametype & GAME_DoomChex) super.drawStats();
+		else DrawRaven();
+	}
+
+	// RavenStatusScreen.drawStats (statscreen_sp.zs), for the games without Doom's tally art.
+	private void DrawRaven()
+	{
+		drawLF();
+
+		Font f = generic_ui ? NewSmallFont : content.mFont;
+		int c = content.mColor;
+
+		DrawText(f, c, 50, 65, "$TXT_IMKILLS", shadow: true);
+		DrawText(f, c, 50, 90, "$TXT_IMITEMS", shadow: true);
+		DrawText(f, c, 50, 115, "$TXT_IMSECRETS", shadow: true);
+
+		int right = gameinfo.gametype == GAME_Strife ? 285 : 270;
+
+		if(sp_state >= 2) drawPercent(f, right, 65, cnt_kills[0], wbs.maxkills, true, c);
+		if(sp_state >= 4) drawPercent(f, right, 90, cnt_items[0], wbs.maxitems, true, c);
+		if(sp_state >= 6) drawPercent(f, right, 115, cnt_secret[0], wbs.maxsecret, true, c);
+		if(sp_state < 8) return;
+
+		DrawText(f, c, 85, 160, "$TXT_IMTIME", shadow: true);
+		drawTimeFont(f, 249, 160, cnt_time, c);
+		if(wi_showtotaltime) drawTimeFont(f, 249, 180, cnt_total_time, c);
 	}
 
 	// Same sound call as StatusScreen (statscreen.zs:783).
-	protected static void PlayCue(Sound snd)
+	protected clearscope static void PlayCue(Sound snd)
 	{
 		if(snd == "") return;
 

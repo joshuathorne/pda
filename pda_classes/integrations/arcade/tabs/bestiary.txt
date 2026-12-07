@@ -1,6 +1,6 @@
-// CSH_TabBestiary: BESTIARY tab, lifetime kills per species plus a locked slot
-// for every unkilled species in the loaded stack. Draws through CSH_Tab's cell
-// renderer (shared row format, see UI.md). Data: `csh_bestiary` via PDA_Table,
+// CSH_TabBestiary: BESTIARY tab, every species in the loaded stack. Arcade Doom adds
+// lifetime kills and locks a species until it is killed. Draws through CSH_Tab's cell
+// renderer (row format: CLAUDE.md, Framework). Data: `csh_bestiary` via PDA_Table,
 // the same path MergeBestiary writes (csh_classes/store.txt).
 class CSH_TabBestiary : CSH_Tab
 {
@@ -9,38 +9,59 @@ class CSH_TabBestiary : CSH_Tab
 	override int Order() { return 30; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// Hidden without the arcade (see PDA_ArcData).
-	override bool Listed() { return PDA_ArcData.Present(); }
+	private bool arcade;
 
 	// The left panel replaces the card under the grid.
 	override bool RosterCard() { return false; }
 
-	// Every species in the loaded stack, built once. Naming stays on the arcade
-	// side (see PDA_ArcRoster).
+	// Every species in the loaded stack, built once.
 	private PDA_ArcRoster roster;
+
+	// Rebuilt when csh_bestiary changes; a netgame or demo ticks under an open device (p_tick.cpp:56-66).
+	private String shelfSrc, shelfRows;
+	private bool shelfBuilt;
+	private int discovered, shelfSlots;
 
 	override void OnAttach()
 	{
 		Super.OnAttach();
 
+		arcade = PDA_Presence.Arcade();
+
 		roster = PDA_ArcRoster.Create();
 		roster.Build();
 	}
 
-	// The shelf: roster species in roster order (alphabetical, fixed per stack),
+	// One cvar read and compare per frame; the merge runs only on a change.
+	private void SyncShelf()
+	{
+		String src = PDA_ArcData.Str('csh_bestiary');
+
+		if(shelfBuilt && src == shelfSrc) return;
+
+		shelfBuilt = true;
+		shelfSrc = src;
+		shelfRows = Rows(src);
+		[discovered, shelfSlots] = ShelfCounts(shelfRows);
+	}
+
+	// The shelf: roster species in roster order (fixed per stack),
 	// merged by name with csh_bestiary (names come from CSH_Species.NameOf on
 	// both sides). A locked slot is a row with KILLS 0; the renderer draws it as
 	// a silhouette.
-	private String Rows() const
+	private String Rows(String src) const
 	{
-		let t = PDA_Table.Open('csh_bestiary',
-							   "SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS");
+		let t = PDA_Table.Parse(src, "SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS");
 
 		// Fallback if the roster is empty.
 		if(!roster || roster.Size() == 0) return t.PackRows();
 
 		int cName = t.ColOf("NAME");
 		int cClass = t.ColOf("CLASS");
+		int cSprite = t.ColOf("SPRITE");
+
+		Map<String, int> rowOf;
+		CSH_SetRecords.IndexRows(t, cName, rowOf);
 
 		// Stored rows matched by the roster; unmatched ones are appended below.
 		Array<bool> used;
@@ -52,54 +73,80 @@ class CSH_TabBestiary : CSH_Tab
 		{
 			String name = roster.NameAt(i);
 
-			if(packed.Length() > 0) packed = packed .. "|";
+			if(packed.Length() > 0) packed.AppendFormat("|");
 
-			int r = t.Find(cName, name);
+			int r;
+			bool stored;
+			[r, stored] = rowOf.CheckValue(name.MakeUpper());
 
-			if(r >= 0)
+			if(stored)
 			{
-				// The stored row wins (its sprite was captured in play), except
-				// an empty CLASS, which is filled from the roster for drawing.
-				// Pre-CLASS rows migrate in with CLASS blank (store.txt:153-161);
-				// measured 56 in the player's config.
-				// Not written back: this is a per-frame ui read path.
+				// The stored row wins (its sprite was captured in play). Its class and sprite come
+				// from the roster when this stack lacks them, for drawing only.
 				used[r] = true;
-				packed = packed .. WithClass(t.PackRow(r), cClass,
-											 roster.ClassAt(i));
+
+				String row = t.PackRow(r);
+				if(!ClassLoaded(t.Get(r, cClass)))
+					row = WithField(row, cClass, roster.ClassAt(i));
+				if(!TexMan.CheckForTexture(t.Get(r, cSprite), TexMan.Type_Any).IsValid())
+					row = WithField(row, cSprite, roster.SpriteAt(i));
+
+				packed.AppendFormat("%s", row);
 				continue;
 			}
 
 			// Locked: sprite, name and class only. The class feeds the
 			// silhouette and the `csh_unlock_all` preview.
-			packed = packed .. roster.SpriteAt(i) .. ";" .. name
-						   .. ";0;0;0;;" .. roster.ClassAt(i);
+			packed.AppendFormat("%s;%s;0;0;0;;%s", roster.SpriteAt(i), name,
+								roster.ClassAt(i));
 		}
 
-		// Banked species absent from the loaded stack (e.g. an unloaded monster
-		// pack) are kept, appended after the roster.
+		// Banked species absent from the roster follow it: real monsters, and those of an unloaded
+		// pack. Without PB, whose profile can share its ini, only those in this game.
+		bool all = PDA_Presence.Brutality();
+
 		for(int r = 0; r < t.Rows(); r++)
 		{
-			if(used[r]) continue;
+			String cn = t.Get(r, cClass);
 
-			if(packed.Length() > 0) packed = packed .. "|";
-			packed = packed .. t.PackRow(r);
+			if(used[r] || (all ? !Keeps(cn) : !InGame(cn))) continue;
+
+			if(packed.Length() > 0) packed.AppendFormat("|");
+			packed.AppendFormat("%s", t.PackRow(r));
 		}
 
 		return packed;
 	}
 
-	// Fills a blank CLASS cell in a packed row; otherwise returns the row as is.
-	// `clearscope`: a bare static in a non-Actor class is play scope.
-	private clearscope static String WithClass(String row, int col, String cls)
+	// An unloaded class cannot be tested and keeps its row.
+	private clearscope static bool Keeps(String cn)
 	{
-		if(col < 0 || cls.Length() == 0 || row.Length() == 0) return row;
+		class<Actor> c = cn;
+		return !c || PDA_Monsters.Real(c);
+	}
 
+	private clearscope static bool ClassLoaded(String cn)
+	{
+		class<Actor> c = cn;
+		return c != null;
+	}
+
+	// The engine defines every game's monsters; one from another game has no art here.
+	private clearscope static bool InGame(String cn)
+	{
+		class<Actor> c = cn;
+		return c && PDA_Monsters.Real(c) && PDA_SpriteFrame.FromClass(c).Length() > 0;
+	}
+
+	// The packed row with cell `col` set to `value`.
+	private clearscope static String WithField(String row, int col, String value)
+	{
 		Array<String> f;
 		row.Split(f, ";");
 
-		if(col >= f.Size() || f[col].Length() > 0) return row;
+		if(col < 0 || col >= f.Size() || value.Length() == 0) return row;
 
-		f[col] = cls;
+		f[col] = value;
 
 		// `out` is a ZScript keyword.
 		String joined = "";
@@ -111,9 +158,8 @@ class CSH_TabBestiary : CSH_Tab
 
 	// Returns (discovered, slots) for the shelf, using the same UsableRow and
 	// kills tests as DrawRoster. Slots exceed the roster when banked species are
-	// absent from the stack (measured: 226 banked, 109 on a 160-species roster,
-	// 277 slots).
-	private static int, int ShelfCounts(String shelf)
+	// absent from the stack.
+	private clearscope static int, int ShelfCounts(String shelf)
 	{
 		Array<String> rows;
 		shelf.Split(rows, "|");
@@ -129,29 +175,32 @@ class CSH_TabBestiary : CSH_Tab
 			Array<String> p;
 			rows[i].Split(p, ";");
 
-			if(p[2].ToInt() > 0) found++;
+			if(p[F_COUNT].ToInt() > 0) found++;
 		}
 
 		return found, slots;
 	}
 
+	override String HeadFigure(double p)
+	{
+		if(!arcade) return page.Count(shelfSlots, p);
+
+		return page.Count(discovered, p) .. " / " .. String.Format("%d", shelfSlots);
+	}
+
+	override String HeadSub(double p) { return arcade ? "MONSTERS DISCOVERED" : "MONSTERS"; }
+
 	override void Draw(Font f, double left, double right, double top, double u)
 	{
 		if(!page) return;
 
-		// Built once per frame for both the heading and the grid.
-		String shelfRows = Rows();
+		SyncShelf();
 
-		int species, slots;
-		[species, slots] = ShelfCounts(shelfRows);
-
-		double H = Screen.GetHeight();
-		double cx = page.cx;
 		double y = top;
 
 		// Empty only with no kill history and no roster; a fresh profile still
 		// shows every species locked.
-		if(slots == 0)
+		if(shelfSlots == 0)
 		{
 			DrawEmpty(f, left, right, y + 40 * u, u,
 					  "NO SPECIES FOUND IN THE LOADED STACK");
@@ -159,33 +208,19 @@ class CSH_TabBestiary : CSH_Tab
 		}
 
 		// Heading: discovered / total. No label row; the rail names the tab.
-		double p = page.Reveal(PDA_Page.ROW_STEP * 3);
-
-		page.PText(f, page.Count(species, p) .. " / "
-					  .. String.Format("%d", slots),
-				   cx, y, Font.CR_GOLD, 1.15 * u, true, page.LabelAlpha(p));
-		y += f.GetHeight() * 1.15 * u + 6 * u;
-
-		p = page.Reveal(PDA_Page.ROW_STEP);
-
-		page.PText(f, "MONSTERS DISCOVERED", cx, y, Font.CR_WHITE, 0.40 * u,
-				   true, page.LabelAlpha(p));
-		y += f.GetHeight() * 0.40 * u + 8 * u;
-
-		y += 8 * u;
+		y = DrawHeading(f, y, u, "") + 16 * u;
 
 		Screen.Dim(Sk().divider, 0.5,
 				   int(left), int(y), int(right - left), max(1, int(2 * u)));
 		y += 14 * u;
 
-		// Body: picture, facts, shelf, split by SHELF_FRAC and ART_FRAC as in
-		// ARMORY and EQUIPMENT.
-		double floorY = Screen.GetHeight() - 150 * u;
+		// Body: picture, facts, shelf in PDA_Layout's catalogue proportions.
+		double floorY = page.bottom;
 
 		let body = PDA_Rect.Make(left, y, right - left, max(0.0, floorY - y));
 
 		PDA_Rect panel, shelf;
-		[shelf, panel] = body.SplitRight(body.w * SHELF_FRAC);
+		[shelf, panel] = body.SplitRight(body.w * PDA_Layout.SHELF_FRAC);
 
 		int colStart = page.revealAt;
 
@@ -197,7 +232,7 @@ class CSH_TabBestiary : CSH_Tab
 		page.revealAt = colStart;
 
 		PDA_Rect art, facts;
-		[facts, art] = panel.SplitRight(panel.w * (1.0 - ART_FRAC));
+		[facts, art] = panel.SplitRight(panel.w * (1.0 - PDA_Layout.ART_FRAC));
 
 		DrawSpecies(f, art, u);
 		DrawSpeciesFacts(f, facts.Inset(10 * u), u);
@@ -219,7 +254,7 @@ class CSH_TabBestiary : CSH_Tab
 		rosterRow.Split(p, ";");
 
 		// No selection until the grid has drawn once.
-		if(p.Size() < 3)
+		if(p.Size() < ROW_MIN_FIELDS)
 		{
 			page.PText(f, "SELECT A SPECIES", lx + w * 0.5, y + h * 0.5,
 					   Font.CR_DARKGRAY, 0.30 * u, true, 1.0);
@@ -229,7 +264,7 @@ class CSH_TabBestiary : CSH_Tab
 		double pad = 16 * u;
 
 		// Locked (kills 0): no stats and no preview.
-		if(!Unlocked() && p[2].ToInt() <= 0)
+		if(!PDA_ArcData.Unlocked() && p[F_COUNT].ToInt() <= 0)
 		{
 			if(view) view.Show(null);
 
@@ -242,7 +277,7 @@ class CSH_TabBestiary : CSH_Tab
 		}
 
 		// Caption height is always reserved so the art fit is stable.
-		double footH = f.GetHeight() * CAP_SCL * u + 6 * u;
+		double footH = page.PHeight(f, CAP_SCL * u) + 6 * u;
 
 		// CLASS is field 6; rows without it get no preview.
 		double availTop = y + pad;
@@ -250,11 +285,11 @@ class CSH_TabBestiary : CSH_Tab
 		double artH = availH;
 		double drawnH = 0;
 
-		if(view && p.Size() >= 7)
+		if(view && p.Size() >= ROW_FIELDS)
 		{
 			// Runtime cast from a stored name; a literal would bind at compile
 			// time and make every monster pack a hard dependency.
-			class<Actor> cls = (class<Actor>)(p[6]);
+			class<Actor> cls = (class<Actor>)(p[F_CLASS]);
 			view.Show(cls);
 
 			if(view.Live())
@@ -275,7 +310,7 @@ class CSH_TabBestiary : CSH_Tab
 
 		// Animation phase name, pinned to the panel floor.
 		page.PText(f, view.PhaseName(), lx + w * 0.5,
-				   y + h - pad - f.GetHeight() * CAP_SCL * u,
+				   y + h - pad - page.PHeight(f, CAP_SCL * u),
 				   Font.CR_DARKGRAY, CAP_SCL * u, true, 0.8);
 	}
 
@@ -300,114 +335,84 @@ class CSH_TabBestiary : CSH_Tab
 		return band.MakeUpper();
 	}
 
+	private clearscope static String AttacksOf(class<Actor> c)
+	{
+		let d = GetDefaultByType(c);
+
+		if(d.MeleeState && d.MissileState) return "RANGED AND MELEE";
+
+		return d.MissileState ? "RANGED" : d.MeleeState ? "MELEE" : "NONE";
+	}
+
 	// Species name, caption and figures, beside the card.
 	private void DrawSpeciesFacts(Font f, PDA_Rect box, double u)
 	{
 		Array<String> p;
 		rosterRow.Split(p, ";");
 
-		if(p.Size() < 3 || box.w <= 0) return;
+		if(p.Size() < ROW_MIN_FIELDS || box.w <= 0) return;
 
 		// Locked slots show no facts.
-		if(!Unlocked() && p[2].ToInt() <= 0) return;
+		if(!PDA_ArcData.Unlocked() && p[F_COUNT].ToInt() <= 0) return;
 
 		double lx = box.x, rx = box.Right();
 		double scl = 0.26 * u;
-		double lh = f.GetHeight() * scl + 7 * u;
+		double lh = page.PHeight(f, scl) + 7 * u;
 		double cy = box.y;
 
-		double nameScl = 0.52 * u;
-		double nw = f.StringWidth(p[1]) * nameScl;
+		double nameScl = page.PShrink(f, p[F_NAME], 0.52 * u, box.w);
 
-		if(nw > box.w && nw > 0) nameScl *= box.w / nw;
+		FitText(f, p[F_NAME], lx, cy, Font.CR_GOLD, nameScl, box.w, false, 1.0);
+		cy += page.PHeight(f, nameScl) + 3 * u;
 
-		page.PText(f, p[1], lx, cy, Font.CR_GOLD, nameScl, false, 1.0);
-		cy += f.GetHeight() * nameScl + 3 * u;
-
-		String caption = Caption(p[1]);
+		String caption = Caption(p[F_NAME]);
 
 		if(caption.Length() > 0)
 		{
 			page.PText(f, caption, lx, cy, Font.CR_DARKGRAY, CAP_SCL * u,
 					   false, 0.9);
 
-			cy += f.GetHeight() * CAP_SCL * u;
+			cy += page.PHeight(f, CAP_SCL * u);
 		}
 
 		cy += lh * 0.5;
 
-		int kills = max(1, p[2].ToInt());
+		int kills = max(1, p[F_COUNT].ToInt());
 
-		bool full = p.Size() >= 6;
+		bool full = p.Size() > F_RESISTS;
 
-		cy = Fig(f, lx, rx, cy, lh, scl, "KILLED",
-				 String.Format("%d", p[2].ToInt()), Font.CR_WHITE);
+		if(arcade)
+			cy = Fig(f, lx, rx, cy, lh, scl, "KILLED",
+					 String.Format("%d", p[F_COUNT].ToInt()), Font.CR_WHITE);
 
-		// Fields 3-5 are optional; shorter rows stop at the kill count.
+		// HP, TOOK and RESISTS are optional; shorter rows stop at the kill count.
 		if(!full) return;
 
 		// HP 0 means no recorded kill; fall back to the class default health.
-		int hp = p[3].ToInt();
+		int hp = p[F_HP].ToInt();
 
-		if(hp <= 0 && p.Size() >= 7)
-		{
-			Name cn = p[6];
-			class<Actor> hc = p[6].Length() > 0 ? (class<Actor>)(cn) : null;
-			let def = hc ? GetDefaultByType(hc) : null;
+		class<Actor> cls = p.Size() >= ROW_FIELDS ? (class<Actor>)(p[F_CLASS]) : null;
 
-			if(def) hp = def.health;
-		}
+		if(hp <= 0 && cls) hp = GetDefaultByType(cls).health;
 
 		cy = Fig(f, lx, rx, cy, lh, scl, "HEALTH",
 				 String.Format("%d", hp), Font.CR_BRICK);
 
-		cy = Fig(f, lx, rx, cy, lh, scl, "DAMAGE DEALT",
-				 String.Format("%d", p[4].ToInt()), Font.CR_SAPPHIRE);
-
-		// Damage per kill.
-		cy = Fig(f, lx, rx, cy, lh, scl, "AVERAGE",
-				 String.Format("%d", p[4].ToInt() / kills), Font.CR_GRAY);
-
-		cy += lh * 0.4;
-
-		DrawResists(f, lx, cy, box.w, u, scl, p[5]);
-	}
-
-	// Lists only element multipliers that differ from 100%.
-	private void DrawResists(Font f, double x, double y, double w, double u,
-							 double scl, String packed)
-	{
-		Array<String> v;
-		packed.Split(v, ":");
-
-		String chips = "";
-		int shown;
-
-		for(int e = 0; e < v.Size() && e < PDA_ArcData.EL_COUNT; e++)
+		if(!arcade)
 		{
-			int pct = v[e].ToInt();
-			if(pct == 100) continue;
-
-			if(chips.Length() > 0) chips = chips .. "   ";
-
-			chips = chips .. PDA_ArcData.ElementLabel(e) .. " "
-						  .. String.Format("%d%%", pct);
-			shown++;
-		}
-
-		if(shown == 0)
-		{
-			page.PText(f, "NO ELEMENTAL WEAKNESS", x, y, Font.CR_DARKGRAY,
-					   scl * 0.85, false, 1.0);
+			if(cls) Fig(f, lx, rx, cy, lh, scl, "ATTACKS", AttacksOf(cls), Font.CR_SAPPHIRE);
 			return;
 		}
 
-		// Scale down to fit the column width.
-		double cs = scl * 0.85;
-		double cw = f.StringWidth(chips) * cs;
+		cy = Fig(f, lx, rx, cy, lh, scl, "DAMAGE DEALT",
+				 String.Format("%d", p[F_TOOK].ToInt()), Font.CR_SAPPHIRE);
 
-		if(cw > w && cw > 0) cs *= w / cw;
+		// Damage per kill.
+		cy = Fig(f, lx, rx, cy, lh, scl, "AVERAGE",
+				 String.Format("%d", p[F_TOOK].ToInt() / kills), Font.CR_GRAY);
 
-		page.PText(f, chips, x, y, Font.CR_ICE, cs, false, 1.0);
+		cy += lh * 0.4;
+
+		DrawResists(f, lx, cy, box.w, scl * 0.85, ResistLine(p[F_RESISTS]));
 	}
 }

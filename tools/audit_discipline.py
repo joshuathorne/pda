@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Fail on colour literals, named fonts, canvas constants or raw clip calls outside their owning files.
+"""Fail on colour literals, named fonts, canvas constants, raw clip calls or unclipped fills outside
+their owning files, on an unqualified static in a non-Actor class or one with an unfiled engine base, and on
+a ThinkerIterator without a statnum.
 
-Run: python tools/audit_discipline.py. Exit 1 on a violation, 0 otherwise.
+Run: python tools/audit_discipline.py [script dir]. Another mod's classes may extend this mod's. Exit 1 on a violation, 0 otherwise.
 """
 import os
 import pathlib
@@ -9,7 +11,8 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ZS = os.path.join(HERE, "..", "pda_classes")
+PDA = os.path.join(HERE, "..", "pda_classes")
+ZS = PDA
 
 # Colours with fixed meaning: controller buttons (keycap), the colour parser
 # (skinservice), automap legend (tabmap), low-ammo thresholds (equipment).
@@ -18,25 +21,130 @@ COLOUR_OK = {"keycap.txt", "skinservice.txt", "tabmap.txt", "equipment.txt"}
 # Files that resolve a face: skin, PageFont() (page, picker, resultspage),
 # ReadFace() (guide), and headless overlays (mapoverlay, temporal).
 FONT_OK = {"skin.txt", "page.txt", "picker.txt", "guide.txt", "resultspage.txt",
-           "mapoverlay.txt", "temporal.zs"}
+           "mapoverlay.txt", "statscreen.txt", "temporal.zs", "caps.txt"}
 
 CANVAS_OK = {"layout.txt"}
 CLIP_OK = {"layout.txt"}
+
+# Draws inside a subclass's PDA_Scroll (CSH_Tab.RosterUnbounded) without naming one.
+SCROLLED = {"integrations/arcade/tabs/base.txt"}
 
 FONTS = r"\b(smallfont|bigfont|newsmallfont|newconsolefont|confont|" \
         r"intermissionfont|alterbigfont|originalsmallfont)\b"
 
 
+# Engine bases a pda class may extend, by whether they descend from Actor (VkDoom
+# wadsrc/static/zscript). A base in neither set fails as BASE until it is filed here.
+ENGINE_ACTOR = {"Actor", "StateProvider", "Inventory", "CustomInventory", "Weapon",
+                "Ammo", "Health", "Armor", "BasicArmor", "Key", "Powerup",
+                "PowerupGiver", "PlayerPawn"}
+ENGINE_OBJECT = {"Object", "Thinker", "SectorEffect", "EventHandler",
+                 "StaticEventHandler", "Service", "Menu", "GenericMenu", "ListMenu",
+                 "OptionMenu", "StatusScreen", "DoomStatusScreen",
+                 "RavenStatusScreen", "BaseStatusBar"}
+ENGINE_OBJECT_PREFIX = ("OptionMenuItem", "ListMenuItem")
+
+HEAD = re.compile(r"^[ \t]*(extend[ \t]+)?(?:class|struct)[ \t]+(\w+)"
+                  r"[ \t]*(?::[ \t]*(\w+))?[^{;]*\{", re.M)
+STATIC_FN = re.compile(r"^[ \t]*((?:\w+[ \t]+)*?)static[ \t]+(?!const\b)"
+                       r"((?:\w+[ \t]+)*)[\w<>,. \t\[\]]*?\b(\w+)[ \t]*\(", re.M)
+ITERATOR = re.compile(r"ThinkerIterator\s*\.\s*Create\s*\(")
+SCOPE_WORD = re.compile(r"\b(ui|play|clearscope)\b")
+
+
 def strip(src):
-    """Strip // comments and string bodies."""
+    """Blank comments and string bodies, keeping every newline."""
+    def blank(m):
+        return re.sub(r"[^\n]", " ", m.group(0))
+
+    src = re.sub(r"/\*.*?\*/", blank, src, flags=re.S)
     src = re.sub(r"//[^\n]*", "", src)
     src = re.sub(r'"(?:[^"\\]|\\.)*"', '""', src)
     return src
 
 
-def files():
-    """Yield (relative path, stripped source) for every .txt/.zs under pda_classes/, recursively."""
-    root = pathlib.Path(ZS)
+def close(src, at, pair="{}"):
+    """Index of the bracket that closes the one at `at`."""
+    depth = 0
+
+    for i in range(at, len(src)):
+        if src[i] == pair[0]:
+            depth += 1
+        elif src[i] == pair[1]:
+            depth -= 1
+            if depth == 0:
+                return i
+
+    return len(src)
+
+
+def top_level_comma(text):
+    """True when `text` holds a comma outside every nested bracket."""
+    depth = 0
+
+    for c in text:
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c == "," and depth == 0:
+            return True
+
+    return False
+
+
+def scope_fails(sources, parents):
+    """SCOPE and BASE failures across every class and struct body in `sources`; `parents` holds their bases."""
+    bases, bodies, unplaced = {}, [], set()
+
+    for _, src in parents:
+        bases.update({m.group(2): m.group(3) for m in HEAD.finditer(src) if not m.group(1)})
+
+    for path, src in sources:
+        for m in HEAD.finditer(src):
+            if not m.group(1):
+                bases[m.group(2)] = m.group(3)
+            bodies.append((path, src, m.end() - 1, close(src, m.end() - 1),
+                           m.group(2)))
+
+    fails = []
+
+    def is_actor(name, where, seen=()):
+        if name in bases and name not in seen:
+            base = bases[name]
+            return bool(base) and is_actor(base, where, seen + (name,))
+        if name in ENGINE_ACTOR:
+            return True
+        if name not in ENGINE_OBJECT and not name.startswith(ENGINE_OBJECT_PREFIX) \
+                and name not in unplaced:
+            unplaced.add(name)
+            fails.append((where, "BASE", name,
+                          "an engine base the scope rule cannot place. File it "
+                          "under ENGINE_ACTOR or ENGINE_OBJECT."))
+        return False
+
+    for path, src, start, end, cls in bodies:
+        inner = [(s, e) for p, _, s, e, _ in bodies
+                 if p == path and start < s < end]
+
+        for m in STATIC_FN.finditer(src, start, end):
+            if any(s < m.start() < e for s, e in inner):
+                continue
+
+            where = "%s:%d" % (path, src.count("\n", 0, m.start()) + 1)
+
+            if not is_actor(cls, where) and \
+                    not SCOPE_WORD.search(m.group(1) + " " + m.group(2)):
+                fails.append((where, "SCOPE", cls + "." + m.group(3),
+                              "an unqualified static. Write clearscope, or "
+                              "ui/play when the body needs that side."))
+
+    return fails
+
+
+def files(top=None):
+    """Yield (relative path, stripped source) for every .txt/.zs under `top` (default ZS), recursively."""
+    root = pathlib.Path(top or ZS)
 
     for f in sorted(root.rglob("*")):
         if f.suffix in (".txt", ".zs") and f.is_file():
@@ -46,7 +154,11 @@ def files():
 
 
 def main(argv):
-    fails = []
+    global ZS
+    if len(argv) > 1:
+        ZS = argv[1]
+
+    fails = scope_fails(list(files()), files(PDA))
 
     for path, src in files():
         # Exemption sets are keyed by basename.
@@ -81,8 +193,25 @@ def main(argv):
                               "a raw clip call. PDA_Clip.Push/Pop restores "
                               "what was there instead of clearing it."))
 
+        if name not in CLIP_OK and (path.startswith("widgets/") or path in SCROLLED
+                                    or re.search(r"\bPDA_Scroll\b", src)):
+            for m in re.finditer(r"Screen\s*\.\s*Dim\b", src):
+                fails.append((path, "FILL", m.group(0),
+                              "a fill that ignores the clip's right and bottom "
+                              "edges. Call PDA_Clip.Fill."))
+
+        for m in ITERATOR.finditer(src):
+            end = close(src, m.end() - 1, "()")
+            if top_level_comma(src[m.end():end]):
+                continue
+
+            fails.append((path, "STATNUM", " ".join(src[m.start():end + 1].split()),
+                          "an iterator over every thinker list. Pass the "
+                          "statnum the walk needs, e.g. Thinker.STAT_DEFAULT."))
+
     if not fails:
-        print("discipline: colour, font, canvas and clip all held across "
+        print("discipline: colour, font, canvas, clip, fill, scope, bases and statnums "
+              "all held across "
               "%d files" % len(list(files())))
         return 0
 
@@ -90,7 +219,7 @@ def main(argv):
           % len(fails))
 
     for name, rule, what, why in fails:
-        print("   %-18s %-7s %-22s %s" % (name, rule, what, why))
+        print("   %-18s %-10s %-22s %s" % (name, rule, what, why))
 
     print()
     return 1

@@ -12,8 +12,8 @@ class PDA_Bridge : StaticEventHandler
 	// From wbs: map totals, par time and total time.
 	ui int maxkills, maxitems, maxsecret, partime, totaltime;
 
-	// Reveal timing. The page owns the clock (Menu.Ticker runs while paused;
-	// the screen ticker does not, screenjob.zs:478); the screen owns dismissal.
+	// Reveal timing with the page the status screen opened, reset by OpenPage.
+	// The page owns the clock; the screen owns dismissal.
 	//
 	// skip         screen -> page: finish the reveal now (wi_autoadvance,
 	//              intermissioncounter, or the first keypress).
@@ -24,25 +24,28 @@ class PDA_Bridge : StaticEventHandler
 	// False until a status screen has published, so the page shows no zeroes.
 	ui bool valid;
 
-	// True between Publish and the screen releasing the page. `gamestate`
-	// reads GS_CUTSCENE (9) at an intermission, so pages ask this instead.
-	ui bool atIntermission;
+	// Status-screen heartbeat. G_Ticker runs UiTick, then ScreenJobTick, every
+	// tic whether or not a menu is open (g_game.cpp:1320,1347-1353).
+	ui int uiSeq, screenSeq;
 
-	// Open/close handshake.
+	// A run's level is up. Screen jobs (GS_CUTSCENE) keep the value of what
+	// preceded them, so an episode intro started from the title (g_level.cpp:282-299)
+	// is not a run.
+	ui bool runLive;
+
+	// Handshake with the page the status screen opened (PDA_Page.ownedByScreen).
 	//
-	// dismiss    page -> screen: the player asked to leave. The page closes
-	//            itself at the same time, because the screen ticker does not run
-	//            while a menu is open (screenjob.zs:478).
-	// menuGone   page -> screen: the page has been destroyed.
-	ui bool dismiss;
+	// pageOwned  screen -> page: true only for the page's Init call.
+	// menuGone   page -> screen: the page has been destroyed, by any route; the exit signal.
+	ui bool pageOwned;
 	ui bool menuGone;
 
-	// Set when the page opened as the main menu; Leave then clears the stack,
-	// since the main menu reopens the page.
+	// True only for the Init call of a page opened as the main menu
+	// (CSH_MainMenu); the page keeps it as PDA_Page.standIn.
 	ui bool mainMenuTakeover;
 
-	// Last destination per context, restored on reopen. Stored as a class
-	// name because rail indices differ per context. The intermission has no
+	// Last destination per context, restored on reopen. Stored as
+	// PDA_Page.TabKey because rail indices differ per context. The intermission has no
 	// slot: it always opens on the tally. Session lifetime only.
 	ui Name lastTabLevel;
 	ui Name lastTabTitle;
@@ -52,6 +55,40 @@ class PDA_Bridge : StaticEventHandler
 	clearscope static PDA_Bridge Get()
 	{
 		return PDA_Bridge(StaticEventHandler.Find("PDA_Bridge"));
+	}
+
+	// G_Ticker runs UiTick in every gamestate (g_game.cpp:1320).
+	override void UiTick()
+	{
+		// Held while paused: the runner ticks no job then (screenjob.zs:478).
+		if(!paused) uiSeq++;
+
+		if(gamestate != GS_CUTSCENE) runLive = gamestate == GS_LEVEL && LevelIsRun();
+	}
+
+	// The loaded level is a run. PB's TITLEMAP and demo playback raise every
+	// game event (measured).
+	clearscope static bool LevelIsRun()
+	{
+		return gamestate != GS_TITLELEVEL && !demoplayback;
+	}
+
+	// The console player's pawn in a run, or null: a title map's pawn is nobody's.
+	ui static PlayerPawn RunPawn()
+	{
+		let br = PDA_Bridge.Get();
+
+		return br && br.runLive ? players[consoleplayer].mo : null;
+	}
+
+	// Called by PDA_StatusScreen every tic it runs.
+	ui void Beat() { screenSeq = uiSeq; }
+
+	// A status screen ran this tic. Cluster text and finales also run as
+	// GS_CUTSCENE (g_game.cpp:1231-1233) and are excluded.
+	ui bool AtIntermission() const
+	{
+		return gamestate == GS_CUTSCENE && screenSeq == uiSeq;
 	}
 
 	// Called by the status screen at initStats.
@@ -70,12 +107,5 @@ class PDA_Bridge : StaticEventHandler
 		totaltime = total;
 
 		valid = true;
-		atIntermission = true;
-
-		// Reset per-page timing and any unconsumed dismissal.
-		skip = false;
-		revealDone = false;
-		dismiss = false;
-		menuGone = false;
 	}
 }

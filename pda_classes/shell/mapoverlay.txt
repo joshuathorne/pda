@@ -2,10 +2,10 @@
 // An overlay keeps the playsim running; a menu pauses it (p_tick.cpp:56-72).
 // Mouse events go to the player (g_game.cpp:990), so the overlay is keyboard-only.
 //
-// Controls are KEYCONF aliases on netevents (keyconf.txt), bindable in Options >
-// Controls. InputProcess runs first in G_Responder (g_game.cpp:990) and would eat
-// weapon and movement keys. defaultbind skips bound keys and commands
-// (c_bind.cpp:534-545). SendInterfaceEvent reaches only the sender (events.cpp:1629).
+// Controls are KEYCONF aliases on `event` (KEYCONF.txt), bindable in Options > Controls.
+// `event` calls ConsoleProcess in ui on this machine only (events.cpp:2298-2315, 2161-2200).
+// InputProcess runs first in G_Responder (g_game.cpp:990) and would eat weapon and
+// movement keys. defaultbind skips bound keys and commands (c_bind.cpp:534-545).
 class PDA_MapOverlay : EventHandler
 {
 	// ui: EventHandler fields default to play scope and RenderOverlay writes these.
@@ -16,14 +16,18 @@ class PDA_MapOverlay : EventHandler
 	private ui transient PDA_TabMap chart;
 	private ui transient PDA_Skin skin;
 
-	// Palette index `skin` was built from.
-	private ui int skinWas;
-	private ui int hintTic;
+	// PDA_SkinService.Stamp() `skin` was resolved at.
+	private ui String skinWas;
 
 	// Overlay state last frame, for detecting the opening edge.
 	private ui bool wasOpen;
 
-	// View for this opening; the view key overrides it until the map closes.
+	// Strip key hint; rebuilt on the opening edge, after a menu, where binds change, and
+	// when the automap switches between overlay and fullscreen, which read different binds.
+	private ui transient String hint;
+	private ui bool hintView;
+
+	// pda_map_overlay_view. The view key overrides it until the map closes.
 	enum EOpenView
 	{
 		VIEW_FLAT,
@@ -33,6 +37,12 @@ class PDA_MapOverlay : EventHandler
 
 	// Side margin around the map, scaled by u.
 	const MARGIN = 70.0;
+
+	// Gap under the strip to the bottom chassis rule, design units.
+	const FOOT_GAP = 24.0;
+
+	// Top chassis rule below the header band, design units.
+	const HEAD_GAP = 8.0;
 
 	// Draw
 
@@ -49,15 +59,18 @@ class PDA_MapOverlay : EventHandler
 
 		// After the edge, so a menu over the automap keeps the pan. A menu pauses
 		// the world; skip drawing under one (see PDA_Page).
-		if(Menu.GetCurrentMenu()) return;
+		if(Menu.GetCurrentMenu())
+		{
+			hint = "";
+			return;
+		}
 
 		if(!level || level.Lines.Size() == 0) return;
 
-		Font f = OverlayFont();
-		if(!f) return;
-
 		EnsureMap();
 		if(!chart) return;
+
+		Font f = PDA_Page.DeviceFace(skin);
 
 		double W = Screen.GetWidth();
 		double H = Screen.GetHeight();
@@ -67,20 +80,28 @@ class PDA_MapOverlay : EventHandler
 		Screen.Dim(skin.ground, 1.0, 0, 0, int(W), int(H));
 
 		// Chassis rules bracket the map band so none crosses the map.
-		PDA_Chrome.Draw(0, 0, W, H, u, hintTic, false, skin,
-						(PDA_Chrome.HEADER_BAR + 3 + 8) * u, H - 24 * u);
+		double floorY = H - FOOT_GAP * u;
 
-		// CTX_LEVEL passed explicitly: this surface has no page to derive it.
+		PDA_Chrome.Draw(0, 0, W, H, u, 0, false, skin,
+						PDA_Chrome.HeaderBand(u) + HEAD_GAP * u, floorY);
+
 		double headH = PDA_Chrome.Header(f, 0, 0, W, u,
 										 PDA_MapName.Lump(), skin, 1.0,
-										 0, PDA_Page.CTX_LEVEL);
+										 0, true);
 
-		// The key hint goes into the strip's controls line.
 		Seed(rose);
 
-		chart.Headless(skin, level.maptime, KeyHint());
+		bool rehint = rose || hint.Length() == 0 || hintView != viewactive;
 
-		// Always centred on the player; panning and orbit are on the PDA's MAP tab.
+		if(rehint)
+		{
+			hintView = viewactive;
+			hint = KeyHint();
+		}
+
+		chart.Headless(skin, level.maptime, hint);
+
+		// Follows the player (PDA_TabMap.FollowTo); panning and orbit are on the PDA's MAP tab.
 		let pm = players[consoleplayer].mo;
 
 		if(pm) chart.FollowTo(pm.pos.x, pm.pos.y);
@@ -88,50 +109,126 @@ class PDA_MapOverlay : EventHandler
 		double lx = MARGIN * u;
 		double rx = W - MARGIN * u;
 
-		double chipScl = 0.24 * u;
-		double noteScl = 0.20 * u;
-		double stripH = f.GetHeight() * chipScl + f.GetHeight() * noteScl
-					  + 14 * u;
+		double chipScl = PDA_Text.Scale(f, PDA_TabMap.CHIP_PX, u);
+		double noteScl = PDA_Text.Scale(f, PDA_TabMap.NOTE_PX, u);
+
+		if(rehint && PDA_Report.On())
+			PDA_Report.Note(String.Format(
+				"map overlay: skin \"%s\" (%s), face %d units, chips %.1f px, "
+				.. "controls %.1f px at %dx%d, %s automap, hint \"%s\"",
+				skin.baseName, skinWas, f.GetHeight(), f.GetHeight() * chipScl,
+				f.GetHeight() * noteScl, int(W), int(H),
+				viewactive ? "overlay" : "fullscreen", hint));
 
 		double top = headH + 16 * u;
-		double panelH = H - top - stripH - 34 * u;
+		double gap = PDA_TabMap.STRIP_GAP * u;
+		double panelH = floorY - top - PDA_TabMap.StripHeight(u) - gap;
 
 		chart.DrawBody(f, lx, top, rx - lx, panelH, u);
-		chart.DrawStrip(f, lx, rx, top + panelH + 8 * u, u, chipScl, noteScl);
+		chart.DrawStrip(f, lx, rx, top + panelH + gap, u, chipScl, noteScl);
 	}
 
 	// Applies pda_map_overlay_view on the opening edge only, so the view key
 	// holds until the map closes.
 	private ui void Seed(bool rose)
 	{
-		if(rose && pda_map_overlay_view != VIEW_KEEP)
-			chart.SetView(pda_map_overlay_view == VIEW_3D);
+		if(!rose) return;
+
+		chart.SetView(pda_map_overlay_view == VIEW_KEEP ? pda_map_3d
+														: pda_map_overlay_view == VIEW_3D);
 	}
 
-	// Strip hint. The binds start unbound and ZScript cannot read bindings, so
-	// it points to the controls menu.
+	// Controls in hint order: KEYCONF.txt alias ALIAS_PREFIX .. suffix, named by LANGUAGE $PDA_KEY_MAP_<SUFFIX>.
+	const ALIAS_PREFIX = "pda_map";
+	static const String HINT_KEY[] = { "view", "zoomin", "zoomout", "fit", "keys", "monsters", "items" };
+
+	// Strip hint: "KEY - CONTROL" for each control a key press reaches. With none bound it names the menu
+	// path from the engine's own labels (VkDoom menudef.txt:356-378) and the KEYCONF.txt section.
 	private ui String KeyHint()
 	{
-		return "MAP CONTROLS UNDER OPTIONS - CONTROLS"
-			 .. "        OPEN THE PDA FOR THE FULL MAP";
+		String keys = "";
+
+		for(int i = 0; i < HINT_KEY.Size(); i++)
+		{
+			String key = WorkingKey(ALIAS_PREFIX .. HINT_KEY[i]);
+
+			if(key.Length() > 0)
+				keys = keys .. key .. " - " .. ControlName(HINT_KEY[i]) .. "   ";
+		}
+
+		if(keys.Length() == 0)
+			keys = String.Format("BIND THE MAP KEYS IN %s > %s, UNDER %s   ",
+								 StringTable.Localize("$OPTMNU_TITLE"),
+								 StringTable.Localize("$OPTMNU_CONTROLS"),
+								 StringTable.Localize("$PDA_TITLE")).MakeUpper();
+
+		return keys .. "     OPEN THE PDA FOR THE FULL MAP";
 	}
 
-	// BigFont: an overlay has no page to resolve a face from.
-	private ui Font OverlayFont()
+	// The Options > Controls name after its "Map:" prefix: "Map: Zoom In" is "ZOOM IN".
+	private ui static String ControlName(String suffix)
 	{
-		return BigFont;
+		String s = StringTable.Localize("$PDA_KEY_MAP_" .. suffix.MakeUpper());
+
+		int colon = s.IndexOf(":");
+		if(colon >= 0) s = s.Mid(colon + 1);
+
+		s.StripLeftRight();
+
+		return s.MakeUpper();
+	}
+
+	// The first key whose press reaches `command`, as its cap glyph; "" when none does.
+	// The fullscreen automap (viewactive false) offers a key to AutomapBindings first and
+	// stops at any bind there (g_game.cpp:1043-1044, am_map.cpp:1453); the overlay
+	// automap goes straight to Bindings.
+	private ui String WorkingKey(String command)
+	{
+		Array<int> keys;
+
+		if(!viewactive)
+		{
+			AutomapBindings.GetAllKeysForCommand(keys, command);
+			if(keys.Size() > 0) return Glyph(keys[0]);
+		}
+
+		Bindings.GetAllKeysForCommand(keys, command);
+
+		for(int i = 0; i < keys.Size(); i++)
+			if(viewactive || !AutomapTakes(keys[i])) return Glyph(keys[i]);
+
+		return "";
+	}
+
+	// An +am_pan bind passes the key on while am_followplayer is on (am_map.cpp:1446-1451).
+	const PAN_PREFIX = "+am_pan";
+
+	private ui static bool AutomapTakes(int key)
+	{
+		String b = AutomapBindings.GetBinding(key);
+		if(b.Length() == 0) return false;
+
+		let follow = CVar.GetCVar('am_followplayer');
+
+		String pan = PAN_PREFIX;
+
+		return !(follow && follow.GetBool() && b.Left(pan.Length()).MakeLower() == pan);
+	}
+
+	private ui static String Glyph(int key)
+	{
+		return PDA_Keycap.GlyphOf(PDA_Keycap.NameOf(key)).MakeUpper();
 	}
 
 	// Lazy build in ui scope, the only scope that may write these fields.
 	private ui void EnsureMap()
 	{
-		// Skin rebuilds on palette change; chart builds once. `!skin` covers
-		// palette 0 matching the zero-initialised skinWas.
-		if(!skin || skinWas != pda_palette)
+		String st = PDA_SkinService.Stamp();
+
+		if(!skin || skinWas != st)
 		{
-			skinWas = pda_palette;
-			// Base palette skin; the overlay draws no panels, so consumer art is unused.
-			skin = PDA_Skin.ByIndex(pda_palette);
+			skinWas = st;
+			skin = PDA_SkinService.Resolve();
 		}
 
 		if(chart) return;
@@ -139,39 +236,27 @@ class PDA_MapOverlay : EventHandler
 		chart = PDA_TabMap(new("PDA_TabMap"));
 		if(!chart) return;
 
-		// Headless: OnAttach reads the layer mask and 3D flag from cvars.
 		chart.OnAttach();
 	}
 
-	// Input. Each bind is an alias onto a netevent (keyconf.txt), forwarded to ui.
-	override void NetworkProcess(ConsoleEvent e)
-	{
-		if(!automapactive) return;
-
-		String n = e.Name;
-
-		if(n.IndexOf("pda_map_") != 0) return;
-
-		EventHandler.SendInterfaceEvent(e.Player, n);
-	}
-
-	// No `ui` qualifier: scope is inherited (`virtual ui void`, events.zs:195)
-	// and restating it fails to compile.
-	override void InterfaceProcess(ConsoleEvent e)
+	// Input. Each bind is an alias onto an `event` (KEYCONF.txt).
+	override void ConsoleProcess(ConsoleEvent e)
 	{
 		if(!automapactive || !pda_map_overlay) return;
-
-		EnsureMap();
-		if(!chart) return;
 
 		// If-chain: switch takes a numeric type or Name; a String fails with
 		// "Numeric type expected".
 		String n = e.Name;
 
+		if(n.IndexOf("pda_map_") != 0) return;
+
+		EnsureMap();
+		if(!chart) return;
+
 		if(n == "pda_map_keys")          chart.ToggleLayer(PDA_TabMap.LAY_KEY);
 		else if(n == "pda_map_monsters") chart.ToggleLayer(PDA_TabMap.LAY_MONSTER);
 		else if(n == "pda_map_items")    chart.ToggleLayer(PDA_TabMap.LAY_ITEM);
-		else if(n == "pda_map_view")     chart.ToggleView();
+		else if(n == "pda_map_view")     chart.ToggleView(pda_map_overlay_view == VIEW_KEEP);
 		else if(n == "pda_map_zoomin")   chart.Zoom(1);
 		else if(n == "pda_map_zoomout")  chart.Zoom(-1);
 		else if(n == "pda_map_fit")      chart.ResetView();

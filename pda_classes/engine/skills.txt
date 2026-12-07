@@ -1,0 +1,58 @@
+// PDA_EngineCaps.SkillFlags bits.
+enum EPDASkillFlag
+{
+	PDA_SF_FAST    = 1,
+	PDA_SF_SLOW    = 2,
+	PDA_SF_RESPAWN = 4,
+	PDA_SF_EASYKEY = 8,
+	PDA_SF_NOCHEAT = 16,
+	PDA_SF_NOMENU  = 32,
+}
+
+// The MAPINFO lists with the skills.
+class PDA_SkillLists : PDA_MapinfoLists
+{
+	Array<String> skName, skMenu, skConfirm;
+	Array<double> skDamage, skHealth, skAmmo;
+	Array<int> skFlags;
+
+	private int s;		// the skill being read
+
+	override void StartSkill(String id)
+	{
+		s = 0;
+		while(s < skName.Size() && !(skName[s] ~== id)) s++;
+
+		if(s >= skName.Size())
+		{
+			skName.Push(""); skMenu.Push(""); skConfirm.Push("");
+			skDamage.Push(1); skHealth.Push(1); skAmmo.Push(1); skFlags.Push(0);
+		}
+
+		// A redefinition starts from the defaults.
+		skName[s] = id; skMenu[s] = ""; skConfirm[s] = "";
+		skDamage[s] = 1; skHealth[s] = 1; skAmmo[s] = 1; skFlags[s] = 0;
+	}
+
+	override void SkillProperty(String key, Array<String> val)
+	{
+		if(key ~== "FastMonsters") skFlags[s] |= PDA_SF_FAST;
+		else if(key ~== "SlowMonsters") skFlags[s] |= PDA_SF_SLOW;
+		else if(key ~== "PlayerRespawn") skFlags[s] |= PDA_SF_RESPAWN;
+		else if(key ~== "EasyKey") skFlags[s] |= PDA_SF_EASYKEY;
+		else if(key ~== "DisableCheats") skFlags[s] |= PDA_SF_NOCHEAT;
+		else if(key ~== "NoMenu") skFlags[s] |= PDA_SF_NOMENU;
+		else if(val.Size() == 0) return;
+		else if(key ~== "Name") skMenu[s] = Unescaped(val[0]);
+		else if(key ~== "MustConfirm") skConfirm[s] = (form == F_OLD) ? Unescaped(val[0]) : val[0];
+		else if(key ~== "AmmoFactor") skAmmo[s] = val[0].ToDouble();
+		else if(key ~== "DamageFactor") skDamage[s] = val[0].ToDouble();
+		else if(key ~== "MonsterHealth") skHealth[s] = val[0].ToDouble();
+	}
+
+	override void ClearSkills()
+	{
+		skName.Clear(); skMenu.Clear(); skConfirm.Clear();
+		skDamage.Clear(); skHealth.Clear(); skAmmo.Clear(); skFlags.Clear();
+	}
+}

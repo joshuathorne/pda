@@ -1,13 +1,8 @@
-// PDA_CCBridge: gates acs_source/pda_ccb.acs on Corruption Cards being loaded.
+// PDA_CCBridge: runs acs_source/pda_ccb.acs while Corruption Cards is loaded.
 // ScriptCall to an unloaded class is a fatal I_Error (p_acs.cpp:5211-5215).
-// The class is looked up through a variable; a Name literal in the cast binds at
-// compile time and fails the archive when the class is absent.
-// Runs on a play-scope tick because ACS needs an Actor and the open PDA menu
-// pauses the world.
+// Refreshes during play: ACS runs on the world tick, which an open menu pauses.
 class PDA_CCBridge : StaticEventHandler
 {
-	const CC = "CCards_Functions";
-
 	// A const holds only int, float, bool or string; `const X = 'name'` fails
 	// the load with "Bad type for constant definiton".
 	const SNAP = "PDA_CC_Snapshot";
@@ -15,27 +10,33 @@ class PDA_CCBridge : StaticEventHandler
 	// Refresh period, tics.
 	const EVERY = 35;
 
+	// Record and field separator bytes (pda_ccb.acs, PDA_CC_RS and PDA_CC_US).
+	const RS = 30;
+	const US = 31;
+
 	private bool present;
 	private int next;
 
-	// Last diagnostic payload; the pda_dev line prints on change.
-	private String lastSeen;
-	private bool opened;
+	// This map's deck is in the cvars; CARDS reads it.
+	bool fresh;
+
+	// Deck and state the pda_dev readout last printed.
+	private ui String shown;
 
 	override void OnRegister()
 	{
-		String n = CC;
-		class<Object> c = n;
-
-		present = (c != null);
+		present = PDA_Presence.Cards();
 	}
 
 	override void WorldTick()
 	{
 		if(!present) return;
 
-		let c = CVar.FindCVar('pda_cc_bridge');
-		if(!c || !c.GetBool()) return;
+		if(!pda_cc_bridge)
+		{
+			if(fresh) Drop();
+			return;
+		}
 
 		if(level.maptime < next) return;
 		next = level.maptime + EVERY;
@@ -44,33 +45,84 @@ class PDA_CCBridge : StaticEventHandler
 		if(!pm) return;
 
 		Name snap = SNAP;
-		int ran = pm.ACS_NamedExecuteAlways(snap, 0);
-
-		// Console.Printf: PDA_Report is ui; calling it from play fails the load with
-		// "Can't call ui function on from play context".
-		let dev = CVar.FindCVar('pda_dev');
-
-		// Prints the first reading and every change: the first tick of a map
-		// precedes Corruption Cards starting its game.
-		let dc = CVar.FindCVar('pda_cc_deck');
-		String now = dc ? dc.GetString() : "";
-
-		if(dev && dev.GetBool() && (!opened || now != lastSeen))
-		{
-			opened = true;
-			lastSeen = now;
-
-			Console.Printf("\ccPDA\c-  CCBRIDGE t=%d: class=%s  ACS=%d  "
-						   "deck=\"%s\"",
-						   level.maptime, present ? "found" : "ABSENT", ran,
-						   now);
-		}
+		pm.ACS_NamedExecuteAlways(snap, 0);
+		fresh = true;
 	}
 
-	// A new map adds a card, so snapshot one period in. Tic zero is too early:
+	private void Drop()
+	{
+		CVar.FindCVar('pda_cc_deck').SetString("");
+		CVar.FindCVar('pda_cc_state').SetString("");
+		fresh = false;
+	}
+
+	clearscope static PDA_CCBridge Get()
+	{
+		return PDA_CCBridge(StaticEventHandler.Find("PDA_CCBridge"));
+	}
+
+	// Snapshots one period after any map entry, new, loaded or revisited: on the first tic
 	// Corruption Cards is still building its game state.
 	override void WorldLoaded(WorldEvent e)
 	{
-		next = EVERY;
+		if(!present) return;
+
+		next = level.maptime + EVERY;
+		Drop();
+	}
+
+	// Runs after P_Ticker, which runs the script WorldTick started (g_game.cpp:1320-1361).
+	override void PostUiTick()
+	{
+		if(!present || !PDA_Report.On()) return;
+
+		let dc = CVar.FindCVar('pda_cc_deck');
+		let sc = CVar.FindCVar('pda_cc_state');
+		if(!dc || !sc) return;
+
+		String now = sc.GetString() .. dc.GetString();
+		if(now == shown) return;
+		shown = now;
+
+		Array<String> st, deck;
+		Split(sc.GetString(), US, st);
+		Split(dc.GetString(), RS, deck);
+
+		PDA_Report.Note(String.Format(
+			"CCBRIDGE t=%d  state: %s  deck: %d cards", level.maptime,
+			Join(st, " / "), deck.Size()));
+
+		for(int i = 0; i < deck.Size(); i++)
+		{
+			// Every field but the description, which runs to several lines.
+			Array<String> f;
+			Split(deck[i], US, f);
+
+			int n = f.Size();
+			if(n > 0) f.Pop();
+
+			PDA_Report.Note(String.Format("  card %d: %s  (%d fields)", i,
+										  Join(f, " / "), n));
+		}
+	}
+
+	// Splits a payload on one separator byte, keeping empty fields.
+	clearscope static void Split(String raw, int sep, out Array<String> into)
+	{
+		into.Clear();
+
+		if(raw.Length() == 0) return;
+
+		raw.Split(into, String.Format("%c", sep), TOK_KEEPEMPTY);
+	}
+
+	private clearscope static String Join(Array<String> parts, String glue)
+	{
+		String s = "";
+
+		for(int i = 0; i < parts.Size(); i++)
+			s = s .. (i > 0 ? glue : "") .. parts[i];
+
+		return s;
 	}
 }

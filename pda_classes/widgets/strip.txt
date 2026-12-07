@@ -1,8 +1,7 @@
 // PDA_Strip: a horizontal row of up to MAX_ENTRIES icon-and-label cells, e.g.
 // a weapon's fire modes. Owns layout, cursor and hover.
 //
-// Bounded so it fits the content column; tools/audit_statscreen_bounds.py
-// measured an unbounded horizontal rail overrunning by 57px at 1280x1024.
+// Bounded so it fits the content column.
 //
 // Entries are icon path and label strings. The owner keeps what each entry
 // means in a parallel array indexed by `cursor`. A missing icon leaves a
@@ -22,12 +21,9 @@ class PDA_Strip ui
 	// Label height in design units (0.24 of a 65-unit face). See PDA_Text.Scale.
 	const LABEL_PX = 15.6;
 
-	// -1 means no hover.
+	// The owner sets hover from CellAt; -1 means none.
 	int cursor;
 	int hover;
-
-	// Cell held down by the pointer, or -1. Same semantics as PDA_Grid.
-	int pressed;
 
 	private Array<String> icons;
 	private Array<String> labels;
@@ -37,14 +33,12 @@ class PDA_Strip ui
 
 	// Decided once in Layout so every cell in the row has one height.
 	private bool bare;
-	private bool overflowed;
 
-	static PDA_Strip Create()
+	ui static PDA_Strip Create()
 	{
 		let s = new("PDA_Strip");
 		s.cursor = 0;
 		s.hover = -1;
-		s.pressed = -1;
 		return s;
 	}
 
@@ -54,45 +48,23 @@ class PDA_Strip ui
 		labels.Clear();
 		cursor = 0;
 		hover = -1;
-		pressed = -1;
-	}
-
-	// Latches the press on the cell it began on. See PDA_Grid.Press.
-	bool Press(bool down)
-	{
-		if(down)
-		{
-			if(pressed < 0) { pressed = hover; return pressed >= 0; }
-
-			return false;
-		}
-
-		if(pressed < 0) return false;
-
-		pressed = -1;
-		return true;
-	}
-
-	bool IsPressed(int cell) const { return pressed >= 0 && pressed == cell; }
-
-	Color InkFor(int cell, PDA_Skin sk, Color rest) const
-	{
-		if(!sk) return rest;
-
-		if(IsPressed(cell)) return sk.inkPress;
-		if(pressed < 0 && cell == hover) return sk.inkHover;
-
-		return rest;
 	}
 
 	// `icon` is a full path with extension; a bare lump name truncates to 8
-	// characters. Either argument may be empty.
-	void Push(String icon, String label)
+	// characters. Either argument may be empty. False when the strip is full.
+	bool Push(String icon, String label)
 	{
-		if (icons.Size() >= MAX_ENTRIES) return;
+		if (icons.Size() >= MAX_ENTRIES)
+		{
+			if (PDA_Report.On())
+				PDA_Report.Note(String.Format("strip: \"%s\" dropped, past MAX_ENTRIES %d",
+											  label, MAX_ENTRIES));
+			return false;
+		}
 
 		icons.Push(icon);
 		labels.Push(label);
+		return true;
 	}
 
 	int Size() const { return icons.Size(); }
@@ -106,8 +78,6 @@ class PDA_Strip ui
 	{
 		return (i >= 0 && i < labels.Size()) ? labels[i] : "";
 	}
-
-	String Selected() const { return LabelAt(cursor); }
 
 	// Clamps at both ends.
 	bool Move(int d)
@@ -156,7 +126,6 @@ class PDA_Strip ui
 		y = top;
 
 		int n = icons.Size();
-		overflowed = false;
 
 		if (n == 0) { w = 0; x = cx; return 0; }
 
@@ -164,7 +133,6 @@ class PDA_Strip ui
 
 		if (maxW > 0 && w > maxW)
 		{
-			overflowed = true;
 			cellW = maxW / n;
 			w = maxW;
 		}
@@ -173,10 +141,6 @@ class PDA_Strip ui
 
 		return h;
 	}
-
-	// True when Layout shrank the cells; read by audits. The name differs from
-	// the field because ZScript identifiers are case-insensitive.
-	bool DidShrink() const { return overflowed; }
 
 	// Before the first Layout this reports CELL_H.
 	double Height(double unit) const { return (bare ? BARE_H : CELL_H) * unit; }
@@ -200,9 +164,9 @@ class PDA_Strip ui
 			Color fill = (i == cursor) ? skin.select
 					   : (i == hover)  ? skin.hover : skin.glass;
 
-			Screen.Dim(fill, (i == cursor ? 0.95 : 0.7) * alpha,
-					   int(cxp + pad * 0.5), int(y),
-					   max(1, int(inner)), max(1, int(h)));
+			PDA_Clip.Fill(fill, (i == cursor ? 0.95 : 0.7) * alpha,
+					      int(cxp + pad * 0.5), int(y),
+					      max(1, int(inner)), max(1, int(h)));
 
 			// Underline on the selected cell; skins may make the fills too close
 			// to tell apart.
@@ -210,9 +174,9 @@ class PDA_Strip ui
 			{
 				double t = max(1.0, 2.0 * u);
 
-				Screen.Dim(skin.accent, alpha,
-						   int(cxp + pad * 0.5), int(y + h - t),
-						   max(1, int(inner)), max(1, int(t)));
+				PDA_Clip.Fill(skin.accent, alpha,
+						      int(cxp + pad * 0.5), int(y + h - t),
+						      max(1, int(inner)), max(1, int(t)));
 			}
 
 			double midX = cxp + cellW * 0.5;
@@ -220,29 +184,10 @@ class PDA_Strip ui
 			String art = IconAt(i);
 
 			if (art.Length() > 0)
-			{
-				TextureID tex = TexMan.CheckForTexture(art, TexMan.Type_Any);
+				PDA_Viewport.DrawFitted(PDA_Rect.Make(midX - (inner - pad) * 0.5, y + pad,
+													  inner - pad, iconH),
+										TexMan.CheckForTexture(art, TexMan.Type_Any), alpha);
 
-				if (tex.IsValid())
-				{
-					vector2 sz = TexMan.GetScaledSize(tex);
-
-					if (sz.x > 0 && sz.y > 0)
-					{
-						double s = min((inner - pad) / sz.x, iconH / sz.y);
-
-						Screen.DrawTexture(tex, false,
-										   midX, y + pad + iconH * 0.5,
-										   DTA_DestWidth, max(1, int(sz.x * s)),
-										   DTA_DestHeight, max(1, int(sz.y * s)),
-										   DTA_CenterOffset, 1,
-										   DTA_KeepRatio, true,
-										   DTA_Alpha, alpha);
-					}
-				}
-			}
-
-			// Long labels scale down to fit the cell.
 			String lab = LabelAt(i);
 			if (lab.Length() == 0) continue;
 
@@ -251,15 +196,23 @@ class PDA_Strip ui
 			double fit = inner - pad;
 			double lw = f.StringWidth(lab) * ls;
 
-			if (lw > fit && lw > 0) ls *= fit / lw;
+			// A long label shrinks to fit down to the legible floor, then truncates.
+			if (lw > fit && lw > 0)
+			{
+				ls = PDA_Text.Resize(f, ls, fit / lw);
+				lab = PDA_Text.Fit(f, lab, fit, ls);
+			}
 
 			// Centred in a bare cell; along the bottom under an icon.
 			double ly = bare ? y + (h - f.GetHeight() * ls) * 0.5
 							 : y + h - f.GetHeight() * ls - pad;
 
+			Color tint = 0;
+			if (i == hover) tint = skin.inkHover;
+
 			PDA_Text.Draw(f, lab, midX, ly,
 						  (i == cursor) ? Font.CR_WHITE : Font.CR_GRAY,
-						  ls, true, alpha, InkFor(i, skin, 0));
+						  ls, true, alpha, tint);
 		}
 	}
 }

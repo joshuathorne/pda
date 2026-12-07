@@ -3,41 +3,115 @@
 Scope: editing the PDA itself (`Addons/CUSTOM/pda`, shipped as `Addons/GAMEPLAY/pda.pk3`).
 Contributor protocols for other mods are in `DEVELOPING.md`; reference material is in `README.md`.
 
+Sections Pre-implementation gate through Working principles are shared by the CLAUDE.md files of `joshs_arcade_doom`, `parry`, `pda`, `satans_recall` and `thermal`; change them in all five.
+
 ## Pre-implementation gate
 
-Read the source before hooking any engine API, event, cvar, menu class or another mod's class. Cite it in the comment: engine sources by file:line, mod sources by file and symbol.
+Read the source before hooking any engine API, damage type, actor field, event, cvar, menu class or another mod's class. Cite it in the comment: engine sources by file:line, mod sources by file and symbol.
 
-| Source | Location |
+| Source | Location (under `E:/M.Doom`) |
 |---|---|
-| Engine ZScript and C++ | `E:/M.Doom/Repos/VkDoom`, `E:/M.Doom/Repos/gzdoom-rt` |
-| Project Brutality | `E:/M.Doom/Repos/Project_Brutality` |
-| Arcade Doom | `E:/M.Doom/Addons/CUSTOM/joshs_arcade_doom` |
-| Satan's Recall | `E:/M.Doom/Addons/CUSTOM/satans_recall` |
-| Shipped builds (may differ from the repos) | `E:/M.Doom/Addons/GAMEPLAY/*.pk3` |
+| Engine ZScript and C++ | `Repos/VkDoom`, `Repos/gzdoom-rt` |
+| Project Brutality | `Repos/Project_Brutality` |
+| GloryKills | `Repos/glorykills` (damage-type table in its `AGENTS.md`) |
+| The player's engine: shipped ZScript, MENUDEF and strings; option rows differ from the repos | `Source Ports/UZDoom 5.0.3/uzdoom.pk3` |
+| Shipped builds, which can differ from the repos | `Addons/GAMEPLAY/*.pk3` |
+| Other mods in this tree | `Addons/CUSTOM/<mod>` |
 
 Both engine repos approximate UZDoom 5.0.3 and lack its own APIs, such as `AllEpisodes`/`AllSkills`.
 
-Skip the gate only for edits confined to PDA logic that touch no engine or cross-mod surface.
+Skip the gate only for edits confined to this mod's own logic that touch no engine or cross-mod surface.
+
+Behaviour the name does not predict:
+
+- `WorldThingDied` sets only `Thing` and `Inflictor`; `e.DamageType` is always empty there (`events.cpp:1756-1767`).
+- A bullet puff spawns at `trace.HitPos`, on the hitbox cylinder (VkDoom `p_map.cpp:4906-4927`).
+- `A_Die` passes a null source and inflictor (VkDoom `actor.zs:1061-1064`).
+- PB's acid damage type is `Disintegrate` (`Repos/Project_Brutality`).
 
 ## Post-implementation gate
 
-A clean compile proves only that the archive loads. Ship every change with one of these proofs:
+A clean compile proves only that the archive loads. Ship every change with one of these proofs, stated to the user:
 
-1. Citation: the source that settles the behaviour.
+1. Citation: the source line that settles the behaviour.
 2. Measurement: numbers from a script or a live run, with a control.
-3. Readout: a `pda_dev` (or `temporal_dev`) trace the user can check.
+3. Readout: a debug cvar that prints what the code sees. Add one whenever a feature depends on another mod's data.
 
 With none of the three, report the feature as unverified.
 
 Verify the edit landed:
 
 - Assert each replacement anchor exists before replacing.
-- After patching, grep for what you added and what you removed.
+- After patching, grep for what you added and for what you removed.
 - After a structural edit, check brace balance and the file head.
+- Report success only from a script that can fail.
 
 ## Compile loop
 
-Single archive: the `-norun` command, exit codes and error strings are in DEVELOPING.md Checks. Run it from `E:/M.Doom`; `-norun` exits 1337, which the OS reports as 57.
+Run from `E:/M.Doom`; relative paths resolve only there.
+
+```bash
+"Source Ports/UZDoom 5.0.3/uzdoom.exe" -iwad "Source Ports/DOOM2.WAD" \
+  -file "Addons/CUSTOM/<mod>" -norun -nosound -config "E:/tmp/scratch.ini" -stdout
+```
+
+- Exit 1337 is clean (`d_main.cpp:3571`); the shell sees its low byte, 57. Exit 127 is script errors, with file and line.
+- A mod directory loads directly; iterate without packing.
+- `E:/tmp/mod_compile.ps1 -Mod <mod>` runs the same check with paths quoted. Standalone baseline: 0 errors.
+- Then compile the full stack: `E:/tmp/stack_compile.ps1` (loads the PDA and Arcade source trees) or `E:/tmp/zdl_compile.ps1 -Zdl <profile> -Log E:\tmp\<name>.log`.
+- Stack baseline: 9 script errors and 5 warnings from other archives (8 in `droplets_1.3.1.pk3:decorate.txt`, 1 PB `"translation" line 1`). Treat any other error as caused by the edit.
+- `-norun` never fires `WorldLoaded`. Anything that draws or self-tests needs a live run.
+- Never pass an array to `E:/tmp/compile.ps1 -Files`: the extra mods bind to `-Log`/`-Shot` and the second file is deleted.
+
+## Prohibitions
+
+ZScript:
+
+- Never use a reserved word as a variable or method name. Keywords match case-insensitively: `Case()`, `States`, `Class`, `Const`, `Replaces`, `until` break the parse (measured).
+- Never assign to a variable named after a type (`name`, `color`, `sound`, `state`, `vector2`, `class`). `name = x;` parses as a declaration and fails with `Unexpected '='`; declaring and reading it compile clean.
+- Never give a method and a field, or a local and a `static const` array, names that differ only in case. The error points at the other declaration.
+- Never read a `static const` array inside a `static` function; it fails with `Unknown identifier` or `Numeric type expected`. Use a `switch` that returns each element.
+- Qualify every `static` in a non-Actor class: `clearscope static` for pure helpers, `play static` for anything that spawns or touches handlers. ui scope reads play state and never writes it.
+- Never pass a runtime-chosen label to `FindState`; a `StateLabel` resolves at compile time. Use `FindStateByString` (`actor.zs:823-824`).
+- Never push into another class's `Array<>` field. Add a static push helper to the owning class.
+- Register every `EventHandler` in the mod's MAPINFO `AddEventHandlers`; an unregistered one compiles clean and never runs.
+- Null-check `player.ReadyWeapon` and every other pointer before dereferencing.
+- Bounds-check every array index derived from a cvar; the console can set any value and an out-of-range read aborts the VM.
+- Return "missing" and "legitimately zero" as distinct values on any path a caller branches on.
+
+Cross-mod:
+
+- Never name another mod's class in ZScript, as a cast or as `FindInventory("Literal")`; a literal converts to `class<Inventory>` at compile time (`actor.zs:921`) and the mod then fails to load without it. Hold the name in a variable, resolve it at runtime, or go through a cvar or `ServiceIterator.Find` (`engine/service.zs:129-135`).
+- Reference art and sounds by full path with extension. A bare name resolves through the 8-character lump name and can hit another file (`filesystem.cpp:114-172`); a name containing `/` bypasses truncation (`texturemanager.cpp:244-250`). A `Patch` line in `TEXTURES` takes a bare lump name.
+- Never edit generated assets. Edit the generator in `tools/` and rerun it.
+
+Cvars and config:
+
+- Never modify `Game_Config/project_brutality.ini` without telling the user. It is the player's live config; the engine rewrites it on exit, so check `Get-Process uzdoom` first and keep a backup.
+- Rename a cvar in one pass: grep `^oldname` in `Game_Config/project_brutality.ini` and migrate the key, then grep every archive in the tree, pk3s included, for `FindCVar('oldname')`. A cross-archive `FindCVar` is a string no compiler checks; the reader gets null (`csh_cancel_aim`, declared by parry, read by `joshs_arcade_doom/csh_classes/threat.txt`).
+
+Environment:
+
+- No git actions unless asked.
+- Scratch goes to `E:/tmp`; never write to `C:`. Python tools live in `E:/tmp/pylibs`. Run Python from a cwd other than `E:/tmp`, where `inspect.py` shadows the stdlib.
+
+## Working principles
+
+- Keep no shims, aliases, dead re-exports or `// removed` markers. Delete every trace of a removed thing, and delete dead code when you touch it.
+- Comments are short, present tense and instructive: state what the code is, and cite the source for a non-obvious reason.
+- Fix every pre-existing bug you find.
+- Finish whatever you touch; ship no temporary fix.
+- Tune in cvars: every tunable number lives once in `cvarinfo.txt`. A hardcoded balance number or a literal fallback beside a cvar read is a defect.
+- A player setting is whether a feature runs, where it sits on screen, how loud it is, and which reward the player picks; it gets a menu entry. Every other number is a design constant and stays out of the menu. `joshs_arcade_doom/tools/audit_dials.py` enforces the split both ways.
+- Express player-facing values in player terms: seconds (35 tics = 1 s), percent, map units with a sense of scale.
+- Treat presentation feedback ("unreadable", "too noisy") as a defect report; look for the cause in layout or effect caps before changing sizes or colours.
+- Re-measure a catalogued number before relying on it.
+
+## PDA compile
+
+Proof readouts: `pda_dev 1` and `temporal_dev 1`.
+
+Single archive: the `-norun` command, exit codes and error strings are in DEVELOPING.md Checks.
 
 Full player profile:
 
@@ -46,9 +120,7 @@ powershell -File E:\tmp\sr_pda_zdl_compile.ps1 -Zdl "E:\M.Doom\roms\Project Brut
 ```
 
 - `-Log` is mandatory and must be under `E:\tmp`.
-- Baseline: 9 script errors from other mods (8 in `droplets_1.3.1.pk3:decorate.txt`, 1 PB `"translation" line 1`). Treat any other error as caused by the edit.
 - A class failure prints no "Script error"; `E:/tmp/pda_compile.ps1` greps the log for every error string in DEVELOPING.md Checks.
-- Never pass an array to `E:/tmp/compile.ps1 -Files`: extra mods bind to `-Log`/`-Shot` and the second file is deleted.
 
 | Script (`E:/tmp`) | Use |
 |---|---|
@@ -79,25 +151,35 @@ Run from `Addons/CUSTOM/pda`. All must exit 0 before shipping.
 
 | Command | Enforces |
 |---|---|
-| `python tools/audit_discipline.py` | The four house rules: colour, font, canvas, clip |
+| `python tools/audit_discipline.py [script dir]` | The house rules below: colour, font, canvas, clip, fill. Also a scope qualifier on every static outside an Actor class, and a statnum on every `ThinkerIterator`. A new engine base class must be filed in `ENGINE_ACTOR` or `ENGINE_OBJECT`. |
 | `python tools/audit_docs.py` | Every `PDA_X.Member(` and bound-local `.Member(` in the ```` ```zscript ```` blocks of `DEVELOPING.md` and `README.md`, and anywhere in `example_service.txt`, exists and takes no extra arguments. Missing required arguments go undetected. Fails if any of the three files is missing. |
-| `python tools/audit_case_collisions.py [roots...]` | No identifiers in one class that differ only in case (`Attempt to redefine`). Default root `pda_classes/`; pass `../yourmod` to check a consumer. |
-| `python tools/audit_enginechrome.py` | The engine back button never draws over the device; bans `OpenTextEnter`/`StartMessage`; no PDA menu chains `Super.Drawer()` |
-| `python tools/audit_art_names.py` | Every art reference is a full path, so 8-char lump-name collisions are inert |
+| `python tools/audit_case_collisions.py [roots...]` | No identifiers in one class that differ only in case (`Attempt to redefine`), and no local that shadows a parameter of its method. Default root `pda_classes/`; pass `../yourmod` to check a consumer. |
+| `python tools/audit_enginechrome.py [script dir]` | The engine back button never draws over the device; bans `OpenTextEnter`/`StartMessage` and the engine menus and commands that open a message box (`PROMPT_MENUS`, `PROMPT_CMDS`); no PDA menu chains `Super.Drawer()` |
+| `python tools/audit_art_names.py [mod dir]` | Every art reference is a full path, so 8-char lump-name collisions are inert |
 | `python tools/audit_temporal.py` | Every `temporal_` cvar (except `temporal_dev`) has a `TT_Options` row, every `TT_` string resolves, presets cover every dial, README Autosave defaults match `cvarinfo.txt`, the SKILLS page names live cvars |
+| `python tools/audit_mapname_copies.py` | The code the arcade carries a copy of matches: `mapname.txt`'s shared block and the shared functions of `engine/caps.txt` |
+| `python tools/audit_enginetier.py [mod dirs...]` | UZDoom 5 code stays inside its compile gate. `--selftest` seeds a violation of each rule and fails if one goes undetected. |
+| `python tools/engine_matrix.py [mod dir]` | The mod loads on every engine from GZDoom 4.12.2 up, with the gate's positive and negative controls (Engine requirement). `--before`/`--after` add archives to the load: pass `--after ../hud_arranger` whenever the tab, page, skin, chrome or input classes change. |
 
 `audit_temporal.py` parses `README.md` from `## Autosave` to the next `## ` and matches the row labels Progress per save, Time between saves, Calm first, Lowest health, Wait for sleeping monsters, Wait after keys, switches (`tools/audit_temporal.py`, `ROWS`, `main`). Renaming that heading or those labels requires editing `ROWS`.
 
-Cross-mod gates live in `joshs_arcade_doom/tools`: `audit_comments.py ../pda`, `audit_dials.py` (run from `E:/M.Doom`), `audit_dependencies.py`. `audit_dependencies.py` misses a foreign class whose name is also an engine word.
+Cross-mod gates live in `joshs_arcade_doom/tools`; run them from `Addons/CUSTOM/pda`:
+
+| Command | Enforces |
+|---|---|
+| `python ../joshs_arcade_doom/tools/audit_comments.py` | Essay-comment budget per mod (`BUDGET`) |
+| `python ../joshs_arcade_doom/tools/audit_dials.py .` | The menu names exactly the player settings (`PDA`), and each is archived |
+| `python ../joshs_arcade_doom/tools/audit_dependencies.py .` | No compile-time reference to a foreign class or an undeclared cvar in any file `zscript.txt` includes. It checks `is`, casts, `new`, inheritance, generics, declared types and static calls. Engine names come from `uzdoom.pk3`; a cast or static call to a foreign class whose name is also an engine word goes undetected. |
 
 ## House rules
 
 | Rule | Exempt files (`tools/audit_discipline.py`, `COLOUR_OK`, `FONT_OK`, `CANVAS_OK`, `CLIP_OK`) |
 |---|---|
 | Colours come only from `PDA_Skin` roles; no `Color(...)` or hex literal elsewhere | `skin.txt`, `keycap.txt` (pad buttons), `skinservice.txt` (parser), `tabmap.txt` (map legend), `equipment.txt` (low-ammo gauge) |
-| No file names a font; the page resolves one face and threads it as `Font f` | `skin.txt`, `page.txt`, `picker.txt`, `guide.txt`, `resultspage.txt`, `mapoverlay.txt`, `temporal.zs` |
+| No file names a font; the page resolves one face and threads it as `Font f` | `skin.txt`, `page.txt`, `picker.txt`, `guide.txt`, `resultspage.txt`, `mapoverlay.txt`, `statscreen.txt`, `temporal.zs`, `caps.txt` |
 | `DESIGN_W`/`DESIGN_H` are declared once | `widgets/layout.txt` |
 | Clip only through `PDA_Clip.Push`/`Pop`; never finish with `Screen.ClearClipRect` | `widgets/layout.txt` |
+| Fill only through `PDA_Clip.Fill` in `widgets/`, in a file that uses `PDA_Scroll`, and in `tabs/base.txt` | `widgets/layout.txt` |
 
 Further rules:
 
@@ -106,33 +188,82 @@ Further rules:
 - Draw structural marks (chevrons, toggles) as geometry. Fonts are for labels.
 - Never hand the screen to an engine menu for text entry or yes/no. Use `PDA_Page.OpenEntry`/`Confirm`; `OpenTextEnter` and `StartMessage` are banned (`tools/audit_enginechrome.py`, `BANNED`).
 - No file under `integrations/` names a class of the mod it reads. Read cvars by name, open menus by name, resolve classes through a variable, gate with `Listed()`.
-- Never edit generated files; edit the generator and rerun (see Generators).
-- Comments: short, present tense, state what the code is. Cite the source for non-obvious reasons.
-- No backwards compatibility: removing a thing removes every trace.
-- Never write to `C:`; scratch goes to `E:/tmp`.
-- No git actions unless asked.
+- Class prefixes: `PDA_` for the framework, `CSH_` in `integrations/arcade/`, `ParryRange_` in `range/`, `Temporal_`/`TT_` in `temporal/`.
 
 ## Folder map
 
 | Path | Contents |
 |---|---|
 | `zscript.txt` | Includes in dependency order. A file may move folders; its include position must stay ahead of its users. |
+| `pda_classes/engine/` | Engine differences: `caps.txt` (compile gate, `PDA_EngineCaps`), `mapinfolists.txt` (MAPINFO reader), `skills.txt` (its skill list) |
 | `pda_classes/widgets/` | ui-scope drawing and navigation primitives; take skin, font and rect as arguments |
-| `pda_classes/shell/` | Page, tab base, skin, skin service, input, bridge, report, status screen, loadout and new-game data, map identity, title quiet, map overlay |
-| `pda_classes/screens/` | One destination or modal per file: save panel, settings, autosave, map, HUD map, new game, loadout, replace UI, picker, guide, module tab. No screen opens or names another destination. |
-| `pda_classes/integrations/` | `ccbridge.txt`, `corruptioncards.txt`, `arcade/` (Arcade Doom's device half: data readers, `tabs/`, results page, main-menu gate, `CSH_StatusScreen`, stamp) |
+| `pda_classes/shell/` | Page, tab base, skin, skin service, input, bridge, report, status screen, mod presence, monster list, loadout and new-game data, map identity, title quiet, option-row removal, map overlay |
+| `pda_classes/screens/` | One destination or modal per file: save panel, settings, autosave, map, new game, loadout, replace UI, picker, guide, module tab. No screen opens or names another destination. |
+| `pda_classes/integrations/` | `ccbridge.txt`, `corruptioncards.txt`, `arcade/` (data readers, `tabs/`, results page, main-menu gate, `CSH_StatusScreen`, stamp). BESTIARY, ARMORY and EQUIPMENT there run without Arcade Doom; its data adds figures and locks |
 | `pda_classes/range/` | Training range handler, menu, picker, service |
 | `pda_classes/temporal/` | Autosave: `temporal.zs` (`Temporal_Handler`), `temporal_guide.zs` (SKILLS page), `temporal_words.zs` (value words, `TemporalSlider`) |
 | `mapinfo.txt` | Event handler registration, `statscreen_single`, map `PARRYRNG` |
 | `cvarinfo.txt` | All `pda_*`, `parryrange_*`, `temporal_*` cvars |
 | `MENUDEF.txt`, `LANGUAGE.txt`, `KEYCONF.txt` | Options menus (incl. `TT_Options`), strings, map/range aliases |
-| `fontdefs.txt` | `PDAFACE` (display face, from `joshs_arcade_doom/tools/make_font.py`), `PDAMONO` |
-| `LOADACS.txt`, `acs_source/`, `acs/` | Corruption Cards bridge ACS; compile `acs/PDACCB.o` from `acs_source/pda_ccb.acs` with acc by hand |
+| `fontdefs.txt` | `PDAFACE` (display face, `tools/make_font.py`), `PDAMONO` (`tools/make_mono_font.py`) |
+| `LOADACS.txt`, `acs_source/`, `acs/` | Corruption Cards bridge ACS; compile `acs/PDACCB.o` from `acs_source/pda_ccb.acs` with acc by hand. Keep it at 868 bytes: a save refuses to load when a module's size changes |
 | `graphics/` | Rail icons, UI slices, fonts, range textures, `tt_spin0-3` |
 | `maps/`, `TEXTURES.txt`, `rangemon.txt` | Training range map, textures, monster roster |
 | `pda_iwadnames.txt`, `pda_loadout_tree.txt`, `pda_loadout_forbidden.txt`, `pda_weapon_art.txt` | Data lumps |
 | `example_service.txt` | Reference Service; excluded from `zscript.txt` |
 | `tools/` | Pack, audits, generators |
+
+## Framework
+
+- Every navigable screen is a `GenericMenu`. A Menu takes `M_Responder`'s first branch (`menu.cpp:619`), receives absolute mouse coordinates (`menu.zs:226-259`), and opens in a level, at the title and over an intermission. A `StatusScreen` receives only `InputEvent`s, which carry no cursor (`screenjob.zs:49`).
+- An open menu pauses the playsim (`p_tick.cpp:56-72`). `G_Ticker` ticks the screen job every tic (`g_game.cpp:1347-1353`; measured `menuOpen=1 paused=0`), and `Menu.Ticker` runs every tic (`menu.cpp:801-806`). Drive animation from `PDA_Page.pageTic`.
+- ZScript has no mutable statics. State shared between ui objects lives in `ui` fields of a `StaticEventHandler`: `PDA_Input` (pointer and input counters) and `PDA_Bridge` (intermission figures and handshake).
+- `PDA_Input` counters are running totals. `PDA_Page.DrainInput` subtracts the last value seen, every frame, and hands the active tab deltas through `Nav`, `Wheel` and `Hover`.
+- Enter and a click both reach `PDA_Tab.Activate`. `PDA_Page.actByPointer` is true only while `PerformClick` runs; hover state stays live under a resting pointer. Every `Activate` picks its target with `ActTarget` and guards a pointer-only control with `ByPointer` (`shell/tab.txt`).
+- `PDA_Page` translates keys itself: `TranslateKeyboardEvents` is false and `MenuKeyFor` copies `M_Responder`'s table, which drops Shift (`menu.cpp:657-672`). `Secondary` sends Shift+Enter and pad Y to `Toggled`.
+- On UZDoom 5 a click is latched at the end of one frame and performed at the top of the next `Drawer`; console commands queue through `DeferCommand` for the same place. Other engines act inside the input event (Engine requirement).
+- An open entry or prompt is modal. `Focus` aborts both.
+- `PDA_Page.Drawer` draws the footer, transition and prompt after the tab body, because a body may return early.
+- `PDA_Page.OnDestroy` calls `OnLeave` on every tab; release engine resources there. Take video frames from `PDA_ClipShelf` (DEVELOPING.md Lifecycle and drawing).
+- The menu rebuilds every tab on each open. Data that costs a lump walk lives on a static handler: map lists and titles in `PDA_MapData` (`shell/mapname.txt`), save records and the mod stamp in `PDA_SaveStampHandler` (`screens/savestamp.txt`).
+- `PDA_Bridge.LevelIsRun` and `RunPawn` exclude the title map and demos, which raise every game event.
+- Play code keyed on `consoleplayer` or a `nosave` cvar differs per machine, so it returns when `multiplayer`: the run kit, the range and the autosave. NEW GAME and `map:` refuse a netgame with `PDA_Page.NetRefusal`.
+- `PDA_TitleQuiet` parks other mods' HUDs on the title map only and restores them from `WorldUnloaded`, from `OnUnregister`, when `pda_title_quiet` turns off, and on `ShowAll` (`shell/titlequiet.txt`).
+- Arcade grid rows: `SPRITE;NAME;COUNT;HP;TOOK;RESISTS;CLASS` joined by `|`, shared by THIS MAP (`csh_last_tally`), BESTIARY (`csh_bestiary`) and PROGRESS. `CSH_Tab.UsableRow` accepts 3 or more fields. A new grid source uses this format.
+
+### Intermission bridge
+
+`wbs` and `Plrs[]` are `StatusScreen` instance fields (`statscreen.zs:87-88`). `PDA_StatusScreen.initStats` copies them through `PDA_Bridge.Publish`; pages read them from `PDA_Bridge`.
+
+| Flag | Direction | Meaning |
+|---|---|---|
+| `skip` | screen to owned page | finish the reveal now; `OpenPage` resets it |
+| `revealDone` | owned page to screen | the count is finished; the next press leaves; `OpenPage` resets it |
+| `pageOwned` | screen to page | true only for the Init of the page the screen opens; the page keeps it as `ownedByScreen` |
+| `menuGone` | page to screen | the single exit signal: `PDA_Page.OnDestroy` sets it when an owned page is destroyed by any route (Leave, a load, `closemenu`); the screen then dismisses |
+| `mainMenuTakeover` | `CSH_MainMenu` to page | true only for the Init of the main-menu stand-in; the page keeps it as `standIn` |
+
+`AtIntermission()` is a heartbeat: `PDA_StatusScreen.Ticker` stamps `screenSeq` from `uiSeq`, which `PDA_Bridge.UiTick` advances. Cluster text and finales also run as `GS_CUTSCENE` (`g_game.cpp:1231-1233`), so `gamestate` alone cannot tell them apart. `runLive` (set in `PDA_Bridge.UiTick`) is true while a run's level is up and keeps its value through screen jobs, so `ResolveContext` gives CTX_LEVEL for cluster text in a run and CTX_TITLE for an episode intro started from the title.
+
+### Save panel
+
+`PDA_SavePanel` (`screens/savepanel.txt`) drives `SavegameManager` (`loadsavemenu.zs:34-61`). The engine's refusals print only a console line, so the panel tests the same conditions first.
+
+| Member | Refuses |
+|---|---|
+| `SaveBlocker` | a save in progress, a demo, `gamestate != GS_LEVEL` (every intermission), a dead player (`g_game.cpp:2193-2217`) |
+| `LoadBlocker` | a netgame, a load in progress |
+| `SlotFault` | `bOldVersion`, `bMissingWads`, an unreadable file |
+| `AimDelete` | the new-save row, `bNoDelete` |
+
+- Pair every `InsertNewSaveNode` with `RemoveNewSaveNode` (`DropNewNode`) on tab switch and close; an unpaired node leaves a phantom new-save row in the load list.
+- `DoSave` runs from `PDA_SavePanel.Tick`, driven by the owner's `Ticker`, as in the engine's SaveMenu; it closes every menu (`M_ClearMenus`, `savegamemanager.cpp`).
+- `UnloadSaveData` frees the thumbnail; call it before the frame queues the preview, or with no menu open.
+- A prompt holds its save by file name (`target`) and finds the row again when it acts: a save written meanwhile renumbers the list.
+- A load closes the device: the engine calls `M_ClearMenus` (`savegamemanager.cpp:216`).
+- `pda_savestamps` and `pda_save_notes` hold `FILE>TITLE>MADE>VALUE` records (`PDA_SaveRecords`). A record applies while the save's title matches, and `Check` drops it when the creation time differs. `Forget` drops it on delete; `Prune` drops missing files in the current save folder.
+- `PDA_SaveStampHandler` and `Temporal_Handler` count one `UiTick` pass per `gametic`: after a stall UZDoom 5 runs `UiTick` in a burst with no game tic between (`d_net.cpp:2340`), and the save is written on game tics.
+- A save from the SAVE tab is recorded through `PDA_SaveStampHandler.Expect`, an autosave through `PDA_SaveStamp.Annotate`. `PDA_SaveStamp.Foreign` is false for an unrecorded save.
 
 ## Generators
 
@@ -140,17 +271,19 @@ Pillow lives at `E:/tmp/pylibs`. Set `PYTHONPATH=E:/tmp/pylibs` and run from a c
 
 | Script | Output |
 |---|---|
-| `make_tabicons.py` | Rail icons (base, H, `_r`, H_r per icon), Font Awesome |
-| `make_retro_icons.py` | `_r` 1-bit icons for the Station skin |
+| `make_icons.py` | Outlined full-colour icons: rail, element, carets. `joshs_arcade_doom/tools/make_icons.py` draws the arcade's `cshicon` set from this file's `ELEMENTS` through `element_frames`. `make_icons.py NAME CODEPOINT OUTDIR` writes a consumer's `NAME.png` and `NAME_r.png` into its own tree (`pair`). |
+| `make_retro_icons.py` | `_r` 1-bit rail icons for the Station skin |
+| `make_font.py` | `PDAFACE`; its `render` also draws the arcade's `CSHARCADE` (`joshs_arcade_doom/tools/make_font.py`) |
 | `make_ui_slices.py` | Nine-slice art; prints the `SetPanelArt`/`SetPlateArt` calls with insets |
 | `make_emblem.py` | UAC emblem |
 | `make_mono_font.py` | `PDAMONO` at 65 units |
 | `make_notice.py` | `graphics/tt_spin*.png` from `tools/art/` |
 | `make_rangetex.py` | `PRG*` range textures |
-| `make_range.py` | `maps/PARRYRNG.wad` (UDMF). Holds `ZS_*` copies of `range.zs` constants (player start, 35 pen slots, pedestal, plinth) and fails on mismatch; update both together. |
-| `make_rangelist.py` | `rangemon.txt` from PB, GK and monster-pack pk3s; rerun when monster packs change |
-| `make_iwadnames.py` | `pda_iwadnames.txt` (see Open defects) |
+| `make_range.py` | `maps/PARRYRNG.wad` (UDMF). Reads `range.zs` constants (pens, partner spots, pedestal, plinth) and fails when one is missing or misplaced; rerun after changing them. |
+| `make_rangelist.py` | `rangemon.txt`, the range's PB partners, from PB, GK and monster-pack pk3s; rerun when monster packs change |
+| `make_iwadnames.py` | `pda_iwadnames.txt` |
 | `make_loadout_tree.py [pb.pk3]` | `pda_loadout_tree.txt` |
+| `build_catalog.py` | Map-collection catalogues inside their own pk3s (DEVELOPING.md) |
 
 New rail icons need a Font Awesome line in `credits.txt`.
 
@@ -159,9 +292,10 @@ New rail icons need a Font Awesome line in `credits.txt`.
 | Task | Use | Location |
 |---|---|---|
 | Add a built-in destination | Subclass `PDA_SharedTab`; set `Label`, `Order`, `Contexts`, `Listed` | `shell/tab.txt`, `screens/` |
-| Add an arcade destination | Subclass `CSH_Tab`; gate `Listed()` on `PDA_ArcData.Present()` | `integrations/arcade/tabs/` |
+| Add a destination | Subclass `CSH_Tab`. Build its rows from engine classes and show Arcade Doom's data as extra figures; gate `Listed()` on `PDA_Presence.Arcade()` only when every row is arcade data (THIS MAP, PROGRESS) | `integrations/arcade/tabs/` |
 | Give a framework tab an icon | `CSH_ResultsPage.IconFor` (SAVE, LOAD, exact `PDA_TabSettings`); the page's answer wins over the tab's | `integrations/arcade/resultspage.txt`, `shell/page.txt` |
 | Read another mod's state | Cvars by name; `ServiceIterator.Find("<Service>")` | `integrations/` |
+| Change a member that other mods' tabs call | DEVELOPING.md Stable members; compile `hud_arranger` with the PDA in the same change | `shell/`, `widgets/chrome.txt` |
 | Choose a colour | A `PDA_Skin` role | `shell/skin.txt` |
 | Choose a font | The threaded `Font f`; `PDA_Page.ReadFace(f)` for prose | `shell/page.txt`, `ReadFace` |
 | Size text | `PDA_Text.Scale(f, px, u)` | `widgets/text.txt`, `PDA_Text.Scale` |
@@ -170,12 +304,21 @@ New rail icons need a Font Awesome line in `credits.txt`.
 | Scroll a region | `PDA_Scroll.Begin`/`End`; hit-test with `Inside` | `widgets/scroll.txt` |
 | Nest a grid in a scroll | Grid draws every row; host calls `RevealScreen` and gates hits with `Inside` | `integrations/arcade/tabs/base.txt`, `CSH_Tab.RosterUnbounded` |
 | Ask for text or yes/no | `PDA_Page.OpenEntry` / `Confirm` → tab `TextEntered` / `Confirmed` | `shell/page.txt`, `OpenEntry`, `Confirm` |
-| Host an engine option row | `PDA_TabSettings` (`PDA_KeyGrab`, `PDA_CmdRunner`, `BeginField`) | `screens/tabsettings.txt`, `screens/borrowedmenus.txt` |
-| Add a settings-backed tab | Subclass `PDA_TabSettings`; override `RootMenu`, `Searchable`, `ValueText`, `RowHelp` | `screens/tabautosave.txt` |
+| Act on Enter or a click | `ActTarget`, `ByPointer` | `shell/tab.txt` |
+| Run a console command | `PDA_Page.DeferCommand` | `shell/page.txt`, `DeferCommand` |
+| Resolve the skin without a page | `PDA_SkinService.Resolve`; rebuild when `Stamp` changes | `shell/skinservice.txt` |
+| Resolve the face without a page | `PDA_Page.DeviceFace(skin)` | `shell/page.txt`, `DeviceFace` |
+| Name a map, list the stack's maps | `PDA_MapName`, `PDA_MapData.Get` | `shell/mapname.txt` |
+| Show a slider's value as words | Subclass `PDA_WordSlider` as `OptionMenuItem<X>`; override `Words` | `widgets/wordslider.txt` |
+| Host an engine option row | `PDA_TabSettings` (`BeginBind`, `RunCommand`, `BeginField`) | `screens/tabsettings.txt`, `screens/borrowedmenus.txt` |
+| Add a settings-backed tab | Subclass `PDA_TabSettings`; override `RootMenu`, `Searchable`, `RowHelp` | `screens/tabautosave.txt` |
 | Report a rejected contribution | `PDA_Report` (prints under `pda_dev 1`) | `shell/report.txt` |
 | Stamp saves for a mod | DEVELOPING.md Save stamps | `screens/savestamp.txt`, `integrations/arcade/stamp.txt` |
-| Annotate a save | Append `KEY>NOTE` to `pda_save_notes` | `cvarinfo.txt`, `pda_save_notes` |
-| Add a HUD MAP element | A `PDA_HudElem` seed, gated on its mod's cvars | `screens/hudmap.txt` |
+| Annotate a save | `PDA_SaveStamp.Annotate` | `screens/savestamp.txt`, `Annotate` |
+| Test whether another mod is loaded | `PDA_Presence`; add a method there for a new mod, over a class name or `PDA_Declared.Has` on a cvar it declares as int, bool, float or color | `shell/presence.txt` |
+| Read an arcade cvar | `PDA_ArcData.Str`/`Int`/`Flag`, empty without the arcade | `integrations/arcade/data.txt` |
+| List the game's monsters | `PDA_Monsters.List` | `shell/monsters.txt` |
+| Hide an option row without its mod | `PDA_MenuRows` | `shell/menurows.txt` |
 | Add a cvar | `cvarinfo.txt`, scope per Cvar scope below | `cvarinfo.txt` |
 | Request an autosave | `Autosave()` (special 15) | `temporal/temporal.zs`, `Temporal_Handler.Fire` |
 | Add a handler | Class + `mapinfo.txt` `AddEventHandlers` | `mapinfo.txt` |
@@ -184,6 +327,7 @@ New rail icons need a Font Awesome line in `credits.txt`.
 
 The order and its rules are in README.md Load order; consumer load errors are in DEVELOPING.md Load order.
 
+- The end-of-level tally draws Doom's layout in Doom and Chex Quest and `RavenStatusScreen`'s in the other games (`DrawRaven`, in `PDA_StatusScreen` and the arcade's `CSH_ResultsScreen`).
 - `statscreen_single`: last archive wins (`gi.cpp:477`; read at `wi_stuff.cpp:1168`). The PDA names `CSH_StatusScreen`; the arcade names its device-free `CSH_ResultsScreen`.
 - Four archives set `statscreen_single`: `joshs_arcade_doom.pk3`, `pda.pk3`, `mdoom.pk3`, The City of the Damned. ZScript cannot read the settled value; check it at a real intermission with `E:/tmp/order_shot.ps1`.
 - `temporal_teleportation.pk3` and `pda.pk3` both declare `Temporal_Handler` and `Temporal_Guide`.
@@ -191,21 +335,54 @@ The order and its rules are in README.md Load order; consumer load errors are in
 
 ## Engine requirement
 
-`pda.pk3` requires UZDoom 5.0.3. `PDA_TabNewGame` reads `AllEpisodes`/`AllSkills` (`screens/tabnewgame.txt`); on another port the unknown identifier fails the whole archive. The rest of the ZScript targets version 4.12.
+`pda.pk3` loads on GZDoom 4.12.2-4.14.2, UZDoom 4.14.3, VKDoom and UZDoom 5.0.3. The calls that differ go through `PDA_EngineCaps` (`engine/caps.txt`):
 
-Portable route: build the lists from the items of `MenuDescriptor.GetDescriptor('EpisodeMenu')` and `('SkillMenu')`. The descriptors carry names only, so per-skill descriptions, `MustConfirmText` and difficulty factors are lost (`src/menu/doommenu.cpp:1271-1300`).
+| Class | Runs on |
+|---|---|
+| `PDA_CapsNative` | UZDoom 5: `AllEpisodes`, `AllSkills`, `Wads.GetLumpContainer`, `Wads.GetContainerName`, `Font.GetChar`, `MenuItemBase.Visible`, slider defaults, display scales and units, `Weapon.bExplosive` |
+| `PDA_CapsPortable` | Every other engine: the 4.12 API and the MAPINFO reader (`PDA_MapinfoLists`, `PDA_SkillLists`) |
+
+Below UZDoom 5 and on VKDoom the page acts on clicks, travel and queued commands inside the input event (`PDA_Page.ActInEvent`); on UZDoom 5, in the Drawer. `PDA_EngineCaps.DrawerActs` selects.
+
+Compile gate:
+
+```
+const GetPhysicsTimeStep = 0;
+
+if((Function<void>)(GetPhysicsTimeStep) || true)
+```
+
+On UZDoom 5 the name is `Object.GetPhysicsTimeStep` and the body compiles. On an older engine it is the constant; the cast fails without a message and the compiler drops the whole function (VkDoom `codegen.cpp:12545-12549`, `FxIfStatement::Resolve`). File-scope constants are private to their archive (`zcc_parser.cpp:538`), so each mod declares its own; a second one in the same archive fails the load (measured).
+
+Gate rules (`tools/audit_enginetier.py`):
+
+1. Keep `|| true`; UZDoom 5 drops the body without it.
+2. Open every function in `PDA_CapsNative` with the gate line. An older engine discards the function's `else` and everything after the `if`.
+3. Put portable code in `PDA_CapsPortable`, under the same name and signature.
+4. Keep UZDoom 5 types out of fields, parameters and base classes; only function bodies are gated.
+5. Call `PDA_CapsNative` only as `HasLists() ? PDA_CapsNative.X() : ...`. `HasLists` tests the gate's own function, so it is true exactly where the bodies compiled.
+6. Gate on a function that is neither virtual nor an action.
+
+`PDA_MapinfoLists` follows the engine's MAPINFO grammar, braced and braceless, and UMAPINFO. A lump it cannot follow empties both lists; NEW GAME then shows START WITH alone, and LAUNCH opens the engine's `PlayerclassMenu`.
+
+The gate relies on a compiler defect. Run before adopting a new engine, after adding it to `ENGINES` in `tools/engine_matrix.py`:
+
+| Command | Checks |
+|---|---|
+| `python tools/engine_matrix.py` | The load, the gate's two controls and the run-time test, per engine |
+| `python tools/engine_matrix.py --parity E:/M.Doom/Addons/MAPLIB` | UZDoom 5's native lists equal the portable ones, per mapset |
 
 ## Cvar scope
 
 | Scope | Behaviour | Use for |
 |---|---|---|
-| `nosave` | `CVAR_CONFIG_ONLY`: archived, excluded from savegames and network; a write applies before the call returns | Anything read from a menu at the title; path-like data |
-| `server` | Serialized into savegames (`g_game.cpp:1980`); a write from a menu is queued until the next world tic (`c_cvars.cpp:291-293`) | State that must ride in a save (`pda_loadout_hardcore`, `temporal_*`, `parryrange_*`) |
+| `nosave` | `CVAR_CONFIG_ONLY`: archived, excluded from savegames and network; a write applies before the call returns; each machine holds its own value | Every PDA cvar. Add `noarchive` for session state and console readouts |
+| `server` | Serialized into savegames, `noarchive` included (`g_game.cpp:1980`), so a load reverts it; a write from a menu is queued until the next world tic (`c_cvars.cpp:291-293`) | Avoid. State that must ride in a save goes in a `STAT_STATIC` Thinker (`PDA_RunArm`) |
 | `user` | `CVAR_USERINFO`; `FindCVar` returns the master copy, `GetCVar(name, player)` the player's; a write over 256 bytes is a fatal `I_Error` | Avoid |
 
-- A non-mod cvar can be written only inside `OnUIEvent`, `OnInputEvent`, `MenuEvent` or `Drawer` (`DMenu::InMenu`, `menu.cpp:286-324`). A write from `Ticker` aborts with `Attempt to change CVAR ... outside of menu code`.
+- A non-mod cvar can be written only inside `OnUIEvent`, `OnInputEvent`, `MenuEvent` or, on UZDoom 5 and VKDoom, `Drawer` (`DMenu::InMenu`, `menu.cpp:286-324`). GZDoom through 4.14.2 and UZDoom 4.14.3 refuse the `Drawer` (measured), so write from a tab's input overrides (`Activate`, `Nav`, `Wheel`, `Drag`), never from `Draw`. A write from `Ticker` aborts with `Attempt to change CVAR ... outside of menu code`.
 - A write rounds to the cvar's real type (`CVar.GetRealType`).
-- Before renaming a cvar, grep `Game_Config/project_brutality.ini` and every archive for the old name, and migrate the key. The engine rewrites that ini on exit; check `Get-Process uzdoom` first and keep a backup.
+- Every unknown key in the ini's archive sections becomes a live String cvar (`gameconfigfile.cpp:782-788`), so `FindCVar` succeeds for a mod that is no longer loaded. Test presence with `PDA_Presence`.
 
 ## Engine facts
 
@@ -225,7 +402,8 @@ Menus:
 - `MOUSE_Click` fires on button down (`menu.zs:230`). `MOUSE_Release` arrives only while `mMouseCapture` is set.
 - Any engine menu without its own `OnUIEvent` sets `BackbuttonTime` on mouse move, making the top-left corner a live `MKEY_Back` target (`menu.zs:196-262`). `PDA_Page.Drawer` zeroes `BackbuttonTime`/`BackbuttonAlpha` (`shell/page.txt`, `Drawer`).
 - Freeing an engine resource inside a `Drawer` crashes natively with no VM error; act on clicks from `Ticker`.
-- `OptionMenuItemCommand` runs only when `OptionMenu(Menu.GetCurrentMenu()).GetItem(mAction)==self` (`optionmenuitems.zs:198`) and only inside menu code (`vmnatives.cpp:1138-1141`); `PDA_CmdRunner` satisfies both.
+- `SavegameManager.RemoveSaveSlot` works only inside a menu event (UZDoom 5.0.3; `screens/savepanel.txt`, `ConfirmDelete`).
+- `OptionMenuItemCommand` runs only when `OptionMenu(Menu.GetCurrentMenu()).GetItem(mAction)==self` (`uzdoom.pk3`, `optionmenuitems.zs`, `OptionMenuItemCommand.Activate`) and only inside menu code (`vmnatives.cpp:1138-1141`); `PDA_CmdRunner` satisfies both.
 - The settings tab edits colour cvars directly; the engine colour picker runs only inside its own menu (`colorpickermenu.zs:54-62`).
 - A heading row is `!Selectable() && !IsGrayed()`.
 - `M_SetMenu` keeps the PDA as parent (`menu.cpp:532`), so Esc from a menu opened by name returns to the device.
@@ -235,6 +413,7 @@ Drawing:
 - `Color(r,g,b)` has alpha 0 (`base.zs:343`); `SetColorOverlay` ignores alpha-0 colours (`v_2ddrawer.cpp:400-411`).
 - `Screen.DrawThickLine` ignores the clip rect (`v_2ddrawer.cpp:1047,1082`).
 - `DTA_SrcX/Y/Width/Height` is a real source rect (`v_draw.cpp:1120-1131`); `PDA_NineSlice` depends on it. Verify nine-slice art at two sizes.
+- An explicit `STYLE_Stencil` discards `DTA_Alpha`; pass `DTA_FillColor` alone (`v_draw.cpp:1412-1426`, `v_2ddrawer.cpp:282`).
 - Flat-white antialiased glyphs collapse `CR_` ramps (`font.cpp:1040-1065`).
 - Font heights (`GetHeight()`): `PDAFACE` 65, `NewSmallFont` 18, `NewConsoleFont` 16, `BigFont` 16, `ConFont` 8. Generate skin faces at 65.
 - A face has real lowercase iff its `a` glyph differs from `A`. `Font.CanPrint` upper-cases its input on any face without MixedCase (`font.cpp:908`).
@@ -243,18 +422,19 @@ Drawing:
 Services:
 
 - `ServiceIterator` works from ui scope; `AllServices` is unreachable.
-- Arcade roster: `ServiceIterator.Find("CSH_RosterService")` → `GetStringUI("roster")`, a `PDA_Table` with columns `SPRITE;NAME;CLASS;HAZARD;BAND` (`PDA_ArcRoster`, `integrations/arcade/roster.txt`). BESTIARY reads it.
+- Arcade roster: `ServiceIterator.Find("CSH_RosterService")` → `GetStringUI("roster")`, a `PDA_Table` with columns `SPRITE;NAME;CLASS;HAZARD;BAND` (`PDA_ArcRoster`, `integrations/arcade/roster.txt`). BESTIARY reads it; without an answer it lists `PDA_Monsters`.
 - `ScriptCall` to an unloaded class is a fatal `I_Error` (`p_acs.cpp:5211-5215`); `PDA_CCBridge` checks for `CCards_Functions` by variable before running the ACS.
 
 Saves and autosave:
 
-- Static event handlers are `OF_Transient` (`events.cpp:335-338`) and are not saved. `PDA_SaveStampHandler.stamp` is lost on load; only the `pda_savestamps` ini index persists.
+- Static event handlers are `OF_Transient` (`events.cpp:335-338`) and are not saved. Save records persist in the `pda_savestamps` ini index.
 - `ReadSaveStrings` reads the save list once per session (`loadsavemenu.cpp:63`); `SlotFault` catches files changed outside the game.
 - A missing class on load is `I_Error` → `D_ErrorCleanup` (`p_saveg.cpp:955`), which wipes the session.
 - Use `Autosave()`: it refuses a dead player, multiplayer, demos, `disableautosave>=2` and `autosavecount==0`. Never use `Level.MakeAutoSave()`: it saves a dead player and the engine reloads it on every death.
-- A save request during a pending gameaction is dropped silently; the handler retries.
-- The engine never autosaves a new game (`g_level.cpp:659`; signature at `:1338`). Detect one by `level.totaltime == 0` in `WorldLoaded`; `WorldLoaded` is skipped for a non-static handler on savegame load (`events.cpp:662`).
-- Autosave files are `auto%02d` at `(autosavenum+1)%autosavecount` (`g_game.cpp:2254-2270`). Read `autosavenum` about 12 tics after a save.
+- A save request during a pending gameaction is dropped silently; `Temporal_Handler.Fire` tests for one and keeps its progress for the next tic.
+- `Temporal_Handler` is saved with the level. Fields that describe the save in progress are `transient`; a load would replay them.
+- The engine never autosaves a new game (`g_level.cpp:659`; signature at `:1338`). Detect one by `level.maptime == level.totaltime`, which holds only on a game's first map (`Temporal_Handler.Attempt`). `WorldLoaded` is skipped for a non-static handler on savegame load (`events.cpp:662`).
+- Autosave files are `auto%02d` at `(autosavenum+1)%autosavecount` (`g_game.cpp:2254-2270`). Read `autosavenum` `PDA_SaveStampHandler.SETTLE_TICS` after a request.
 - A pickup that enters the inventory is never destroyed, so `WorldThingDestroyed` misses it (a stacked pickup is destroyed via `HoldAndDestroy`, `inventory.zs:1089-1099`). Poll inventory and `level.found_secrets`.
 - `ThinkerIterator` sweeps must pass a statnum.
 
@@ -264,26 +444,35 @@ Saves and autosave:
 |---|---|
 | `screens/tabloadout.txt` | LOADOUT tab |
 | `shell/loadoutsets.txt` | `PDA_LoadoutSets`: parses and edits `pda_loadout_sets` |
-| `shell/loadoutroster.txt` | `PDA_LoadoutRoster`: weapons from the player class's slot table plus `PB_UpgradeItem` descendants; `SeedDefaults` |
-| `shell/newgamegrants.txt` | `PDA_NewGameGrants`: grant bits, equipping, `ClearIntro` |
+| `shell/loadoutroster.txt` | `PDA_LoadoutRoster`: weapons from the player's slot table, or from the class defaults before a pawn exists, plus `PB_UpgradeItem` descendants; `Stock` lists every weapon a set may give |
+| `shell/newgamegrants.txt` | `PDA_NewGameGrants`: grant bits, equipping, `ClearIntro`; `PDA_RunKit`, one launch's choices; `PDA_RunArm`, the `STAT_STATIC` Thinker that carries them |
 
-- `pda_loadout_sets`: `NAME;STRIP;CLASS,CLASS;HARD;DOOM` records joined by `|`. HARD and DOOM read as 0 when absent; `PDA_LoadoutSets.Parse` drops a record under three fields. `CLASS*2` gives the weapon twice.
-- `ActivateAt` writes the set's class list to `pda_loadout` with `,` converted to `;`.
-- `pda_newgame_grants` bits: GOD 1, GUNS 2, UPGRADES 4, PACK 32 (`G_*` constants). Bits 8, 16, 64 are reserved; never reuse them.
-- `ClearIntro` zeroes `PB_NoEffectInvul`, `CantDoAction`, `DoingHelmetAnim`, `sae_extcam`, `sae_deathcam`, which stay set for the level when PB's intro is skipped.
-- `SeedDefaults` runs once, guarded by `pda_loadout_seeded`. `PDA_TabLoadout.OnEnter` calls it before `PDA_LoadoutSets.Open`/`Refresh`, which read what it writes.
+- `pda_loadout_sets`: `NAME;STRIP;CLASS,CLASS;HARD;DOOM` records joined by `|`. `PDA_LoadoutSets.Take` drops a record with any other field count. `CLASS*2` gives the weapon twice.
+- `ActivateAt` writes the launched set's loaded entries as a record to `pda_loadout_chosen`; the DEFAULT row calls `Deactivate`, which empties it; `PDA_RunKit.FromChoices` reads the kit from it.
+- `pda_newgame_grants` bits: GOD 1, GUNS 2, UPGRADES 4, PACK 8 (`G_*` constants).
+- `ClearIntro` zeroes `PB_NoEffectInvul`, `CantDoAction`, `DoingHelmetAnim`, `sae_extcam`, `sae_deathcam`, which PB's `HelmetAnimation` clears at its end; the strip destroys the weapon running it.
+- `PDA_LoadoutSets.AddDefaults` derives the built-in sets from the slot table on every parse. `Save` writes only the player's sets, and `Parse` drops a stored record marked `DOOM`.
+- `pda_newgame_grants` and `pda_loadout_chosen` are the screen's choices, offered again next time. Play reads only the `PDA_RunKit` copied from them at launch.
+- `pda_newgame_class` is the CLASS column's choice. `PDA_LoadoutRoster.PlayerType` is the class being played in a run and that choice elsewhere; LAUNCH writes it to the engine's `playerclass` when the game has more than one class.
+- `PDA_TabNewGame.Start` starts an episode's first map with `Menu.StartGameDirect`, which plays the episode intro, and any other map with `map`.
+- ALL WEAPONS is given on the pawn's first tic (`WorldTick`), when the slot table is filled.
+- `SlotTable` omits a weapon with no art (`HasArt`), a `+WEAPON.CHEATNOTWEAPON` weapon the player class's own slots omit (`Gag`), and, without PB, one that another class replaces (`Replaced`). NEW GAME omits a set with no loaded entry (`UsableAt`) and, through `Offered`, the PB upgrades row without PB and the backpack row in Hexen. `PDA_RunKit` drops their bits; neither changes what is stored.
+- The PDA can share an ini with PB on a stack without PB: every stored name may be unloaded.
 - NEW GAME builds an episode's map list by following `NextMap` and `NextSecretMap` from its start map.
-- Hardcore destroys weapons the player does not hold, in `WorldThingSpawned` and in a load-time `SweepWeapons`; ammo, armour, health and upgrades stay. `CheckReplacement` only substitutes classes (`info.cpp:621-624`).
-- `ClearInventory` skips `+UNDROPPABLE` (PB ammo). `StripExcept` holds the previous node because destroying a weapon also destroys its akimbo sister.
+- Hardcore destroys weapons the player does not hold, weapon pieces that build one (`PieceGun`), PB upgrade pickups that give one (`pickup` rows of `pda_loadout_tree.txt`), and DEHACKED-edited pickups that give one (`DehackedGun`), in `WorldThingSpawned` and in a load-time `SweepWeapons`; ammo, armour, health and upgrades for held guns stay. A destroyed item with a special or a tid leaves a `PDA_EmptyPickup` carrying both. `CheckReplacement` only substitutes classes (`info.cpp:621-624`).
+- `ClearInventory` skips `+UNDROPPABLE` (PB ammo). `StripExcept` collects before it destroys: a destroy also takes the weapon's sister, and losing the weapon in hand runs a select that can remove other items. It keeps a kept weapon's `SisterWeapon`.
+- After a resurrect or an in-place respawn the kit is given again without the strip (`Carried`).
 
 Equip state in `PDA_NewGameGrants`:
 
 | Event | Action |
 |---|---|
-| `NewGame` (static handlers only, `g_level.cpp:1447`) | Clear `equipped` |
-| `WorldLoaded` with `IsSaveGame` | Set `equipped` |
+| LAUNCH | Set `pda_launch` |
+| `WorldUnloaded` | On a map change, give the pawn a `PDA_ResetMark`. Keep the kit in `dying` when `died` is set, for a death that restarts the level |
+| `NewGame` (static handlers only, `g_level.cpp:1447`) | Clear `equipped`; clear `pda_launch`. Carry a new `PDA_RunKit` in `PDA_RunArm` when it was set, or `dying` after a level-restart death. Any other new game has no kit |
+| `WorldLoaded` | Clear `pda_launch` and `dying`; cache `PDA_RunArm.Current` for `Hardcore`; with `IsSaveGame`, set `equipped` and clear `died`. Take the `PDA_ResetMark`; a missing one means the map change reset the inventory, so equip and strip again before `SweepWeapons` |
 | `PlayerDied` | Set `died` |
-| Player spawn (`PlayerRespawned` has no savegame guard, `p_mobj.cpp:5785-5811`) | Equip when `equipped` is clear or `died` is set; then set `equipped`, clear `died` |
+| Player spawn (`PlayerRespawned` has no savegame guard, `p_mobj.cpp:5785-5811`) | In a single-player run, equip from `PDA_RunArm.Current` when `equipped` is clear or `died` is set; then set `equipped`, clear `died` |
 
 ## Settings tab
 
@@ -291,59 +480,30 @@ Equip state in `PDA_NewGameGrants`:
 
 | Member | Behaviour |
 |---|---|
-| `ShapeOf` | Toggle: 2 values, `CVAR_Bool` (`IsBoolPair`), generic labels (ON/OFF, YES/NO, TRUE/FALSE, ENABLED/DISABLED). Segments: up to `SEG_MAX` (4) values that pass `PDA_Chrome.SegmentsFit`. Otherwise a well. A bool pair whose labels do not fit stays a Toggle. |
+| `ShapeOf` | Toggle: 2 values, `CVAR_Bool` (`IsBoolCvar`), one on-word and one off-word (`BoolWord`: ON/OFF, YES/NO, TRUE/FALSE, ENABLED/DISABLED). Segments: up to `SEG_MAX` (4) values that pass `PDA_Chrome.SegmentsFit`. Otherwise a well. A bool pair whose labels do not fit stays a Toggle. |
 | `KindOf` | Classifies each row; an empty label is `KIND_BLANK`. `DrawHint` shows one line per kind; a refusal replaces the hint. |
 | `IsHeading` | `!Selectable() && !IsGrayed()`. A press on a grayed row shows THAT SETTING IS NOT AVAILABLE RIGHT NOW. |
-| `CanHost(act)` | True for a door to an `OptionMenuDescriptor` with items. Other doors draw ENGINE SCREEN and open the engine's screen (3 of 156 on the player stack). |
-| `BuildEngineRows` | Fills the reverb selector menus on entry. The MIDI device list and joystick config stay unreachable. |
+| `CanHost(act)` | True for a door to an `OptionMenuDescriptor` with items, except `JoystickConfigMenu`, whose rows point at the last pad opened. Other doors draw ENGINE SCREEN and open the engine's screen; `pda_dev 1` names them (`ReportTree`). |
+| `FillReverb` | Fills a reverb list menu on walking into it. The MIDI device list and joystick config stay unreachable. |
+| `Stale`, `Refill` | Rebuild the list when a cvar hides or shows a row (`Visible()`) or the engine refills the menu. |
 | `SearchMenu()` | `os_Menu`, the engine search row; the tab drops it and answers search itself. |
-| `BeginBind` | Sets `foreign` and `mWaiting` and opens `PDA_KeyGrab`; the key returns through `Answered()`. |
+| `BeginBind` | Sets `foreign` and `mWaiting` and opens the engine's `EnterKey`; the key returns through `Answered()`. |
+| `RunCommand` | A Command row queues its console line through `PDA_Page.DeferCommand`. A SafeCommand row asks through `PDA_Page.Confirm`, and `Confirmed` sends it `MKEY_MBYes`. |
 | `BeginNumber` | Slider rows take a typed number, except when `ValueText` returns a word or a ScaleSlider shows its off word. |
 | `ReportTree` | With `pda_dev 1`, entering the tab prints a row census by kind and names every door handed to the engine. |
 
-## HUD MAP
-
-`screens/hudmap.txt`. Each element is a box mapped to the real element by its cvars.
-
-- Mapping per axis: `frac = off + offPerSize*size + slope*value`.
-
-| Builder | Sets |
-|---|---|
-| `.Sized(cvar, base)` | Scales the box with a size cvar |
-| `.SizeOffset(xPer, yPer)` | `offPerSize` |
-| `.Anchor(ax, ay)` | The mapped point inside the box |
-| `.Rung(canvasH)` | Adds a canvas height to the ladder that derives the slope |
-
-- A placement solves the offset and keeps the seed's slope; a second placement fits the slope.
-- `pda_hudmap` stores `XCV;xoff;xscl;yoff;yscl;w;h;SEEDID` records joined by `|` (`PDA_HudMap.Save`). `Restore` drops a record whose `SEEDID` differs from the live `SeedId()`, so correcting a seed or changing resolution discards the calibration.
-
-| Seed | Source |
-|---|---|
-| GLORY HUD | Measured within 2px at 2560x1377 and 1584x861 |
-| MINIMAP | `ucm_minimap.zsc` arithmetic |
-| PB HUD DEADZONE | Frame with insets on a 320x540 canvas; cluster boxes measured by diffing `screenblocks 11` against `12` at three window sizes |
-
 ## Corruption Cards
 
-- CARDS (`integrations/corruptioncards.txt`, order 850) is listed only when the cvar `ccards_log` exists.
-- `PermAt(i)`: every deck entry except the last is permanent; the last is permanent when `IsPermanentChoice` is true.
-- The cadence row shows `ccards_permaprogression + 1`.
-- `PDA_CCBridge` refreshes every 35 tics (`integrations/ccbridge.txt`, `EVERY`).
+- CARDS (`integrations/corruptioncards.txt`, order 850) is listed only with Corruption Cards (`PDA_Presence.Cards`).
+- The `ccards_*` rule cvars apply only to a custom game, so the tab draws them only in CUSTOM mode (`DrawCustom`). PERMANENT CARDS there is `ccards_permaprogression + 1` levels; below zero is NEVER.
+- `pda_cc_deck` separates cards with byte 30 and fields with byte 31; `pda_cc_state` uses byte 31 (`acs_source/pda_ccb.acs`).
+- `PDA_CCBridge` refreshes every 35 tics (`integrations/ccbridge.txt`, `EVERY`) and empties the cached deck on every map load and while `pda_cc_bridge` is off.
+- `pda_cc_bridge` is a player setting: it turns the deck reading off, the player's way out when a Corruption Cards update renames an accessor, since `ScriptCall` to a missing function is an `I_Error` (VkDoom `p_acs.cpp:5219`).
 
 ## Open defects
 
-- The `pda_hudmap` comment in `cvarinfo.txt` lists seven fields; records carry an eighth, the seed id (`PDA_HudMap.Save`).
 - `PDA_ArcData` hand-copies the arcade's zones, elements and rank ladder with no diff audit (`integrations/arcade/data.txt`).
-- `audit_comments.py ../pda` measures `temporal` from the standalone tree (`tt_classes/temporal.zs`).
-- `joshs_arcade_doom/tools/audit_statscreen_bounds.py` fails: `LIST_FRAC` is absent from `screens/tabnewgame.txt`.
-- HUD MAP: BULLET TIME, WAR TROPHIES and both weapon-wheel seeds are unmeasured. The control strip half-covers PB's health/armour box.
-- Loadout equips only `consoleplayer`; `pda_loadout` has no length cap; ALL WEAPONS overrides a loadout.
-- `KEYCONF.txt` has no `addkeysection`; its rows join the previous archive's section (`keysections.cpp:90,124-140`). Arcade's `keyconf.txt` `defaultbind` lines bind nonexistent `csh_map*` aliases; the `pda_map*` aliases have no default keys.
-- The `zscript.txt` header comment references `UI.md`, which is at `joshs_arcade_doom/UI.md`. The `integrations/arcade/tabs/skills.txt` header cites `pda/zscript/guide.txt`; `tools/make_range.py` cites `zscript/range/range.zs`. Neither path exists.
-- `credits.txt` has no Font Awesome lines for the AUTOSAVE and REPLACE UI rail icons (`pda_tab_autosave*`, `pda_tab_replaceui*`).
-- The `screens/savestamp.txt` header comment and the `PDA_SaveStampHandler.WorldLoaded` comment say `stamp` survives a load.
-- `tools/make_iwadnames.py` writes to `joshs_arcade_doom/pda_iwadnames.txt` (`OUT`); rerunning it leaves the PDA copy unchanged.
-- The `statscreen_single` comment in `mapinfo.txt` cites `g_mapinfo.cpp:2778`; the key is `gi.cpp:477`.
+- The range picker draws a contributed skin's base palette without its roles: `pick.skin` carries only `baseName` (`range/rangeservice.zs`).
 
 ## Live runs
 
@@ -357,9 +517,9 @@ Equip state in `PDA_NewGameGrants`:
 
 - Capture with PrintWindow; size from `GetWindowRect`, crop the client area.
 - Never pass `-skill`: it autostarts and every handler fires twice. Put skill and map in the cfg or use `+map`. Pass cvars through `-exec <cfg>`. Redirect `-stdout`; `+logfile` produces nothing.
-- Keyboard injection never reaches the engine. Call `MenuEvent` for `MKEY_*`; set `PDA_Input.curX/curY/wheelNet` every tic; click with `Hover(x,y,true)` then `Activate()` in one `UiTick`. Open a destination with `Menu.SetMenu('CSH_ResultsPage')` plus `PDA_Input.Get().wantTab`.
+- Keyboard injection never reaches the engine. Call `MenuEvent(mkey, true)` for `MKEY_*`; set `PDA_Input.curX/curY/wheelNet` every tic; click with `Hover(x,y,true)` then `Activate()` in one `UiTick`. Open a destination with `Menu.SetMenu('CSH_ResultsPage')` then call `PDA_Page.Focus(index)`.
 - Run a control for every measurement; require a control difference under 0.05% of the frame.
 - Pass `-nomonsters` on the command line; a cfg cannot set it. Set `use_mouse false`.
-- Leave Corruption Cards out of unattended runs. Seed the CARDS tab with `pda_cc_bridge false` plus `pda_cc_deck`/`pda_cc_state` (`E:/tmp/hud_seed_cards.cfg`).
+- Leave Corruption Cards out of unattended runs. Seed the CARDS tab with `pda_cc_deck`/`pda_cc_state` (`E:/tmp/hud_seed_cards.cfg`).
 - PROGRESS needs rows for the current `csh_setkey`; seed `csh_score_table` (`E:/tmp/hud_seed.cfg`) with `sv_cheats 1`.
 - Isolate PB's HUD by diffing `screenblocks 11` against `12`.

@@ -1,5 +1,5 @@
 // CSH_StatusScreen - arcade policy for PDA_StatusScreen (mechanism in the pda mod).
-// csh_tally_page: 0 off, 1 instead of the level tally (default), 2 after it, 3 before it.
+// csh_tally_page holds a PDA_StatusScreen.EPageMode.
 // The cvar is archived, so a new default reaches no existing config.
 class CSH_StatusScreen : PDA_StatusScreen
 {
@@ -9,14 +9,14 @@ class CSH_StatusScreen : PDA_StatusScreen
 
 	override bool Animate() { return pda_reveal; }
 
-	override bool HasContent() { return HasRun(); }
-
-	// No score this map: no page, stock intermission.
-	static bool HasRun()
+	// Stock intermission unless the arcade banked a score for the map that ended (wbs.current, g_level.cpp:1164).
+	override bool HasContent()
 	{
 		Array<String> sum;
 		PDA_ArcData.Str('csh_last_summary').Split(sum, "|");
 
-		return sum.Size() >= 10 && sum[1].ToInt() > 0;
+		return sum.Size() >= PDA_ArcData.SUM_COUNT
+			&& sum[PDA_ArcData.SUM_SCORE].ToInt() > 0
+			&& sum[PDA_ArcData.SUM_MAP] ~== wbs.current;
 	}
 }

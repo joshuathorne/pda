@@ -23,11 +23,14 @@ class PDA_SpriteView ui
 	// Minimum play-plus-rest cycle, tics. See RestFor.
 	const CYCLE_MIN = 45;
 
-	// Chain capacity. Add() drops chains past it silently; the largest
-	// measured roster (Fuckable Monsters) needs 11.
+	// Chain capacity; Add() reports a drop under pda_dev.
 	const MAX_CHAINS = 16;
 
 	private class<Actor> subject;
+
+	// The subject's default Scale, magnitude only. GetSpriteTexture returns its scale argument
+	// unchanged (p_states.cpp:63-90), so the scale comes from the defaults, as playerdisplay.zs:293 passes it.
+	private vector2 sprScale;
 
 	// Frame on screen and tics left on it.
 	private State cur;
@@ -67,7 +70,7 @@ class PDA_SpriteView ui
 	private int variant;
 	protected int chainCount;
 
-	static PDA_SpriteView Create()
+	ui static PDA_SpriteView Create()
 	{
 		let v = new("PDA_SpriteView");
 		v.Arm();
@@ -87,19 +90,23 @@ class PDA_SpriteView ui
 		Add(def.MeleeState, "MELEE");
 	}
 
-	// Repeat a chain that ends before PHASE_TICS. Measured Fire dwell without
-	// it (E:/tmp/p0_probe, vanilla DOOM2), tics:
-	//
-	//   ID24Incinerator  2      Pistol  19     Shotgun       44
-	//   Chainsaw         9      Fist    22     SuperShotgun  60
-	//   Chaingun         9      Plasma  23     BFG9000       60
+	// Repeat a chain that ends before PHASE_TICS, such as a short weapon Fire.
 	virtual bool RepeatShortChains() { return false; }
 
-	// Append a chain with its label. A null state is dropped, so every index
-	// below chainCount is valid.
+	// Append a chain with its label. A chain with no state to show is dropped, so
+	// every index below chainCount can play.
 	protected void Add(State s, String label, bool once = false)
 	{
-		if (!s || chainCount >= MAX_CHAINS) return;
+		if (!Showable(s)) return;
+
+		if (chainCount >= MAX_CHAINS)
+		{
+			if (PDA_Report.On())
+				PDA_Report.Note(String.Format("sprite view %s: chain \"%s\" dropped, "
+											  "past MAX_CHAINS %d", subject.GetClassName(),
+											  label, MAX_CHAINS));
+			return;
+		}
 
 		chains[chainCount] = s;
 		chainLabel[chainCount] = label;
@@ -108,13 +115,20 @@ class PDA_SpriteView ui
 		chainCount++;
 	}
 
-	// Another pace for the chain just added. A null state is dropped.
+	// Another pace for the chain just added, dropped on the same test.
 	protected void AddAlt(State s)
 	{
-		if (!s || chainCount <= 0) return;
+		if (!Showable(s) || chainCount <= 0) return;
 
 		int i = chainCount - 1;
-		if (chainVars[i] >= MAX_VARS) return;
+		if (chainVars[i] >= MAX_VARS)
+		{
+			if (PDA_Report.On())
+				PDA_Report.Note(String.Format("sprite view %s: a pace of \"%s\" dropped, "
+											  "past MAX_VARS %d", subject.GetClassName(),
+											  chainLabel[i], MAX_VARS));
+			return;
+		}
 
 		chainAlt[i * (MAX_VARS - 1) + (chainVars[i] - 1)] = s;
 		chainVars[i]++;
@@ -152,7 +166,7 @@ class PDA_SpriteView ui
 		if (phase >= 0 && phase < chainCount) Repoint();
 	}
 
-	// Restart the current phase's current variant.
+	// Restart the current phase's current variant; owns the per-run state (step walk, play clock, rest).
 	private void Repoint()
 	{
 		curBase = BaseOf(phase);
@@ -161,6 +175,7 @@ class PDA_SpriteView ui
 		playTic = 0;
 		stepIdx = 0;
 		backward = false;
+		restTics = 0;
 	}
 
 	// Ping-pong for pinned chains: play forward, then step back to the start.
@@ -168,6 +183,9 @@ class PDA_SpriteView ui
 	// a plain restart drops it 90px in a ninth of a second.
 	private bool pingpong;
 	private bool backward;
+
+	// Rest taken at the far end of a ping-pong, repeated at the start.
+	private int farRest;
 
 	// Showable steps from curBase to cur. States have no predecessor link,
 	// so the walk back re-walks from the base.
@@ -235,6 +253,8 @@ class PDA_SpriteView ui
 		frameTics = 0;
 		phase = -1;
 		phaseTic = 0;
+		sprScale = (0, 0);
+		Unpin();
 
 		for (int i = 0; i < MAX_CHAINS; i++)
 		{
@@ -259,6 +279,8 @@ class PDA_SpriteView ui
 		readonly<Actor> def = GetDefaultByType(cls);
 		if (!def) return;
 
+		sprScale = (abs(def.Scale.x), abs(def.Scale.y));
+
 		CollectChains(cls, def);
 
 		NextPhase();
@@ -267,28 +289,27 @@ class PDA_SpriteView ui
 	// True when there is a frame to draw.
 	bool Live() const { return subject != null && cur != null; }
 
-	// Advance to the next chain. False when the class has none (spawners,
+	// Advance to the next chain. Nothing shows when the class has none (spawners,
 	// decorations, weapons with no matching labels).
-	private bool NextPhase()
+	private void NextPhase()
 	{
-		restTics = 0;
-
 		if (chainCount <= 0)
 		{
 			cur = null;
-			return false;
+			return;
 		}
 
 		phase = (phase + 1) % chainCount;
-
-		curBase = BaseOf(phase);
-		cur = Showable(curBase);
-		if (!cur) return false;
-
-		frameTics = cur.Tics;
+		returnPhase = -1;
+		Repoint();
 		phaseTic = 0;
+	}
 
-		return true;
+	// Ping-pong belongs to a pin, so both end together. The auto cycle advances only while unpinned.
+	private void Unpin()
+	{
+		manual = false;
+		pingpong = false;
 	}
 
 	// Skip 0-tic states, which would otherwise show as a blank tic each.
@@ -303,8 +324,8 @@ class PDA_SpriteView ui
 		return st;
 	}
 
-	// Call from the owner's Ticker, which runs while the engine is paused
-	// (screenjob.zs:478).
+	// Call from the owner's Menu.Ticker, which runs while a menu pauses the
+	// playsim (menu.cpp:801-806).
 	void Tick()
 	{
 		if (!cur) return;
@@ -332,97 +353,75 @@ class PDA_SpriteView ui
 		// Ping-pong return pass, one state per expiry, by index.
 		if (backward)
 		{
-			if (cur && --frameTics > 0) return;
+			if (--frameTics > 0) return;
 
 			if (stepIdx > 0) { StepTo(stepIdx - 1); return; }
 
-			// Back at the start: rest as long as at the far end.
 			backward = false;
-			restTics = RestFor(playTic);
+			restTics = farRest;
 
 			if (restTics <= 0) Repoint();
 
 			return;
 		}
 
-		// One state per expiry. Tics == -1 holds forever; a state with no
-		// successor stops.
-		if (cur.Tics != -1 && cur.NextState)
+		// Tics == -1 holds forever. A lone held chain restarts on the phase timeout.
+		if (cur.Tics == -1)
 		{
-			if (--frameTics <= 0)
-			{
-				State nxt = Showable(cur.NextState);
-				if (!nxt) { NextPhase(); return; }
-
-				// Phase ends at the end of its authored block: InStateSequence
-				// is true only while successors are memory-contiguous with the
-				// base (p_mobj.cpp:444-457), so a goto out fails and a loop
-				// back passes.
-				if (!nxt.InStateSequence(curBase))
-				{
-					// One-shot: return to the interrupted phase at its pace.
-					if (chainOnce[phase] && returnPhase >= 0
-						&& returnPhase < chainCount)
-					{
-						phase = returnPhase;
-						returnPhase = -1;
-						Repoint();
-						phaseTic = 0;
-						return;
-					}
-
-					// Pinned: rest, then replay the same chain.
-					if (manual)
-					{
-						restTics = RestFor(playTic);
-
-						if (restTics <= 0) Turn();
-
-						return;
-					}
-
-					// Early end with RepeatShortChains: rest and replay.
-					if (RepeatShortChains() && phaseTic < PHASE_TICS)
-					{
-						restTics = RestFor(playTic);
-
-						if (restTics > 0) return;
-					}
-
-					NextPhase();
-					return;
-				}
-
-				cur = nxt;
-				frameTics = cur.Tics;
-				stepIdx++;
-			}
+			if (!manual && phaseTic >= PHASE_TICS) NextPhase();
 			return;
 		}
 
-		// Chain with no successor: same handling as one that left its block.
-		if (cur.Tics != -1 && !cur.NextState && frameTics <= 0)
+		if (--frameTics > 0) return;
+
+		State nxt = Showable(cur.NextState);
+
+		// The chain ends where no showable state follows or at the end of its authored
+		// block: InStateSequence is true only while successors are memory-contiguous with
+		// the base (p_mobj.cpp:458-471), so a goto out fails and a loop back passes.
+		if (!nxt || !nxt.InStateSequence(curBase))
 		{
-			if (chainOnce[phase] && returnPhase >= 0 && returnPhase < chainCount)
-			{
-				phase = returnPhase;
-				returnPhase = -1;
-				Repoint();
-				phaseTic = 0;
-				return;
-			}
-
-			if ((RepeatShortChains() || manual) && phaseTic < PHASE_TICS)
-			{
-				restTics = RestFor(playTic);
-
-				if (restTics > 0) return;
-			}
+			EndChain();
+			return;
 		}
 
-		// Held (infinite) frames still time out, or a single-frame Spawn would
-		// never reach the attack.
-		if (!manual && phaseTic >= PHASE_TICS) NextPhase();
+		cur = nxt;
+		frameTics = cur.Tics;
+		stepIdx++;
+	}
+
+	private void EndChain()
+	{
+		// One-shot: return to the interrupted phase at its pace.
+		if (chainOnce[phase] && returnPhase >= 0 && returnPhase < chainCount)
+		{
+			phase = returnPhase;
+			returnPhase = -1;
+			Repoint();
+			phaseTic = 0;
+			return;
+		}
+
+		// Pinned: rest, then replay the same chain.
+		if (manual)
+		{
+			farRest = RestFor(playTic);
+			restTics = farRest;
+
+			if (restTics <= 0) Turn();
+
+			return;
+		}
+
+		// Early end with RepeatShortChains: rest and replay.
+		if (RepeatShortChains() && phaseTic < PHASE_TICS)
+		{
+			restTics = RestFor(playTic);
+
+			if (restTics > 0) return;
+		}
+
+		NextPhase();
 	}
 
 	// Pinning: SetPhase holds one chain (it loops, no phase timeout); Resume
@@ -433,10 +432,8 @@ class PDA_SpriteView ui
 	{
 		if (i < 0 || i >= chainCount) return;
 
-		manual = true;
-
-		// Re-selecting the current chain is a no-op, so hover calls do not stutter.
-		if (i == phase && cur) return;
+		// Re-selecting the current chain only pins it, so hover calls do not stutter.
+		if (i == phase && cur) { manual = true; return; }
 
 		// A one-shot returns to the last non-one-shot phase.
 		if (chainOnce[i] && phase >= 0 && phase < chainCount && !chainOnce[phase])
@@ -448,12 +445,19 @@ class PDA_SpriteView ui
 			returnPhase = -1;
 		}
 
+		Unpin();
+		manual = true;
 		phase = i;
 		Repoint();
 		phaseTic = 0;
 	}
 
-	void Resume() { manual = false; phaseTic = 0; }
+	// A return pass under way finishes, then the chain replays forward unpinned.
+	void Resume()
+	{
+		Unpin();
+		phaseTic = 0;
+	}
 
 	// Named Holding: identifiers are case-insensitive, so Manual() would
 	// redefine the `manual` field.
@@ -474,10 +478,6 @@ class PDA_SpriteView ui
 	// `chainCount` field (case-insensitive).
 	int PhaseCount() const { return chainCount; }
 
-	// Sprite id and frame index of the frame on show, for cache keys.
-	int CurSprite() const { return cur ? cur.sprite : -1; }
-	int CurFrame() const { return cur ? cur.Frame : -1; }
-
 	// The current State, for callers that crop (PDA_Viewport). Cur() would
 	// collide with the `cur` field.
 	State CurState() const { return cur; }
@@ -491,26 +491,37 @@ class PDA_SpriteView ui
 	}
 
 
-	// Drawn height of the current frame fitted in w x h, or 0. Same fit as Draw.
-	double FitHeight(double w, double h, int rotation = 0) const
+	// The current frame fitted in w x h at the actor's own aspect (PB and monster packs ship
+	// actors with XScale != YScale): the texture, its flip and the drawn size, (0, 0) for none.
+	private TextureID, bool, vector2 Fitted(double w, double h, int rotation) const
 	{
-		if (!cur || w <= 0 || h <= 0) return 0;
-		if (!cur.ValidateSpriteFrame()) return 0;
+		TextureID none;
+
+		// GetSpriteTexture indexes the frame table without a bounds check
+		// (p_states.cpp:87); ValidateSpriteFrame is that check (p_states.cpp:1166).
+		if (!cur || w <= 0 || h <= 0 || sprScale.x <= 0 || sprScale.y <= 0
+			|| !cur.ValidateSpriteFrame())
+			return none, false, (0, 0);
 
 		TextureID tex;
 		bool flip;
-		vector2 scale;
+		[tex, flip] = cur.GetSpriteTexture(rotation);
 
-		[tex, flip, scale] = cur.GetSpriteTexture(rotation);
-		if (!tex.IsValid()) return 0;
+		// Fitting the box divided by the scale fits the scaled sprite.
+		vector2 d = PDA_Viewport.FitSize(tex, w / sprScale.x, h / sprScale.y);
 
-		vector2 sz = TexMan.GetScaledSize(tex);
-		if (sz.x <= 0 || sz.y <= 0) return 0;
+		return tex, flip, (d.x * sprScale.x, d.y * sprScale.y);
+	}
 
-		double sw = sz.x * (scale.x != 0 ? scale.x : 1.0);
-		double sh = sz.y * (scale.y != 0 ? scale.y : 1.0);
+	// Drawn height of the current frame fitted in w x h, or 0. Same fit as Draw.
+	double FitHeight(double w, double h, int rotation = 0) const
+	{
+		TextureID tex;
+		bool flip;
+		vector2 d;
+		[tex, flip, d] = Fitted(w, h, rotation);
 
-		return sh * min(w / sw, h / sh);
+		return d.y;
 	}
 
 	// Draw the current frame fitted in the box, anchored centre-bottom.
@@ -518,59 +529,29 @@ class PDA_SpriteView ui
 	void Draw(double x, double y, double w, double h, double alpha,
 			  int rotation = 0)
 	{
-		if (!cur || alpha <= 0.01 || w <= 0 || h <= 0) return;
-
-		// GetSpriteTexture indexes the frame table without a bounds check
-		// (p_states.cpp:87); ValidateSpriteFrame is that check (p_states.cpp:1166).
-		if (!cur.ValidateSpriteFrame()) return;
+		if (alpha <= 0.01) return;
 
 		TextureID tex;
 		bool flip;
-		vector2 scale;
-
-		[tex, flip, scale] = cur.GetSpriteTexture(rotation);
-		if (!tex.IsValid()) return;
-
-		vector2 sz = TexMan.GetScaledSize(tex);
-		if (sz.x <= 0 || sz.y <= 0) return;
-
-		// Apply the actor's sprite scale; PB and monster packs ship scaled actors.
-		double sw = sz.x * (scale.x != 0 ? scale.x : 1.0);
-		double sh = sz.y * (scale.y != 0 ? scale.y : 1.0);
-
-		double s = min(w / sw, h / sh);
+		vector2 d;
+		[tex, flip, d] = Fitted(w, h, rotation);
+		if (d.x <= 0) return;
 
 		Screen.DrawTexture(tex, false, x + w * 0.5, y + h,
-						   DTA_DestWidth, max(1, int(sw * s)),
-						   DTA_DestHeight, max(1, int(sh * s)),
+						   DTA_DestWidth, max(1, int(d.x)),
+						   DTA_DestHeight, max(1, int(d.y)),
 						   DTA_CenterBottomOffset, 1,
 						   DTA_FlipX, flip,
-						   DTA_KeepRatio, true,
 						   DTA_Alpha, alpha);
 	}
 }
 
-// PDA_WeaponView: the animator over a weapon's state labels.
-//
-// Label coverage, measured by E:/tmp/wlabel_run.ps1 on 36 weapons (29 PB +
-// 7 CorruptionCards):
-//
-//   Ready        36/36      Reload       24/36
-//   Fire         36/36      Unload       21/36
-//   AltFire      27/36      WeaponSpecial 29/36
-//
-// PB weapons without AltFire: PB_ChexRifle, PB_SuperGL. Count labels by
-// probe; a text parse misses inheritance.
-//
-// Excluded, 0/36: Zoom, User1-User4 (PB binds them to equipment, melee, dash,
-// kick), AltFlash, Melee, Kick, Pickup. Flash (29/36) is an overlay layer and
-// draws without the gun.
-//
-// Weapon frames are screen canvases (median 421x200, weapon fills 14-24%);
-// draw through PDA_Viewport, which crops.
+// PDA_WeaponView: the animator over a weapon's state labels. Flash is left out: it is an overlay
+// layer and draws without the gun.
+// Weapon frames are screen canvases; draw through PDA_Viewport, which crops.
 class PDA_WeaponView : PDA_SpriteView
 {
-	static PDA_WeaponView CreateWeapon()
+	ui static PDA_WeaponView CreateWeapon()
 	{
 		let v = new("PDA_WeaponView");
 		v.Arm();
@@ -615,7 +596,7 @@ class PDA_LabelView : PDA_SpriteView
 	private String spec;
 
 	// Set the spec before Show, which reads it via CollectChains.
-	static PDA_LabelView CreateLabels(String labels)
+	ui static PDA_LabelView CreateLabels(String labels)
 	{
 		let v = new("PDA_LabelView");
 		v.spec = labels;
@@ -632,9 +613,7 @@ class PDA_LabelView : PDA_SpriteView
 			return;
 		}
 
-		// Clear before Split; FString::Split appends (UI.md).
 		Array<String> parts;
-		parts.Clear();
 		spec.Split(parts, ",");
 
 		for (int i = 0; i < parts.Size(); i++)
@@ -661,7 +640,6 @@ class PDA_LabelView : PDA_SpriteView
 
 			// `/` separates pace variants; the first is the chain itself.
 			Array<String> vs;
-			vs.Clear();
 			rhs.Split(vs, "/");
 			if (vs.Size() == 0 || vs[0].Length() == 0) continue;
 

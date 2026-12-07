@@ -1,13 +1,12 @@
 // CSH_Tab: this mod's tab base and the shared sprite-grid renderer.
-// PDA_Page.TabBase() returns this class, so discovery keeps only this mod's
-// destinations. No Label(), so it stays off the rail.
-// THIS MAP, BESTIARY and SKILLS share the row format
+// CSH_ResultsPage.TabBase() returns this class. No Label(), so it stays off the rail.
+// THIS MAP, BESTIARY and PROGRESS share the row format
 // "SPRITE;NAME;COUNT;HP;TOOK;RESISTS;CLASS" joined by "|".
 // Input hooks act on the virtual NavGrid(); a panel tab returns its list.
 class CSH_Tab : PDA_Tab
 {
 	// Cell content, design units. Cell size is in PDA_Grid.
-	// tools/audit_statscreen_bounds.py reads these consts from this file.
+	// joshs_arcade_doom/tools/audit_statscreen_bounds.py reads these consts from this file.
 	const CELL_ART_H     =  96.0;	// art slot; the rest is the two text lines
 	const CELL_NAME_SCL  =   0.17;
 	const CELL_COUNT_SCL =   0.25;
@@ -18,20 +17,24 @@ class CSH_Tab : PDA_Tab
 	const CARD_H    = 128.0;	// the foot plus three lines of card
 
 	const CARD_TITLE = 44.0;	// the title band
-	const CARD_BAND  = 150.0;	// what the card takes off the body
-	const HEAD_S     = 0.44;	// the heading, shared with the chip row
 
-	// Catalogue layout for BESTIARY, ARMORY and EQUIPMENT:
-	//     |<----- SUBJECT ----->|<-- FACTS -->|<------- SHELF ------->|
-	//      ART_FRAC of the panel              SHELF_FRAC of the width
-	const SHELF_FRAC = 0.46;	// the grid's share of the content width
-	const ART_FRAC   = 0.56;	// the picture's share of what is left
+	// Heading text scales, PText raw scale per u; its title is PDA_Page.TITLE_SCL.
+	const TOTAL_SCL = 1.15;	// the figure
+	const SUB_SCL   = 0.40;	// the sub-line
 
-	// 0 = as many columns as fit (PDA_Grid).
-	const GRID_COLS  = 0;
+	// Shelf cell trim, design units (DrawShelf).
+	const SHELF_GAP    = 4.0;	// between one cell's frame and the next
+	const SHELF_EDGE   = 2.0;	// carried outline
+	const SHELF_ACCENT = 3.0;	// selection bar
 
 	// Tics between successive cell reveals.
 	const CELL_STEP = 2;
+
+	// Opacity of a silhouette relative to the art around it.
+	const SILHOUETTE_ALPHA = 0.75;
+
+	// DTA_FillColor value that leaves the fill unset (v_draw.cpp:1079-1083).
+	const NO_FILL = -1;
 
 	// Page tic of the last selection change; -1 = never.
 	int cellFlareTic;
@@ -47,15 +50,11 @@ class CSH_Tab : PDA_Tab
 	// reserve must be fixed before layout, since it changes the selection.
 	virtual bool RosterCard() { return true; }
 
-	// Figure-column squeeze factor to clear the footer.
-	double leftFit;
-
 	override void OnAttach()
 	{
 		grid = PDA_Grid.Create();
 		grid.Reset();
 		cellFlareTic = -1;
-		leftFit = 1.0;
 		view = PDA_SpriteView.Create();
 	}
 
@@ -97,7 +96,7 @@ class CSH_Tab : PDA_Tab
 		if(g && g.ScrollView(step)) CSH_Tab.Tick_();
 	}
 
-	// Hover highlights only; Activate commits the selection, so crossing the
+	// Hover highlights only; a click commits the selection, so crossing the
 	// grid leaves the described cell unchanged.
 	override void Hover(double mx, double my, bool moved)
 	{
@@ -111,42 +110,145 @@ class CSH_Tab : PDA_Tab
 	override void Activate()
 	{
 		let g = NavGrid();
-		if(!g || g.hover < 0 || g.hover == g.cursor) return;
+		if(!g) return;
 
-		g.cursor = g.hover;
+		int at = ActTarget(g.hover, g.cursor);
+		if(at < 0 || at == g.cursor) return;
+
+		g.cursor = at;
 		g.FollowCursor();
 
 		CSH_Tab.Tick_();
 		cellFlareTic = page ? page.pageTic : -1;
 	}
 
-	// Button label scale, a page scale. Named PLATE_ because a subclass BTN_
-	// const would shadow it case-insensitively (tools/audit_name_collisions.py).
-	const PLATE_TEXT =  0.34;
-
-	// Draws a button plate; position and hover state are the caller's.
-	protected void Button(Font f, String label, double x, double y,
-						  double w, double h, double u, bool hot)
-	{
-		PDA_Chrome.Plate(f, page, label, x, y, w, h, u, hot, PLATE_TEXT);
-	}
-
 	// Navigation sound.
-	protected static void Tick_()
+	protected ui static void Tick_()
 	{
 		Menu.MenuSound("intermission/tick");
 	}
 
 	// Row format: "SPRITE;NAME;COUNT;HP;TOOK;RESISTS;CLASS" joined by "|".
-	// Usable at >= 3 fields; an == 3 test rejects every enriched row and empties the grid.
-	protected static bool UsableRow(String row)
+	// Fields after COUNT are optional.
+	const F_SPRITE       = 0;
+	const F_NAME         = 1;
+	const F_COUNT        = 2;
+	const F_HP           = 3;
+	const F_TOOK         = 4;
+	const F_RESISTS      = 5;
+	const F_CLASS        = 6;
+	const ROW_FIELDS     = F_CLASS + 1;
+	const ROW_MIN_FIELDS = F_COUNT + 1;
+
+	protected clearscope static bool UsableRow(String row)
 	{
 		if(row.Length() == 0) return false;
 
 		Array<String> q;
 		row.Split(q, ";");
 
-		return q.Size() >= 3;
+		return q.Size() >= ROW_MIN_FIELDS;
+	}
+
+	// DrawRoster's source, parsed once per distinct packed string: per usable row,
+	// ROW_FIELDS fields ("" where absent), the field count and the resistance line.
+	private String parsedSrc;
+	private Array<String> cellRows;
+	private Array<String> cellFields;
+	private Array<int> cellArity;
+	private Array<String> cellResists;
+
+	private void ParseRoster(String src)
+	{
+		if(src == parsedSrc) return;
+
+		parsedSrc = src;
+		cellRows.Clear();
+		cellFields.Clear();
+		cellArity.Clear();
+		cellResists.Clear();
+
+		Array<String> rows;
+		src.Split(rows, "|");
+
+		for(int i = 0; i < rows.Size(); i++)
+		{
+			if(!UsableRow(rows[i])) continue;
+
+			Array<String> p;
+			rows[i].Split(p, ";");
+
+			cellRows.Push(rows[i]);
+			cellArity.Push(p.Size());
+
+			for(int k = 0; k < ROW_FIELDS; k++)
+				cellFields.Push(k < p.Size() ? p[k] : "");
+
+			cellResists.Push(p.Size() > F_RESISTS ? ResistLine(p[F_RESISTS])
+												  : "");
+		}
+	}
+
+	// "FIRE 50%   ICE 150%" from a RESISTS field, for the elements whose multiplier
+	// differs from 100%; "" when none does.
+	protected clearscope static String ResistLine(String packed)
+	{
+		Array<String> v;
+		packed.Split(v, ":");
+
+		String chips = "";
+
+		for(int e = 0; e < v.Size() && e < PDA_ArcData.EL_COUNT; e++)
+		{
+			int pct = v[e].ToInt();
+			if(pct == 100) continue;
+
+			if(chips.Length() > 0) chips = chips .. "   ";
+
+			chips = chips .. PDA_ArcData.ElementLabel(e) .. " "
+						  .. String.Format("%d%%", pct);
+		}
+
+		return chips;
+	}
+
+	private String CellField(int cell, int k) const
+	{
+		return cellFields[cell * ROW_FIELDS + k];
+	}
+
+	// The heading's figure and sub-line; `p` is that line's reveal progress.
+	protected virtual String HeadFigure(double p) { return ""; }
+	protected virtual String HeadSub(double p) { return ""; }
+
+	// Title ("" for none), figure and sub-line, centred. Returns the sub-line's bottom and
+	// its reveal progress.
+	protected double, double DrawHeading(Font f, double y, double u, String title)
+	{
+		if(title.Length() > 0) y = DrawTitle(f, y, u, title) + 10 * u;
+
+		double p = page.Reveal(PDA_Page.ROW_STEP * 3);
+
+		y = HeadLine(f, HeadFigure(p), y, Font.CR_GOLD, TOTAL_SCL * u, p) + 6 * u;
+
+		p = page.Reveal(PDA_Page.ROW_STEP);
+
+		return HeadLine(f, HeadSub(p), y, Font.CR_WHITE, SUB_SCL * u, p), p;
+	}
+
+	// The title row alone. Returns its bottom.
+	protected double DrawTitle(Font f, double y, double u, String title,
+							   int col = Font.CR_GRAY)
+	{
+		return HeadLine(f, title, y, col, PDA_Page.TITLE_SCL * u,
+						page.Reveal(PDA_Page.ROW_STEP));
+	}
+
+	private double HeadLine(Font f, String s, double y, int col, double scl, double p)
+	{
+		page.PText(f, s, page.cx, y, col, scl, true, page.LabelAlpha(p));
+
+		return y + page.PHeight(f, scl);
 	}
 
 	// One "LABEL            VALUE" line of the figure column.
@@ -160,14 +262,80 @@ class CSH_Tab : PDA_Tab
 
 		page.PText(f, label, lx, y, Font.CR_GRAY, scl, false, a);
 
-		// Right-aligned; StringWidth is in font units.
-		page.PText(f, value, rx - f.StringWidth(value) * scl, y, col, scl,
+		page.PText(f, value, rx - page.PWidth(f, value, scl), y, col, scl,
 				   false, a);
 
 		return int(y + lh);
 	}
 
-	// Built-but-empty panel. PDA_Page.DrawUnbuilt handles the unbuilt case.
+	// The banked map summary's figure rows (PDA_ArcData.ESummary), for THIS MAP and PROGRESS.
+	// Rows after BEST CHAIN draw only when above zero. Returns the next y.
+	protected double SummaryFigures(Font f, double lx, double rx, double y, double lh,
+									double scl, in Array<String> sum)
+	{
+		if(!page || sum.Size() < PDA_ArcData.SUM_COUNT) return y;
+
+		y = SumFig(f, lx, rx, y, lh, scl, "KILLS", sum[PDA_ArcData.SUM_KILLS], Font.CR_WHITE, true);
+		y = SumFig(f, lx, rx, y, lh, scl, "HEADSHOTS", sum[PDA_ArcData.SUM_HEADSHOTS],
+				   Font.CR_WHITE, true);
+		y = SumFig(f, lx, rx, y, lh, scl, "SPECIALS", sum[PDA_ArcData.SUM_SPECIALS],
+				   Font.CR_WHITE, true);
+		y = SumFig(f, lx, rx, y, lh, scl, "BEST CHAIN", sum[PDA_ArcData.SUM_CHAIN],
+				   Font.CR_GOLD, true, "X");
+		y = SumFig(f, lx, rx, y, lh, scl, "GLORY CHAIN", sum[PDA_ArcData.SUM_GLORY],
+				   Font.CR_ORANGE);
+		y = SumFig(f, lx, rx, y, lh, scl, "STYLE", sum[PDA_ArcData.SUM_STYLES], Font.CR_PURPLE);
+
+		// The source with the most kills; THIS MAP breaks them all down in DrawSources.
+		String topSrc = sum[PDA_ArcData.SUM_TOP_SOURCE];
+
+		if(topSrc.Length() > 0)
+			y = SumFig(f, lx, rx, y, lh, scl, "DEADLIEST", sum[PDA_ArcData.SUM_TOP_KILLS],
+					   Font.CR_ICE, false, topSrc .. " ");
+
+		// Damage prevented by cancels, total and largest single; zero with the intent chain off.
+		if(sum[PDA_ArcData.SUM_DENIED].ToInt() > 0)
+		{
+			y = SumFig(f, lx, rx, y, lh, scl, "DAMAGE DENIED", sum[PDA_ArcData.SUM_DENIED],
+					   Font.CR_SAPPHIRE);
+			y = SumFig(f, lx, rx, y, lh, scl, "BIGGEST SAVE", sum[PDA_ArcData.SUM_BIGGEST],
+					   Font.CR_SAPPHIRE);
+		}
+
+		// KILLS + INFIGHTING + ENVIRONMENT partition all deaths (score.txt SlayerOf).
+		y = SumFig(f, lx, rx, y, lh, scl, "INFIGHTING", sum[PDA_ArcData.SUM_INFIGHTS],
+				   Font.CR_GREEN);
+		y = SumFig(f, lx, rx, y, lh, scl, "ENVIRONMENT", sum[PDA_ArcData.SUM_MAP_DEATHS],
+				   Font.CR_DARKGRAY);
+
+		if(sum[PDA_ArcData.SUM_FLAWLESS].ToInt() != 0)
+		{
+			y += lh * 0.3;
+
+			double p = page.Reveal(PDA_Page.ROW_STEP * 2);
+
+			page.PText(f, "FLAWLESS", lx, y, Font.CR_FIRE, scl * 1.15, false,
+					   page.LabelAlpha(p));
+			y += lh;
+		}
+
+		return y;
+	}
+
+	// One counted summary row; `always` false skips a value of zero or less.
+	private double SumFig(Font f, double lx, double rx, double y, double lh, double scl,
+						  String label, String value, int col, bool always = false,
+						  String prefix = "")
+	{
+		int n = value.ToInt();
+		if(!always && n <= 0) return y;
+
+		double p = page.Reveal(PDA_Page.ROW_STEP);
+
+		return Fig(f, lx, rx, y, lh, scl, label, prefix .. page.Count(n, p), col, p);
+	}
+
+	// Panel with a message, for a destination with nothing to show.
 	protected void DrawEmpty(Font f, double lx, double rx, double y, double u,
 							 String msg)
 	{
@@ -179,18 +347,55 @@ class CSH_Tab : PDA_Tab
 				   0.30 * u, true, 1.0);
 	}
 
-	// Discovery gate shared by the cell renderer, bestiary panel and armoury.
-	protected static bool Unlocked()
+	// The class's tag, or "" when it declares none: GetTag returns its argument only then, and an empty
+	// argument means the class name (p_mobj.cpp:7886-7906, vmthunks_actors.cpp:852-854).
+	// Localize(.., false) resolves a bare StringTable key used as a tag.
+	clearscope static String TagOf(String cls)
 	{
-		return PDA_ArcData.Flag('csh_unlock_all');
+		class<Actor> c = cls;
+		if(!c) return "";
+
+		return TagText(GetDefaultByType(c).GetTag(" "));
 	}
 
-	// Lifetime counter by name. These cvars are `nosave` in CVARINFO, so they
-	// are read through FindCVar.
-	protected static int LifeInt(Name n)
+	// TagOf for one live actor, which can carry its own tag.
+	clearscope static String LiveTagOf(Actor mo)
 	{
-		let c = CVar.FindCVar(n);
-		return c ? c.GetInt() : 0;
+		return mo ? TagText(mo.GetTag(" ")) : "";
+	}
+
+	private clearscope static String TagText(String tag)
+	{
+		return tag == " " ? "" : StringTable.Localize(tag, false).MakeUpper();
+	}
+
+	// The class's tag, else its class name; "" for no class.
+	clearscope static String NameOf(class<Actor> c)
+	{
+		if(!c) return "";
+
+		String cn = c.GetClassName();
+		String tag = TagOf(cn);
+
+		return tag.Length() > 0 ? tag : cn.MakeUpper();
+	}
+
+	// A "$KEY" label's text, or `fallback` when no LANGUAGE lump defines the key: Localize then returns the
+	// key without its "$" (stringformat.cpp:283-288, stringtable.cpp:664-668).
+	clearscope static String TextOr(String label, String fallback)
+	{
+		String t = StringTable.Localize(label);
+
+		return (t.Length() == 0 || "$" .. t == label) ? fallback : t;
+	}
+
+	// PText of `s` at raw scale `scl`, cut with ".." past `w` pixels: PText's size floor can
+	// leave a PShrink scale too wide. Half a pixel of slack absorbs PShrink's rounding.
+	protected void FitText(Font f, String s, double x, double y, int col, double scl,
+						   double w, bool center, double alpha)
+	{
+		page.PText(f, PDA_Text.Fit(f, s, w + 0.5, page.PScale(f, scl)), x, y, col, scl,
+				   center, alpha);
 	}
 
 	// True draws every row, for a tab that wraps the roster in a PDA_Scroll.
@@ -213,15 +418,13 @@ class CSH_Tab : PDA_Tab
 					   page.LabelAlpha(hp));
 
 			page.PText(f, "NOTHING RECORDED YET", lx,
-					   y + f.GetHeight() * 0.30 * u + 16 * u,
+					   y + page.PHeight(f, 0.30 * u) + 16 * u,
 					   Font.CR_DARKGRAY, 0.24 * u, false, page.LabelAlpha(hp));
 
-			return y + f.GetHeight() * 0.30 * u + 40 * u;
+			return y + page.PHeight(f, 0.30 * u) + 40 * u;
 		}
 
-		Array<String> rows;
-		src.Split(rows, "|");
-		if(rows.Size() == 0) return y;
+		ParseRoster(src);
 
 		// An empty head takes no row.
 		if(head.Length() > 0)
@@ -229,7 +432,7 @@ class CSH_Tab : PDA_Tab
 			page.PText(f, head, lx, y, Font.CR_GRAY, 0.30 * u, false,
 					   page.LabelAlpha(hp));
 
-			y += f.GetHeight() * 0.30 * u + 14 * u;
+			y += page.PHeight(f, 0.30 * u) + 14 * u;
 		}
 
 		double cellW = PDA_Grid.CELL_W * u;
@@ -238,15 +441,12 @@ class CSH_Tab : PDA_Tab
 		double artH  = CELL_ART_H * u;
 
 		// Usable rows only; malformed rows reserve no slot.
-		int cells = 0;
-		for(int i = 0; i < rows.Size(); i++)
-			if(UsableRow(rows[i])) cells++;
+		int cells = cellRows.Size();
 
 		// The card strip is reserved whether or not a card draws; a conditional
 		// reserve would change the row count and with it the selection.
 		double gridTop = y;
-		double floorY = Screen.GetHeight() - 130 * u
-					  - (RosterCard() ? CARD_H * u : 0);
+		double floorY = page.bottom - (RosterCard() ? CARD_H * u : 0);
 
 		grid.Layout(lx, rx, gridTop, floorY, u, cells);
 
@@ -265,77 +465,66 @@ class CSH_Tab : PDA_Tab
 			PDA_Chrome.Flare(lx, gridTop, rx - lx, grid.visRows * cellH, u,
 							 page.pageTic - page.viewFlareTic, Sk(), 16);
 
-		// Window clamp lives in LastVisible (grid.txt:186).
+		// Window clamp lives in PDA_Grid.LastVisible.
 		int firstCell = grid.FirstVisible();
 		int lastCell = grid.LastVisible();
 
-		int shown = 0;
+		int card = (grid.cursor >= 0 && grid.cursor < cells) ? grid.cursor : -1;
+		bool open = PDA_ArcData.Unlocked();
+		bool counted = PDA_Presence.Arcade();
+		rosterRow = card >= 0 ? cellRows[card] : "";
 
-		// Captured during the walk so the usable-row rule is applied once.
-		rosterRow = "";
-
-		for(int i = 0; i < rows.Size(); i++)
+		for(int i = firstCell; i < lastCell && i < cells; i++)
 		{
-			if(!UsableRow(rows[i])) continue;
-
-			Array<String> p;
-			rows[i].Split(p, ";");
-
-			if(shown == grid.cursor) rosterRow = rows[i];
-
-			// Off-screen cells still consume a slot.
-			if(shown < firstCell || shown >= lastCell) { shown++; continue; }
-
-			double cellX = grid.CellLeft(shown);
-			double cellY = grid.CellTop(shown);
+			double cellX = grid.CellLeft(i);
+			double cellY = grid.CellTop(i);
 
 			double cp = page.Reveal(CELL_STEP);
-			if(cp <= 0.0) { shown++; continue; }
+			if(cp <= 0.0) continue;
 
 			double midX = cellX + cellW * 0.5;
 			double baseY = cellY + artH;
 			double la = page.LabelAlpha(cp);
 
-			// Cursor flares on arrival. See PDA_Chrome.
-			if(shown == grid.cursor && pda_chrome_on && cellFlareTic >= 0)
-				PDA_Chrome.Flare(cellX + 3 * u, cellY - 2 * u,
-								 cellW - 6 * u, cellH - 8 * u, u,
-								 page.pageTic - cellFlareTic, Sk());
+			if(i == card)
+			{
+				let cur = PDA_Grid.CursorBox(cellX, cellY, cellW, cellH, u);
 
-			// Cursor drawn under the art.
-			if(shown == grid.cursor)
-				CursorBox(cellX + 3 * u, cellY - 2 * u,
-						  cellW - 6 * u, cellH - 8 * u, u, la);
+				// Cursor flares on arrival. See PDA_Chrome.
+				if(pda_chrome_on && cellFlareTic >= 0)
+					PDA_Chrome.Flare(cur.x, cur.y, cur.w, cur.h, u,
+									 page.pageTic - cellFlareTic, Sk());
+
+				// Cursor drawn under the art.
+				PDA_Grid.DrawCursor(cur, u, page.pageTic, Sk().cursor, la);
+			}
 
 			// COUNT <= 0 marks an undiscovered species (rows merged in by
 			// CSH_TabBestiary).
-			bool locked = !Unlocked() && p[2].ToInt() <= 0;
+			int count = CellField(i, F_COUNT).ToInt();
+			bool locked = !open && count <= 0;
 
-			DrawCellArt(p[0], midX, baseY, cellW, artH, la, locked);
+			DrawCellArt(CellField(i, F_SPRITE), midX, baseY, cellW, artH, la,
+						locked);
 
 			// Every cell is labelled: variants share a base sprite and differ
 			// only by translation, which the sprite name does not carry.
 			// Shrunk to fit: 18 wide glyphs (the tag cap) measure 1.11x a cell.
 			// Locked cells show "???".
-			String label = locked ? "???" : p[1];
+			String label = locked ? "???" : CellField(i, F_NAME);
 
-			double ns = CELL_NAME_SCL * u;
 			double fit = cellW * 0.92;
-			double nw = f.StringWidth(label) * ns;
-
-			if(nw > fit && nw > 0) ns *= fit / nw;
+			double ns = page.PShrink(f, label, CELL_NAME_SCL * u, fit);
 
 			// CR_GRAY at reduced alpha; CR_DARKGRAY is invisible over the
 			// intermission backdrop.
-			page.PText(f, label, midX, baseY + 4 * u, Font.CR_GRAY, ns, true,
-					   locked ? la * 0.7 : la);
+			FitText(f, label, midX, baseY + 4 * u, Font.CR_GRAY, ns, fit, true,
+					locked ? la * 0.7 : la);
 
-			if(!locked)
-				page.PText(f, "X" .. page.Count(p[2].ToInt(), cp), midX,
-						   baseY + 4 * u + f.GetHeight() * ns + 2 * u,
+			if(!locked && counted)
+				page.PText(f, "X" .. page.Count(count, cp), midX,
+						   baseY + 4 * u + page.PHeight(f, ns) + 2 * u,
 						   Font.CR_WHITE, CELL_COUNT_SCL * u, true, la);
-
-			shown++;
 		}
 
 		if(grid.Scrollable())
@@ -346,98 +535,147 @@ class CSH_Tab : PDA_Tab
 
 		if(!RosterCard()) return cardTop;
 
-		DrawCard(f, lx, rx - barW, cardTop, u, rosterRow);
+		DrawCard(f, lx, rx - barW, cardTop, u, card);
 
 		return cardTop + (CARD_H - CARD_FOOT) * u;
 	}
 
-	// Cell portrait, fitted and anchored centre-bottom; DTA_CenterBottomOffset
-	// overrides sprite offsets (as alt_hud.zs:105-108 does).
-	// `locked` draws a flat-colour silhouette via STYLE_Stencil.
+	// The shelf: one framed cell per entry, filled by DrawShelfCell.
+	protected void DrawShelf(Font f, PDA_Rect box, double u, int count)
+	{
+		grid.Layout(box.x, box.Right(), box.y, box.Bottom(), u, count);
+
+		for(int cell = grid.FirstVisible(); cell < grid.LastVisible(); cell++)
+		{
+			double cx = grid.CellLeft(cell);
+			double cy = grid.CellTop(cell);
+			double a = page.LabelAlpha(page.Reveal(CELL_STEP));
+
+			ShelfFrame(cx, cy, u, cell, a);
+			DrawShelfCell(f, cx, cy, u, cell, a);
+		}
+
+		if(grid.Scrollable())
+			page.PText(f, String.Format("%d / %d", grid.cursor + 1, count),
+					   box.MidX(), box.Bottom() + 4 * u, Font.CR_DARKGRAY,
+					   0.22 * u, true, 1.0);
+	}
+
+	// A shelf entry's art and text, its cell's top-left at (cx, cy).
+	protected virtual void DrawShelfCell(Font f, double cx, double cy, double u,
+										 int cell, double a) {}
+
+	// True outlines the cell as carried by the player.
+	protected virtual bool ShelfCarried(int cell) { return false; }
+
+	// Selection or hover fill, carried outline, selection bar. Drawn under the cell's art.
+	private void ShelfFrame(double cx, double cy, double u, int cell, double a)
+	{
+		bool sel = cell == grid.cursor;
+		double w = grid.cellW - SHELF_GAP * u;
+		double h = grid.cellH - SHELF_GAP * u;
+
+		if(sel || cell == grid.hover)
+			PDA_Clip.Fill(sel ? Sk().select : Sk().hover, (sel ? 0.9 : 0.5) * a,
+						  int(cx), int(cy), max(1, int(w)), max(1, int(h)));
+
+		if(ShelfCarried(cell)) Outline(cx, cy, w, h, SHELF_EDGE * u, Sk().accent, a);
+
+		if(sel)
+			PDA_Clip.Fill(Sk().accent, a, int(cx), int(cy),
+						  max(1, int(SHELF_ACCENT * u)), max(1, int(h)));
+	}
+
+	// A box's four edges, `t` pixels thick, at least one.
+	protected ui static void Outline(double x, double y, double w, double h, double t,
+									 Color c, double a)
+	{
+		int th = max(1, int(t));
+		int iw = max(1, int(w)), ih = max(1, int(h));
+
+		PDA_Clip.Fill(c, a, int(x), int(y), iw, th);
+		PDA_Clip.Fill(c, a, int(x), int(y + h - th), iw, th);
+		PDA_Clip.Fill(c, a, int(x), int(y), th, ih);
+		PDA_Clip.Fill(c, a, int(x + w - th), int(y), th, ih);
+	}
+
+	// Art with its top-left at (x, y), drawn w x h from the source rect (whole texture when sw <= 0).
+	// `hide` passes DTA_FillColor alone, which selects TranslucentStencil and keeps DTA_Alpha (v_draw.cpp:1412-1426).
+	protected void DrawArt(TextureID tex, double x, double y, double w, double h,
+						   double alpha, bool hide = false, double sx = 0,
+						   double sy = 0, double sw = 0, double sh = 0)
+	{
+		if(sw <= 0 || sh <= 0)
+		{
+			vector2 sz = TexMan.GetScaledSize(tex);
+
+			sx = 0;
+			sy = 0;
+			sw = sz.x;
+			sh = sz.y;
+		}
+
+		// The alpha byte is cleared so a white fill cannot equal the unset sentinel ~0u (v_draw.cpp:1080-1083);
+		// only RGB is drawn (v_2ddrawer.cpp:344-346).
+		int stencil = int(Sk().absent) & ~(255 << 24);
+
+		Screen.DrawTexture(tex, false, x, y,
+						   DTA_DestWidthF, w,
+						   DTA_DestHeightF, h,
+						   DTA_TopLeft, true,
+						   DTA_SrcX, sx,
+						   DTA_SrcY, sy,
+						   DTA_SrcWidth, sw,
+						   DTA_SrcHeight, sh,
+						   DTA_FillColor, hide ? stencil : NO_FILL,
+						   DTA_Alpha, hide ? alpha * SILHOUETTE_ALPHA : alpha);
+	}
+
+	// Cell portrait, fitted and anchored centre-bottom, ignoring sprite offsets.
+	// `locked` draws the DrawArt silhouette.
 	private void DrawCellArt(String sprite, double midX, double baseY,
 							 double cellW, double artH, double alpha,
 							 bool locked = false)
 	{
-		TextureID tex = sprite.Length() > 0
-					  ? TexMan.CheckForTexture(sprite, TexMan.Type_Any)
-					  : TexMan.CheckForTexture("", TexMan.Type_Any);
-
-		if(tex.IsValid())
+		TextureID tex = TexMan.CheckForTexture(sprite, TexMan.Type_Any);
+		let r = PDA_Viewport.FitIn(PDA_Grid.ArtBox(midX, baseY, cellW, artH), tex,
+								   PDA_Viewport.FIT_BOTTOM);
+		if(r)
 		{
-			vector2 sz = TexMan.GetScaledSize(tex);
-
-			if(sz.x > 0 && sz.y > 0)
-			{
-				double s = min(cellW * 0.82 / sz.x, artH / sz.y);
-
-				if(locked)
-					Screen.DrawTexture(tex, false, midX, baseY,
-									   DTA_DestWidth, int(sz.x * s),
-									   DTA_DestHeight, int(sz.y * s),
-									   DTA_CenterBottomOffset, 1,
-									   DTA_KeepRatio, true,
-									   DTA_LegacyRenderStyle, STYLE_Stencil,
-									   DTA_FillColor, Sk().absent,
-									   DTA_Alpha, alpha * 0.75);
-				else
-					Screen.DrawTexture(tex, false, midX, baseY,
-									   DTA_DestWidth, int(sz.x * s),
-									   DTA_DestHeight, int(sz.y * s),
-									   DTA_CenterBottomOffset, 1,
-									   DTA_KeepRatio, true,
-									   DTA_Alpha, alpha);
-				return;
-			}
+			DrawArt(tex, r.x, r.y, r.w, r.h, alpha, locked);
+			return;
 		}
 
-		// No usable sprite (PB spawners, TNT1A0 spawn frames): an empty slot.
-		Screen.Dim(Sk().absent, 0.24 * alpha,
-				   int(midX - cellW * 0.26), int(baseY - artH * 0.72),
-				   max(1, int(cellW * 0.52)), max(1, int(artH * 0.64)));
+		// No usable sprite (PB spawners, TNT1A0 spawn frames).
+		PDA_Grid.EmptySlot(Sk(), midX, baseY, cellW, artH, alpha);
 	}
 
-	// Profile card for the selected row, drawn from the stored row alone.
-	protected void DrawCard(Font f, double lx, double rx, double y, double u,
-							String row)
+	// Profile card for one parsed cell; -1 draws nothing.
+	private void DrawCard(Font f, double lx, double rx, double y, double u,
+						  int cell)
 	{
-		if(!page || row.Length() == 0) return;
+		if(!page || cell < 0 || cell >= cellRows.Size()) return;
 
-		Array<String> p;
-		row.Split(p, ";");
-		if(p.Size() < 3) return;
+		int arity = cellArity[cell];
 
 		double pad = 10 * u;
 		y += 12 * u;
 
 		// Backing panel for legibility over the intermission background.
-		Screen.Dim(Sk().well, 0.55, int(lx), int(y - pad * 0.5),
-				   int(rx - lx), int((CARD_H - CARD_FOOT) * u - 4 * u));
-
-		// Undiscovered species: no stats and no preview.
-		if(p[2].ToInt() <= 0)
-		{
-			if(view) view.Show(null);
-
-			page.PText(f, "UNKNOWN SPECIES", lx + pad, y, Font.CR_DARKGRAY,
-					   0.26 * u, false, 1.0);
-
-			page.PText(f, "NOT YET ENCOUNTERED", lx + pad,
-					   y + f.GetHeight() * 0.26 * u + 4 * u, Font.CR_DARKGRAY,
-					   0.21 * u, false, 0.8);
-			return;
-		}
+		PDA_Clip.Fill(Sk().well, 0.55, int(lx), int(y - pad * 0.5),
+				      int(rx - lx), int((CARD_H - CARD_FOOT) * u - 4 * u));
 
 		double nameScl = 0.26 * u;
 		double lineScl = 0.21 * u;
 
-		// Live preview left of the text. CLASS (field 6) is optional.
+		// Live preview left of the text. CLASS is optional.
 		double artW = 0;
 
-		if(view && p.Size() >= 7)
+		if(view && arity > F_CLASS)
 		{
 			// Runtime cast of a stored name; a literal would bind every monster
 			// pack at compile time.
-			class<Actor> cls = (class<Actor>)(p[6]);
+			class<Actor> cls = (class<Actor>)(CellField(cell, F_CLASS));
 			view.Show(cls);
 
 			if(view.Live())
@@ -448,7 +686,7 @@ class CSH_Tab : PDA_Tab
 
 				// Current animation phase, under the picture.
 				page.PText(f, view.PhaseName(), lx + pad + artW * 0.5,
-						   y - pad * 0.5 + artW - f.GetHeight() * 0.16 * u,
+						   y - pad * 0.5 + artW - page.PHeight(f, 0.16 * u),
 						   Font.CR_DARKGRAY, 0.16 * u, true, 0.8);
 
 				artW += 14 * u;
@@ -461,61 +699,44 @@ class CSH_Tab : PDA_Tab
 
 		lx += artW;
 
-		page.PText(f, p[1], lx + pad, y, Font.CR_GOLD, nameScl, false, 1.0);
+		page.PText(f, CellField(cell, F_NAME), lx + pad, y, Font.CR_GOLD,
+				   nameScl, false, 1.0);
 
-		String n = "X" .. p[2];
-		page.PText(f, n, rx - pad - f.StringWidth(n) * nameScl, y,
+		String n = "X" .. CellField(cell, F_COUNT);
+		page.PText(f, n, rx - pad - page.PWidth(f, n, nameScl), y,
 				   Font.CR_WHITE, nameScl, false, 1.0);
 
-		y += f.GetHeight() * nameScl + 4 * u;
+		y += page.PHeight(f, nameScl) + 4 * u;
 
-		// Fields 3-5 are optional.
-		if(p.Size() < 6) return;
+		// HP, TOOK and RESISTS are optional.
+		if(arity <= F_RESISTS) return;
 
-		int hp = p[3].ToInt();
-		int took = p[4].ToInt();
-		int kills = max(1, p[2].ToInt());
+		int hp = CellField(cell, F_HP).ToInt();
+		int took = CellField(cell, F_TOOK).ToInt();
+		int kills = max(1, CellField(cell, F_COUNT).ToInt());
 
 		String stats = String.Format("HP %d      DAMAGE DEALT %d      AVG %d",
 									 hp, took, took / kills);
 
 		page.PText(f, stats, lx + pad, y, Font.CR_GRAY, lineScl, false, 1.0);
-		y += f.GetHeight() * lineScl + 4 * u;
+		y += page.PHeight(f, lineScl) + 4 * u;
 
-		DrawResists(f, lx + pad, y, u, lineScl, p[5]);
+		DrawResists(f, lx + pad, y, rx - lx - pad * 2, lineScl, cellResists[cell]);
 	}
 
-	// Lists only elements whose multiplier differs from 100%.
-	private void DrawResists(Font f, double x, double y, double u, double scl,
-							 String packed)
+	// A ResistLine scaled down to `w`, or NO ELEMENTAL WEAKNESS for "".
+	protected void DrawResists(Font f, double x, double y, double w, double scl,
+							   String chips)
 	{
-		Array<String> v;
-		packed.Split(v, ":");
-
-		// `out` is reserved; using it errors on the following statement.
-		String chips = "";
-		int shown;
-
-		for(int e = 0; e < v.Size() && e < PDA_ArcData.EL_COUNT; e++)
-		{
-			int pct = v[e].ToInt();
-			if(pct == 100) continue;
-
-			if(chips.Length() > 0) chips = chips .. "   ";
-
-			chips = chips .. PDA_ArcData.ElementLabel(e) .. " "
-						  .. String.Format("%d%%", pct);
-			shown++;
-		}
-
-		if(shown == 0)
+		if(chips.Length() == 0)
 		{
 			page.PText(f, "NO ELEMENTAL WEAKNESS", x, y, Font.CR_DARKGRAY, scl,
 					   false, 1.0);
 			return;
 		}
 
-		page.PText(f, chips, x, y, Font.CR_ICE, scl, false, 1.0);
+		FitText(f, chips, x, y, Font.CR_ICE, page.PShrink(f, chips, scl, w), w, false,
+				1.0);
 	}
 
 	// Scrollbar: track, thumb sized to the visible fraction, end carets lit
@@ -533,9 +754,9 @@ class CSH_Tab : PDA_Tab
 		double trackY = by + caret + 4 * u;
 		double trackH = max(caret, h - (caret + 4 * u) * 2);
 
-		Screen.Dim(Sk().inkDim, 0.22,
-				   int(cx - w * 0.5), int(trackY), max(1, int(w)),
-				   max(1, int(trackH)));
+		PDA_Clip.Fill(Sk().inkDim, 0.22,
+				      int(cx - w * 0.5), int(trackY), max(1, int(w)),
+				      max(1, int(trackH)));
 
 		// Thumb floored at 14 units.
 		int span = last - first;
@@ -546,9 +767,9 @@ class CSH_Tab : PDA_Tab
 				 ? double(grid.scroll) / grid.maxScroll : 0.0;
 		double thumbY = trackY + (trackH - thumbH) * t;
 
-		Screen.Dim(Sk().ink, 0.85,
-				   int(cx - w * 0.5), int(thumbY), max(1, int(w)),
-				   max(1, int(thumbH)));
+		PDA_Clip.Fill(Sk().ink, 0.85,
+				      int(cx - w * 0.5), int(thumbY), max(1, int(w)),
+				      max(1, int(thumbH)));
 
 		Caret(cx, by + caret * 0.5, caret, "Graphics/pdaicon/csh_caretup.png",
 			  grid.scroll > 0);
@@ -557,37 +778,16 @@ class CSH_Tab : PDA_Tab
 
 		String range = String.Format("%d-%d OF %d", first + 1, last, cells);
 
-		page.PText(f, range, cx - f.StringWidth(range) * 0.22 * u * 0.5,
-				   by + h + 2 * u, Font.CR_GRAY, 0.22 * u, false, 1.0);
+		page.PText(f, range, cx, by + h + 2 * u, Font.CR_GRAY, 0.22 * u, true, 1.0);
 
 		String keys = "WHEEL OR ARROWS - MOVE";
 
-		page.PText(f, keys, cx - f.StringWidth(keys) * 0.20 * u,
-				   by + h + 2 * u + f.GetHeight() * 0.22 * u + 3 * u,
+		page.PText(f, keys, cx - page.PWidth(f, keys, 0.20 * u),
+				   by + h + 2 * u + page.PHeight(f, 0.22 * u) + 3 * u,
 				   Font.CR_DARKGRAY, 0.20 * u, false, 1.0);
 	}
 
-	// Pulsing four-edge cursor box; Screen.Dim draws rectangles only.
-	protected void CursorBox(double x, double y, double w, double h, double u,
-							 double alpha)
-	{
-		if(!page || alpha <= 0.01 || w <= 0 || h <= 0) return;
-
-		double t = 0.72 + 0.28 * sin(page.pageTic * 9.0);
-		double a = clamp(alpha, 0.0, 1.0) * t;
-
-		int th = max(2, int(3 * u));
-		Color c = Sk().cursor;
-
-		int ix = int(x), iy = int(y), iw = max(1, int(w)), ih = max(1, int(h));
-
-		Screen.Dim(c, a, ix, iy, iw, th);				// top
-		Screen.Dim(c, a, ix, iy + ih - th, iw, th);		// bottom
-		Screen.Dim(c, a, ix, iy, th, ih);				// left
-		Screen.Dim(c, a, ix + iw - th, iy, th, ih);		// right
-	}
-
-	private static void Caret(double cx, double cy, double size, String tex,
+	private ui static void Caret(double cx, double cy, double size, String tex,
 							  bool live)
 	{
 		TextureID t = TexMan.CheckForTexture(tex, TexMan.Type_Any);
@@ -597,7 +797,6 @@ class CSH_Tab : PDA_Tab
 						   DTA_DestWidth, int(size),
 						   DTA_DestHeight, int(size),
 						   DTA_CenterOffset, 1,
-						   DTA_KeepRatio, true,
 						   DTA_Alpha, live ? 1.0 : 0.22);
 	}
 }

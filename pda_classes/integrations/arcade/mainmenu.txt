@@ -3,14 +3,13 @@
 // DoParseListMenuBody:310). Must be a ListMenu: M_SetMenu calls Init through
 // IFVIRTUALPTRNAME(newmenu, "ListMenu", Init) (menu.cpp:529-534).
 // Handoff runs in Ticker: M_SetMenu calls Init before M_ActivateMenu (menu.cpp:528-536).
-// PDA_Bridge.mainMenuTakeover makes PDA_Page.Leave clear the whole menu stack;
-// closing one level would return here and hand off again.
+// PDA_Bridge.mainMenuTakeover marks the page a stand-in (PDA_Page.standIn), so its
+// Leave clears the whole menu stack; closing one level would return here.
 class CSH_MainMenu : ListMenu
 {
 	private bool handed;
 
-	// Page to open; consumers override.
-	virtual Name PageClassName() { return 'CSH_ResultsPage'; }
+	const PAGE = "CSH_ResultsPage";
 
 	override void Ticker()
 	{
@@ -20,16 +19,19 @@ class CSH_MainMenu : ListMenu
 
 		// Lookup through a variable: a Name literal in a class cast resolves at compile
 		// time and returns null here (measured).
-		Name want = PageClassName();
+		Name want = PAGE;
 
 		class<Menu> page = (class<Menu>)(want);
 		if(!page) return;
 
 		handed = true;
 
+		// M_SetMenu runs the page's Init before returning (menu.cpp:577-583).
 		let br = PDA_Bridge.Get();
 		if(br) br.mainMenuTakeover = true;
 
 		Menu.SetMenu(want);
+
+		if(br) br.mainMenuTakeover = false;
 	}
 }

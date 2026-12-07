@@ -8,8 +8,7 @@
 // Discovery keeps only subclasses of PDA_Page.TabBase(), so each consumer
 // mod gets its own rail.
 //
-// Contexts() removes a tab from the rail where it does not apply; Built()
-// keeps it on the rail and draws a placeholder.
+// Contexts() removes a tab from the rail where it does not apply.
 class PDA_Tab ui
 {
 	// Set by the page at discovery; shared services are reached through it.
@@ -27,7 +26,7 @@ class PDA_Tab ui
 	// characters. "" draws a label-only tab.
 	virtual String Icon() { return ""; }
 
-	// Rail order, ascending. Ties break on class name.
+	// Rail order, ascending. Ties break on Label, then class name.
 	virtual int Order() { return 100; }
 
 	// Any mix of PDA_Page.CTX_*.
@@ -36,12 +35,17 @@ class PDA_Tab ui
 	// Title bar text while this destination is open. "" keeps the page's line.
 	virtual String HeaderText() { return ""; }
 
-	// False: the shell draws a placeholder and never calls Draw.
-	virtual bool Built() { return true; }
-
 	// False removes the tab from the rail. Asked at discovery, so it updates
 	// on the next page build.
 	virtual bool Listed() { return true; }
+
+	// True: the page opens here when the console player is dead
+	// (PDA_Page.DeadTab).
+	virtual bool LandsWhenDead() { return false; }
+
+	// True: the title-screen footer names this tab and focuses it
+	// (PDA_Page.FooterLabel, FooterAct).
+	virtual bool IsTitleExit() { return false; }
 
 	// Lifecycle
 
@@ -61,13 +65,12 @@ class PDA_Tab ui
 	// are already drawn.
 	virtual void Draw(Font f, double left, double right, double top, double u) {}
 
-	// SHIFT+ENTER, forwarded by the page (the GUI key set has no Insert).
-	// Show the binding on screen when a tab uses it.
+	// Secondary action: Shift+Enter, or pad Y (PDA_Page.Secondary). Show the
+	// binding on screen when a tab uses it.
 	virtual void Toggled() {}
 
 	// True hides ground, chrome, rail, header and footer and gives the tab the
-	// whole screen. Menus draw over the HUD (d_main.cpp:1153; statusbar
-	// :1031-1051), so this is how a tab shows the HUD underneath.
+	// whole screen, showing the HUD (d_main.cpp:1057-1081; M_Drawer follows, :894).
 	virtual bool Bare() { return false; }
 
 	// Input
@@ -96,16 +99,32 @@ class PDA_Tab ui
 	// (menu.zs:230).
 	virtual void Drag(double dx, double dy) {}
 
-	// Pointer button state every frame while the pointer is live. Forwarded to
-	// NavGrid() for press highlighting.
+	// Pointer button state, every frame. Forwarded to NavGrid() for press highlighting.
 	virtual void Press(bool down)
 	{
 		let g = NavGrid();
 		if(g) g.Press(down);
 	}
 
-	// Enter, or a click on the selection.
+	// Enter, or a click. Pick the target with ActTarget; act on a pointer-only control only when
+	// ByPointer().
 	virtual void Activate() {}
+
+	// True inside a click's Activate, false for Enter (PDA_Page.PerformClick, MenuKey). Hover state
+	// stays live after the pointer rests, so it cannot tell the two apart.
+	bool ByPointer() const { return page && page.actByPointer; }
+
+	// What an Activate acts on: `hovered` for a click, where -1 means the click hit nothing and
+	// the caller does nothing; `cursor` for Enter.
+	int ActTarget(int hovered, int cursor) const { return ActTargetOn(page, hovered, cursor); }
+
+	// ActTarget for a widget handed no page (PDA_Guide). -1 without a page.
+	ui static int ActTargetOn(PDA_Page pg, int hovered, int cursor)
+	{
+		if(!pg) return -1;
+
+		return pg.actByPointer ? hovered : cursor;
+	}
 
 	// True: a rail click calls Activate() without changing focus (e.g. quit).
 	// Keyboard focus still lands here so the entry is reachable without a mouse.
@@ -120,25 +139,25 @@ class PDA_Tab ui
 	// Live typing
 
 	// Raw keystrokes, offered before the page acts. Return true to consume.
-	// For search-as-you-type; TextEnterMenu is modal and returns one string.
+	// For search-as-you-type; page.OpenEntry is the modal entry.
 	// `ch` is UIEvent.KeyChar from a Type_Char event.
 	virtual bool TypedChar(int ch) { return false; }
 
-	// Type_KeyDown for non-character keys (backspace, escape).
+	// Type_KeyDown for keys the page does not translate to MKEY_* (Del, Tab,
+	// Home, F-keys), plus Key_Backspace from MKEY_Clear.
 	virtual bool TypedKey(int key) { return false; }
 
 	// Menu replies
 
-	// The page is the Menu, so it receives TextEnterMenu's MKEY_Input and
-	// StartMessage's MKEY_MBYes and routes them here. Open text entry with
-	// `page` as the parent.
+	// Results of page.OpenEntry (Enter commits, Esc or a click aborts) and of
+	// page.Confirm (YES only).
 	virtual void TextEntered(String text) {}
 	virtual void TextAborted() {}
 	virtual void Confirmed() {}
 
-	// MKEY_Input from a helper Menu a borrowed engine item opened: EnterKey
-	// (optionmenuitems.zs:472) or OptionMenuItemTextField (:1091). Offered when
-	// the page has no text entry open. Return true to consume.
+	// MKEY_Input or MKEY_Abort from a key-capture menu the tab opened over the
+	// page (EnterKey, optionmenuitems.zs:463-480). Offered when the page has no text entry open.
+	// Return true to consume.
 	virtual bool Answered(int mkey, bool fromcontroller) { return false; }
 }
 

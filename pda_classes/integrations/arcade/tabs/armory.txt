@@ -1,5 +1,5 @@
 // ARMORY tab. RACK: weapon shelf and detail panel. SOURCES: lifetime kills per damage source.
-// The chip and the S key swap views, since ENTER commits the hovered shelf cell.
+// The chip and the S key swap views.
 // Sources key on damage type, which maps many-to-many onto weapons, so the two views stay separate.
 class CSH_TabArmory : CSH_Tab
 {
@@ -8,8 +8,8 @@ class CSH_TabArmory : CSH_Tab
 	override int Order() { return 40; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// Hidden without Arcade Doom, whose figures and art this tab shows. See PDA_ArcData.
-	override bool Listed() { return PDA_ArcData.Present(); }
+	// Arcade Doom adds locks, kills and SOURCES.
+	private bool arcade;
 
 	enum EArmMode
 	{
@@ -28,13 +28,11 @@ class CSH_TabArmory : CSH_Tab
 	// The upgrade's page, or -1 when this weapon has none.
 	private int upView;
 
-	// Rack metrics, design units.
+	// Weapon slots on the rack.
 	const SLOT_MIN  =  1;
 	const SLOT_MAX  =  9;
-	const RACK_H    = 104.0;	// one weapon's row on a rack page
-	const RACK_ART  =  88.0;	// the art slot inside it
 
-	// SHELF_FRAC and ART_FRAC live in the base class. Below FACTS_MIN + ART_MIN the panel stacks; see DrawPanel.
+	// Below FACTS_MIN + ART_MIN the panel stacks (DrawPanel).
 	const FACTS_MIN  = 300.0;
 	const ART_MIN    = 300.0;
 
@@ -53,9 +51,8 @@ class CSH_TabArmory : CSH_Tab
 	// Fraction of the panel body the spec figures take, under the picture.
 	const SPEC_FRAC  = 0.34;
 
-	const CARD_SPEC  = 0.42;	// the spec column, as a fraction of the width
-
 	private CSH_Armoury rack;
+	private class<PlayerPawn> rackFor;
 	private CSH_ArmoryPanel sources;
 
 	// Weapon animator: weapon chains are state labels, monster chains are actor fields (see PDA_WeaponView).
@@ -69,24 +66,24 @@ class CSH_TabArmory : CSH_Tab
 	private double srcX, srcW, srcY, srcH;
 	private bool srcHot;
 
-	// Armoury indices in slot order, rebuilt each frame; cell N is rows[N].
-	private Array<int> rows;
-
 	override void OnAttach()
 	{
 		Super.OnAttach();
 
-		rack = CSH_Armoury.Create();
+		arcade = PDA_Presence.Arcade();
+		NewRack();
 		sources = CSH_ArmoryPanel.Create();
 
 		gun = PDA_WeaponView.CreateWeapon();
 		views = PDA_Pager.Create();
 
-		// A narrow column count keeps the shelf cells square.
-		grid = PDA_Grid.Create(PDA_Grid.CELL_W, PDA_Grid.CELL_H,
-							   PDA_Grid.BAR_W, GRID_COLS);
-
 		mode = MODE_RACK;
+	}
+
+	private void NewRack()
+	{
+		rack = CSH_Armoury.Create();
+		rackFor = PDA_LoadoutRoster.PlayerType();
 		shown = -1;
 		viewIdx = 0;
 	}
@@ -95,6 +92,9 @@ class CSH_TabArmory : CSH_Tab
 	override void OnEnter()
 	{
 		Super.OnEnter();
+
+		// NEW GAME chooses the class at the title.
+		if(rackFor != PDA_LoadoutRoster.PlayerType()) NewRack();
 
 		if(rack)
 		{
@@ -133,7 +133,7 @@ class CSH_TabArmory : CSH_Tab
 		if(views) views.hover = views.PageAt(mx, my);
 	}
 
-	// 4 px slop on each edge, matching the THIS MAP tab's chip.
+	// 4 px slop on each edge.
 	private bool SourceChipAt(double mx, double my) const
 	{
 		if(srcW <= 0 || srcH <= 0) return false;
@@ -149,14 +149,13 @@ class CSH_TabArmory : CSH_Tab
 		CSH_Tab.Tick_();
 	}
 
-	// Nav, Wheel and Hover stay inherited: both nav axes must reach the 2-column shelf, and the wheel
-	// scrolls it. Click priority: chip, view pager, then the hovered list cell; the panel takes no clicks.
+	// Click priority: chip, view pager, then the hovered list cell; the panel takes no clicks.
 	override void Activate()
 	{
-		if(srcHot) { SwapMode(); return; }
+		if(ByPointer() && srcHot) { SwapMode(); return; }
 
 		// The view pager exists only in RACK.
-		if(mode == MODE_RACK && views
+		if(ByPointer() && mode == MODE_RACK && views
 		   && (views.hover >= 0 || views.hoverPrev || views.hoverNext))
 		{
 			bool moved = views.hoverPrev ? views.Move(-1)
@@ -167,17 +166,18 @@ class CSH_TabArmory : CSH_Tab
 			return;
 		}
 
-		// Commits the hovered cell via NavGrid(), so one call serves both views.
+		// Commits the clicked cell via NavGrid(), so one call serves both views.
 		Super.Activate();
 	}
 
-	// Letter keys, since ENTER commits the hovered cell. S toggles RACK/SOURCES; V cycles the view pager.
+	// The keyboard route to the chip (S) and the view pager (V): the arrows drive the list.
 	override bool TypedChar(int ch)
 	{
 		switch(ch)
 		{
 			case 83:	// S
 			case 115:	// s
+				if(!arcade) return false;
 				SwapMode();
 				return true;
 
@@ -214,12 +214,8 @@ class CSH_TabArmory : CSH_Tab
 	// Points the panel at the shelf cursor. Runs every frame because nav, pointer and scroll all move it.
 	private void Follow()
 	{
-		if(!rack || !grid) return;
-
-		int cell = clamp(grid.cursor, 0, max(0, rows.Size() - 1));
-		if(cell < 0 || cell >= rows.Size()) return;
-
-		int i = rows[cell];
+		// Shelf cell N is armoury index N.
+		int i = grid.cursor;
 		if(i == shown) return;
 
 		shown = i;
@@ -254,62 +250,38 @@ class CSH_TabArmory : CSH_Tab
 		if(rack) rack.Sync();
 
 		double H = Screen.GetHeight();
-		double cx = page.cx;
 		double y = top;
 
 		// Drawn before the empty-rack return: the sources board reads from config and works with no pawn.
-		DrawSourceChip(f, right, y, u,
-					   page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
+		if(arcade)
+			DrawSourceChip(f, right, y, u,
+						   page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
 
-		// No pawn (title screen) means no slots to read.
 		if(mode == MODE_RACK && (!rack || rack.Size() == 0))
 		{
 			DrawEmpty(f, left, right, y + 40 * u, u,
-					  "NO LOADOUT - START A GAME TO SEE THE ARMORY");
+					  "THIS GAME HAS NO WEAPONS");
 
-			page.PText(f, KeyHint(), left, H - 54 * u, Font.CR_DARKGRAY,
+			page.PText(f, KeyHint(), left, H - PDA_Layout.FOOT_INSET * u, Font.CR_DARKGRAY,
 					   0.26 * u, false, 1.0);
 			return;
 		}
 
-		double p = page.Reveal(PDA_Page.ROW_STEP);
-
-		page.PText(f, "ARMORY", cx, y, Font.CR_GRAY, HEAD_S * u, true,
-				   page.LabelAlpha(p));
-		y += f.GetHeight() * HEAD_S * u + 10 * u;
-
-		p = page.Reveal(PDA_Page.ROW_STEP * 3);
-
-		int headline = (mode == MODE_SOURCES) ? (sources ? sources.Total() : 0)
-											  : rack.HeldCount();
-
-		page.PText(f, page.Count(headline, p), cx, y, Font.CR_GOLD, 1.15 * u,
-				   true, page.LabelAlpha(p));
-		y += f.GetHeight() * 1.15 * u + 6 * u;
-
-		p = page.Reveal(PDA_Page.ROW_STEP);
-
-		page.PText(f, SubLine(p), cx, y, Font.CR_WHITE, 0.40 * u, true,
-				   page.LabelAlpha(p));
-		y += f.GetHeight() * 0.40 * u + 10 * u;
-
-		y += 10 * u;
+		y = DrawHeading(f, y, u, Label()) + 20 * u;
 
 		Screen.Dim(Sk().divider, 0.5,
 				   int(left), int(y), int(right - left), max(1, int(2 * u)));
 		y += 20 * u;
 
-		double stripY = H - 150 * u;
-
-		if(mode == MODE_SOURCES) DrawSources(f, left, right, y, u, H);
+		if(mode == MODE_SOURCES) DrawSources(f, left, right, y, u);
 		else                     DrawRack(f, left, right, y, u,
-										  H - CARD_BAND * u);
+										  page.bottom);
 
-		page.PText(f, KeyHint(), left, H - 54 * u, Font.CR_DARKGRAY,
+		page.PText(f, KeyHint(), left, H - PDA_Layout.FOOT_INSET * u, Font.CR_DARKGRAY,
 				   0.26 * u, false, 1.0);
 	}
 
-	// Toggle chip, same geometry as THIS MAP's 2D/3D chip; right-aligned on the title row.
+	// Toggle chip, right-aligned on the title row.
 	private void DrawSourceChip(Font f, double right, double y, double u,
 								double a)
 	{
@@ -319,12 +291,12 @@ class CSH_TabArmory : CSH_Tab
 		double bw = 18 * u;			// the state box
 		double gap = 7 * u;
 
-		srcW = bw + gap + f.StringWidth(lab) * scl;
+		srcW = bw + gap + page.PWidth(f, lab, scl);
 		srcX = right - srcW;
-		srcH = max(f.GetHeight() * scl, bw);
+		srcH = max(page.PHeight(f, scl), bw);
 
 		// Vertically centred on the heading line.
-		srcY = y + (f.GetHeight() * HEAD_S * u - srcH) * 0.5;
+		srcY = y + (page.PHeight(f, PDA_Page.TITLE_SCL * u) - srcH) * 0.5;
 
 		bool on = (mode == MODE_SOURCES);
 
@@ -335,7 +307,6 @@ class CSH_TabArmory : CSH_Tab
 
 		double bh = max(2.0, srcH * 0.62);
 		double by = srcY + srcH * 0.5 - bh * 0.5;
-		int bt = max(1, int(1.6 * u));
 
 		Color bc = on ? Sk().accent : Sk().rule;
 		double ba = (on ? 0.95 : 0.35) * a;
@@ -345,10 +316,7 @@ class CSH_TabArmory : CSH_Tab
 			Screen.Dim(bc, 0.35 * a, int(srcX), int(by), max(1, int(bw)),
 					   max(1, int(bh)));
 
-		Screen.Dim(bc, ba, int(srcX), int(by), max(1, int(bw)), bt);
-		Screen.Dim(bc, ba, int(srcX), int(by + bh - bt), max(1, int(bw)), bt);
-		Screen.Dim(bc, ba, int(srcX), int(by), bt, max(1, int(bh)));
-		Screen.Dim(bc, ba, int(srcX + bw - bt), int(by), bt, max(1, int(bh)));
+		Outline(srcX, by, bw, bh, 1.6 * u, bc, ba);
 
 		page.PText(f, lab, srcX + bw + gap, srcY,
 				   on ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
@@ -356,11 +324,19 @@ class CSH_TabArmory : CSH_Tab
 				   srcHot ? Sk().inkHover : 0);		// 0 is PText's "no tint"
 	}
 
-	private String SubLine(double p)
+	override String HeadFigure(double p)
+	{
+		return page.Count(mode == MODE_SOURCES ? (sources ? sources.Total() : 0)
+											   : arcade ? rack.HeldCount() : rack.Size(), p);
+	}
+
+	override String HeadSub(double p)
 	{
 		if(mode == MODE_SOURCES)
 			return "LIFETIME KILLS   "
 				   .. page.Count(sources ? sources.Rows() : 0, p) .. " SOURCES";
+
+		if(!arcade) return String.Format("WEAPONS IN %d SLOTS", SlotsUsed());
 
 		// The headline counts weapons handled; this line gives the roster total and slots used.
 		return String.Format("WEAPONS HANDLED, OF %d IN %d SLOTS",
@@ -377,7 +353,7 @@ class CSH_TabArmory : CSH_Tab
 
 		if(views && views.count > 1) hint = hint .. "   V - VIEW";
 
-		return hint .. "   S - DAMAGE SOURCES";
+		return arcade ? hint .. "   S - DAMAGE SOURCES" : hint;
 	}
 
 	private int SlotsUsed() const
@@ -390,130 +366,47 @@ class CSH_TabArmory : CSH_Tab
 		return n;
 	}
 
-	// Rack: shelf on the right (SHELF_FRAC), selected-weapon panel on the left. Bands come from PDA_Rect splitters.
+	// Rack: shelf on the right (PDA_Layout.SHELF_FRAC), selected-weapon panel on the left. Bands come from PDA_Rect splitters.
 	private void DrawRack(Font f, double left, double right, double y,
 						  double u, double floorY)
 	{
-		// The whole roster on one shelf, in slot order.
-		rows.Clear();
-
-		for(int i = 0; i < rack.Size(); i++) rows.Push(i);
-
-		if(rows.Size() == 0) return;
-
 		let box = PDA_Rect.Make(left, y, right - left, max(0.0, floorY - y));
 
 		PDA_Rect panel, shelf;
-		[shelf, panel] = box.SplitRight(box.w * SHELF_FRAC);
+		[shelf, panel] = box.SplitRight(box.w * PDA_Layout.SHELF_FRAC);
 
-		DrawShelf(f, shelf.Inset(6 * u), u);
+		DrawShelf(f, shelf.Inset(6 * u), u, rack.Size());
 
 		Follow();
 
 		DrawPanel(f, panel, u);
 	}
 
-	// The right-hand column: one cell per weapon, by its pickup sprite.
-	private void DrawShelf(Font f, PDA_Rect box, double u)
-	{
-		grid.Layout(box.x, box.Right(), box.y, box.Bottom(), u, rows.Size());
-
-		if(grid.cursor >= rows.Size()) grid.Reset();
-
-		int first = grid.FirstVisible();
-		int last = grid.LastVisible();
-
-		// CellLeft/CellTop take the absolute cell index and subtract FirstVisible themselves (grid.txt:183-194).
-		for(int cell = first; cell < last && cell < rows.Size(); cell++)
-			DrawCell(f, grid.CellLeft(cell), grid.CellTop(cell),
-					 u, rows[cell], cell == grid.cursor, cell == grid.hover);
-
-		if(grid.Scrollable())
-			page.PText(f, String.Format("%d / %d", grid.cursor + 1,
-										rows.Size()),
-					   box.MidX(), box.Bottom() + 4 * u, Font.CR_DARKGRAY,
-					   0.22 * u, true, 1.0);
-	}
+	override bool ShelfCarried(int cell) { return rack.CarriedAt(cell); }
 
 	// One shelf cell: the weapon's pickup sprite. A never-held weapon draws as a silhouette labelled ???.
-	private void DrawCell(Font f, double cx, double cy, double u, int i,
-						  bool sel, bool hot)
+	override void DrawShelfCell(Font f, double cx, double cy, double u, int cell,
+								double a)
 	{
-		double p = page.Reveal(CSH_Tab.CELL_STEP);
-		double a = page.LabelAlpha(p);
+		double cw = grid.cellW;
+		double chh = grid.cellH;
 
-		double cw = PDA_Grid.CELL_W * u;
-		double chh = PDA_Grid.CELL_H * u;
-
-		bool known = rack.HeldAt(i);
-		bool carried = rack.CarriedAt(i);
-
-		if(sel || hot)
-			Screen.Dim(sel ? Sk().select : Sk().hover, (sel ? 0.9 : 0.5) * a,
-					   int(cx), int(cy), max(1, int(cw - 4 * u)),
-					   max(1, int(chh - 4 * u)));
-
-		// Carried weapons get an outline; selection and hover own the fill. Drawn before the art so tall sprites overlap it.
-		if(carried)
-		{
-			Color mark = Sk().accent;
-			double t = max(1.0, 2.0 * u);
-
-			double bw = max(1.0, cw - 4 * u);
-			double bh = max(1.0, chh - 4 * u);
-
-			Screen.Dim(mark, a, int(cx), int(cy), int(bw), int(t));
-			Screen.Dim(mark, a, int(cx), int(cy + bh - t), int(bw), int(t));
-			Screen.Dim(mark, a, int(cx), int(cy), int(t), int(bh));
-			Screen.Dim(mark, a, int(cx + bw - t), int(cy), int(t), int(bh));
-		}
-
-		if(sel)
-			Screen.Dim(Sk().accent, a, int(cx), int(cy),
-					   max(1, int(3 * u)), max(1, int(chh - 4 * u)));
+		bool known = rack.HeldAt(cell);
 
 		double artH = chh * 0.62;
-		double midX = cx + (cw - 4 * u) * 0.5;
+		double midX = cx + (cw - SHELF_GAP * u) * 0.5;
 
-		// An unheld weapon draws as a stencil silhouette, matching CSH_Tab.DrawCellArt.
-		String art = rack.SpriteAt(i);
+		// An unheld weapon draws as the CSH_Tab.DrawArt silhouette.
+		String art = rack.SpriteAt(cell);
 
-		TextureID tex = art.Length() > 0
-					  ? TexMan.CheckForTexture(art, TexMan.Type_Any)
-					  : TexMan.CheckForTexture("", TexMan.Type_Any);
+		// An empty name is invalid (texturemanager.cpp:164-167).
+		TextureID tex = TexMan.CheckForTexture(art, TexMan.Type_Any);
 
-		bool drew;
+		double aw = cw - 16 * u;
+		let r = PDA_Viewport.FitIn(PDA_Rect.Make(midX - aw * 0.5, cy + 8 * u, aw, artH), tex);
+		bool drew = r != null;
 
-		if(tex.IsValid())
-		{
-			vector2 sz = TexMan.GetScaledSize(tex);
-
-			if(sz.x > 0 && sz.y > 0)
-			{
-				double s = min((cw - 16 * u) / sz.x, artH / sz.y);
-
-				if(known)
-					Screen.DrawTexture(tex, false, midX,
-									   cy + 8 * u + artH * 0.5,
-									   DTA_DestWidth, max(1, int(sz.x * s)),
-									   DTA_DestHeight, max(1, int(sz.y * s)),
-									   DTA_CenterOffset, 1,
-									   DTA_KeepRatio, true,
-									   DTA_Alpha, a);
-				else
-					Screen.DrawTexture(tex, false, midX,
-									   cy + 8 * u + artH * 0.5,
-									   DTA_DestWidth, max(1, int(sz.x * s)),
-									   DTA_DestHeight, max(1, int(sz.y * s)),
-									   DTA_CenterOffset, 1,
-									   DTA_KeepRatio, true,
-									   DTA_LegacyRenderStyle, STYLE_Stencil,
-									   DTA_FillColor, Sk().absent,
-									   DTA_Alpha, a * 0.75);
-
-				drew = true;
-			}
-		}
+		if(drew) DrawArt(tex, r.x, r.y, r.w, r.h, a, !known);
 
 		// Grey box only when no usable frame exists.
 		if(!drew)
@@ -521,16 +414,13 @@ class CSH_TabArmory : CSH_Tab
 					   int(midX - artH * 0.3), int(cy + 8 * u + artH * 0.2),
 					   max(1, int(artH * 0.6)), max(1, int(artH * 0.6)));
 
-		String lab = known ? rack.NameAt(i) : "???";
+		String lab = known ? rack.NameAt(cell) : "???";
 
-		double ls = 0.20 * u;
 		double fit = cw - 12 * u;
-		double lw = f.StringWidth(lab) * ls;
+		double ls = page.PShrink(f, lab, 0.20 * u, fit);
 
-		if(lw > fit && lw > 0) ls *= fit / lw;
-
-		page.PText(f, lab, midX, cy + chh - 22 * u,
-				   known ? Font.CR_WHITE : Font.CR_DARKGRAY, ls, true, a);
+		FitText(f, lab, midX, cy + chh - 22 * u,
+				known ? Font.CR_WHITE : Font.CR_DARKGRAY, ls, fit, true, a);
 	}
 
 	// The left-hand panel: the selected weapon, large, and what it is.
@@ -551,25 +441,22 @@ class CSH_TabArmory : CSH_Tab
 
 		if(twoCol)
 			[facts, art] = rest.SplitRight(max(FACTS_MIN * u,
-											   rest.w * (1.0 - ART_FRAC)));
+											   rest.w * (1.0 - PDA_Layout.ART_FRAC)));
 		else
 			[facts, art] = rest.SplitBottom(rest.h * SPEC_FRAC);
 
 		String nm = rack.HeldAt(shown) ? rack.NameAt(shown) : "UNRECORDED";
 
-		double ns = 0.42 * u;
 		double fit = title.w - 80 * u;
-		double nw = f.StringWidth(nm) * ns;
+		double ns = page.PShrink(f, nm, 0.42 * u, fit);
 
-		if(nw > fit && nw > 0) ns *= fit / nw;
-
-		page.PText(f, nm, title.x, title.y,
-				   rack.HeldAt(shown) ? Font.CR_GOLD : Font.CR_DARKGRAY,
-				   ns, false, a);
+		FitText(f, nm, title.x, title.y,
+				rack.HeldAt(shown) ? Font.CR_GOLD : Font.CR_DARKGRAY,
+				ns, fit, false, a);
 
 		String sl = String.Format("SLOT %d", rack.SlotAt(shown));
 
-		page.PText(f, sl, title.Right() - f.StringWidth(sl) * 0.26 * u,
+		page.PText(f, sl, title.Right() - page.PWidth(f, sl, 0.26 * u),
 				   title.y + 4 * u, Font.CR_DARKGRAY, 0.26 * u, false, a);
 
 		Screen.Dim(Sk().divider, 0.5 * a, int(title.x),
@@ -626,10 +513,9 @@ class CSH_TabArmory : CSH_Tab
 	{
 		page.PText(f, "FIRE MODES", box.x, yy, Font.CR_GRAY, 0.24 * u,
 				   false, a);
-		yy += f.GetHeight() * 0.24 * u + 8 * u;
+		yy += page.PHeight(f, 0.24 * u) + 8 * u;
 
 		double icon = MODE_ICON * u;
-		double scl = 0.28 * u;
 
 		for(int m = 0; m < rack.ModeCount(shown); m++)
 		{
@@ -642,81 +528,47 @@ class CSH_TabArmory : CSH_Tab
 			if(ip.Length() > 0)
 			{
 				TextureID t = TexMan.CheckForTexture(ip, TexMan.Type_Any);
+				let r = PDA_Viewport.FitIn(PDA_Rect.Make(box.x, yy, icon, icon), t);
 
-				if(t.IsValid())
-				{
-					vector2 sz = TexMan.GetScaledSize(t);
-
-					if(sz.x > 0 && sz.y > 0)
-					{
-						double sc = min(icon / sz.x, icon / sz.y);
-
-						if(open)
-							Screen.DrawTexture(t, false, box.x + icon * 0.5,
-											   yy + icon * 0.5,
-											   DTA_DestWidth, max(1, int(sz.x * sc)),
-											   DTA_DestHeight, max(1, int(sz.y * sc)),
-											   DTA_CenterOffset, 1,
-											   DTA_KeepRatio, true,
-											   DTA_Alpha, a);
-						else
-							Screen.DrawTexture(t, false, box.x + icon * 0.5,
-											   yy + icon * 0.5,
-											   DTA_DestWidth, max(1, int(sz.x * sc)),
-											   DTA_DestHeight, max(1, int(sz.y * sc)),
-											   DTA_CenterOffset, 1,
-											   DTA_KeepRatio, true,
-											   DTA_LegacyRenderStyle, STYLE_Stencil,
-											   DTA_FillColor, Sk().absent,
-											   DTA_Alpha, a * 0.75);
-					}
-				}
+				if(r) DrawArt(t, r.x, r.y, r.w, r.h, a, !open);
 			}
 
 			String nm = rack.ModeNameAt(shown, m);
 
 			double tx = box.x + icon + 8 * u;
 			double fit = box.Right() - tx;
-			double ls = scl;
-			double lw = f.StringWidth(nm) * ls;
+			double ls = page.PShrink(f, nm, 0.28 * u, fit);
 
-			if(lw > fit && lw > 0) ls *= fit / lw;
+			double ny = yy + icon * 0.5 - page.PHeight(f, ls) * 0.5;
 
-			// Mode detail line under the name. PB's table ships no detail text, so the row usually shows the name alone.
-			double ny = yy + icon * 0.5 - f.GetHeight() * ls * 0.5;
+			String needs = open ? "" : NeedLine(m);
 
-			String fx = open ? rack.ModeFactsAt(shown, m)
-							 : "NEEDS " .. rack.ModeGateAt(shown, m).MakeUpper();
+			double ds = page.PShrink(f, needs, 0.21 * u, fit);
 
-			if(!open && rack.ModeGateAt(shown, m).Length() == 0) fx = "";
+			// Name and unlock centred as a block on the icon.
+			if(needs.Length() > 0)
+				ny -= (page.PHeight(f, ds) + 3 * u) * 0.5;
 
-			double ds = 0.21 * u;
+			FitText(f, nm, tx, ny, open ? Font.CR_WHITE : Font.CR_DARKGRAY, ls, fit,
+					false, open ? a : a * 0.75);
 
-			// Name and detail centred as a block on the icon.
-			if(fx.Length() > 0)
-				ny -= (f.GetHeight() * ds + 3 * u) * 0.5;
-
-			page.PText(f, nm, tx, ny,
-					   open ? Font.CR_WHITE : Font.CR_DARKGRAY, ls, false,
-					   open ? a : a * 0.75);
-
-			if(fx.Length() > 0)
-			{
-				double dw = f.StringWidth(fx) * ds;
-
-				if(dw > fit && dw > 0) ds *= fit / dw;
-
-				page.PText(f, fx, tx,
-						   ny + f.GetHeight() * ls + 3 * u,
-						   Font.CR_DARKGRAY, ds, false, a * 0.85);
-			}
+			FitText(f, needs, tx, ny + page.PHeight(f, ls) + 3 * u, Font.CR_DARKGRAY, ds,
+					fit, false, a * 0.85);
 
 			yy += icon + 10 * u;
 		}
 	}
 
-	// Hero picture, in order: pickup model angle sheet (17 of 29 weapons; tools/make_weapon_models.py),
-	// floor pickup sprite (28 of 29), then first-person art cropped through PDA_Viewport (chains, and PB_Fists).
+	// What a locked mode of the shown weapon waits for: its upgrade pickup, by tag.
+	private String NeedLine(int m) const
+	{
+		String tag = TagOf(rack.ModeUpgradeAt(shown, m));
+
+		return "NEEDS " .. (tag.Length() > 0 ? tag : "ITS UPGRADE");
+	}
+
+	// Hero picture, in order: pickup model angle sheet (joshs_arcade_doom/tools/make_weapon_models.py),
+	// floor pickup sprite, then first-person art cropped through PDA_Viewport.
 	private void DrawHero(Font f, PDA_Rect box, double u, double a)
 	{
 		if(!box || box.Empty()) return;
@@ -732,6 +584,7 @@ class CSH_TabArmory : CSH_Tab
 		}
 
 		let inner = box.Inset(10 * u);
+		double capY = box.Bottom() - 24 * u;
 
 		// Upgrade view: the upgrade pickup, as a silhouette until found.
 		if(viewIdx == upView && upView >= 0)
@@ -744,7 +597,7 @@ class CSH_TabArmory : CSH_Tab
 			{
 
 				page.PText(f, on ? "FITTED" : "NOT FOUND YET",
-						   inner.MidX(), box.Bottom() - 24 * u,
+						   inner.MidX(), capY,
 						   on ? Font.CR_GREEN : Font.CR_DARKGRAY,
 						   0.26 * u, true, a);
 				return;
@@ -772,12 +625,10 @@ class CSH_TabArmory : CSH_Tab
 			if(DrawPickup(inner, u, a)) return;
 		}
 
-		// Adapter between the crop table's rect and the viewport.
+		// A chain with no crop row draws whole; `pda_dev 1` prints each READY crop row (CSH_Armoury.Report).
 		PDA_Rect crop = rack.CropAt(shown, gun ? gun.PhaseName() : "");
-		PDA_Rect box = crop ? PDA_Rect.Make(crop.x, crop.y, crop.w, crop.h)
-							: null;
 
-		bool drew = PDA_Viewport.DrawView(inner, gun, box, a);
+		bool drew = PDA_Viewport.DrawView(inner, gun, crop, a);
 
 		if(!drew)
 		{
@@ -786,9 +637,10 @@ class CSH_TabArmory : CSH_Tab
 			return;
 		}
 
-		if(gun) page.PText(f, gun.PhaseName(), inner.MidX(),
-						   box.Bottom() - 24 * u, Font.CR_WHITE, 0.26 * u,
-						   true, a);
+		// Chain views are named by the pager; the fallback chain plays under its PICKUP label.
+		if(gun && viewIdx <= 0)
+			page.PText(f, gun.PhaseName(), inner.MidX(), capY, Font.CR_WHITE,
+					   0.26 * u, true, a);
 	}
 
 	// Pickup model: one angle-sheet cell per SPIN_TICS on the page clock. DTA_Src* sets the source rect,
@@ -820,31 +672,9 @@ class CSH_TabArmory : CSH_Tab
 
 		double fit = min(box.w, box.h);
 
-		// DTA_Src* crops to one angle and the stencil flattens it, so a hidden upgrade turns as a silhouette.
-		if(hide)
-			Screen.DrawTexture(tex, false, box.MidX() - fit * 0.5,
-							   box.MidY() - fit * 0.5,
-							   DTA_DestWidthF, fit,
-							   DTA_DestHeightF, fit,
-							   DTA_TopLeft, true,
-							   DTA_SrcX, cell * (f % cols),
-							   DTA_SrcY, cell * (f / cols),
-							   DTA_SrcWidth, cell,
-							   DTA_SrcHeight, cell,
-							   DTA_LegacyRenderStyle, STYLE_Stencil,
-							   DTA_FillColor, Sk().absent,
-							   DTA_Alpha, a * 0.75);
-		else
-			Screen.DrawTexture(tex, false, box.MidX() - fit * 0.5,
-							   box.MidY() - fit * 0.5,
-							   DTA_DestWidthF, fit,
-							   DTA_DestHeightF, fit,
-							   DTA_TopLeft, true,
-							   DTA_SrcX, cell * (f % cols),
-							   DTA_SrcY, cell * (f / cols),
-							   DTA_SrcWidth, cell,
-							   DTA_SrcHeight, cell,
-							   DTA_Alpha, a);
+		// One angle cell of the sheet, so a hidden upgrade turns as a silhouette.
+		DrawArt(tex, box.MidX() - fit * 0.5, box.MidY() - fit * 0.5, fit, fit,
+				a, hide, cell * (f % cols), cell * (f / cols), cell, cell);
 
 		return true;
 	}
@@ -858,36 +688,18 @@ class CSH_TabArmory : CSH_Tab
 		return DrawSpriteOf(rack.SpriteAt(shown), box, u, a);
 	}
 
-	// One named frame, fitted. `hide` draws the CSH_Tab.DrawCellArt silhouette.
+	// One named frame, fitted; `hide` draws it as a silhouette.
 	private bool DrawSpriteOf(String art, PDA_Rect box, double u, double a,
 							  bool hide = false)
 	{
 		if(!box || box.Empty() || art.Length() == 0) return false;
 
 		TextureID tex = TexMan.CheckForTexture(art, TexMan.Type_Any);
-		if(!tex.IsValid()) return false;
 
-		vector2 sz = TexMan.GetScaledSize(tex);
-		if(sz.x <= 0 || sz.y <= 0) return false;
+		let r = PDA_Viewport.FitIn(box, tex);
+		if(!r) return false;
 
-		double s = min(box.w / sz.x, box.h / sz.y);
-
-		if(hide)
-			Screen.DrawTexture(tex, false, box.MidX(), box.MidY(),
-							   DTA_DestWidth, max(1, int(sz.x * s)),
-							   DTA_DestHeight, max(1, int(sz.y * s)),
-							   DTA_CenterOffset, 1,
-							   DTA_KeepRatio, true,
-							   DTA_LegacyRenderStyle, STYLE_Stencil,
-							   DTA_FillColor, Sk().absent,
-							   DTA_Alpha, a * 0.75);
-		else
-			Screen.DrawTexture(tex, false, box.MidX(), box.MidY(),
-							   DTA_DestWidth, max(1, int(sz.x * s)),
-							   DTA_DestHeight, max(1, int(sz.y * s)),
-							   DTA_CenterOffset, 1,
-							   DTA_KeepRatio, true,
-							   DTA_Alpha, a);
+		DrawArt(tex, r.x, r.y, r.w, r.h, a, hide);
 
 		return true;
 	}
@@ -898,7 +710,7 @@ class CSH_TabArmory : CSH_Tab
 		if(!box || box.Empty()) return 0;
 
 		double scl = 0.26 * u;
-		double lh = f.GetHeight() * scl + 5 * u;
+		double lh = page.PHeight(f, scl) + 5 * u;
 		double yy = box.y + 6 * u;
 
 		double p = page.Reveal(CSH_Tab.CELL_STEP);
@@ -909,25 +721,10 @@ class CSH_TabArmory : CSH_Tab
 		if(aart.Length() > 0)
 		{
 			TextureID at = TexMan.CheckForTexture(aart, TexMan.Type_Any);
+			double bx = AMMO_ART * u;
 
-			if(at.IsValid())
-			{
-				vector2 sz = TexMan.GetScaledSize(at);
-
-				if(sz.x > 0 && sz.y > 0)
-				{
-					double bx = AMMO_ART * u;
-					double sc = min(bx / sz.x, bx / sz.y);
-
-					Screen.DrawTexture(at, false,
-									   box.Right() - bx * 0.5, yy + bx * 0.4,
-									   DTA_DestWidth, max(1, int(sz.x * sc)),
-									   DTA_DestHeight, max(1, int(sz.y * sc)),
-									   DTA_CenterOffset, 1,
-									   DTA_KeepRatio, true,
-									   DTA_Alpha, page.LabelAlpha(p));
-				}
-			}
+			PDA_Viewport.DrawFitted(PDA_Rect.Make(box.Right() - bx, yy + bx * 0.4 - bx * 0.5,
+												  bx, bx), at, page.LabelAlpha(p));
 		}
 
 		yy = Fig(f, box.x,
@@ -953,13 +750,19 @@ class CSH_TabArmory : CSH_Tab
 					 String.Format("%d", rack.Use1At(shown)),
 					 Font.CR_WHITE, p);
 
-		if(rack.KickAt(shown) != 0)
-			yy = Fig(f, box.x, box.Right(), yy, lh, scl, "KICKBACK",
-					 String.Format("%d", rack.KickAt(shown)),
+		// How hard a hit pushes the target, against the game's standard gun; shown only off the
+		// standard (ApplyKickback, interaction.zs:4-17).
+		int kick = rack.KickAt(shown);
+		int norm = gameinfo.defKickback;
+
+		if(norm > 0 && kick != norm)
+			yy = Fig(f, box.x, box.Right(), yy, lh, scl, "KNOCKBACK",
+					 kick > 0 ? String.Format("%d%%", kick * 100 / norm) : "NONE",
 					 Font.CR_WHITE, p);
 
-		yy = Fig(f, box.x, box.Right(), yy, lh, scl, "KILLS",
-				 String.Format("%d", rack.KillsAt(shown)), Font.CR_GOLD, p);
+		if(arcade)
+			yy = Fig(f, box.x, box.Right(), yy, lh, scl, "KILLS",
+					 String.Format("%d", rack.KillsAt(shown)), Font.CR_GOLD, p);
 
 		String fl = rack.FlagsAt(shown);
 
@@ -968,7 +771,7 @@ class CSH_TabArmory : CSH_Tab
 			page.PText(f, fl, box.x, yy + 2 * u, Font.CR_DARKGRAY, 0.22 * u,
 					   false, page.LabelAlpha(p));
 
-			yy += f.GetHeight() * 0.22 * u + 4 * u;
+			yy += page.PHeight(f, 0.22 * u) + 4 * u;
 		}
 
 		return yy;
@@ -1002,7 +805,7 @@ class CSH_TabArmory : CSH_Tab
 
 	// SOURCES: the damage-source board
 	private void DrawSources(Font f, double left, double right, double y,
-							 double u, double H)
+							 double u)
 	{
 		if(!sources) return;
 
@@ -1015,8 +818,7 @@ class CSH_TabArmory : CSH_Tab
 			return;
 		}
 
-		sources.Layout(left, right, y, H - 150 * u, u);
-		sources.skin = Sk();
-		sources.Draw(f, page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
+		sources.Layout(left, right, y, page.bottom, u);
+		sources.Draw(f, Sk(), page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
 	}
 }

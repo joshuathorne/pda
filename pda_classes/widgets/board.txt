@@ -4,9 +4,6 @@ class PDA_Board ui
 {
 	PDA_Grid list;
 
-	// Set by the owner before Draw.
-	PDA_Skin skin;
-
 	virtual int Rows() const { return 0; }
 	virtual int Total() const { return 0; }
 
@@ -19,29 +16,29 @@ class PDA_Board ui
 
 	virtual void Hover(double mx, double my) {}
 
-	virtual void Draw(Font f, double alpha) {}
+	virtual void Draw(Font f, PDA_Skin sk, double alpha) {}
 
 	// Ranked row: ground plus a share bar. Callers scale frac against the
 	// largest row so entries compare against each other.
-	void RowGround(double x, double y, double w, double h, double alpha,
-				   bool sel, bool hot)
+	ui static void RowGround(PDA_Skin sk, double x, double y, double w, double h,
+						  double alpha, bool sel, bool hot)
 	{
-		if(!skin || (!sel && !hot)) return;
+		if(!sk || (!sel && !hot)) return;
 
-		Screen.Dim(sel ? skin.select : skin.hover, (sel ? 0.92 : 0.70) * alpha,
-				   int(x), int(y), int(w), int(h));
+		PDA_Clip.Fill(sel ? sk.select : sk.hover, (sel ? 0.92 : 0.70) * alpha,
+				      int(x), int(y), int(w), int(h));
 	}
 
-	void ShareBar(double x, double y, double w, double h, double frac,
-				  double alpha, bool sel)
+	ui static void ShareBar(PDA_Skin sk, double x, double y, double w, double h,
+						 double frac, double alpha, bool sel)
 	{
-		if(!skin || w <= 0 || h <= 0) return;
+		if(!sk || w <= 0 || h <= 0) return;
 
-		Screen.Dim(skin.well, 0.55 * alpha, int(x), int(y), int(w),
-				   max(1, int(h)));
+		PDA_Clip.Fill(sk.well, 0.55 * alpha, int(x), int(y), int(w),
+				      max(1, int(h)));
 
-		Screen.Dim(sel ? skin.cursor : skin.accent, (sel ? 0.95 : 0.70) * alpha,
-				   int(x), int(y), max(1, int(w * clamp(frac, 0.0, 1.0))),
-				   max(1, int(h)));
+		PDA_Clip.Fill(sel ? sk.cursor : sk.accent, (sel ? 0.95 : 0.70) * alpha,
+				      int(x), int(y), max(1, int(w * clamp(frac, 0.0, 1.0))),
+				      max(1, int(h)));
 	}
 }

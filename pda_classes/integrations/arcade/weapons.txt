@@ -1,7 +1,5 @@
-// CSH_Armoury: ARMORY data. The roster is the player class's Player.WeaponSlot list (Name Slot[10], player.zs:31),
-// which seeds the engine slot table (a_weapons.cpp:477-488); FromSlots covers stacks that declare none.
-// Measured on PB: 121 Weapon subclasses, 86 in the live slot table, 29 declared across all 9 slots.
-// 28 of 29 resolve a floor pickup sprite; PB_Fists falls back to first-person art (see ArtFor).
+// CSH_Armoury: ARMORY data. The roster is LOADOUT's slot table. With PB, whose slot table holds strays, it is the
+// player class's Player.WeaponSlot list (Name Slot[10], player.zs:31).
 class CSH_Armoury ui
 {
 	// Parallel arrays in slot order; ZScript cannot sort an array of structs in place.
@@ -13,14 +11,12 @@ class CSH_Armoury ui
 	private Array<String> classes;
 
 	// Spec sheet from class defaults (weapons.zs:14-39); PB need not be loaded.
-	private Array<String> ammo1;	// the ammo's own tag, or ""
+	private Array<String> ammo1;	// the ammo's tag or class name, or "" for none
 	private Array<String> ammo2;	// a real second ammo type's tag, or ""
 	private Array<String> ammoArt;	// the pool's own floor sprite, or ""
 	private Array<int> magCap;		// the magazine's capacity, or 0
 	private Array<int> use1;		// per shot
-	private Array<int> give1;		// on pickup
 	private Array<int> kick;
-	private Array<int> order;		// SelectionOrder
 	private Array<String> flags;	// displayed WEAPON.* flags
 
 	// Crop boxes from the generated csh_weapon_crops lump, keyed CLASS|PHASE. A missing key means the whole texture.
@@ -30,20 +26,20 @@ class CSH_Armoury ui
 	// Subject travel and frame count per chain; short travelling chains are toggles (see ViewReturnsAt).
 	private Array<int> cropTravel, cropFrames;
 
-	// Pickup model angle sheets from tools/make_weapon_models.py; ZScript cannot render a model in a menu.
+	// Pickup model angle sheets from joshs_arcade_doom/tools/make_weapon_models.py; ZScript cannot render a model in a menu.
 	// PB ships 52 pickup models (97 MODELDEF bindings, zscript/PBVP/PBVP.zc, cvar V5_MODELS). A weapon without a row draws its sprite.
 	private Array<String> mdlCls, mdlSheet;
 	private Array<int> mdlFrames, mdlCols, mdlCell;
 
 	// Fire modes from the lump's @weaponmodes section (PB's weapon wheel): 46 rows over 10 weapons.
 	// GATE is an inventory class the mode requires, checked live in ModeHeldAt.
-	private Array<String> modeWeap, modeName, modeIcon, modeGate, modeFacts;
+	private Array<String> modeWeap, modeName, modeIcon, modeGate;
 
 	// Upgrades from the lump's @upgrades section: 8 pickups over 8 weapons. upCls also keys the model table; TOKEN is checked live.
-	private Array<String> upWeap, upCls, upToken, upTag, upSprite;
+	private Array<String> upWeap, upCls, upToken, upSprite;
 
-	// The @ammoart table, for AmmoArtFor. Same section CSH_Kit reads.
-	private Array<String> artCls, artSpr;
+	// Ammo pool floor art, for AmmoArtFor.
+	private CSH_AmmoArt ammoArtTable;
 
 	// Discovery gate and kills from csh_weapons, written by CSH_WeaponLog. No row means locked.
 	private Array<int> kills;
@@ -51,7 +47,7 @@ class CSH_Armoury ui
 
 	private bool built;
 
-	static CSH_Armoury Create()
+	ui static CSH_Armoury Create()
 	{
 		return new("CSH_Armoury");
 	}
@@ -64,9 +60,7 @@ class CSH_Armoury ui
 	String AmmoArtAt(int i) const { return (i >= 0 && i < ammoArt.Size()) ? ammoArt[i] : ""; }
 	int MagCapAt(int i) const  { return (i >= 0 && i < magCap.Size()) ? magCap[i] : 0; }
 	int Use1At(int i) const   { return (i >= 0 && i < use1.Size()) ? use1[i] : 0; }
-	int Give1At(int i) const  { return (i >= 0 && i < give1.Size()) ? give1[i] : 0; }
 	int KickAt(int i) const   { return (i >= 0 && i < kick.Size()) ? kick[i] : 0; }
-	int OrderAt(int i) const  { return (i >= 0 && i < order.Size()) ? order[i] : 0; }
 	String FlagsAt(int i) const { return (i >= 0 && i < flags.Size()) ? flags[i] : ""; }
 
 	// Crop box for one weapon phase in texture pixels; null means draw the whole texture.
@@ -107,18 +101,7 @@ class CSH_Armoury ui
 		return false;
 	}
 
-	// Angle sheet for weapon i; an empty path means no model. A multi-return cannot be forwarded with `return f()`.
-	String, int, int, int ModelAt(int i) const
-	{
-		String sheet;
-		int fr, co, ce;
-
-		[sheet, fr, co, ce] = ModelFor(ClassAt(i));
-
-		return sheet, fr, co, ce;
-	}
-
-	// Lookup by class name, case-folded: PB declares PB_Autoshotgun but lists PB_AutoShotgun in Player.WeaponSlot.
+	// Angle sheet by class name; an empty path means no model. Case-folded: PB declares PB_Autoshotgun but lists PB_AutoShotgun in Player.WeaponSlot.
 	String, int, int, int ModelFor(String c) const
 	{
 		if(c.Length() > 0)
@@ -173,7 +156,7 @@ class CSH_Armoury ui
 	String ModeNameAt(int i, int m) const
 	{
 		int r = ModeRow(i, m);
-		return r < 0 ? "" : StringTable.Localize(modeName[r]);
+		return r < 0 ? "" : CSH_Tab.TextOr(modeName[r], String.Format("MODE %d", m + 1));
 	}
 
 	String ModeIconAt(int i, int m) const
@@ -185,14 +168,6 @@ class CSH_Armoury ui
 			 ? modeIcon[r] : "";
 	}
 
-	// Mode description, or empty when none is written.
-	String ModeFactsAt(int i, int m) const
-	{
-		int r = ModeRow(i, m);
-
-		return r < 0 ? "" : StringTable.Localize(modeFacts[r]);
-	}
-
 	// Ungated modes are always available; a gated one needs its gate item in the pawn's inventory.
 	bool ModeHeldAt(int i, int m) const
 	{
@@ -200,20 +175,25 @@ class CSH_Armoury ui
 		if(r < 0) return false;
 
 		if(modeGate[r].Length() == 0) return true;
-		if(PDA_ArcData.Flag('csh_unlock_all')) return true;
+		if(PDA_ArcData.Unlocked()) return true;
 
-		let pm = players[consoleplayer].mo;
+		let pm = PDA_Bridge.RunPawn();
 		if(!pm) return false;
 
 		Name g = modeGate[r];
 		return pm.CountInv(g) > 0;
 	}
 
-	// What a locked mode is waiting for, for the panel to say so.
-	String ModeGateAt(int i, int m) const
+	// Class of the upgrade pickup that grants a mode's gate item, or "".
+	String ModeUpgradeAt(int i, int m) const
 	{
 		int r = ModeRow(i, m);
-		return r < 0 ? "" : modeGate[r];
+		if(r < 0 || modeGate[r].Length() == 0) return "";
+
+		for(int k = 0; k < upToken.Size(); k++)
+			if(upToken[k] ~== modeGate[r]) return upCls[k];
+
+		return "";
 	}
 
 	// Upgrades
@@ -241,13 +221,6 @@ class CSH_Armoury ui
 		return r < 0 ? "" : upCls[r];
 	}
 
-	// Weapon name with the upgrade fitted, or empty (4 of the 8 carry a tag).
-	String UpgradeTagAt(int i) const
-	{
-		int r = UpgradeRow(i);
-		return r < 0 ? "" : StringTable.Localize(upTag[r]);
-	}
-
 	// Upgrade floor frame, for upgrades with no model (the flamethrower rig is FSPWB0).
 	String UpgradeSpriteAt(int i) const
 	{
@@ -261,7 +234,7 @@ class CSH_Armoury ui
 		int r = UpgradeRow(i);
 		if(r < 0 || upToken[r].Length() == 0) return false;
 
-		let pm = players[consoleplayer].mo;
+		let pm = PDA_Bridge.RunPawn();
 		if(!pm) return false;
 
 		Name t = upToken[r];
@@ -271,7 +244,7 @@ class CSH_Armoury ui
 	// Discovery gate. csh_unlock_all opens every row for viewing; kill counts stay real.
 	bool HeldAt(int i) const
 	{
-		if(PDA_ArcData.Flag('csh_unlock_all')) return true;
+		if(PDA_ArcData.Unlocked()) return true;
 
 		return (i >= 0 && i < held.Size()) ? held[i] : false;
 	}
@@ -282,7 +255,7 @@ class CSH_Armoury ui
 	{
 		if(i < 0 || i >= classes.Size()) return false;
 
-		let pm = players[consoleplayer].mo;
+		let pm = PDA_Bridge.RunPawn();
 		if(!pm) return false;
 
 		// Cast through a variable: a literal cast binds PB at compile time.
@@ -326,18 +299,14 @@ class CSH_Armoury ui
 	{
 		if(i < 0 || i >= classes.Size()) return "";
 
-		let pm = players[consoleplayer].mo;
+		let pm = PDA_Bridge.RunPawn();
 		if(!pm) return "";
 
 		// Cast through a variable: a literal cast binds PB at compile time.
 		class<Inventory> c = classes[i];
 		if(!c) return "";
 
-		let inv = pm.FindInventory(c);
-		if(!inv) return "";
-
-		// Localized the same way as NameFor so the comparison matches.
-		String tag = StringTable.Localize(inv.GetTag(""), false);
+		String tag = CSH_Tab.LiveTagOf(pm.FindInventory(c));
 
 		return tag != names[i] ? tag : "";
 	}
@@ -350,13 +319,14 @@ class CSH_Armoury ui
 	// pda_dev readout of each shelf cell's resolved art. OBJECT = Spawn pickup; FIRST-PERSON = Ready fallback.
 	void Report() const
 	{
-		Console.Printf("\cj-- armoury art: %d weapons --\c-", names.Size());
+		PDA_Report.Note(String.Format("armoury art: %d weapons", names.Size()));
 
 		// Per-slot tally. The engine adds only weapons declaring Weapon.SlotNumber 0-9 (a_weapons.cpp:287-326).
 		String tally = "";
 
-		for(int sl = 1; sl <= 9; sl++)
+		for(int s = 0; s < PlayerPawn.NUM_WEAPON_SLOTS; s++)
 		{
+			int sl = PDA_LoadoutRoster.KeySlot(s);
 			int n = 0;
 
 			for(int i = 0; i < slots.Size(); i++)
@@ -378,19 +348,20 @@ class CSH_Armoury ui
 		String live = "";
 		int liveTotal;
 
-		for(int sl = 1; sl <= 9; sl++)
+		for(int s = 0; s < PlayerPawn.NUM_WEAPON_SLOTS; s++)
 		{
+			int sl = PDA_LoadoutRoster.KeySlot(s);
 			int n = players[consoleplayer].weapons.SlotSize(sl);
 
 			liveTotal += n;
 			live = live .. String.Format("  %d:%d", sl, n);
 		}
 
-		Console.Printf("  declared:%s", tally);
-		Console.Printf("  engine  :%s   (%d in the live slot table)",
-					   live, liveTotal);
-		Console.Printf("  art: %d pickups, %d first-person, %d with none of "
-					   "their own", object, fps, none);
+		PDA_Report.Note(String.Format("  declared:%s", tally));
+		PDA_Report.Note(String.Format("  engine  :%s   (%d in the live slot table)",
+									  live, liveTotal));
+		PDA_Report.Note(String.Format("  art: %d pickups, %d first-person, %d with none of "
+									  "their own", object, fps, none));
 
 		for(int i = 0; i < names.Size(); i++)
 		{
@@ -399,15 +370,15 @@ class CSH_Armoury ui
 			// Ammo art resolves through a separate table, so it is listed too.
 			String sheet;
 			int frames, cols, cell;
-			[sheet, frames, cols, cell] = ModelAt(i);
+			[sheet, frames, cols, cell] = ModelFor(classes[i]);
 
-			Console.Printf("  %d  %-24s %-8s %-13s %-12s %-6s ammo %s",
-						   slots[i], classes[i],
-						   art.Length() > 0 ? art : "NONE",
-						   floorArt[i] ? "OBJECT" : "FIRST-PERSON",
-						   CropAt(i, "READY") ? "cropped" : "no crop row",
-						   sheet.Length() > 0 ? "MODEL" : "flat",
-						   ammoArt[i].Length() > 0 ? ammoArt[i] : "NONE");
+			PDA_Report.Note(String.Format("  %d  %-24s %-8s %-13s %-12s %-6s ammo %s",
+										  slots[i], classes[i],
+										  art.Length() > 0 ? art : "NONE",
+										  floorArt[i] ? "OBJECT" : "FIRST-PERSON",
+										  CropAt(i, "READY") ? "cropped" : "no crop row",
+										  sheet.Length() > 0 ? "MODEL" : "flat",
+										  ammoArt[i].Length() > 0 ? ammoArt[i] : "NONE"));
 		}
 	}
 
@@ -421,16 +392,7 @@ class CSH_Armoury ui
 		return n;
 	}
 
-	// First index in a slot, or -1.
-	int FirstOfSlot(int slot) const
-	{
-		for(int i = 0; i < slots.Size(); i++)
-			if(slots[i] == slot) return i;
-
-		return -1;
-	}
-
-	// Builds once and caches behind `built`. RefreshGate re-reads the gate.
+	// Builds the roster once; RefreshGate reads the gate.
 	void Sync()
 	{
 		if(built) return;
@@ -441,66 +403,21 @@ class CSH_Armoury ui
 
 	private void Build()
 	{
-		slots.Clear();
-		names.Clear();
-		sprites.Clear();
-		floorArt.Clear();
-		classes.Clear();
-		ammo1.Clear();
-		ammo2.Clear();
-		ammoArt.Clear();
-		magCap.Clear();
-		modeWeap.Clear();
-		modeName.Clear();
-		modeIcon.Clear();
-		modeFacts.Clear();
-		modeGate.Clear();
-		upWeap.Clear();
-		upCls.Clear();
-		upToken.Clear();
-		upTag.Clear();
-		upSprite.Clear();
-		artCls.Clear();
-		artSpr.Clear();
+		let equipment = CSH_GenLump.Equipment();
 
-		LoadModes();
-		LoadUpgrades();
-		LoadAmmoArt();
-		use1.Clear();
-		give1.Clear();
-		kick.Clear();
-		order.Clear();
-		flags.Clear();
-		kills.Clear();
-		held.Clear();
-		cropKey.Clear();
-		cropX.Clear();
-		cropY.Clear();
-		cropW.Clear();
-		cropH.Clear();
-		cropTravel.Clear();
-		cropFrames.Clear();
-		mdlCls.Clear();
-		mdlSheet.Clear();
-		mdlFrames.Clear();
-		mdlCols.Clear();
-		mdlCell.Clear();
+		LoadModes(equipment);
+		LoadUpgrades(equipment);
+		ammoArtTable = CSH_AmmoArt.Load(equipment);
 
-		// No pawn at the title screen: the roster stays empty.
-		let pm = players[consoleplayer].mo;
-		if(!pm) return;
-
-		// The Player.WeaponSlot list first (see header); the live slot table only when the class declares none.
-		if(!FromClass(pm)) FromSlots();
+		if(!PDA_Presence.Brutality() || !FromClass(PDA_LoadoutRoster.PlayerType())) FromSlots();
 
 		ReadCrops();
 		ReadModels();
-		ReadGate();
 	}
 
 	private void AddWeapon(int slot, class<Weapon> w)
 	{
-		if(!w || !GetDefaultByType(w)) return;
+		if(!w || !PDA_LoadoutRoster.HasArt(w)) return;
 
 		String cn = String.Format("%s", w.GetClassName());
 
@@ -509,7 +426,7 @@ class CSH_Armoury ui
 			if(classes[i] == cn) return;
 
 		slots.Push(slot);
-		names.Push(NameFor(w));
+		names.Push(CSH_Tab.NameOf(w));
 
 		String art;
 		bool onFloor;
@@ -523,20 +440,23 @@ class CSH_Armoury ui
 	}
 
 	// Roster from the class's Player.WeaponSlot list; false when it declares none.
-	private bool FromClass(PlayerPawn pm)
+	private bool FromClass(class<PlayerPawn> ptype)
 	{
-		if(!pm) return false;
+		if(!ptype) return false;
+
+		let pd = GetDefaultByType(ptype);
 
 		int found;
 
 		Array<String> late;
 		PDA_LoadoutRoster.ForbiddenClasses(late);
 
-		// Forbidden weapons on the second pass so they rack last. Slot 0 is the engine's no-slot bucket.
+		// Forbidden weapons on the second pass so they rack last.
 		for(int pass = 0; pass < 2; pass++)
-		for(int sl = 1; sl <= 9; sl++)
+		for(int s = 0; s < PlayerPawn.NUM_WEAPON_SLOTS; s++)
 		{
-			String list = String.Format("%s", pm.Slot[sl]);
+			int sl = PDA_LoadoutRoster.KeySlot(s);
+			String list = String.Format("%s", pd.Slot[sl]);
 
 			if(list.Length() == 0 || list == "None") continue;
 
@@ -549,7 +469,9 @@ class CSH_Armoury ui
 			{
 				if(Listed(late, want[k]) != (pass == 1)) continue;
 
-				let w = WeaponNamed(want[k]);
+				// A Name variable cast resolves at run time; these names belong to another mod.
+				Name cn = want[k];
+				let w = (class<Weapon>)(cn);
 
 				if(w)
 				{
@@ -562,71 +484,44 @@ class CSH_Armoury ui
 		return found > 0;
 	}
 
-	// The engine's live slot table, for a stack that declares no slots.
+	// Roster from the slot table.
 	private void FromSlots()
 	{
 		Array<String> late;
 		PDA_LoadoutRoster.ForbiddenClasses(late);
 
+		Array<class<Weapon> > guns;
+		Array<int> at;
+		PDA_LoadoutRoster.SlotTable(guns, at);
+
 		for(int pass = 0; pass < 2; pass++)
-		for(int sl = 1; sl <= 9; sl++)
+		for(int i = 0; i < guns.Size(); i++)
 		{
-			int n = players[consoleplayer].weapons.SlotSize(sl);
-
-			for(int k = 0; k < n; k++)
-			{
-				let w = players[consoleplayer].weapons.GetWeapon(sl, k);
-				if(!w) continue;
-
-				String cn = String.Format("%s", w.GetClassName());
-				if(Listed(late, cn) == (pass == 1)) AddWeapon(sl, w);
-			}
+			String cn = String.Format("%s", guns[i].GetClassName());
+			if(Listed(late, cn) == (pass == 1)) AddWeapon(at[i], guns[i]);
 		}
 	}
 
-	private static bool Listed(in Array<String> list, String cn)
+	private clearscope static bool Listed(in Array<String> list, String cn)
 	{
 		for(int i = 0; i < list.Size(); i++)
 			if(list[i] ~== cn) return true;
 		return false;
 	}
 
-	// Runtime class lookup: a literal cast resolves at load, and these names belong to another mod.
-	private static class<Weapon> WeaponNamed(String want)
-	{
-		if(want.Length() == 0) return null;
-
-		Name n = want;
-
-		for(int i = 0; i < AllClasses.Size(); i++)
-			if(AllClasses[i].GetClassName() == n)
-				return (class<Weapon>)(AllClasses[i]);
-
-		return null;
-	}
-
-	// Crop boxes generated by tools/make_weapon_crops.py from the Ready chain's alpha bounds; its header records the measured rule. Edit the generator, never these numbers.
+	// Crop boxes, generated by joshs_arcade_doom/tools/make_weapon_crops.py from the Ready chain's alpha bounds.
 	// A weapon with no row draws the whole texture.
 	private void ReadCrops()
 	{
-		int lump = Wads.CheckNumForFullName("csh_weapon_crops.txt");
-		if(lump < 0) return;
-
-		Array<String> lines;
-		Wads.ReadLump(lump).Split(lines, "
-", TOK_SKIPEMPTY);
+		let g = CSH_GenLump.Read("csh_weapon_crops.txt", "//");
 
 		Array<String> f;
 
-		for(int n = 0; n < lines.Size(); n++)
+		for(int n = 0; n < g.Size(); n++)
 		{
-			String row = lines[n];
-
-			if(row.Length() == 0 || row.Left(2) == "//") continue;
-
 			// Split appends and never clears (zstring.cpp:1265-1291).
 			f.Clear();
-			row.Split(f, "|");
+			g.RowAt(n).Split(f, "|");
 
 			if(f.Size() < 8) continue;
 
@@ -645,26 +540,14 @@ class CSH_Armoury ui
 	// Generated angle sheets (csh_weapon_models.txt), same format as ReadCrops.
 	private void ReadModels()
 	{
-		int lump = Wads.CheckNumForFullName("csh_weapon_models.txt");
-		if(lump < 0) return;
-
-		Array<String> lines;
-		Wads.ReadLump(lump).Split(lines, "
-", TOK_SKIPEMPTY);
+		let g = CSH_GenLump.Read("csh_weapon_models.txt", "//");
 
 		Array<String> f;
 
-		for(int n = 0; n < lines.Size(); n++)
+		for(int n = 0; n < g.Size(); n++)
 		{
-			String row = lines[n];
-			row.Replace("
-", "");
-
-			if(row.Length() == 0 || row.Left(2) == "//") continue;
-
-			// Split appends and never clears (zstring.cpp:1265-1291).
 			f.Clear();
-			row.Split(f, "|");
+			g.RowAt(n).Split(f, "|");
 
 			if(f.Size() < 5) continue;
 
@@ -682,57 +565,24 @@ class CSH_Armoury ui
 	{
 		if(!a) return "";
 
-		String cls = a.GetClassName();
-
-		for(int i = 0; i < artCls.Size(); i++)
-		{
-			if(artCls[i] != cls) continue;
-
-			return PDA_SpriteFrame.FrameOf(artSpr[i]);
-		}
+		String art = ammoArtTable.FrameFor(a.GetClassName());
+		if(art.Length() > 0) return art;
 
 		readonly<Actor> ad = GetDefaultByType(a);
 		if(!ad) return "";
 
-		return PDA_SpriteFrame.FromChain(ad.FindState('Spawn'), 24);
-	}
-
-	// An ammo class's player-facing name, falling back to the class name.
-	private static String TagOfAmmo(class<Ammo> a)
-	{
-		if(!a) return "";
-
-		readonly<Actor> ad = GetDefaultByType(a);
-		if(!ad) return "";
-
-		String t = StringTable.Localize(ad.GetTag(""), false);
-
-		return t.Length() > 0 ? t : String.Format("%s", a.GetClassName());
+		return PDA_SpriteFrame.FromChain(ad.FindState('Spawn'));
 	}
 
 	// The @weaponmodes section: WEAPON;ALIAS;ICON;GATE, in wheel order.
-	private void LoadModes()
+	private void LoadModes(CSH_GenLump equipment)
 	{
-		int lump = Wads.CheckNumForFullName("csh_equipment.txt");
-		if(lump < 0) return;
-
-		Array<String> lines;
-		Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
-
-		bool inModes = false;
-
-		for(int i = 0; i < lines.Size(); i++)
+		for(int i = 0; i < equipment.Size(); i++)
 		{
-			String l = lines[i];
-			l.Replace("\r", "");
-
-			if(l.Length() == 0 || l.Left(1) == "#") continue;
-
-			if(l.Left(1) == "@") { inModes = (l == "@weaponmodes"); continue; }
-			if(!inModes) continue;
+			if(equipment.SectionAt(i) != "weaponmodes") continue;
 
 			Array<String> f;
-			l.Split(f, ";");
+			equipment.RowAt(i).Split(f, ";");
 
 			if(f.Size() < 4 || f[0].Length() == 0 || f[1].Length() == 0)
 				continue;
@@ -741,35 +591,18 @@ class CSH_Armoury ui
 			modeName.Push(f[1]);
 			modeIcon.Push(f[2]);
 			modeGate.Push(f[3]);
-
-			// FACTS, the optional fifth column, is empty in the shipped table.
-			modeFacts.Push(f.Size() > 4 ? f[4] : "");
 		}
 	}
 
 	// The @upgrades section: WEAPON;UPGRADE;TOKEN;TAG;SPRITE.
-	private void LoadUpgrades()
+	private void LoadUpgrades(CSH_GenLump equipment)
 	{
-		int lump = Wads.CheckNumForFullName("csh_equipment.txt");
-		if(lump < 0) return;
-
-		Array<String> lines;
-		Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
-
-		bool inUp = false;
-
-		for(int i = 0; i < lines.Size(); i++)
+		for(int i = 0; i < equipment.Size(); i++)
 		{
-			String l = lines[i];
-			l.Replace("\r", "");
-
-			if(l.Length() == 0 || l.Left(1) == "#") continue;
-
-			if(l.Left(1) == "@") { inUp = (l == "@upgrades"); continue; }
-			if(!inUp) continue;
+			if(equipment.SectionAt(i) != "upgrades") continue;
 
 			Array<String> f;
-			l.Split(f, ";");
+			equipment.RowAt(i).Split(f, ";");
 
 			if(f.Size() < 5 || f[0].Length() == 0 || f[1].Length() == 0)
 				continue;
@@ -777,38 +610,7 @@ class CSH_Armoury ui
 			upWeap.Push(f[0]);
 			upCls.Push(f[1]);
 			upToken.Push(f[2]);
-			upTag.Push(f[3]);
 			upSprite.Push(f[4]);
-		}
-	}
-
-	// The @ammoart section: CLASS;SPRITE.
-	private void LoadAmmoArt()
-	{
-		int lump = Wads.CheckNumForFullName("csh_equipment.txt");
-		if(lump < 0) return;
-
-		Array<String> lines;
-		Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
-
-		bool inArt = false;
-
-		for(int i = 0; i < lines.Size(); i++)
-		{
-			String l = lines[i];
-			l.Replace("\r", "");
-
-			if(l.Length() == 0 || l.Left(1) == "#") continue;
-			if(l.Left(1) == "@") { inArt = (l == "@ammoart"); continue; }
-			if(!inArt) continue;
-
-			Array<String> f;
-			l.Split(f, ";");
-
-			if(f.Size() < 2) continue;
-
-			artCls.Push(f[0]);
-			artSpr.Push(f[1]);
 		}
 	}
 
@@ -819,69 +621,55 @@ class CSH_Armoury ui
 		if(!def)
 		{
 			ammo1.Push(""); ammo2.Push(""); ammoArt.Push(""); magCap.Push(0);
-			use1.Push(0); give1.Push(0);
-			kick.Push(0); order.Push(0); flags.Push("");
+			use1.Push(0);
+			kick.Push(0); flags.Push("");
 			return;
 		}
 
-		// The ammo's tag, falling back to the class name.
-		ammo1.Push(TagOfAmmo(def.AmmoType1));
+		ammo1.Push(CSH_Tab.NameOf(def.AmmoType1));
 		ammoArt.Push(AmmoArtFor(def.AmmoType1));
 
-		// An AmmoType2 whose tag is its class name is a magazine: its capacity is reported instead.
-		String a2 = TagOfAmmo(def.AmmoType2);
+		// An AmmoType2 with no tag is a magazine: its capacity is reported instead.
+		String a2 = "";
 		int cap = 0;
 
-		if(def.AmmoType2 && a2 == def.AmmoType2.GetClassName())
+		if(def.AmmoType2)
 		{
-			// `let`: MaxAmount is on Inventory, and a readonly<Actor> handle cannot see it.
-			let m = GetDefaultByType(def.AmmoType2);
-			if(m) cap = m.MaxAmount;
+			a2 = CSH_Tab.TagOf(def.AmmoType2.GetClassName());
 
-			a2 = "";
+			if(a2.Length() == 0) cap = GetDefaultByType(def.AmmoType2).MaxAmount;
 		}
 
 		ammo2.Push(a2);
 		magCap.Push(cap);
 		use1.Push(def.AmmoUse1);
-		give1.Push(def.AmmoGive1);
 		kick.Push(def.Kickback);
-		order.Push(def.SelectionOrder);
 
 		// Player-relevant WEAPON.* flags.
 		String fl = "";
 
-		// bExplosive and bBfg are UZDoom 5.0.3-only; reading them breaks 7 of the 9 ports tools/port_matrix.ps1 tests.
 		if(def.bMeleeWeapon)       fl = fl .. "MELEE ";
+		if(PDA_EngineCaps.Explosive(w))  fl = fl .. "EXPLOSIVE ";
 		if(def.bPrimary_Uses_Both) fl = fl .. "USES BOTH AMMO ";
 		if(def.bNoAutofire)        fl = fl .. "NO AUTOFIRE ";
 		if(def.bNoAutoaim)         fl = fl .. "NO AUTOAIM ";
-		if(def.bWimpy_Weapon)      fl = fl .. "WIMPY ";
 
 		flags.Push(fl);
 	}
 
-	// Re-reads the gate and keeps the cached roster. CSH_WeaponLog writes csh_weapons every 30 s during play.
+	// Gate and kill counts from csh_weapons, which CSH_WeaponLog writes every 30 s during play. No row means locked.
 	void RefreshGate()
 	{
-		if(!built) return;
-
 		kills.Clear();
 		held.Clear();
 
-		ReadGate();
-	}
-
-	// Gate and kill counts from csh_weapons via PDA_Table (named columns). No row means locked.
-	private void ReadGate()
-	{
 		for(int i = 0; i < classes.Size(); i++)
 		{
 			kills.Push(0);
 			held.Push(false);
 		}
 
-		let t = PDA_Table.Open('csh_weapons', "CLASS;HELD;KILLS");
+		let t = PDA_Table.Parse(PDA_ArcData.Str('csh_weapons'), "CLASS;HELD;KILLS", "csh_weapons");
 		if(!t || t.Rows() == 0) return;
 
 		int cClass = t.ColOf("CLASS");
@@ -904,21 +692,9 @@ class CSH_Armoury ui
 		}
 	}
 
-	// The weapon's tag, or its class name. Takes the class because a readonly<Weapon> default will not convert to Actor.
-	private static String NameFor(class<Weapon> w)
-	{
-		let def = GetDefaultByType(w);
-		if(!def) return "";
-
-		String tag = StringTable.Localize(def.GetTag(""), false);
-
-		return tag.Length() > 0 ? tag : String.Format("%s", w.GetClassName());
-	}
-
 	// Art, and whether it is the floor pickup. Order: Spawn, then the first-person Ready and Ready3 canvases.
-	// A Ready canvas is 14-24% gun (measured), so the caller crops it.
-	// Measured over 29 weapons: 28 Spawn, 1 Ready (PB_Fists).
-	private static String, bool ArtFor(class<Weapon> w)
+	// A Ready canvas is mostly empty, so the caller crops it.
+	private clearscope static String, bool ArtFor(class<Weapon> w)
 	{
 		let def = GetDefaultByType(w);
 		if(!def) return "", false;
@@ -927,10 +703,91 @@ class CSH_Armoury ui
 		String a = PDA_SpriteFrame.Pickup(w);
 		if(a.Length() > 0) return a, true;
 
-		a = PDA_SpriteFrame.FromChain(def.FindState('Ready'), 24, true);
+		a = PDA_SpriteFrame.FromChain(def.FindState('Ready'), true);
 		if(a.Length() > 0) return a, false;
 
-		a = PDA_SpriteFrame.FromChain(def.FindState('Ready3'), 24, true);
+		a = PDA_SpriteFrame.FromChain(def.FindState('Ready3'), true);
 		return a, false;
+	}
+}
+
+// A generated lump's rows: CR stripped, blank and comment rows dropped, each tagged with its
+// "@name" section ("" before the first marker). Splitting on LF reads LF and CRLF copies alike.
+class CSH_GenLump ui
+{
+	private Array<String> rows, sections;
+
+	ui static CSH_GenLump Read(String lumpName, String comment)
+	{
+		let g = new("CSH_GenLump");
+
+		int lump = Wads.CheckNumForFullName(lumpName);
+		if(lump < 0) return g;
+
+		Array<String> lines;
+		Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
+
+		String at = "";
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			String l = lines[i];
+			l.Replace("\r", "");
+
+			if(l.Length() == 0 || l.Left(comment.Length()) == comment) continue;
+
+			if(l.Left(1) == "@") { at = l.Mid(1); continue; }
+
+			g.rows.Push(l);
+			g.sections.Push(at);
+		}
+
+		return g;
+	}
+
+	// csh_equipment.txt (joshs_arcade_doom/tools/make_equipment.py): the one reader of the
+	// lump that ARMORY (CSH_Armoury) and EQUIPMENT (CSH_Kit) both draw from.
+	ui static CSH_GenLump Equipment()
+	{
+		return Read("csh_equipment.txt", "#");
+	}
+
+	int Size() const { return rows.Size(); }
+	String RowAt(int i) const { return rows[i]; }
+	String SectionAt(int i) const { return sections[i]; }
+}
+
+// Ammo pool class -> floor frame, from csh_equipment.txt's @ammoart section (CLASS;SPRITE).
+class CSH_AmmoArt ui
+{
+	private Array<String> classes, sprites;
+
+	ui static CSH_AmmoArt Load(CSH_GenLump equipment)
+	{
+		let t = new("CSH_AmmoArt");
+
+		for(int i = 0; i < equipment.Size(); i++)
+		{
+			if(equipment.SectionAt(i) != "ammoart") continue;
+
+			Array<String> f;
+			equipment.RowAt(i).Split(f, ";");
+
+			if(f.Size() < 2 || f[0].Length() == 0 || f[1].Length() == 0) continue;
+
+			t.classes.Push(f[0]);
+			t.sprites.Push(f[1]);
+		}
+
+		return t;
+	}
+
+	// The pool's floor frame, or "". The lump is generated against one PB build.
+	String FrameFor(String cls) const
+	{
+		for(int i = 0; i < classes.Size(); i++)
+			if(classes[i] == cls) return PDA_SpriteFrame.FrameOf(sprites[i]);
+
+		return "";
 	}
 }

@@ -4,55 +4,67 @@ The PDA — credits
 Almost everything this archive ships is written into it by its own `tools/`
 and is the mod's to give away: the training range map (`make_range.py`), that
 room's surfaces (`make_rangetex.py`), its monster table (`make_rangelist.py`),
-the IWAD name table (`make_iwadnames.py`), the rail icons
-(`make_tabicons.py`, which reproduces the vendored set exactly before adding
-to it) and the compiled ACS (`acc` over `acs_source/`). What follows is
-everything else.
+the IWAD name table (`make_iwadnames.py`) and the compiled ACS (`acc` over
+`acs_source/`). What follows is everything else.
 
 
-Font Awesome 6 Free Solid — the rail icons
+Typefaces — the two device faces
+-----------------------------------------------------------------
+
+Both faces are bitmaps that `tools/` rasterises from fonts installed with
+Windows. The typefaces belong to their owners:
+
+  PDAFACE (graphics/pdafont)   Impact, designed by Geoffrey Lee.
+                               (c) 2011 The Monotype Corporation; Impact is a
+                               trademark of Stephenson Blake (Holdings) Ltd.
+                               Rasterised by `make_font.py`.
+  PDAMONO (graphics/pdamono)   Consolas Bold, designed by Luc(as) de Groot.
+                               (c) 2018 Microsoft Corporation.
+                               Rasterised by `make_mono_font.py`.
+
+
+Font Awesome 6 Free Solid — the icons
 -----------------------------------------------------------------
 
 Icons CC BY 4.0, fonts SIL OFL 1.1.  https://fontawesome.com
 
-Sixteen PNGs, four for each destination the device draws an icon for. Every
-glyph is rasterised out of the OTF and recoloured into this device's
-treatment, so the rail reads as one set:
+Every glyph is rasterised out of the OTF and recoloured into this device's
+treatment. `<stem>.png` is the full-colour frame; `<stem>_r.png` is the frame
+the UAC Station skin asks for through `PDA_Skin.iconSuffix`, and
+`PDA_Skin.ResolveIcon` falls back to the full-colour frame without it.
 
-  graphics/pda_tab_cards.png              U+F24D  clone
-  graphics/pda_tab_cardsH.png             U+F24D  clone, hot
-  graphics/pda_tab_cards_r.png            U+F24D  clone, 1-bit
-  graphics/pda_tab_cardsH_r.png           U+F24D  clone, 1-bit hot
+  graphics/<stem>                  <stem>.png               <stem>_r.png
+  pdaicon/csh_tab_results          U+F080  chart-bar        U+F080  chart-bar
+  pdaicon/csh_tab_bestiary         U+F54C  skull            U+F54C  skull
+  pdaicon/csh_tab_progress         U+F279  map              U+F00A  table-cells
+  pdaicon/csh_tab_save             U+F0C7  floppy-disk      U+F0C7  floppy-disk
+  pdaicon/csh_tab_load             U+F07C  folder-open      U+F07C  folder-open
+  pdaicon/csh_tab_armory           U+F66D  khanda           U+F05B  crosshairs
+  pdaicon/csh_tab_skills           U+F6DE  hand-fist        U+F005  star
+  pdaicon/csh_tab_equipment        U+F552  toolbox          U+F552  toolbox
+  pdaicon/csh_tab_settings         U+F013  gear             U+F1DE  sliders
+  pdaicon/csh_tab_quit             U+F011  power-off        U+F011  power-off
+  pda_tab_cards                    U+F24D  clone            U+F24D  clone
+  pdaicon/pda_tab_loadout          U+F0AE  list-check       U+F0AE  list-check
+  pdaicon/pda_tab_map              U+F14E  compass          U+F279  map
+  pdaicon/pda_tab_newgame          U+F144  circle-play      U+F04B  play
+  pdaicon/pda_tab_replaceui        U+F362  arrow-right-arrow-left  (both frames)
+  pdaicon/pda_tab_autosave         U+F1DA  clock-rotate-left       (both frames)
 
-  graphics/pdaicon/pda_tab_map.png        U+F14E  compass
-  graphics/pdaicon/pda_tab_mapH.png       U+F14E  compass, hot
-  graphics/pdaicon/pda_tab_map_r.png      U+F279  map, 1-bit
-  graphics/pdaicon/pda_tab_mapH_r.png     U+F279  map, 1-bit hot
+  graphics/<stem>                  <stem>.png
+  pdaicon/csh_el_fire              U+F06D  fire
+  pdaicon/csh_el_ice               U+F2DC  snowflake
+  pdaicon/csh_el_elec              U+F0E7  bolt
+  pdaicon/csh_el_acid              U+F780  biohazard
+  pdaicon/csh_el_blast             U+E4DC  burst
 
-  graphics/pdaicon/pda_tab_newgame.png    U+F144  circle-play
-  graphics/pdaicon/pda_tab_newgameH.png   U+F144  circle-play, hot
-  graphics/pdaicon/pda_tab_newgame_r.png  U+F04B  play, 1-bit
-  graphics/pdaicon/pda_tab_newgameH_r.png U+F04B  play, 1-bit hot
+  graphics/<stem>                  <stem>.png
+  pdaicon/csh_caretup              U+F0D8  caret-up
+  pdaicon/csh_caretdn              U+F0D7  caret-down
 
-  graphics/pdaicon/pda_tab_loadout.png    U+F0AE  list-check
-  graphics/pdaicon/pda_tab_loadoutH.png   U+F0AE  list-check, hot
-  graphics/pdaicon/pda_tab_loadout_r.png  U+F0AE  list-check, 1-bit
-  graphics/pdaicon/pda_tab_loadoutH_r.png U+F0AE  list-check, 1-bit hot
-
-  graphics/pdaicon/pda_tab_hudmap.png     U+F5CB  vector-square
-  graphics/pdaicon/pda_tab_hudmapH.png    U+F5CB  vector-square, hot
-  graphics/pdaicon/pda_tab_hudmap_r.png   U+F5CB  vector-square, 1-bit
-  graphics/pdaicon/pda_tab_hudmapH_r.png  U+F5CB  vector-square, 1-bit hot
-
-The `_r` pair is the second set the UAC Station skin asks for through
-`PDA_Skin.iconSuffix`, drawn on an 18-pixel grid in one colour with no
-outline. `PDA_Skin.ResolveIcon` looks for `<stem>_r.png` first and falls back
-to the full-size art, so either set alone is a working rail.
-
-They are generated by `joshs_arcade_doom/tools/make_icons.py` and
-`make_retro_icons.py`, which write this device's own destinations straight
-into this tree. The glyph for each was chosen by rasterising the candidates
-at 18px and looking at them; both scripts record why.
+Generators: `tools/make_icons.py` (full-colour frames) and
+`make_retro_icons.py` (1-bit `_r` frames on an 18-pixel grid).
+`make_retro_icons.py` records why its glyphs differ.
 
 
 Reference data read off somebody else's work
@@ -60,7 +72,7 @@ Reference data read off somebody else's work
 
 `pda_iwadnames.txt` — 202 stock level names, so a mapset that ships none of
 its own can be told from one that does. They belong to id Software, Nerve
-Software, Raven Software and Digital Café, and are taken from the ENGINE's
+Software, Raven Software and Digital Café, and are taken from the engine's
 own string table (`HUSTR`, `HHUSTR`, `PHUSTR`, `THUSTR`) rather than from any
 IWAD: Doom, Doom II, No Rest for the Living, Plutonia, TNT, Heretic and Chex
 Quest.
@@ -75,7 +87,7 @@ archives it was built from. `range.zs` skips any class that is not loaded.
 Mods this device reads, and ships nothing of
 -----------------------------------------------------------------
 
-Every integration here resolves its subject BY NAME at run time and compiles
+Every integration here resolves its subject by name at run time and compiles
 against a stack without it. No art, text or table of theirs is in this
 archive.
 
@@ -84,7 +96,7 @@ archive.
                      mod's own accessors hand over, resolved against its
                      archive at draw time, and the deck behind it is read
                      through `ScriptCall` into those same accessors.
-                     MEASURED: no entry of this pk3 shares bytes with
+                     Measured: no entry of this pk3 shares bytes with
                      CorruptionCards-v6.3b.pk3.
 
   Project Brutality  the turning UAC badge in the header is PB's own 40-frame

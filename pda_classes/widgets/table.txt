@@ -15,15 +15,20 @@ class PDA_Table
 
 	// `columns` is the canonical header, e.g. "SPRITE;NAME;KILLS". Parses on
 	// every call; per-frame callers cache the returned table.
-	static PDA_Table Open(Name cvarName, String columns)
+	clearscope static PDA_Table Open(Name cvarName, String columns)
 	{
 		let c = CVar.FindCVar(cvarName);
+		String from = String.Format("%s", cvarName);
 
-		return Parse(c ? c.GetString() : "", columns);
+		if(!c && PDA_Report.On())
+			PDA_Report.Note(String.Format("table %s: no such cvar, read as empty", from));
+
+		return Parse(c ? c.GetString() : "", columns, from);
 	}
 
-	// Parses a packed string directly, e.g. one returned over `Service`.
-	static PDA_Table Parse(String packed, String columns)
+	// Parses a packed string directly, e.g. one returned over `Service`. `from` names the
+	// source in the pda_dev readout; the column list stands in when it is empty.
+	clearscope static PDA_Table Parse(String packed, String columns, String from = "")
 	{
 		let t = new("PDA_Table");
 
@@ -41,13 +46,21 @@ class PDA_Table
 			if(t.cols.Size() == 0) usable = false;
 		}
 
+		if(from.Length() == 0) from = columns;
+
 		if(!usable)
 		{
+			if(packed.Length() > 0 && PDA_Report.On())
+				PDA_Report.Note(String.Format("table %s: rejected, format %d expected, "
+											  "got \"%s\"", from, FORMAT,
+											  parts.Size() > 0 ? parts[0] : ""));
+
 			for(int i = 0; i < want.Size(); i++) t.cols.Push(want[i]);
 			return t;
 		}
 
 		int w = t.cols.Size();
+		int dropped;
 
 		for(int i = 2; i < parts.Size(); i++)
 		{
@@ -56,11 +69,16 @@ class PDA_Table
 			Array<String> f;
 			parts[i].Split(f, ";");
 
-			if(f.Size() != w) continue;
+			if(f.Size() != w) { dropped++; continue; }
 
 			for(int j = 0; j < w; j++) t.cells.Push(f[j]);
 			t.nrows++;
 		}
+
+		if(dropped > 0 && PDA_Report.On())
+			PDA_Report.Note(String.Format("table %s: dropped %d of %d rows whose cell "
+										  "count differs from the %d-column header",
+										  from, dropped, dropped + t.nrows, w));
 
 		for(int i = 0; i < want.Size(); i++)
 		{
@@ -125,8 +143,8 @@ class PDA_Table
 		return -1;
 	}
 
-	// Rows only, in stored column order: `A;B;C` joined by `|`. This is the
-	// row format PDA_Grid reads.
+	// Rows only, in stored column order: `A;B;C` joined by `|`, the
+	// format CSH_Tab.UsableRow reads.
 	String PackRows() const
 	{
 		String packed = "";
@@ -137,6 +155,17 @@ class PDA_Table
 
 			packed = packed .. PackRow(r);
 		}
+
+		return packed;
+	}
+
+	// Column names in stored order, joined by `;`.
+	String HeaderLine() const
+	{
+		String packed = "";
+
+		for(int c = 0; c < cols.Size(); c++)
+			packed = packed .. (c > 0 ? ";" : "") .. cols[c];
 
 		return packed;
 	}

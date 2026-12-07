@@ -357,7 +357,7 @@ def main():
 
         best = None
         for f in sorted(fires):
-            if JUNK.search(classes[f]["name"]):
+            if f not in classes or JUNK.search(classes[f]["name"]):
                 continue
             sp = parryable(classes, f)
             if sp is not None and (best is None or sp < best[1]):
@@ -394,7 +394,7 @@ def main():
 
     # Rows with a null sprite are kept: filtering them drops 7, of which HellTowerOfFire,
     # HellTowerOfMagick and ObsidianRavagerGK draw from labels this scan skips.
-    # ParryRange_Picker.ArtFor resolves art at load and drops undrawable ones.
+    # ParryRange_Picker.ArtForRow resolves art at load and drops undrawable ones.
 
     rows.sort(key=lambda r: r[0].lower())
 

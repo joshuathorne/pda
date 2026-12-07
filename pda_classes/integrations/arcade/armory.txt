@@ -3,6 +3,8 @@
 class CSH_ArmoryPanel : PDA_Board
 {
 	const ROW_H   = 42.0;
+	const ROW_PX  = 18.0;		// row text height, design units
+	const INSET   = 16.0;		// panel inset, and the gap after a name
 	const NAME_W  = 420.0;		// the weapon-name column
 	const BAR_MIN = 220.0;		// the share bar's floor on a narrow screen
 	const BAR_GAP =  40.0;		// gap between the bar and the count
@@ -17,7 +19,7 @@ class CSH_ArmoryPanel : PDA_Board
 
 	private double lx, ly, lw, lh, u;
 
-	static CSH_ArmoryPanel Create()
+	ui static CSH_ArmoryPanel Create()
 	{
 		let p = new("CSH_ArmoryPanel");
 		p.list = PDA_Grid.CreateList(ROW_H);
@@ -54,7 +56,7 @@ class CSH_ArmoryPanel : PDA_Board
 		topKills = 0;
 
 		// Parsed through PDA_Table, the same parser MergeArmory writes with (csh_classes/store.txt).
-		let t = PDA_Table.Open('csh_armory', "NAME;KILLS");
+		let t = PDA_Table.Parse(src, "NAME;KILLS");
 
 		int cName = t.ColOf("NAME");
 		int cKills = t.ColOf("KILLS");
@@ -105,15 +107,15 @@ class CSH_ArmoryPanel : PDA_Board
 		list.hover = list.CellAt(mx, my);
 	}
 
-	override void Draw(Font f, double alpha)
+	override void Draw(Font f, PDA_Skin sk, double alpha)
 	{
-		if(!skin) return;
+		if(!sk) return;
 
-		PDA_Chrome.Panel(lx, ly, lw, lh, u, skin, alpha);
+		PDA_Chrome.Panel(lx, ly, lw, lh, u, sk, alpha);
 
 		double rowH = ROW_H * u;
-		double scl = 0.28 * u;
-		double pad = 16 * u;
+		double scl = PDA_Text.Scale(f, ROW_PX, u);
+		double pad = INSET * u;
 
 		// Keeps text clear of the scrollbar gutter PDA_Grid reserves.
 		double gutter = PDA_Grid.BAR_W * u;
@@ -123,8 +125,8 @@ class CSH_ArmoryPanel : PDA_Board
 		double killR = lx + lw - pad - gutter;
 
 		// The bar fills the space between the name column and the count.
-		double barW = max(BAR_MIN * u,
-						  killR - barX - KILLS_W(f, scl) - BAR_GAP * u);
+		double countW = f.StringWidth(String.Format("%d", topKills)) * scl;
+		double barW = max(BAR_MIN * u, killR - barX - countW - BAR_GAP * u);
 
 		for(int i = list.FirstVisible(); i < list.LastVisible(); i++)
 		{
@@ -132,59 +134,27 @@ class CSH_ArmoryPanel : PDA_Board
 			bool on = (i == list.cursor);
 			bool hot = (i == list.hover);
 
-			RowGround(lx, ry, lw, rowH - 2 * u, alpha, on, hot);
+			RowGround(sk, lx, ry, lw, rowH - 2 * u, alpha, on, hot);
 
 			double ty = ry + (rowH - f.GetHeight() * scl) * 0.5;
 
-			PDA_Text.Draw(f, names[i], nameX, ty,
-						  on ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
-						  alpha);
+			PDA_Text.Draw(f, PDA_Text.Fit(f, names[i], NAME_W * u - pad, scl), nameX, ty,
+						  on ? Font.CR_WHITE : Font.CR_GRAY, scl, false, alpha, 0,
+						  sk.ringScale);
 
 			// Scaled to the largest row so rows compare against each other.
 			if(topKills > 0 && barW > 0)
 			{
-				ShareBar(barX, ry + rowH * 0.3, barW, rowH * 0.34,
+				ShareBar(sk, barX, ry + rowH * 0.3, barW, rowH * 0.34,
 						 double(kills[i]) / topKills, alpha, on);
 			}
 
 			String n = String.Format("%d", kills[i]);
 
 			PDA_Text.Draw(f, n, killR - f.StringWidth(n) * scl, ty,
-						  Font.CR_GOLD, scl, false, alpha);
+						  Font.CR_GOLD, scl, false, alpha, 0, sk.ringScale);
 		}
 
-		DrawBar(alpha);
-	}
-
-	// Width of the widest count.
-	private double KILLS_W(Font f, double scl) const
-	{
-		double w = 0;
-
-		for(int i = 0; i < kills.Size(); i++)
-			w = max(w, f.StringWidth(String.Format("%d", kills[i])) * scl);
-
-		return w;
-	}
-
-	private void DrawBar(double alpha)
-	{
-		if(!skin || !list.Scrollable()) return;
-
-		double bw = PDA_Grid.BAR_W * u;
-		double bx = lx + lw - bw * 0.5;
-
-		// Track and thumb use the skin's scrollbar roles (widgets/scroll.txt); alphas suit this board's lighter ground.
-		Screen.Dim(skin.inkDim, 0.45 * alpha,
-				   int(bx), int(ly), max(1, int(3 * u)), int(lh));
-
-		double frac = double(list.visRows) / max(1, list.visRows + list.maxScroll);
-		double tall = max(16 * u, lh * frac);
-		double at = (list.maxScroll > 0)
-					? (lh - tall) * (double(list.scroll) / list.maxScroll)
-					: 0.0;
-
-		Screen.Dim(skin.ink, 0.85 * alpha,
-				   int(bx), int(ly + at), max(1, int(3 * u)), int(tall));
+		list.DrawBar(sk, lh, alpha);
 	}
 }

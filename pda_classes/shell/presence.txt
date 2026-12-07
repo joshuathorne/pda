@@ -1,0 +1,41 @@
+// PDA_Presence: which other mods are loaded. Every test for one of these mods is a call here.
+// A class is found through a Name variable, since a literal binds at compile time; a cvar
+// through PDA_Declared, which rejects the String cvars that leftover ini keys become.
+class PDA_Presence
+{
+	// Project Brutality.
+	clearscope static bool Brutality()
+	{
+		return HasClass('PB_WeaponBase');
+	}
+
+	// The PB monster pack with its GloryKills patch.
+	clearscope static bool MonsterPack()
+	{
+		return HasClass('BehemothGK');
+	}
+
+	// Josh's Arcade Doom. csh_score_table is also declared by Axel's Arcade Doom 1.3, which
+	// carries none of the data the device reads.
+	clearscope static bool Arcade()
+	{
+		return PDA_Declared.Has('csh_set_records');
+	}
+
+	// Corruption Cards. PDA_CCBridge calls this class from ACS.
+	clearscope static bool Cards()
+	{
+		return HasClass('CCards_Functions');
+	}
+
+	// Parry, whose practice shot the training range fires.
+	clearscope static bool Parry()
+	{
+		return HasClass('Parry_TestBall');
+	}
+
+	private clearscope static bool HasClass(Name cn)
+	{
+		return (class<Object>)(cn) != null;
+	}
+}

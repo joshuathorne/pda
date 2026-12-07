@@ -1,6 +1,6 @@
-"""Generate PDAMONO (graphics/pdamono + its fontdefs.txt block), a monospace face at CSHARCADE's height.
+"""Generate PDAMONO (graphics/pdamono + its fontdefs.txt block), a monospace face at PDAFACE's height.
 
-Run after make_font.py, which rewrites fontdefs.txt whole: python tools/make_font.py && python tools/make_mono_font.py
+Run: python tools/make_mono_font.py. It and make_font.py each rewrite only their own block.
 """
 import os
 import string
@@ -12,16 +12,13 @@ except ImportError:
     sys.path.insert(0, "E:/tmp/pylibs")
     from PIL import Image, ImageDraw, ImageFont
 
-# Bold first: PDA_TextDraw's black outline ring erases regular-weight stems.
-FACES = ("C:/Windows/Fonts/consolab.ttf",
-         "C:/Windows/Fonts/lucon.ttf",
-         "C:/Windows/Fonts/courbd.ttf",
-         "C:/Windows/Fonts/consola.ttf")
+# Consolas Bold (credits.txt): PDA_Text.Draw's black outline ring erases regular-weight stems.
+FACE = "C:/Windows/Fonts/consolab.ttf"
 
 PT = 72                 # source size
 SS = 4                  # supersample factor
-# CSHARCADE's measured GetHeight(). Consumer layouts advance lines by
-# GetHeight() * scale, so a face of another height breaks them.
+# PDAFACE's measured GetHeight(). Layouts advance lines by GetHeight() * scale,
+# so a face of another height breaks them.
 TARGET_H = 65
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -53,30 +50,17 @@ PUNCT = {
 CHARS.update(PUNCT)
 
 
-def pick_face():
-    for p in FACES:
-        if os.path.isfile(p):
-            return p
-    return None
-
-
 def main():
-    path = pick_face()
-    if not path:
-        print("make_mono_font: no monospace face found in %r" % (FACES,),
+    if not os.path.isfile(FACE):
+        print("make_mono_font: %s not found" % FACE,
               file=sys.stderr)
         return 1
 
     os.makedirs(OUT, exist_ok=True)
-    font = ImageFont.truetype(path, PT * SS)
+    font = ImageFont.truetype(FACE, PT * SS)
 
     # Crop every glyph to the advance width of "M" to keep the face monospace.
     cell = font.getlength("M")
-    if abs(font.getlength("i") - cell) > 1:
-        print("make_mono_font: %s is not monospace (M=%.1f i=%.1f)"
-              % (os.path.basename(path), cell, font.getlength("i")),
-              file=sys.stderr)
-        return 1
 
     W, H = int(cell * 3), PT * SS * 3
     originX, originY = int(cell), H // 2
@@ -106,7 +90,7 @@ def main():
 
     block = [BEGIN,
              "//",
-             "// A terminal face at CSHARCADE's own height, so a skin can swap",
+             "// A terminal face at PDAFACE's own height, so a skin can swap",
              "// to it without moving a single line of anyone's layout.",
              "PDAMONO",
              "{"]
@@ -135,8 +119,8 @@ def main():
         f.write(existing.rstrip("\n") + "\n\n" + "\n".join(block) + "\n")
 
     print("%d glyphs -> %s" % (len(written), os.path.normpath(OUT)))
-    print("face %s   cell %dpx   height %dpx (CSHARCADE is %d)"
-          % (os.path.basename(path), cellPx, TARGET_H, TARGET_H))
+    print("face %s   cell %dpx   height %dpx"
+          % (os.path.basename(FACE), cellPx, TARGET_H))
     print("PDAMONO block written into %s" % os.path.normpath(FONTDEFS))
     return 0
 

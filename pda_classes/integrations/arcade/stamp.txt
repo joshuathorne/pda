@@ -1,20 +1,17 @@
-// CSH_StampSource - the arcade half of the PDA save stamp (pda/zscript/savestamp.txt).
+// CSH_StampSource - the arcade half of the PDA save stamp (screens/savestamp.txt).
 // ZScript cannot enumerate loaded archives, so the stamp is marker-lump presence plus
 // bucketed monster counts (a monster pack changes the counts and no markers).
 // Compared verbatim: include only facts about what is loaded.
 class CSH_StampSource : PDA_StampSource
 {
-	override String Label() const { return "ARCADE"; }
-
 	override String Stamp() const
 	{
 		String s = "";
 
-		// Fixed order. Each lump is unique to its mod and on a path that mod owns;
-		// verified against the five pk3s in the player's stack.
-		s = s .. Mark("PB",   "zscript/MathNMixins.zsc");		// PB staging
+		// Fixed order. Each lump is unique to its mod and on a path that mod owns.
+		if(PDA_Presence.Brutality()) s = s .. "PB ";
 		s = s .. Mark("GK",   "GLORYKILL.txt");					// GK staging
-		s = s .. Mark("ARC",  "csh_defaults.txt");				// this mod
+		if(PDA_Presence.Arcade()) s = s .. "ARC ";
 		s = s .. Mark("PRY",  "parry_classes/parry.zs");		// parry
 		s = s .. Mark("THV",  "thv_classes/thermal_handler.zs");	// thermal
 		s = s .. Mark("PDA",  "pda_iwadnames.txt");				// pda

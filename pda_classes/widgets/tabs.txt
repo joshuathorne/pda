@@ -1,12 +1,11 @@
 // PDA_Tabs: the vertical navigation rail. Owns layout, active index and hover;
-// tab content belongs to the page. See UI.md.
+// tab content belongs to the page.
 //
 // Methods the page calls are virtual; return a subclass from
 // PDA_Page.MakeRail() to replace the rail.
 class PDA_Tabs ui
 {
-	// Design units. Vertical because a horizontal rail overran by 57px at
-	// 1280x1024 with seven tabs (tools/audit_statscreen_bounds.py).
+	// Design units.
 	const TAB_W   = 172.0;
 	const TAB_H   =  62.0;
 	const ICON    =  30.0;
@@ -23,7 +22,7 @@ class PDA_Tabs ui
 	int active;
 	int hover;
 
-	static PDA_Tabs Create()
+	ui static PDA_Tabs Create()
 	{
 		let t = new("PDA_Tabs");
 		t.hover = -1;
@@ -52,11 +51,14 @@ class PDA_Tabs ui
 		x = lx;
 		y = top;
 		w = Width(unit, sk);
-		h = ((sk && sk.railIconsOnly) ? ICON_H : TAB_H) * u;
+
+		// Rows shrink so every destination fits above the screen's bottom edge.
+		h = min(((sk && sk.railIconsOnly) ? ICON_H : TAB_H) * u,
+				(Screen.GetHeight() - y) / max(1, labels.Size()));
 	}
 
-	// Width() and Height() are pure functions of the unit: the page needs the
-	// rail's extent before Layout() runs. See PDA_Skin.railIconsOnly.
+	// A pure function of the unit: the page needs the rail's width before
+	// Layout() runs. See PDA_Skin.railIconsOnly.
 	const ICON_W = 74.0;
 
 	// Row height in an icon-only rail.
@@ -65,11 +67,6 @@ class PDA_Tabs ui
 	virtual double Width(double unit, PDA_Skin sk = null) const
 	{
 		return ((sk && sk.railIconsOnly) ? ICON_W : TAB_W) * unit;
-	}
-	virtual double Height(double unit, PDA_Skin sk = null) const
-	{
-		return ((sk && sk.railIconsOnly) ? ICON_H : TAB_H) * unit
-			   * labels.Size();
 	}
 
 	virtual double TabTop(int i) const { return y + i * h; }
@@ -93,7 +90,7 @@ class PDA_Tabs ui
 	{
 		if(!sk || labels.Size() == 0 || alpha <= 0.0) return;
 
-		double iconPx = (sk.railIconsOnly ? ICON_SM : ICON) * u;
+		double iconPx = min((sk.railIconsOnly ? ICON_SM : ICON) * u, h - 3 * u);
 		double scl = PDA_Text.Scale(f, LABEL_PX, u);
 		double pad = 14 * u;
 
@@ -104,19 +101,19 @@ class PDA_Tabs ui
 			bool hot = (i == hover);
 
 			if(on)
-				Screen.Dim(sk.select, 0.92 * alpha,
-						   int(x), int(ty), int(w), int(h - 3 * u));
+				PDA_Clip.Fill(sk.select, 0.92 * alpha,
+						      int(x), int(ty), int(w), int(h - 3 * u));
 			else if(hot)
-				Screen.Dim(sk.hover, 0.75 * alpha,
-						   int(x), int(ty), int(w), int(h - 3 * u));
+				PDA_Clip.Fill(sk.hover, 0.75 * alpha,
+						      int(x), int(ty), int(w), int(h - 3 * u));
 
 			// Active marker on the edge facing the content.
 			double mt = max(1.0, 3 * u);
 
-			Screen.Dim(on ? sk.accent : sk.accentDim,
-					   (on ? 0.95 : 0.30) * alpha,
-					   int(x + w - mt), int(ty), max(1, int(mt)),
-					   int(h - 3 * u));
+			PDA_Clip.Fill(on ? sk.accent : sk.accentDim,
+					      (on ? 0.95 : 0.30) * alpha,
+					      int(x + w - mt), int(ty), max(1, int(mt)),
+					      int(h - 3 * u));
 
 			// Icon left of the label; centred when the rail is icon-only.
 			bool bare = sk.railIconsOnly;
@@ -126,25 +123,22 @@ class PDA_Tabs ui
 				// Resolved through the skin's icon set. See PDA_Skin.iconSuffix.
 				TextureID ic = sk.ResolveIcon(icons[i]);
 
-				if(ic.IsValid())
-					Screen.DrawTexture(ic, false,
-									   bare ? x + w * 0.5
-											: x + pad + iconPx * 0.5,
-									   ty + (h - 3 * u) * 0.5,
-									   DTA_DestWidth, int(iconPx),
-									   DTA_DestHeight, int(iconPx),
-									   DTA_CenterOffset, 1,
-									   DTA_KeepRatio, true,
-									   DTA_Alpha, (on ? 1.0 : 0.55) * alpha);
+				PDA_Viewport.DrawFitted(
+					PDA_Rect.Make(bare ? x + (w - iconPx) * 0.5 : x + pad,
+								  ty + (h - 3 * u - iconPx) * 0.5, iconPx, iconPx),
+					ic, (on ? 1.0 : 0.55) * alpha);
 			}
 
 			if(!bare)
-				PDA_Text.Draw(f, labels[i],
-							  x + pad + iconPx + 10 * u,
+			{
+				double lx = x + pad + iconPx + 10 * u;
+
+				PDA_Text.Draw(f, PDA_Text.Fit(f, labels[i], x + w - mt - lx, scl), lx,
 							  ty + (h - 3 * u) * 0.5
 								 - f.GetHeight() * scl * 0.5,
 							  on ? Font.CR_WHITE : Font.CR_DARKGRAY,
 							  scl, false, (on ? 1.0 : 0.7) * alpha);
+			}
 		}
 	}
 }

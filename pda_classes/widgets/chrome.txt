@@ -1,6 +1,6 @@
 // PDA_Chrome: the shared console look (wash, grid, scanlines, frame, header,
-// form controls, transitions). Screen.Dim only; scanlines cost ~H/SCAN_GAP rects
-// a frame (about 135 at 1080p).
+// form controls, transitions). Scanlines cost ~H/SCAN_GAP rects a frame
+// (about 135 at 1080p).
 class PDA_Chrome ui
 {
 	// Design units between scanlines.
@@ -13,10 +13,14 @@ class PDA_Chrome ui
 	// Opening sweep duration, tics.
 	const SWEEP_TICS = 26.0;
 
-	const HEADER_BAR = 46.0;		// header bar height, design units
+	const HEADER_BAR  = 46.0;		// header bar height, design units
+	const HEADER_RULE =  3.0;		// allowance for the accent rule under the bar (Header)
 
 	// Header lettering height, design units (0.30 * u at 65-unit glyphs).
 	const HEAD_PX = 19.5;
+
+	// Caption, context and status legend size relative to the header lettering.
+	const SMALL_K = 0.8;
 
 	// UAC badge height as a fraction of the header bar (36 of 46 units).
 	const MARK_FRAC = 0.78;
@@ -24,7 +28,7 @@ class PDA_Chrome ui
 	// Background layer; call before drawing page content.
 	//   tic       the page's own clock, so it animates while the engine is paused
 	//   animate   false draws the settled state (follows pda_reveal)
-	static void Draw(double x, double y, double w, double h, double u,
+	ui static void Draw(double x, double y, double w, double h, double u,
 					 int tic, bool animate, PDA_Skin sk,
 					 double bandTop, double bandBot)
 	{
@@ -40,52 +44,46 @@ class PDA_Chrome ui
 		FooterStrip(x, y, w, h, u, sweep, sk);
 		RegMarks(x, y, w, h, u, sweep, sk);
 		Frame(x, y, w, h, u, sweep, sk);
-		Chassis(x, y, w, h, u, sweep, sk, bandTop, bandBot);
+		Chassis(x, w, u, sweep, sk, bandTop, bandBot);
 
 		if(sweep < 1.0)
 		{
 			double sy = y + h * sweep;
 
-			Screen.Dim(sk.seek, 0.30 * (1.0 - sweep * 0.4),
-					   int(x), int(sy), int(w), max(1, int(3 * u)));
+			PDA_Clip.Fill(sk.seek, 0.30 * (1.0 - sweep * 0.4),
+					      int(x), int(sy), int(w), max(1, int(3 * u)));
 
-			Screen.Dim(sk.glow, 0.10,
-					   int(x), int(sy - 26 * u), int(w), max(1, int(26 * u)));
+			PDA_Clip.Fill(sk.glow, 0.10,
+					      int(x), int(sy - 26 * u), int(w), max(1, int(26 * u)));
 		}
 	}
 
 	// The colour with its packed alpha scaled by f. SetColorOverlay reads packed
 	// alpha as blend amount (v_2ddrawer.cpp:400-417); a zero tint stays zero.
-	static Color Fade(Color c, double f)
+	clearscope static Color Fade(Color c, double f)
 	{
 		return Color(int(clamp(c.a * f, 0, 255)), c.r, c.g, c.b);
 	}
 
 	// Fills a shape with slanted ends using 3-unit horizontal bands (the 2D
-	// drawer has no polygon). Callers overlay the diagonal with DrawThickLine.
-	//   slantTop   inset of the short edge from the left
-	//   slantEnd   shortfall of the short edge from the right
-	//   leanLeft   false: short edge on top; true: on the bottom
-	private static void SlantFill(double x, double y, double w, double h,
-								  double slantTop, double slantEnd,
-								  Color col, double a, double u,
-								  bool leanLeft = false)
+	// drawer has no polygon). Callers overlay the diagonal with PDA_Clip.Line.
+	//   slantL   cut from the left end at the bottom, zero at the top
+	//   slantR   cut from the right end at the top, zero at the bottom
+	private ui static void SlantFill(double x, double y, double w, double h,
+								  double slantL, double slantR,
+								  Color col, double a, double u)
 	{
 		if(w <= 0 || h <= 0 || a <= 0.0) return;
 
-		if(slantTop <= 1.0 && slantEnd <= 1.0)
-		{
-			Screen.Dim(col, a, int(x), int(y), int(w), int(h));
-			return;
-		}
-
 		// The core is one rectangle; only the slanted margins are banded.
-		// Screen.Dim blends, so overlapping bands show as lighter stripes.
-		double coreX = x + slantTop;
-		double coreW = w - slantTop - slantEnd;
+		// Fills blend, so every shared edge is rounded once: overlap shows as stripes.
+		int cx0 = int(x + slantL);
+		int cx1 = int(x + w - slantR);
+		int top = int(y);
 
-		if(coreW >= 1.0)
-			Screen.Dim(col, a, int(coreX), int(y), int(coreW), int(h));
+		PDA_Clip.Fill(col, a, cx0, top, cx1 - cx0, int(y + h) - top);
+
+		if(slantL <= 0 && slantR <= 0) return;
 
 		int bands = max(4, int(h / max(1.0, 3 * u)));
 
@@ -96,44 +94,31 @@ class PDA_Chrome ui
 			int y1 = int(y + h * (i + 1) / bands);
 			int bh = max(1, y1 - y0);
 
-			// 0 at the full-width edge, 1 at the cut edge.
+			// 0 at the top, 1 at the bottom.
 			double f = (i + 0.5) / bands;
-			if(leanLeft) f = 1.0 - f;
 
-			if(slantTop > 1.0)
-			{
-				double lx = x + slantTop * (1.0 - f);
+			int lx = int(x + slantL * f);
+			int rx = int(x + w - slantR * (1.0 - f));
 
-				if(coreX - lx >= 1.0)
-					Screen.Dim(col, a, int(lx), y0, int(coreX - lx), bh);
-			}
-
-			if(slantEnd > 1.0)
-			{
-				double rx = x + w - slantEnd * f;
-
-				if(rx - (coreX + coreW) >= 1.0)
-					Screen.Dim(col, a, int(coreX + coreW), y0,
-							   int(rx - coreX - coreW), bh);
-			}
+			PDA_Clip.Fill(col, a, lx, y0, cx0 - lx, bh);
+			PDA_Clip.Fill(col, a, cx1, y0, rx - cx1, bh);
 		}
 	}
 
 	// Width multiplier for antialiased diagonals so they match the weight of
-	// adjacent Screen.Dim rules (a 1px DrawThickLine renders at about half).
+	// adjacent filled rules (a 1px DrawThickLine renders at about half).
 	const DIAG_WEIGHT = 1.414;
 
-	// Structural rule thickness in pixels. ruleWeight 0 (unset) means 2 units;
-	// the result is floored at 1px.
-	static double RuleT(PDA_Skin sk, double u)
+	// Structural rule thickness in pixels, floored at 1px.
+	ui static double RuleT(PDA_Skin sk, double u)
 	{
-		double wgt = (!sk || sk.ruleWeight <= 0.0) ? 2.0 : sk.ruleWeight;
+		double wgt = (!sk || sk.ruleWeight <= 0.0) ? PDA_Skin.RULE_WEIGHT : sk.ruleWeight;
 
 		return max(1.0, wgt * u);
 	}
 
 	// Skin watermark (PDA_Skin.SetEmblem). Drawn under the graticule.
-	private static void Emblem(double x, double y, double w, double h,
+	private ui static void Emblem(double x, double y, double w, double h,
 							   double sweep, PDA_Skin sk)
 	{
 		if(sk.emblemAlpha <= 0.0 || !sk.emblem.IsValid()) return;
@@ -163,7 +148,7 @@ class PDA_Chrome ui
 
 	// Measuring grid, gridDiv divisions per axis (PB's PDA uses 20). Off when
 	// gridAlpha or gridDiv is 0.
-	private static void Graticule(double x, double y, double w, double h,
+	private ui static void Graticule(double x, double y, double w, double h,
 								  double u, double sweep, PDA_Skin sk)
 	{
 		if(sk.gridAlpha <= 0.0 || sk.gridDiv <= 0) return;
@@ -175,9 +160,8 @@ class PDA_Chrome ui
 		double stepY = h / sk.gridDiv;
 		double stepX = sk.gridSquare ? stepY : w / sk.gridDiv;
 
-		// Major lines every gridMajor, counted from the top-left. Alpha 1.7x:
-		// at 2.1x a major line measured (69,92,98) over (16,22,25), brighter
-		// than the skin's divider role.
+		// Major lines every gridMajor, counted from the top-left. Alpha 1.7x
+		// keeps them dimmer than the skin's divider role.
 		int major = max(0, sk.gridMajor);
 		double mt = max(1.0, t * 2.0);
 		double ma = min(1.0, sk.gridAlpha * 1.7);
@@ -192,8 +176,8 @@ class PDA_Chrome ui
 
 				bool big = major > 0 && !(n % major);
 
-				Screen.Dim(sk.grid, big ? ma : sk.gridAlpha,
-						   int(x), int(ly), int(w), max(1, int(big ? mt : t)));
+				PDA_Clip.Fill(sk.grid, big ? ma : sk.gridAlpha,
+						      int(x), int(ly), int(w), max(1, int(big ? mt : t)));
 			}
 
 		double vh = clamp(limit - y, 0.0, h);
@@ -208,13 +192,13 @@ class PDA_Chrome ui
 		{
 			bool big = major > 0 && !(n % major);
 
-			Screen.Dim(sk.grid, big ? ma : sk.gridAlpha,
-					   int(lx), int(y), max(1, int(big ? mt : t)), int(vh));
+			PDA_Clip.Fill(sk.grid, big ? ma : sk.gridAlpha,
+					      int(lx), int(y), max(1, int(big ? mt : t)), int(vh));
 		}
 	}
 
 	// Registration crosses inset 34 units from each corner (sk.regMarks).
-	private static void RegMarks(double x, double y, double w, double h,
+	private ui static void RegMarks(double x, double y, double w, double h,
 								 double u, double sweep, PDA_Skin sk)
 	{
 		if(!sk.regMarks || sweep < 0.92) return;
@@ -232,42 +216,39 @@ class PDA_Chrome ui
 			double cx = (i & 1) ? x + w - inset : x + inset;
 			double cy = (i & 2) ? y + h - inset : y + inset;
 
-			Screen.Dim(sk.rule, a, int(cx - arm), int(cy), int(arm * 2),
-					   max(1, int(t)));
-			Screen.Dim(sk.rule, a, int(cx), int(cy - arm), max(1, int(t)),
-					   int(arm * 2));
+			PDA_Clip.Fill(sk.rule, a, int(cx - arm), int(cy), int(arm * 2),
+					      max(1, int(t)));
+			PDA_Clip.Fill(sk.rule, a, int(cx), int(cy - arm), max(1, int(t)),
+					      int(arm * 2));
 		}
 	}
 
 	// Vertical gradient wash in WASH_BANDS bands (about 1/50 the cost of PB's
 	// per-row version).
-	private static void Wash(double x, double y, double w, double h,
+	private ui static void Wash(double x, double y, double w, double h,
 							 double sweep, PDA_Skin sk)
 	{
 		if(sk.washAlpha <= 0.0 || w <= 0 || h <= 0) return;
-
-		double band = h / WASH_BANDS;
-		if(band < 1.0) return;
 
 		double limit = y + h * sweep;
 
 		for(int i = 0; i < WASH_BANDS; i++)
 		{
-			double by = y + i * band;
-			if(by > limit) break;
+			// Integer row boundaries so bands tile without overlap.
+			int y0 = int(y + h * i / WASH_BANDS);
+			int y1 = int(min(y + h * (i + 1) / WASH_BANDS, limit));
+			if(y1 <= y0) continue;
 
 			// 0 at the light end, 1 at the heavy end; +1 makes the last band full.
 			double f = double(i + 1) / WASH_BANDS;
 			if(sk.washFromTop) f = 1.0 - double(i) / WASH_BANDS;
 
-			Screen.Dim(sk.wash, sk.washAlpha * f,
-					   int(x), int(by), int(w),
-					   max(1, int(min(band, limit - by) + 1)));
+			PDA_Clip.Fill(sk.wash, sk.washAlpha * f, int(x), y0, int(w), y1 - y0);
 		}
 	}
 
 	// Scanlines every SCAN_GAP, revealed top-down with the sweep.
-	private static void Scanlines(double x, double y, double w, double h,
+	private ui static void Scanlines(double x, double y, double w, double h,
 								  double u, double sweep, PDA_Skin sk)
 	{
 		double gap = SCAN_GAP * u;
@@ -282,35 +263,34 @@ class PDA_Chrome ui
 		{
 			if(ly > limit) break;
 
-			Screen.Dim(sk.scan, sk.scanAlpha,
-					   int(x), int(ly), int(w), max(1, int(u)));
+			PDA_Clip.Fill(sk.scan, sk.scanAlpha,
+					      int(x), int(ly), int(w), max(1, int(u)));
 		}
 	}
 
-	// Footer band height, design units. Fixed so the edge holds still across
-	// destinations; it clears one line of hint text.
-	const FOOT_BAND = 56.0;
+	// Ground strip along the bottom edge, design units. Fixed so the edge holds
+	// still across destinations; it clears one line of hint text.
+	const FOOT_STRIP = 56.0;
 
-	private static void FooterStrip(double x, double y, double w, double h,
+	private ui static void FooterStrip(double x, double y, double w, double h,
 									double u, double sweep, PDA_Skin sk)
 	{
 		if(sk.edgeGround <= 0.0 || sweep < 0.92) return;
 		if(w <= 0 || h <= 0) return;
 
-		double bh = FOOT_BAND * u;
+		double bh = FOOT_STRIP * u;
 		if(bh >= h) return;
 
-		Screen.Dim(sk.well, sk.edgeGround, int(x), int(y + h - bh), int(w),
-				   int(bh));
+		PDA_Clip.Fill(sk.well, sk.edgeGround, int(x), int(y + h - bh), int(w),
+				      int(bh));
 
-		Screen.Dim(sk.rule, 0.30, int(x), int(y + h - bh), int(w),
-				   max(1, int(RuleT(sk, u))));
+		PDA_Clip.Fill(sk.rule, 0.30, int(x), int(y + h - bh), int(w),
+				      max(1, int(RuleT(sk, u))));
 	}
 
 	// Rules above and below the content band, which the caller takes from its
 	// own content region.
-	private static void Chassis(double x, double y, double w, double h,
-								double u, double sweep, PDA_Skin sk,
+	private ui static void Chassis(double x, double w, double u, double sweep, PDA_Skin sk,
 								double bandTop, double bandBot)
 	{
 		if(sweep < 0.5) return;
@@ -318,17 +298,17 @@ class PDA_Chrome ui
 		double t = RuleT(sk, u);
 		Color rule = sk.rule;
 
-		Screen.Dim(rule, 0.35, int(x), int(bandTop), int(w), max(1, int(t)));
-		Screen.Dim(rule, 0.22, int(x), int(bandBot), int(w), max(1, int(t)));
+		PDA_Clip.Fill(rule, 0.35, int(x), int(bandTop), int(w), max(1, int(t)));
+		PDA_Clip.Fill(rule, 0.22, int(x), int(bandBot), int(w), max(1, int(t)));
 
 		double gap = 48 * u;
 		for(double tx = x + gap; tx < x + w - gap; tx += gap)
-			Screen.Dim(rule, 0.22, int(tx), int(bandTop - 5 * u),
-					   max(1, int(t)), max(1, int(5 * u)));
+			PDA_Clip.Fill(rule, 0.22, int(tx), int(bandTop - 5 * u),
+					      max(1, int(t)), max(1, int(5 * u)));
 	}
 
 	// Side rules and corner brackets.
-	private static void Frame(double x, double y, double w, double h, double u,
+	private ui static void Frame(double x, double y, double w, double h, double u,
 							  double sweep, PDA_Skin sk)
 	{
 		double t = RuleT(sk, u);
@@ -340,9 +320,9 @@ class PDA_Chrome ui
 		// Verticals, grown from the top with the sweep. 0.85 of bracket alpha;
 		// at 0.5 the left rail seam is invisible on a slate ground.
 		double vh = h * sweep;
-		Screen.Dim(edge, a * 0.85, int(x), int(y), int(t), max(1, int(vh)));
-		Screen.Dim(edge, a * 0.85, int(x + w - t), int(y), int(t),
-				   max(1, int(vh)));
+		PDA_Clip.Fill(edge, a * 0.85, int(x), int(y), int(t), max(1, int(vh)));
+		PDA_Clip.Fill(edge, a * 0.85, int(x + w - t), int(y), int(t),
+				      max(1, int(vh)));
 
 		// Frame corners follow the panel chamfer setting (cornerCut with no fill).
 		bool diag = sk.cornerCut > 0.0 && sk.panelFill <= 0.0;
@@ -358,7 +338,7 @@ class PDA_Chrome ui
 	}
 
 	// Sunken panel: fill, half-tone ground, and edges (or skin panel art).
-	static void Panel(double x, double y, double w, double h, double u,
+	ui static void Panel(double x, double y, double w, double h, double u,
 					  PDA_Skin sk, double alpha = 1.0)
 	{
 		if(!sk || w <= 0 || h <= 0 || alpha <= 0.01) return;
@@ -366,12 +346,11 @@ class PDA_Chrome ui
 		double t = RuleT(sk, u);
 		Color edge = sk.glassEdge;
 
-		// panelFill < 0 means the 0.72 default; 0 draws an outline only.
-		double fill = (sk.panelFill < 0.0) ? 0.72 : sk.panelFill;
+		double fill = (sk.panelFill < 0.0) ? PDA_Skin.PANEL_FILL : sk.panelFill;
 
 		if(fill > 0.0)
-			Screen.Dim(sk.glass, fill * alpha,
-					   int(x), int(y), int(w), int(h));
+			PDA_Clip.Fill(sk.glass, fill * alpha,
+					      int(x), int(y), int(w), int(h));
 
 		PanelScan(x, y, w, h, u, sk, alpha);
 
@@ -389,32 +368,30 @@ class PDA_Chrome ui
 
 		if(cut <= 0.0)
 		{
-			Edges(x, y, w, h, t, edge, alpha);
+			Edges(x, y, w, h, t, edge, 0.40 * alpha, 0.28 * alpha);
 			return;
 		}
 
 		// Top-left and bottom-right corners cut.
-		Screen.Dim(edge, 0.40 * alpha, int(x + cut), int(y),
-				   int(w - cut), max(1, int(t)));
-		Screen.Dim(edge, 0.40 * alpha, int(x), int(y + h - t),
-				   int(w - cut), max(1, int(t)));
-		Screen.Dim(edge, 0.28 * alpha, int(x), int(y + cut), max(1, int(t)),
-				   int(h - cut));
-		Screen.Dim(edge, 0.28 * alpha, int(x + w - t), int(y), max(1, int(t)),
-				   int(h - cut));
+		PDA_Clip.Fill(edge, 0.40 * alpha, int(x + cut), int(y),
+				      int(w - cut), max(1, int(t)));
+		PDA_Clip.Fill(edge, 0.40 * alpha, int(x), int(y + h - t),
+				      int(w - cut), max(1, int(t)));
+		PDA_Clip.Fill(edge, 0.28 * alpha, int(x), int(y + cut), max(1, int(t)),
+				      int(h - cut));
+		PDA_Clip.Fill(edge, 0.28 * alpha, int(x + w - t), int(y), max(1, int(t)),
+				      int(h - cut));
 
-		// DrawThickLine alpha is 0-255; Screen.Dim's is 0-1 (base.zs:564).
 		int la = int(clamp(0.40 * alpha, 0.0, 1.0) * 255);
 		double dt = t * DIAG_WEIGHT;
 
-		Screen.DrawThickLine(x, y + cut, x + cut, y, dt, edge, la);
-		Screen.DrawThickLine(x + w - cut, y + h, x + w, y + h - cut, dt, edge,
-							 la);
+		PDA_Clip.Line(x, y + cut, x + cut, y, dt, edge, la);
+		PDA_Clip.Line(x + w - cut, y + h, x + w, y + h - cut, dt, edge, la);
 	}
 
 	// 50% half-tone ground inside a panel (bands half the gap thick). The last
 	// band is clamped so it cannot darken the edge rule drawn after it.
-	private static void PanelScan(double x, double y, double w, double h,
+	private ui static void PanelScan(double x, double y, double w, double h,
 								  double u, PDA_Skin sk, double alpha)
 	{
 		if(sk.panelScan <= 0.0 || w <= 0 || h <= 0) return;
@@ -430,44 +407,46 @@ class PDA_Chrome ui
 			double bh = min(band, y + h - ly);
 			if(bh < 1.0) break;
 
-			Screen.Dim(sk.well, a, int(x), int(ly), int(w), max(1, int(bh)));
+			PDA_Clip.Fill(sk.well, a, int(x), int(ly), int(w), max(1, int(bh)));
 		}
 	}
 
-	// Four sides of a square box.
-	private static void Edges(double x, double y, double w, double h,
-							  double t, Color edge, double alpha)
+	// Four sides of a box, `t` pixels thick: alpha `across` on the horizontal pair, `down` on
+	// the vertical.
+	ui static void Edges(double x, double y, double w, double h, double t, Color edge,
+					  double across, double down)
 	{
-		Screen.Dim(edge, 0.40 * alpha, int(x), int(y), int(w), max(1, int(t)));
-		Screen.Dim(edge, 0.40 * alpha, int(x), int(y + h - t), int(w),
-				   max(1, int(t)));
-		Screen.Dim(edge, 0.28 * alpha, int(x), int(y), max(1, int(t)), int(h));
-		Screen.Dim(edge, 0.28 * alpha, int(x + w - t), int(y), max(1, int(t)),
-				   int(h));
+		int ix = int(x), iy = int(y);
+		int iw = max(1, int(w)), ih = max(1, int(h)), it = max(1, int(t));
+
+		PDA_Clip.Fill(edge, across, ix, iy, iw, it);
+		PDA_Clip.Fill(edge, across, ix, iy + ih - it, iw, it);
+		PDA_Clip.Fill(edge, down, ix, iy, it, ih);
+		PDA_Clip.Fill(edge, down, ix + iw - it, iy, it, ih);
 	}
 
 	// Proportion bar: full-width track, fill clamped to [0,1]. `fill` is the
 	// caller's colour because it carries meaning (complete, over par).
-	static void Meter(double x, double y, double w, double h, PDA_Skin sk,
+	ui static void Meter(double x, double y, double w, double h, PDA_Skin sk,
 					  double frac, Color fill, double alpha = 1.0)
 	{
 		if(!sk || w <= 0 || h <= 0 || alpha <= 0.01) return;
 
 		int ih = max(1, int(h));
 
-		Screen.Dim(sk.inkDim, 0.20 * alpha, int(x), int(y), int(w), ih);
+		PDA_Clip.Fill(sk.inkDim, 0.20 * alpha, int(x), int(y), int(w), ih);
 
 		double f = clamp(frac, 0.0, 1.0);
 		if(f <= 0.0) return;
 
-		Screen.Dim(fill, 0.80 * alpha, int(x), int(y), max(1, int(w * f)), ih);
+		PDA_Clip.Fill(fill, 0.80 * alpha, int(x), int(y), max(1, int(w * f)), ih);
 	}
 
 	// Form controls. Marks are geometry only, since a consumer font may lack
 	// the glyph; a Font parameter is for the caller's labels.
 
 	// Two-state toggle; knob position shows the state.
-	static void Toggle(double x, double y, double w, double h, PDA_Skin sk,
+	ui static void Toggle(double x, double y, double w, double h, PDA_Skin sk,
 					   bool on, bool grey, double alpha = 1.0)
 	{
 		if(!sk || w <= 0 || h <= 0 || alpha <= 0.01) return;
@@ -475,22 +454,22 @@ class PDA_Chrome ui
 		double pad = max(1.0, h * 0.16);
 		double kw  = w * 0.5 - pad;
 
-		Screen.Dim(sk.inkDim, 0.30 * alpha,
-				   int(x), int(y), max(1, int(w)), max(1, int(h)));
+		PDA_Clip.Fill(sk.inkDim, 0.30 * alpha,
+				      int(x), int(y), max(1, int(w)), max(1, int(h)));
 
 		if(on && !grey)
-			Screen.Dim(sk.accent, 0.35 * alpha,
-					   int(x), int(y), max(1, int(w)), max(1, int(h)));
+			PDA_Clip.Fill(sk.accent, 0.35 * alpha,
+					      int(x), int(y), max(1, int(w)), max(1, int(h)));
 
 		double kx = on ? x + w - kw - pad : x + pad;
 
-		Screen.Dim(grey ? sk.rule : (on ? sk.accent : sk.inkDim),
-				   0.95 * alpha, int(kx), int(y + pad),
-				   max(1, int(kw)), max(1, int(h - pad * 2)));
+		PDA_Clip.Fill(grey ? sk.rule : (on ? sk.accent : sk.inkDim),
+				      0.95 * alpha, int(kx), int(y + pad),
+				      max(1, int(kw)), max(1, int(h - pad * 2)));
 	}
 
 	// One radio mark, for a group laid out in rows. A one-row group is Segments.
-	static void Radio(double x, double y, double d, PDA_Skin sk, bool on,
+	ui static void Radio(double x, double y, double d, PDA_Skin sk, bool on,
 					  bool grey, double alpha = 1.0)
 	{
 		if(!sk || d <= 0 || alpha <= 0.01) return;
@@ -498,25 +477,21 @@ class PDA_Chrome ui
 		double t = max(1.0, d * 0.12);
 		Color edge = grey ? sk.rule : (on ? sk.accent : sk.inkDim);
 
-		Screen.Dim(edge, 0.9 * alpha, int(x), int(y), int(d), max(1, int(t)));
-		Screen.Dim(edge, 0.9 * alpha, int(x), int(y + d - t), int(d),
-				   max(1, int(t)));
-		Screen.Dim(edge, 0.9 * alpha, int(x), int(y), max(1, int(t)), int(d));
-		Screen.Dim(edge, 0.9 * alpha, int(x + d - t), int(y), max(1, int(t)),
-				   int(d));
+		Edges(x, y, d, d, t, edge, 0.9 * alpha, 0.9 * alpha);
 
 		if(!on) return;
 
 		// `in` is a parameter qualifier and fails as a local name.
 		double core = d * 0.3;
 
-		Screen.Dim(grey ? sk.rule : sk.accent, 0.95 * alpha,
-				   int(x + core), int(y + core),
-				   max(1, int(d - core * 2)), max(1, int(d - core * 2)));
+		PDA_Clip.Fill(grey ? sk.rule : sk.accent, 0.95 * alpha,
+				      int(x + core), int(y + core),
+				      max(1, int(d - core * 2)), max(1, int(d - core * 2)));
 	}
 
 	// One-row radio group. Hit-testing is SegmentAt over the same rectangle.
-	static void Segments(Font f, double x, double y, double w, double h,
+	// `scl` is the draw scale, the one SegmentsFit tested.
+	ui static void Segments(Font f, double x, double y, double w, double h,
 						 PDA_Skin sk, Array<String> labels, int active,
 						 bool grey, double scl, double u, double alpha = 1.0)
 	{
@@ -525,8 +500,8 @@ class PDA_Chrome ui
 		int n = labels.Size();
 		if(n <= 0) return;
 
-		Screen.Dim(sk.inkDim, 0.25 * alpha,
-				   int(x), int(y), max(1, int(w)), max(1, int(h)));
+		PDA_Clip.Fill(sk.inkDim, 0.25 * alpha,
+				      int(x), int(y), max(1, int(w)), max(1, int(h)));
 
 		double sw = w / n;
 
@@ -536,12 +511,12 @@ class PDA_Chrome ui
 			bool on = (i == active);
 
 			if(on)
-				Screen.Dim(grey ? sk.rule : sk.accent, 0.55 * alpha,
-						   int(sx), int(y), max(1, int(sw)), max(1, int(h)));
+				PDA_Clip.Fill(grey ? sk.rule : sk.accent, 0.55 * alpha,
+						      int(sx), int(y), max(1, int(sw)), max(1, int(h)));
 
 			if(i > 0)
-				Screen.Dim(sk.rule, 0.5 * alpha, int(sx), int(y + h * 0.2),
-						   max(1, int(1 * u)), max(1, int(h * 0.6)));
+				PDA_Clip.Fill(sk.rule, 0.5 * alpha, int(sx), int(y + h * 0.2),
+						      max(1, int(1 * u)), max(1, int(h * 0.6)));
 
 			// Clip the label to its cell; SegmentsFit is the primary gate.
 			int ox, oy, ow, oh;
@@ -558,22 +533,28 @@ class PDA_Chrome ui
 	}
 
 	// True when every label fits its segment at this width.
-	static bool SegmentsFit(Font f, double w, in Array<String> labels,
-							double scl)
+	clearscope static bool SegmentsFit(Font f, double w, in Array<String> labels,
+							double scl, double u)
 	{
 		int n = labels.Size();
 		if(!f || n <= 0 || w <= 0) return false;
 
-		double share = w / n;
+		double room = w / n - SEG_PAD * u;
 
 		for(int i = 0; i < n; i++)
-			if(f.StringWidth(labels[i]) * scl > share - 10) return false;
+			if(f.StringWidth(labels[i]) * scl > room) return false;
 
 		return true;
 	}
 
+	// Least clear space around a segment label, both sides together, design units.
+	const SEG_PAD = 10.0;
+
+	// Inset of a ValueWell's value from the well's left edge, design units.
+	const WELL_PAD = 8.0;
+
 	// Segment index under the pointer, or -1.
-	static int SegmentAt(double x, double w, int n, double mx)
+	clearscope static int SegmentAt(double x, double w, int n, double mx)
 	{
 		if(n <= 0 || w <= 0 || mx < x || mx >= x + w) return -1;
 
@@ -584,14 +565,14 @@ class PDA_Chrome ui
 
 	// Current value in a sunken box with a down chevron, for lists too long
 	// to segment.
-	static void ValueWell(Font f, double x, double y, double w, double h,
+	ui static void ValueWell(Font f, double x, double y, double w, double h,
 						  PDA_Skin sk, String value, bool grey, double scl,
 						  double u, double alpha = 1.0)
 	{
 		if(!sk || !f || w <= 0 || h <= 0 || alpha <= 0.01) return;
 
-		Screen.Dim(sk.inkDim, 0.25 * alpha,
-				   int(x), int(y), max(1, int(w)), max(1, int(h)));
+		PDA_Clip.Fill(sk.inkDim, 0.25 * alpha,
+				      int(x), int(y), max(1, int(w)), max(1, int(h)));
 
 		double mark = h * 0.5;
 
@@ -599,7 +580,7 @@ class PDA_Chrome ui
 		[ox, oy, ow, oh] = PDA_Clip.Push(x, y, w - mark * 1.6, h);
 
 		// Left-aligned so a clipped value keeps its start.
-		PDA_Text.Draw(f, value, x + 8,
+		PDA_Text.Draw(f, value, x + WELL_PAD * u,
 					  y + (h - f.GetHeight() * scl) * 0.5,
 					  grey ? Font.CR_DARKGRAY : Font.CR_GOLD, scl, false,
 					  alpha);
@@ -609,12 +590,12 @@ class PDA_Chrome ui
 		// Pass `u`, never a text scale: Chevron derives its stroke from it (a
 		// scale draws a ~30px blob).
 		Chevron(x + w - mark * 1.2, y + (h - mark) * 0.5, mark,
-				grey ? sk.rule : sk.accent, grey ? 0.5 : 0.9, u, false, true);
+				grey ? sk.rule : sk.accent, (grey ? 0.5 : 0.9) * alpha, u, false, true);
 	}
 
 	// Chevron drawn as lines, since a consumer face may lack angle brackets.
 	// Sideways = navigate; down = a value with choices in place.
-	static void Chevron(double x, double y, double h, Color col, double alpha,
+	ui static void Chevron(double x, double y, double h, Color col, double alpha,
 						double u, bool back, bool down = false)
 	{
 		double w = h * 0.5;
@@ -625,33 +606,28 @@ class PDA_Chrome ui
 		double ox = x + w * 0.5 - dw * 0.5;
 		double oy = y + h * 0.5 - dh * 0.5;
 
-		// Lines ignore the clip rect; test visibility here (PDA_Clip.Visible).
-		if(!PDA_Clip.Visible(ox, oy, dw, dh)) return;
-
 		double t = max(1.0, 2.0 * u);
 		int a = int(clamp(alpha, 0.0, 1.0) * 255);
 
 		if(down)
 		{
-			Screen.DrawThickLine(int(ox + dw * 0.5), int(oy + dh),
-								 int(ox), int(oy), t, col, a);
-			Screen.DrawThickLine(int(ox + dw * 0.5), int(oy + dh),
-								 int(ox + dw), int(oy), t, col, a);
+			PDA_Clip.Line(int(ox + dw * 0.5), int(oy + dh), int(ox), int(oy), t, col,
+						  a);
+			PDA_Clip.Line(int(ox + dw * 0.5), int(oy + dh), int(ox + dw), int(oy), t,
+						  col, a);
 			return;
 		}
 
 		double px = back ? x : x + w;
 		double bx = back ? x + w : x;
 
-		Screen.DrawThickLine(int(px), int(y + h * 0.5), int(bx), int(y),
-							 t, col, a);
-		Screen.DrawThickLine(int(px), int(y + h * 0.5), int(bx), int(y + h),
-							 t, col, a);
+		PDA_Clip.Line(int(px), int(y + h * 0.5), int(bx), int(y), t, col, a);
+		PDA_Clip.Line(int(px), int(y + h * 0.5), int(bx), int(y + h), t, col, a);
 	}
 
 	// One frame corner. sx/sy (-1 or 1) set the arm directions. diag draws a
 	// bevel: shortened arms joined by a diagonal.
-	private static void Corner(double cx, double cy, double arm, double t,
+	private ui static void Corner(double cx, double cy, double arm, double t,
 							   Color col, double a, int sx, int sy, bool diag)
 	{
 		if(!diag)
@@ -665,41 +641,40 @@ class PDA_Chrome ui
 		double ax = cx + sx * cut;
 		double ay = cy + sy * cut;
 
-		Screen.Dim(col, a, int(min(ax, ax + sx * (arm - cut))),
-				   int(sy > 0 ? cy : cy - t),
-				   max(1, int(arm - cut)), max(1, int(t)));
+		PDA_Clip.Fill(col, a, int(min(ax, ax + sx * (arm - cut))),
+				      int(sy > 0 ? cy : cy - t),
+				      max(1, int(arm - cut)), max(1, int(t)));
 
-		Screen.Dim(col, a, int(sx > 0 ? cx : cx - t),
-				   int(min(ay, ay + sy * (arm - cut))),
-				   max(1, int(t)), max(1, int(arm - cut)));
+		PDA_Clip.Fill(col, a, int(sx > 0 ? cx : cx - t),
+				      int(min(ay, ay + sy * (arm - cut))),
+				      max(1, int(t)), max(1, int(arm - cut)));
 
-		// DrawThickLine alpha is 0-255 (base.zs:564).
-		Screen.DrawThickLine(cx, ay, ax, cy, t * DIAG_WEIGHT, col,
-							 int(clamp(a, 0.0, 1.0) * 255));
+		PDA_Clip.Line(cx, ay, ax, cy, t * DIAG_WEIGHT, col,
+					  int(clamp(a, 0.0, 1.0) * 255));
 	}
 
 	// Square L bracket.
-	private static void Bracket(double cx, double cy, double arm, double t,
+	private ui static void Bracket(double cx, double cy, double arm, double t,
 								Color col, double a, int sx, int sy)
 	{
 		double x0 = sx > 0 ? cx : cx - arm;
 		double y0 = sy > 0 ? cy : cy - t;
 
-		Screen.Dim(col, a, int(x0), int(y0), max(1, int(arm)), max(1, int(t)));
+		PDA_Clip.Fill(col, a, int(x0), int(y0), max(1, int(arm)), max(1, int(t)));
 
 		double x1 = sx > 0 ? cx : cx - t;
 		double y1 = sy > 0 ? cy : cy - arm;
 
-		Screen.Dim(col, a, int(x1), int(y1), max(1, int(t)), max(1, int(arm)));
+		PDA_Clip.Fill(col, a, int(x1), int(y1), max(1, int(t)), max(1, int(arm)));
 	}
 
 	// Title bar at the top of the chrome area: badge, device name, context,
 	// status lamp. Returns the height used.
 	//   textScl    overrides the HEAD_PX scale for a differently sized face; 0 = default
-	//   ctxFlags   PDA_Page CTX_*; CTX_LEVEL selects the live status legend
-	static double Header(Font f, double x, double y, double w, double u,
+	//   live       selects the live status legend
+	ui static double Header(Font f, double x, double y, double w, double u,
 						 String context, PDA_Skin sk, double alpha = 1.0,
-						 double textScl = 0, int ctxFlags = 0)
+						 double textScl = 0, bool live = false)
 	{
 		if(!sk) return 0;
 
@@ -718,8 +693,8 @@ class PDA_Chrome ui
 
 		// Darker band, full width, under the plate's diagonal.
 		if(plateW < w)
-			Screen.Dim(sk.glass, 0.92 * alpha, int(x), int(y), int(w),
-					   int(h));
+			PDA_Clip.Fill(sk.glass, 0.92 * alpha, int(x), int(y), int(w),
+					      int(h));
 
 		// plateArt replaces the fill, slant and emboss.
 		bool plateDrawn = false;
@@ -731,7 +706,7 @@ class PDA_Chrome ui
 		}
 		else
 			SlantFill(x, y, plateW, h, 0, slant, sk.chassis,
-					  (plate ? 0.96 : 0.86) * alpha, u, true);
+					  (plate ? 0.96 : 0.86) * alpha, u);
 
 		// Emboss: lit top edge, shadowed bottom edge (plate skins only).
 		if(plate && !plateDrawn)
@@ -741,25 +716,26 @@ class PDA_Chrome ui
 			// Shadow uses `well`; headerInk is light on a dark plate.
 			// Highlight alpha 0.85; `ink` is ~20 levels above the chassis, and
 			// 0.5 measured +15 against a -75 shadow.
-			Screen.Dim(sk.ink, 0.85 * alpha, int(x), int(y), int(plateW),
-					   int(et));
-			Screen.Dim(sk.well, 0.55 * alpha, int(x),
-					   int(y + h - et), int(plateW), int(et));
+			PDA_Clip.Fill(sk.ink, 0.85 * alpha, int(x), int(y), int(plateW),
+					      int(et));
+			PDA_Clip.Fill(sk.well, 0.55 * alpha, int(x),
+					      int(y + h - et), int(plateW), int(et));
 		}
 
 		// Crisp diagonal over the banded slant; the long edge is the bottom.
 		if(slant > 1.0 && !plateDrawn)
-			Screen.DrawThickLine(x + plateW - slant, y, x + plateW, y + h,
-								 rt * DIAG_WEIGHT, plate ? sk.headerInk
-														 : sk.rule,
-								 int(clamp(0.75 * alpha, 0.0, 1.0) * 255));
+			PDA_Clip.Line(x + plateW - slant, y, x + plateW, y + h, rt * DIAG_WEIGHT,
+						  plate ? sk.headerInk : sk.rule,
+						  int(clamp(0.75 * alpha, 0.0, 1.0) * 255));
 
 		// Accent rule under the bar, 2x structural weight, floored at 2px.
-		Screen.Dim(sk.accent, 0.85 * alpha,
-				   int(x), int(y + h), int(w), max(2, int(rt * 2)));
+		PDA_Clip.Fill(sk.accent, 0.85 * alpha,
+				      int(x), int(y + h), int(w), max(2, int(rt * 2)));
 
 		double pad = 20 * u;
-		double ts = textScl > 0 ? textScl : PDA_Text.Scale(f, HEAD_PX, u);
+		double ts = textScl > 0 ? textScl
+							 : PDA_Text.Scale(f, HEAD_PX, u);
+		double ss = PDA_Text.Resize(f, ts, SMALL_K);
 		double cy = y + (h - f.GetHeight() * ts) * 0.5;
 
 		// Brand: PB's UAC badge when its frames are loaded, else "UAC" text.
@@ -779,19 +755,18 @@ class PDA_Chrome ui
 		double after = x + pad + brandW + 14 * u;
 
 		// Separator in headerInk on a plate, where `rule` is invisible.
-		Screen.Dim(plate ? sk.headerInk : sk.rule, 0.5 * alpha,
-				   int(after), int(y + 12 * u), max(1, int(rt)),
-				   int(h - 24 * u));
+		PDA_Clip.Fill(plate ? sk.headerInk : sk.rule, 0.5 * alpha,
+				      int(after), int(y + 12 * u), max(1, int(rt)),
+				      int(h - 24 * u));
 
 		// `name` is a ZScript type; as a local it compiles until assigned.
 		String caption = sk.deviceName.Length() > 0 ? sk.deviceName
 													: "PERSONAL DATA ASSISTANT";
 
 		PDA_Text.Draw(f, caption, after + 14 * u, cy,
-					  Font.CR_GRAY, ts * 0.8, false, alpha * 0.9,
+					  Font.CR_GRAY, ss, false, alpha * 0.9,
 					  Fade(sk.headerInk, 0.80), ring);
 
-		bool live = ctxFlags == PDA_Page.CTX_LEVEL;
 		String legend = live ? sk.statusLive : sk.statusText;
 		Color lampInk = live ? sk.statusLiveInk : sk.statusInk;
 
@@ -802,59 +777,55 @@ class PDA_Chrome ui
 		}
 
 		// Status lamp is rightmost; it returns its left edge for the context text.
-		double floorX = after + 14 * u + f.StringWidth(caption) * ts * 0.8
-					  + 30 * u;
+		double floorX = after + 14 * u + f.StringWidth(caption) * ss + 30 * u;
 
-		double rightEdge = StatusTab(f, x + w - pad, y, h, u, floorX, ts, cy,
+		double rightEdge = StatusTab(f, x + w - pad, y, h, u, floorX, ss, cy,
 									 sk, alpha, ring, legend, lampInk);
 
 		// Context text, right-aligned against the lamp.
 		if(context.Length() > 0)
 		{
-			rightEdge -= f.StringWidth(context) * ts * 0.8;
+			rightEdge -= f.StringWidth(context) * ss;
 
 			PDA_Text.Draw(f, context, rightEdge, cy, Font.CR_DARKGRAY,
-						  ts * 0.8, false, alpha * 0.9,
+						  ss, false, alpha * 0.9,
 						  Fade(sk.headerInk, 0.62), ring);
 		}
 
-		return h + 3 * u;
+		return HeaderBand(u);
+	}
+
+	// Height Header returns: the bar and its accent rule.
+	clearscope static double HeaderBand(double u)
+	{
+		return (HEADER_BAR + HEADER_RULE) * u;
 	}
 
 	// Button: filled box, border, centred label. `hot` = hovered or focused,
-	// decided by the caller. `textScale` is in page scale units (times u).
-	static void Plate(Font f, PDA_Page page, String label, double x, double y,
+	// decided by the caller. `scl` is the draw scale.
+	ui static void Plate(Font f, PDA_Skin sk, String label, double x, double y,
 					  double w, double h, double u, bool hot,
-					  double textScale)
+					  double scl, double alpha = 1.0)
 	{
-		let sk = page ? page.skin : null;
-		if(!f || !sk || w <= 0 || h <= 0) return;
+		if(!f || !sk || w <= 0 || h <= 0 || alpha <= 0.01) return;
 
-		Screen.Dim(hot ? sk.select : sk.glass, hot ? 0.95 : 0.75,
-				   int(x), int(y), max(1, int(w)), max(1, int(h)));
+		PDA_Clip.Fill(hot ? sk.select : sk.glass, (hot ? 0.95 : 0.75) * alpha,
+				      int(x), int(y), max(1, int(w)), max(1, int(h)));
 
 		double t = max(1.0, RuleT(sk, u));
 		Color edge = hot ? sk.accent : sk.glassEdge;
 
-		Screen.Dim(edge, hot ? 0.95 : 0.45, int(x), int(y),
-				   max(1, int(w)), max(1, int(t)));
-		Screen.Dim(edge, hot ? 0.95 : 0.45, int(x), int(y + h - t),
-				   max(1, int(w)), max(1, int(t)));
-		Screen.Dim(edge, hot ? 0.75 : 0.35, int(x), int(y),
-				   max(1, int(t)), max(1, int(h)));
-		Screen.Dim(edge, hot ? 0.75 : 0.35, int(x + w - t), int(y),
-				   max(1, int(t)), max(1, int(h)));
+		Edges(x, y, w, h, t, edge, (hot ? 0.95 : 0.45) * alpha, (hot ? 0.75 : 0.35) * alpha);
 
-		double scl = textScale * u;
-
-		page.PText(f, label, x + w * 0.5, y + (h - f.GetHeight() * scl) * 0.5,
-				   hot ? Font.CR_WHITE : Font.CR_GRAY, scl, true, 1.0);
+		PDA_Text.Draw(f, label, x + w * 0.5, y + (h - f.GetHeight() * scl) * 0.5,
+					  hot ? Font.CR_WHITE : Font.CR_GRAY, scl, true, alpha, 0,
+					  sk.ringScale);
 	}
 
 	// Status legend in a parallelogram tab, slanted the same way as Panel's
 	// chamfer. Anchored by its right edge; returns its left edge. Draws nothing
 	// when the legend is empty or the tab would cross floorX.
-	private static double StatusTab(Font f, double right, double y, double h,
+	private ui static double StatusTab(Font f, double right, double y, double h,
 									double u, double floorX, double ts,
 									double cy, PDA_Skin sk, double alpha,
 									double ring, String legend, Color ink)
@@ -863,7 +834,7 @@ class PDA_Chrome ui
 
 		double lamp = 8 * u;
 		double gap = 9 * u;
-		double textW = f.StringWidth(legend) * ts * 0.8;
+		double textW = f.StringWidth(legend) * ts;
 		double slant = 13 * u;
 
 		// Content starts half a slant in: the leaning edge's position at the
@@ -881,25 +852,23 @@ class PDA_Chrome ui
 		double top = y + 9 * u;
 		double bot = y + h - 9 * u;
 
-		SlantFill(x, top, w, bot - top, slant, slant, ink, 0.14 * alpha, u,
-				  true);
+		SlantFill(x, top, w, bot - top, slant, slant, ink, 0.14 * alpha, u);
 
 		// Top edge short by the slant, bottom edge inset by it.
-		Screen.Dim(ink, 0.70 * alpha, int(x), int(top),
-				   int(w - slant), max(1, int(t)));
-		Screen.Dim(ink, 0.70 * alpha, int(x + slant), int(bot - t),
-				   int(w - slant), max(1, int(t)));
+		PDA_Clip.Fill(ink, 0.70 * alpha, int(x), int(top),
+				      int(w - slant), max(1, int(t)));
+		PDA_Clip.Fill(ink, 0.70 * alpha, int(x + slant), int(bot - t),
+				      int(w - slant), max(1, int(t)));
 
-		Screen.DrawThickLine(x, top, x + slant, bot, t * DIAG_WEIGHT, ink, la);
-		Screen.DrawThickLine(x + w - slant, top, x + w, bot,
-							 t * DIAG_WEIGHT, ink, la);
+		PDA_Clip.Line(x, top, x + slant, bot, t * DIAG_WEIGHT, ink, la);
+		PDA_Clip.Line(x + w - slant, top, x + w, bot, t * DIAG_WEIGHT, ink, la);
 
-		Screen.Dim(ink, 0.95 * alpha, int(x + inset),
-				   int((top + bot) * 0.5 - lamp * 0.5),
-				   max(1, int(lamp)), max(1, int(lamp)));
+		PDA_Clip.Fill(ink, 0.95 * alpha, int(x + inset),
+				      int((top + bot) * 0.5 - lamp * 0.5),
+				      max(1, int(lamp)), max(1, int(lamp)));
 
 		PDA_Text.Draw(f, legend, x + inset + lamp + gap, cy,
-					  Font.CR_GREEN, ts * 0.8, false, alpha, ink, ring);
+					  Font.CR_GREEN, ts, false, alpha, ink, ring);
 
 		// Leave a slant's width so preceding text clears the cut corner.
 		return x - slant;
@@ -909,21 +878,32 @@ class PDA_Chrome ui
 	// Duration, tics.
 	const TRANS_TICS = 20.0;
 
-	// Content alpha multiplier during a transition: fades out over the first
-	// 40%, back in over the remaining 60%.
-	static double ContentAlpha(int age)
+	// Fraction of the transition at the cut: content fades out before it and
+	// back in after it, while the seeker lines cross out and back.
+	const TRANS_CUT = 0.40;
+
+	// Half-width of the flash centred on the cut, as a fraction of the transition.
+	const FLASH_HALF = 0.09;
+
+	// Distance from the cut, 1 at either end of the transition and 0 at the cut.
+	private clearscope static double FromCut(double t)
+	{
+		double d = (t < TRANS_CUT) ? 1.0 - t / TRANS_CUT
+								   : (t - TRANS_CUT) / (1.0 - TRANS_CUT);
+
+		return clamp(d, 0.0, 1.0);
+	}
+
+	// Content alpha multiplier during a transition.
+	clearscope static double ContentAlpha(int age)
 	{
 		if(age < 0 || age >= TRANS_TICS) return 1.0;
 
-		double t = age / TRANS_TICS;
-
-		if(t < 0.40) return clamp(1.0 - t / 0.40, 0.0, 1.0);
-
-		return clamp((t - 0.40) / 0.60, 0.0, 1.0);
+		return FromCut(age / TRANS_TICS);
 	}
 
 	// Seeker lines, drawn over the content.
-	static void Transition(double x, double y, double w, double h, double u,
+	ui static void Transition(double x, double y, double w, double h, double u,
 						   int age, PDA_Skin sk)
 	{
 		if(!sk || age < 0 || age >= TRANS_TICS) return;
@@ -931,8 +911,7 @@ class PDA_Chrome ui
 		double t = age / TRANS_TICS;
 		double tt = max(1.0, 2 * u);
 
-		double seek = (t < 0.40) ? (t / 0.40) : 1.0 - (t - 0.40) / 0.60;
-		seek = clamp(seek, 0.0, 1.0);
+		double seek = 1.0 - FromCut(t);
 		seek = seek * seek * (3.0 - 2.0 * seek);		// smoothstep
 
 		double hx = x + w * seek;
@@ -940,26 +919,24 @@ class PDA_Chrome ui
 
 		Color line = sk.seek;
 
-		Screen.Dim(line, 0.55, int(hx), int(y), max(1, int(tt)), int(h));
+		PDA_Clip.Fill(line, 0.55, int(hx), int(y), max(1, int(tt)), int(h));
 
-		Screen.Dim(line, 0.55, int(x), int(hy), int(w), max(1, int(tt)));
+		PDA_Clip.Fill(line, 0.55, int(x), int(hy), int(w), max(1, int(tt)));
 
 		double node = 14 * u;
-		Screen.Dim(line, 0.85,
-				   int(hx - node * 0.5), int(hy - node * 0.5),
-				   max(1, int(node)), max(1, int(node)));
+		PDA_Clip.Fill(line, 0.85,
+				      int(hx - node * 0.5), int(hy - node * 0.5),
+				      max(1, int(node)), max(1, int(node)));
 
-		if(t > 0.32 && t < 0.50)
-		{
-			double f = 1.0 - abs(t - 0.41) / 0.09;
-			Screen.Dim(sk.flash, 0.22 * clamp(f, 0.0, 1.0),
-					   int(x), int(y), int(w), int(h));
-		}
+		double f = 1.0 - abs(t - TRANS_CUT) / FLASH_HALF;
+
+		if(f > 0.0)
+			PDA_Clip.Fill(sk.flash, 0.22 * f, int(x), int(y), int(w), int(h));
 	}
 
 	// Brief highlight over a rectangle when something changes.
 	//   age   tics since the change; draws nothing at or past `life`
-	static void Flare(double x, double y, double w, double h, double u,
+	ui static void Flare(double x, double y, double w, double h, double u,
 					  int age, PDA_Skin sk, int life = 12)
 	{
 		if(!sk || age < 0 || age >= life) return;
@@ -968,11 +945,11 @@ class PDA_Chrome ui
 
 		double p = 1.0 - double(age) / life;
 
-		Screen.Dim(col, 0.22 * p * p, int(x), int(y), int(w), int(h));
+		PDA_Clip.Fill(col, 0.22 * p * p, int(x), int(y), int(w), int(h));
 
 		double t = max(1.0, 2 * u);
-		Screen.Dim(col, 0.6 * p, int(x), int(y), int(w), max(1, int(t)));
-		Screen.Dim(col, 0.6 * p, int(x), int(y + h - t), int(w),
-				   max(1, int(t)));
+		PDA_Clip.Fill(col, 0.6 * p, int(x), int(y), int(w), max(1, int(t)));
+		PDA_Clip.Fill(col, 0.6 * p, int(x), int(y + h - t), int(w),
+				      max(1, int(t)));
 	}
 }

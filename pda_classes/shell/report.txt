@@ -1,19 +1,16 @@
-// PDA_Report: with `pda_dev 1`, prints each rejected Service answer and each
-// discovery tally to the console. Protocols drop bad data silently (184 drop
-// sites across the four protocols), so this is the only diagnostic.
+// PDA_Report: the console readout channel, on under `pda_dev 1`. It prints each
+// rejected Service answer, each discovery tally and each tab diagnostic. Protocols
+// drop bad data silently, so this is where a drop shows.
 //
-// Callers guard with `if(PDA_Report.On())` so the String.Format is skipped
-// when off.
-class PDA_Report ui
+// Clearscope throughout, and no class scope for a method to inherit (zcc_compile.cpp:2452):
+// play handlers and ui screens both call it.
+// Callers guard with `if(PDA_Report.On())` so the String.Format is skipped when off.
+class PDA_Report
 {
-	static bool On()
-	{
-		let c = CVar.GetCVar('pda_dev');
-		return c && c.GetBool();
-	}
+	clearscope static bool On() { return pda_dev; }
 
 	// `who` is the answering Service.
-	static void Bad(Object who, String request, String got, String why)
+	clearscope static void Bad(Object who, String request, String got, String why)
 	{
 		if(!On()) return;
 
@@ -27,7 +24,7 @@ class PDA_Report ui
 
 	// One line per discovery pass. "0 of 0" means no service answered;
 	// "0 of N" means every answer was refused.
-	static void Found(String kind, int adopted, int offered)
+	clearscope static void Found(String kind, int adopted, int offered)
 	{
 		if(!On()) return;
 
@@ -35,7 +32,7 @@ class PDA_Report ui
 					   kind, adopted, offered);
 	}
 
-	static void Note(String s)
+	clearscope static void Note(String s)
 	{
 		if(!On()) return;
 

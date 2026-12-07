@@ -1,6 +1,8 @@
 """Generate the Parry Range's PRG* textures into graphics/ (deterministic, seamless tiles).
 
-Run: python tools/make_rangetex.py. Each tile needs a TEXTURES.txt entry.
+Run: python tools/make_rangetex.py. Each TILES entry needs a TEXTURES.txt entry;
+the SWITCH faces are written to range.zs ParryRange_Pedestal's SW_OFF and SW_ON full paths
+and need none.
 """
 import os
 import sys
@@ -8,8 +10,11 @@ import sys
 sys.path.insert(0, "E:/tmp/pylibs")
 from PIL import Image
 
+from make_range import ZS
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(os.path.dirname(HERE), "graphics")
+ROOT = os.path.dirname(HERE)
+OUT = os.path.join(ROOT, "graphics")
 
 DECK_BASE = (26, 34, 48)
 DECK_FINE = (36, 47, 64)        # the 32-unit grid
@@ -19,6 +24,7 @@ WALL_SEAM = (35, 45, 60)
 GLOW      = (95, 216, 255)      # the one accent colour
 VOID_BASE = (5, 7, 11)
 PANEL     = (30, 38, 52)
+BUTTON_REST = 0.35              # resting button, fraction of the way from PANEL to GLOW
 
 
 def tile(w, h, rgb):
@@ -107,9 +113,11 @@ def void():
     return im
 
 
-def switchface():
-    """Plinth face: bordered panel with a lit button."""
+def switchface(lit):
+    """Plinth face: bordered panel with a button, dim at rest and lit while pressed."""
     im = tile(64, 64, PANEL)
+    button = GLOW if lit else tuple(int(PANEL[i] + (GLOW[i] - PANEL[i]) * BUTTON_REST)
+                                    for i in range(3))
 
     for y in (0, 63):
         hline(im, y, 0, 64, WALL_SEAM)
@@ -119,7 +127,7 @@ def switchface():
     for y in range(22, 42):
         for x in range(22, 42):
             edge = x in (22, 41) or y in (22, 41)
-            im.putpixel((x, y), WALL_BASE if edge else GLOW)
+            im.putpixel((x, y), WALL_BASE if edge else button)
 
     return im
 
@@ -155,22 +163,28 @@ TILES = [
     ("PRGWALL", wall),
     ("PRGTRIM", trim),
     ("PRGVOID", void),
-    ("PRGSWCH", switchface),
     ("PRGSKY",  sky),
+]
+
+# Paths relative to the PDA root.
+SWITCH = [
+    (ZS["SW_OFF"], lambda: switchface(False)),
+    (ZS["SW_ON"], lambda: switchface(True)),
 ]
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
 
-    for name, fn in TILES:
-        im = fn()
-        im.save(os.path.join(OUT, name + ".png"))
-        print("%-8s %dx%d" % (name, im.width, im.height))
+    jobs = [(os.path.join(OUT, name + ".png"), fn) for name, fn in TILES]
+    jobs += [(os.path.join(ROOT, path), fn) for path, fn in SWITCH]
 
-    print("%d tiles written to %s" % (len(TILES), os.path.normpath(OUT)))
-    print("")
-    print("TEXTURES.txt needs one entry per tile - see the block already there.")
+    for path, fn in jobs:
+        im = fn()
+        im.save(path)
+        print("%-24s %dx%d" % (os.path.relpath(path, ROOT), im.width, im.height))
+
+    print("%d tiles written under %s" % (len(jobs), os.path.normpath(ROOT)))
     return 0
 
 

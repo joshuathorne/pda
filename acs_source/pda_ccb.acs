@@ -1,16 +1,19 @@
-// PDA_CC_Snapshot: copies Corruption Cards' active deck into the pda_cc_deck and
-// pda_cc_state cvars. ScriptCall resolves class and function names at call time,
-// so the PDA reads the deck with no compile-time dependency.
+// PDA_CC_Snapshot: copies Corruption Cards' active deck and run state into the
+// pda_cc_deck and pda_cc_state cvars. ScriptCall resolves class and function
+// names at call time, so the PDA reads the deck with no compile-time dependency.
 //
 // Must run only with Corruption Cards loaded: ScriptCall to a missing class is a
 // fatal I_Error (p_acs.cpp:5211-5215). PDA_CCBridge is the gate.
 //
-// Deck payload, parsed by PDA_TabCorruptionCards:
-//     tier;CCard_Name;background;image;sprite;description|...
+// Records are separated by byte 30 and fields by byte 31; card text carries '|'
+// (language.eu.txt, CC_HINT_GRACEOFLILITH) and ';' (CC_DESC_WITCHINGHOUR).
+//     pda_cc_deck   tier, class, background, image, sprite, description per card
+//     pda_cc_state  size, mode, deck, levels completed, permanent pick, seed, concealed
 // One cvar carries 13,600 characters intact, about 3x a full deck.
-// Description is last because it may contain ';'; the reader rejoins fields 5+.
 // Monster cards have an empty image and a sprite frame instead
-// (CC_SELECT.acs:268-287).
+// (CC_SELECT.acs, SetCardGraphic).
+// Keep the compiled acs/PDACCB.o at 868 bytes: a save refuses to load when a module's size
+// changes (UZDoom 5.0.3 p_acs.cpp:2122).
 // SetCVarString writes only mod-declared cvars (p_acs.cpp:5043-5050).
 
 #library "PDACCB"
@@ -18,6 +21,9 @@
 
 // Upper bound on cards read.
 #define PDA_CC_MAX 64
+
+#define PDA_CC_RS 30
+#define PDA_CC_US 31
 
 script "PDA_CC_Snapshot" (void) CLIENTSIDE
 {
@@ -28,52 +34,56 @@ script "PDA_CC_Snapshot" (void) CLIENTSIDE
         terminate;
     }
 
-    // GetDeckSize is `deck.Size()` (functions.zscript:479) but every field
-    // accessor indexes `publicdeck` (:491, :531, :537, :561, :615). They resync
-    // after a card is added (main.zscript:475) and at WorldLoaded (:840); a
-    // push without that resync makes this index out of range.
     int size = ScriptCall("CCards_Functions", "GetDeckSize");
-    str payload = "";
-
-    for (int i = 0; i < size && i < PDA_CC_MAX; i++)
-    {
-        str cls  = ScriptCall("CCards_Functions", "GetDeckCardClassName", i);
-        int tier = ScriptCall("CCards_Functions", "GetDeckCardTier", i);
-        str img  = ScriptCall("CCards_Functions", "GetDeckCardImage", i);
-        str spr  = ScriptCall("CCards_Functions", "GetDeckCardSprite", i);
-        str bg   = ScriptCall("CCards_Functions", "GetDeckCardBackground", i);
-        str desc = ScriptCall("CCards_Functions", "GetDeckCardDescription", i);
-
-        str sep = "|";
-        if (i == 0) { sep = ""; }
-
-        payload = StrParam(s:payload, s:sep, i:tier, s:";", s:cls, s:";",
-                           s:bg, s:";", s:img, s:";", s:spr, s:";", s:desc);
-    }
-
-    SetCVarString("pda_cc_deck", payload);
-
-    // The scalar accessors run only with a non-empty deck. GetGamemodeName,
-    // GetDeckInfo (functions.zscript:349), GetProgress (:464) and HasLoadedGame
-    // (:453) read `global` unguarded, and `global.rules` is null on title, hub
-    // and disabled maps, which are where the deck is empty (main.zscript:772).
-    // An abort here is uncaught (p_acs.cpp:5201-5300) and reaches
-    // D_ErrorCleanup, ending the session.
-    // Ungated on HUBMAP, GetGamemodeName logs "tried to read from address zero" each map load.
+    str deck = "";
     str state = StrParam(i:size);
 
+    // GetGameModeName and IsDescriptionHidden read global.rules unguarded
+    // (functions.zscript, CCards_Functions); rules is null until SetGameMode, which
+    // precedes the first card.
     if (size > 0)
     {
+        // MASTER mode hides its cards from the player (rules.zscript, GetMasterRules).
+        int concealed = ScriptCall("CCards_Functions", "IsDescriptionHidden");
+
+        if (concealed == 0)
+        {
+            // GetDeckSize counts `deck`; the GetDeckCard* accessors index `publicdeck`
+            // (functions.zscript, CCards_Functions). CCards_Game.Start and WorldLoaded
+            // (main.zscript) resync them; a push without that indexes out of range.
+            for (int i = 0; i < size && i < PDA_CC_MAX; i++)
+            {
+                if (i > 0) { deck = StrParam(s:deck, c:PDA_CC_RS); }
+
+                deck = StrParam(s:deck,
+                    i:ScriptCall("CCards_Functions", "GetDeckCardTier", i),
+                    c:PDA_CC_US,
+                    s:ScriptCall("CCards_Functions", "GetDeckCardClassName", i),
+                    c:PDA_CC_US,
+                    s:ScriptCall("CCards_Functions", "GetDeckCardBackground", i),
+                    c:PDA_CC_US,
+                    s:ScriptCall("CCards_Functions", "GetDeckCardImage", i),
+                    c:PDA_CC_US,
+                    s:ScriptCall("CCards_Functions", "GetDeckCardSprite", i),
+                    c:PDA_CC_US,
+                    s:ScriptCall("CCards_Functions", "GetDeckCardDescription", i));
+            }
+        }
+
+        // progress counts the map being entered (main.zscript, CCards_Game.WorldLoaded);
+        // CC_SELECT.acs, RenderDeck prints progress - 1 as levels completed.
         state = StrParam(
-            i:size, s:"|",
-            s:ScriptCall("CCards_Functions", "GetGamemodeName"), s:"|",
+            i:size, c:PDA_CC_US,
+            s:ScriptCall("CCards_Functions", "GetGamemodeName"), c:PDA_CC_US,
             s:ScriptCall("CCards_Functions", "GetDeckInfo",
                          ScriptCall("CCards_Functions", "GetChosenDeck"), 0),
-            s:"|",
-            i:ScriptCall("CCards_Functions", "GetProgress"), s:"|",
-            i:ScriptCall("CCards_Functions", "IsPermanentChoice"), s:"|",
-            i:ScriptCall("CCards_Functions", "HasLoadedGame"));
+            c:PDA_CC_US,
+            i:ScriptCall("CCards_Functions", "GetProgress") - 1, c:PDA_CC_US,
+            i:ScriptCall("CCards_Functions", "IsPermanentChoice"), c:PDA_CC_US,
+            i:ScriptCall("CCards_Functions", "GetSeed"), c:PDA_CC_US,
+            i:concealed);
     }
 
+    SetCVarString("pda_cc_deck", deck);
     SetCVarString("pda_cc_state", state);
 }

@@ -1,20 +1,8 @@
 // Menu subclasses that host borrowed engine rows inside the device.
 
-// Key capture that keeps the device drawn. EnterKey is the only reader of raw
-// scan codes (menuactive = WaitKey, d_main.cpp:2694-2712; menu.cpp:682, :767).
-// Its own Drawer paints only the back button (menu.zs:276-298); this forwards
-// to the parent, as TextEnterMenu does (textentermenu.zs:315).
-class PDA_KeyGrab : EnterKey
-{
-	override void Drawer()
-	{
-		if(mParentMenu) mParentMenu.Drawer();
-	}
-}
-
 // Current menu for the length of one OptionMenuItemCommand.Activate() call.
-// Activate requires the current menu to be an OptionMenu holding the item
-// (optionmenuitems.zs:186-192); its ccmd native is private (vmnatives.cpp:1131-1145).
+// Its guard requires the current menu to be an OptionMenu holding the item (uzdoom.pk3
+// optionmenuitems.zs, OptionMenuItemCommand.Activate); its ccmd native is private (vmnatives.cpp:1131-1145).
 // The Drawer forwards so a deferred command leaves the page drawn.
 class PDA_CmdRunner : OptionMenu
 {
@@ -22,13 +10,16 @@ class PDA_CmdRunner : OptionMenu
 	{
 		if(mParentMenu) mParentMenu.Drawer();
 	}
+
+	// A menu the command opened has closed (DMenu::Close, VkDoom menu.cpp:349-361).
+	override void OnReturn() { Close(); }
 }
 
 // Runs a console line from a page through a one-shot Command row.
 // `;` separates commands; UNSAFE_CCMD commands are refused (c_dispatch.cpp:488-495).
 class PDA_Command ui
 {
-	static void Run(Menu parent, String cmd)
+	ui static void Run(Menu parent, String cmd)
 	{
 		if(cmd.Length() == 0) return;
 
@@ -37,7 +28,7 @@ class PDA_Command ui
 
 		item.Init("", cmd);
 
-		// The guard's GetItem scans mItems for the action (optionmenu.zs:149-157).
+		// The guard's GetItem scans mItems for the action (uzdoom.pk3 optionmenu.zs, OptionMenu.GetItem).
 		let d = OptionMenuDescriptor(new("OptionMenuDescriptor"));
 		d.mItems.Push(item);
 

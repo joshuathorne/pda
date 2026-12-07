@@ -1,9 +1,5 @@
-// CSH_TabSkills: SKILLS manual. Entries come from any Service that answers
-// PDA_Guide.Discover; this tab supplies none. An entry's third field names its
-// parent key. Protocol in pda/zscript/guide.txt:
-//   GetStringUI("guide.for")           "skills", or "" for every host
-//   GetStringUI("guide.entries")       "TITLE;KEY|TITLE;KEY;PARENT|..."
-//   GetStringUI("guide.page", KEY)     "HEAD;..|TEXT;..|IMAGE;..|VIDEO;.."
+// CSH_TabSkills: SKILLS manual. Entries come from PDA_Guide.Discover; protocol
+// in DEVELOPING.md "SKILLS pages".
 class CSH_TabSkills : CSH_Tab
 {
 	override String Label() { return "SKILLS"; }
@@ -14,36 +10,29 @@ class CSH_TabSkills : CSH_Tab
 
 	private PDA_Guide guide;
 
-	// Last pointer position; Wheel routes by side and Activate has no coords.
-	private double ptrX, ptrY;
+	// Last pointer x, which Wheel routes by.
+	private double ptrX;
 
 	override void OnAttach()
 	{
 		Super.OnAttach();
 
 		guide = PDA_Guide.Create();
-		Rebuild();
 	}
 
 	// Rebuilt per visit: a Service can register late.
 	override void OnEnter()
 	{
 		Super.OnEnter();
-		Rebuild();
+
+		guide.Clear();
+		guide.Discover("skills");
 	}
 
 	override void OnLeave()
 	{
-		// Releases any video decoder.
+		// Stops the page's clip clocks.
 		if(guide) guide.Done();
-	}
-
-	private void Rebuild()
-	{
-		if(!guide) return;
-
-		guide.Clear();
-		guide.Discover("skills");
 	}
 
 	// Input. These skip Super: the base drives the cell grid, which this tab
@@ -56,13 +45,12 @@ class CSH_TabSkills : CSH_Tab
 
 	override void Wheel(int step)
 	{
-		if(guide) guide.Wheel(step, ptrX, ptrY);
+		if(guide) guide.Wheel(step, ptrX);
 	}
 
 	override void Hover(double mx, double my, bool moved)
 	{
 		ptrX = mx;
-		ptrY = my;
 
 		if(guide) guide.Hover(mx, my);
 	}
@@ -94,13 +82,9 @@ class CSH_TabSkills : CSH_Tab
 		double cx = page.cx;
 		double y = top;
 
+		y = DrawTitle(f, y, u, Label()) + 10 * u;
+
 		double p = page.Reveal(PDA_Page.ROW_STEP);
-
-		page.PText(f, "SKILLS", cx, y, Font.CR_GRAY, 0.44 * u, true,
-				   page.LabelAlpha(p));
-		y += f.GetHeight() * 0.44 * u + 10 * u;
-
-		p = page.Reveal(PDA_Page.ROW_STEP);
 
 		String sub = guide.Size() > 0
 				   ? String.Format("%d ENTRIES", guide.Size())
@@ -108,18 +92,12 @@ class CSH_TabSkills : CSH_Tab
 
 		page.PText(f, sub, cx, y, Font.CR_WHITE, 0.30 * u, true,
 				   page.LabelAlpha(p));
-		y += f.GetHeight() * 0.30 * u + 14 * u;
+		y += page.PHeight(f, 0.30 * u) + 14 * u;
 
 		Screen.Dim(Sk().divider, 0.5, int(left), int(y),
 				   int(right - left), max(1, int(2 * u)));
 		y += 16 * u;
 
-		// Floor from the layout's content region; a constant floor overruns it.
-		let content = page.lay.Region(PDA_Layout.REG_CONTENT);
-		double floorY = content ? content.Bottom()
-								: Screen.GetHeight() - 150 * u;
-
-		// "" draws every entry in the stack.
-		guide.Draw(f, Sk(), left, right, y, floorY, u, "");
+		guide.Draw(f, Sk(), left, right, y, page.bottom, u);
 	}
 }

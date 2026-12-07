@@ -1,7 +1,7 @@
 // PDA_Keycap: draws the keys bound to a command, read from the global `Bindings` (base.zs:197).
 // Pad keys (c_bind.cpp:147-150) draw as A/B/X/Y, LB/RB, LT/RT; keyboard and mouse keys use
 // the engine's name, as in the Controls menu.
-// Shapes are Screen.Dim rows; uzdoom.pk3 has no pad glyphs (one "pad" hit, a source file).
+// Shapes are filled rows; uzdoom.pk3 has no pad glyphs (one "pad" hit, a source file).
 class PDA_Keycap ui
 {
 	// Design units.
@@ -21,7 +21,7 @@ class PDA_Keycap ui
 	}
 
 	// Engine names of every key bound to a command; empty when unbound.
-	static void NamesFor(String command, out Array<String> names)
+	clearscope static void NamesFor(String command, out Array<String> names)
 	{
 		names.Clear();
 
@@ -32,14 +32,20 @@ class PDA_Keycap ui
 
 		for(int i = 0; i < keys.Size(); i++)
 		{
-			// Second key 0 returns one name with no colour escapes (c_bind.cpp:262-284).
-			String n = KeyBindings.NameKeys(keys[i], 0);
+			String n = NameOf(keys[i]);
 
 			if(n.Length() > 0) names.Push(n);
 		}
 	}
 
-	static int KindOf(String key)
+	// The engine's name for one key. Second key 0 returns it with no colour escapes
+	// (c_bind.cpp:262-284).
+	clearscope static String NameOf(int key)
+	{
+		return KeyBindings.NameKeys(key, 0);
+	}
+
+	clearscope static int KindOf(String key)
 	{
 		String k = key.MakeLower();
 
@@ -57,7 +63,7 @@ class PDA_Keycap ui
 	}
 
 	// Text printed on the cap; keyboard keys print their own name.
-	static String GlyphOf(String key)
+	clearscope static String GlyphOf(String key)
 	{
 		String k = key.MakeLower();
 
@@ -84,7 +90,7 @@ class PDA_Keycap ui
 		return key;
 	}
 
-	static Color FaceColorOf(String key)
+	clearscope static Color FaceColorOf(String key)
 	{
 		String k = key.MakeLower();
 
@@ -97,7 +103,7 @@ class PDA_Keycap ui
 	}
 
 	// Cap width before drawing, for row layout and wrapping.
-	static double WidthOf(Font f, String key, double u)
+	clearscope static double WidthOf(Font f, String key, double u)
 	{
 		if(!f) return 0;
 
@@ -105,13 +111,13 @@ class PDA_Keycap ui
 
 		if(kind == KIND_FACE) return CAP_H * u;
 
-		double scl = Scale(f, u);
+		double scl = PDA_Text.Scale(f, TEXT_PX, u);
 
 		return f.StringWidth(GlyphOf(key)) * scl + PAD * u * 2;
 	}
 
 	// The whole row of caps for one command, including the gaps.
-	static double WidthForCommand(Font f, String command, double u)
+	clearscope static double WidthForCommand(Font f, String command, double u)
 	{
 		Array<String> names;
 		NamesFor(command, names);
@@ -127,7 +133,7 @@ class PDA_Keycap ui
 	}
 
 	// One cap. Returns the width it took, so a caller can walk a row.
-	static double Draw(Font f, PDA_Skin sk, String key, double x, double y,
+	ui static double Draw(Font f, PDA_Skin sk, String key, double x, double y,
 					   double u, double alpha = 1.0)
 	{
 		if(!f || !sk) return 0;
@@ -136,18 +142,25 @@ class PDA_Keycap ui
 		double h = CAP_H * u;
 		int kind = KindOf(key);
 
+		// The drawn box: whole blocks at a whole-pixel origin, centred in the layout slot.
+		double px = max(2.0, floor(PIXEL * u));
+		double bw = max(px * 3, Snap(w, px));
+		double bh = max(px * 3, Snap(h, px));
+		double bx = floor(x + (w - bw) * 0.5);
+		double by = floor(y + (h - bh) * 0.5);
+
 		if(kind == KIND_FACE)
-			Round(FaceColorOf(key), x, y, w, h, u, alpha);
+			Round(FaceColorOf(key), bx, by, bw, bh, px, alpha);
 		else if(kind == KIND_PAD)
-			Capsule(sk, x, y, w, h, u, alpha);
+			Capsule(sk, bx, by, bw, bh, px, alpha);
 		else
-			PixelCap(sk, x, y, w, h, u, alpha);
+			PixelCap(sk, bx, by, bw, bh, px, alpha);
 
 		String g = GlyphOf(key);
-		double scl = Scale(f, u);
+		double scl = PDA_Text.Scale(f, TEXT_PX, u);
 
-		PDA_Text.Draw(f, g, x + (w - f.StringWidth(g) * scl) * 0.5,
-					  y + (h - f.GetHeight() * scl) * 0.5,
+		PDA_Text.Draw(f, g, bx + (bw - f.StringWidth(g) * scl) * 0.5,
+					  by + (bh - f.GetHeight() * scl) * 0.5,
 					  Font.CR_WHITE,
 					  scl, false, alpha);
 
@@ -155,7 +168,7 @@ class PDA_Keycap ui
 	}
 
 	// Every cap for one command, left to right; returns the width. Unbound draws "UNBOUND".
-	static double DrawCommand(Font f, PDA_Skin sk, String command, double x,
+	ui static double DrawCommand(Font f, PDA_Skin sk, String command, double x,
 							  double y, double u, double alpha = 1.0)
 	{
 		Array<String> names;
@@ -176,38 +189,27 @@ class PDA_Keycap ui
 		return w;
 	}
 
-	// Shapes are Screen.Dim rows on a PIXEL grid in screen pixels, floored so
-	// adjacent rows meet without seams.
+	// Shapes fill rows `px` screen pixels tall; Draw gives them a box of whole rows.
 
-	private static double Pix(double u)
-	{
-		return max(2.0, floor(PIXEL * u));
-	}
-
-	private static double Snap(double v, double px)
+	private clearscope static double Snap(double v, double px)
 	{
 		return floor(v / px) * px;
 	}
 
-	private static void Blocks(Color c, double x, double y, double w,
+	private ui static void Blocks(Color c, double x, double y, double w,
 							   double px, double alpha)
 	{
 		if(w < px * 0.5) return;
 
-		Screen.Dim(c, alpha, int(x), int(y), max(1, int(w)), max(1, int(px)));
+		PDA_Clip.Fill(c, alpha, int(x), int(y), max(1, int(w)), max(1, int(px)));
 	}
 
 	// Keyboard/mouse cap: one block cut from each end row, lit second row, shaded
 	// second-to-last row.
-	private static void PixelCap(PDA_Skin sk, double x, double y, double w,
-								 double h, double u, double alpha)
+	private ui static void PixelCap(PDA_Skin sk, double x, double y, double w,
+								 double h, double px, double alpha)
 	{
-		double px = Pix(u);
-
-		double bx = Snap(x, px), by = Snap(y, px);
-		double bw = max(px * 3, Snap(w, px)), bh = max(px * 3, Snap(h, px));
-
-		int rows = max(3, int(bh / px));
+		int rows = int(h / px);
 
 		for(int r = 0; r < rows; r++)
 		{
@@ -221,20 +223,15 @@ class PDA_Keycap ui
 			if(r == 1)             { c = sk.rule;   a = 0.55 * alpha; }
 			else if(r == rows - 2) { c = sk.ground; a = 0.50 * alpha; }
 
-			Blocks(c, bx + inset, by + r * px, bw - inset * 2, px, a);
+			Blocks(c, x + inset, y + r * px, w - inset * 2, px, a);
 		}
 	}
 
 	// Shoulder/trigger: two blocks off the end rows, one off their neighbours.
-	private static void Capsule(PDA_Skin sk, double x, double y, double w,
-								double h, double u, double alpha)
+	private ui static void Capsule(PDA_Skin sk, double x, double y, double w,
+								double h, double px, double alpha)
 	{
-		double px = Pix(u);
-
-		double bx = Snap(x, px), by = Snap(y, px);
-		double bw = max(px * 4, Snap(w, px)), bh = max(px * 3, Snap(h, px));
-
-		int rows = max(3, int(bh / px));
+		int rows = int(h / px);
 
 		for(int r = 0; r < rows; r++)
 		{
@@ -247,21 +244,16 @@ class PDA_Keycap ui
 
 			if(r == 1) { c = sk.rule; a = 0.50 * alpha; }
 
-			Blocks(c, bx + inset, by + r * px, bw - inset * 2, px, a);
+			Blocks(c, x + inset, y + r * px, w - inset * 2, px, a);
 		}
 	}
 
 	// Face button: circle profile sampled onto the grid.
-	private static void Round(Color c, double x, double y, double w, double h,
-							  double u, double alpha)
+	private ui static void Round(Color c, double x, double y, double w, double h,
+							  double px, double alpha)
 	{
-		double px = Pix(u);
-
-		double bx = Snap(x, px), by = Snap(y, px);
-		double bw = max(px * 3, Snap(w, px)), bh = max(px * 3, Snap(h, px));
-
-		int rows = max(3, int(bh / px));
-		double r = bw * 0.5;
+		int rows = int(h / px);
+		double r = w * 0.5;
 
 		for(int i = 0; i < rows; i++)
 		{
@@ -271,15 +263,7 @@ class PDA_Keycap ui
 
 			if(half < px * 0.5) continue;
 
-			Blocks(c, bx + r - half, by + i * px, half * 2, px, 0.92 * alpha);
+			Blocks(c, x + r - half, y + i * px, half * 2, px, 0.92 * alpha);
 		}
-	}
-
-	// Font scale that draws TEXT_PX design pixels tall in any font.
-	private static double Scale(Font f, double u)
-	{
-		if(!f) return TEXT_PX * u / 10.0;
-
-		return TEXT_PX * u / max(1.0, f.GetHeight());
 	}
 }

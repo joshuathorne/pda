@@ -18,7 +18,7 @@ class PDA_NineSlice ui
 	// Returns null when the art is missing; callers test for null to fall back
 	// to rectangles. A path containing '/' resolves by full name and skips the
 	// 8-character truncation (texturemanager.cpp:244-250).
-	static PDA_NineSlice Make(String path, double l, double t, double r,
+	ui static PDA_NineSlice Make(String path, double l, double t, double r,
 							  double b)
 	{
 		if (path.Length() == 0) return null;

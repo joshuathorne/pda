@@ -1,52 +1,69 @@
-// PDA_LoadoutSets: the named loadout library in cvar pda_loadout_sets.
-// Edited by the LOADOUT tab, armed by the NEW GAME chooser. "|" records, ";" fields, "," lists:
+// PDA_LoadoutSets: the named loadout library, the built-in sets of this stack plus the
+// player's sets in cvar pda_loadout_sets.
+// Edited by the LOADOUT tab, offered by the NEW GAME screen. "|" records, ";" fields, "," lists:
 //
 //   NAME;STRIP;CLASS,CLASS;HARD;DOOM
 //
-// HARD and DOOM are optional and default to off. Data scope: written from ui, read from play.
-// Screens that keep an instance across frames call Refresh. Split appends; clear targets first.
+// DOOM marks a built-in set, which only pda_loadout_chosen stores.
+// Data scope: written from ui, read from play.
+// Screens that keep an instance across frames call Refresh.
 class PDA_LoadoutSets
 {
-	// Parallel arrays, Doom defaults first, file order within each group (see Parse).
+	// Fields per record, in the order above; RecordAt writes this many.
+	const FIELDS = 5;
+
+	// Name given to a set whose name cleans to empty.
+	const UNNAMED = "UNNAMED";
+
+	// Parallel arrays, built-in sets first, then the player's in file order.
 	private Array<String> names;
 	private Array<String> lists;	// "," list of class names
 	private Array<int> strips;
 	private Array<int> hards;
 	private Array<int> dooms;
 
+	// PDA_LoadoutRoster.Stock as of the last parse, and the player class it is for.
+	private Array<Name> stock;
+	private class<PlayerPawn> who;
+
 	// Open
 
 	// The parsed string, compared by Refresh.
 	private String src;
 
-	static PDA_LoadoutSets Open()
+	// `who` is the player class the sets are for, PlayerType's by default.
+	clearscope static PDA_LoadoutSets Open(class<PlayerPawn> who = null)
 	{
 		let t = new("PDA_LoadoutSets");
+		t.who = who ? who : PDA_LoadoutRoster.PlayerType();
 		t.Parse(Raw());
 		return t;
 	}
 
-	// Re-parses only when the cvar changed. Measured: parse 0.0018 ms (3 sets) to 0.0102 ms
-	// (20 sets); the compare 0.0001 ms. Screens call this per visible row.
-	void Refresh()
+	// Re-parses only when the cvar or the class changed; true when one did. Screens call it once a frame:
+	// parse 0.0018 ms (3 sets) to 0.0102 ms (20 sets), compare 0.0001 ms.
+	bool Refresh(class<PlayerPawn> want = null)
 	{
-		String now = Raw();
-		if(now == src) return;
+		if(!want) want = PDA_LoadoutRoster.PlayerType();
 
+		String now = Raw();
+		if(now == src && want == who) return false;
+
+		who = want;
 		Parse(now);
+		return true;
 	}
 
 	clearscope static String Raw()
 	{
-		let c = CVar.FindCVar('pda_loadout_sets');
-		return c ? c.GetString() : "";
+		return pda_loadout_sets;
 	}
 
-	// Doom defaults first, via a stable two-pass partition. Grouping lives only here so every
-	// screen sees the same row indices.
 	private void Parse(String raw)
 	{
 		src = raw;
+
+		PDA_LoadoutRoster.Stock(stock, who);
 
 		names.Clear();
 		lists.Clear();
@@ -54,34 +71,59 @@ class PDA_LoadoutSets
 		hards.Clear();
 		dooms.Clear();
 
-		if(raw.Length() == 0) return;
+		AddDefaults();
 
 		Array<String> recs;
-		recs.Clear();
 		raw.Split(recs, "|", TOK_SKIPEMPTY);
 
-		for(int pass = 0; pass < 2; pass++)
-			for(int i = 0; i < recs.Size(); i++)
-				Take(recs[i], pass == 0);
+		for(int i = 0; i < recs.Size(); i++)
+			Take(recs[i], false);
 	}
 
-	// Adds one record if it belongs to the group being collected.
-	private void Take(String rec, bool wantDoom)
+	// Melee, sidearm and rifle, each set adding one weapon to the last. A set is named for its
+	// weapons: FISTS ONLY, FISTS + PISTOL. A slot with no weapon has no set.
+	private void AddDefaults()
+	{
+		String kit, label;
+		[kit, label] = AddDefault("FISTS", "", "", PDA_LoadoutRoster.MeleeClass(who));
+		[kit, label] = AddDefault("PISTOL", kit, label, PDA_LoadoutRoster.SidearmClass(who));
+		[kit, label] = AddDefault("RIFLE", kit, label, PDA_LoadoutRoster.RifleClass(who));
+	}
+
+	// Returns the kit and label the next set builds on. `nm` names the weapon under PB, its tag elsewhere.
+	private String, String AddDefault(String nm, String kit, String label, String cls)
+	{
+		if(cls.Length() == 0) return kit, label;
+
+		// Doom's tag for Fist is Brass Knuckles.
+		if(!PDA_Presence.Brutality() && cls != "Fist") nm = Clean(PDA_LoadoutRoster.TagForName(cls).MakeUpper());
+
+		bool first = kit.Length() == 0;
+		kit = first ? cls : kit .. "," .. cls;
+		label = first ? nm : label .. " + " .. nm;
+
+		Push(first ? label .. " ONLY" : label, true, kit, false, true);
+		return kit, label;
+	}
+
+	// Adds one record if it belongs to the wanted group.
+	private void Take(String rec, bool doom)
 	{
 		Array<String> f;
-		f.Clear();
 		rec.Split(f, ";", TOK_KEEPEMPTY);
 
-		// Under three fields is a truncated write; drop it.
-		if(f.Size() < 3) return;
+		// Any other count is a hand edit, dropped.
+		if(f.Size() != FIELDS || (f[4].ToInt() != 0) != doom) return;
 
-		bool doom = f.Size() > 4 && f[4].ToInt() != 0;
-		if(doom != wantDoom) return;
+		Push(f[0], f[1].ToInt() != 0, f[2], f[3].ToInt() != 0, doom);
+	}
 
-		names.Push(f[0]);
-		strips.Push(f[1].ToInt() != 0 ? 1 : 0);
-		lists.Push(f[2]);
-		hards.Push(f.Size() > 3 && f[3].ToInt() != 0 ? 1 : 0);
+	private void Push(String nm, bool strip, String list, bool hard, bool doom)
+	{
+		names.Push(nm);
+		strips.Push(strip ? 1 : 0);
+		lists.Push(list);
+		hards.Push(hard ? 1 : 0);
 		dooms.Push(doom ? 1 : 0);
 	}
 
@@ -96,8 +138,91 @@ class PDA_LoadoutSets
 	bool StripAt(int i) const { return Valid(i) && strips[i] != 0; }
 	bool HardAt(int i) const { return Valid(i) && hards[i] != 0; }
 
-	// A device-seeded Doom default. The loadout screen blocks editing these; NEW GAME offers them.
+	// The class a list entry gives, or null when this stack lacks it.
+	class<Inventory> LoadedEntry(String entry) const
+	{
+		return PDA_LoadoutRoster.Loaded(BareName(entry), stock);
+	}
+
+	// True for an empty set and for one with an entry this stack can give.
+	bool UsableAt(int i) const
+	{
+		Array<String> p;
+		ListAt(i).Split(p, ",", TOK_SKIPEMPTY);
+
+		for(int k = 0; k < p.Size(); k++)
+			if(LoadedEntry(p[k])) return true;
+
+		return p.Size() == 0;
+	}
+
+	// True when a run on this set starts with only its weapons: play strips only once a
+	// listed weapon is held (PDA_NewGameGrants.Equip). An upgrade brings its gun.
+	bool WholeAt(int i) const
+	{
+		if(!StripAt(i)) return false;
+
+		Array<String> p;
+		lists[i].Split(p, ",", TOK_SKIPEMPTY);
+
+		Array<String> ups;
+
+		for(int k = 0; k < p.Size(); k++)
+		{
+			let inv = LoadedEntry(p[k]);
+
+			if((class<Weapon>)(inv)) return true;
+			if(inv) ups.Push(BareName(p[k]));
+		}
+
+		if(ups.Size() == 0) return false;
+
+		Array<String> base, child, kind;
+		PDA_LoadoutRoster.ReadTree(base, child, kind);
+
+		for(int k = 0; k < ups.Size(); k++)
+			if(PDA_NewGameGrants.FindInv(PDA_LoadoutRoster.TreeBase(base, child, ups[k]))) return true;
+
+		return false;
+	}
+
+	// A built-in set. NEW GAME offers them; the LOADOUT tab locks them.
 	bool BuiltinAt(int i) const { return Valid(i) && dooms[i] != 0; }
+
+	// The name of the weapons a game starts the class with: the built-in set of the same
+	// weapons, else their tags.
+	String NormalName() const
+	{
+		Array<String> guns;
+		PDA_LoadoutRoster.StartGuns(guns, who);
+
+		int same = BuiltinOf(guns);
+		if(same >= 0) return NameAt(same);
+
+		String s;
+		for(int i = 0; i < guns.Size(); i++)
+			s = s .. (i > 0 ? " + " : "") .. PDA_LoadoutRoster.TagForName(guns[i]).MakeUpper();
+
+		return s.Length() > 0 ? s : "NORMAL WEAPONS";
+	}
+
+	// The built-in set of exactly these weapons, or -1.
+	int BuiltinOf(in Array<String> guns) const
+	{
+		for(int i = 0; i < FirstCustom(); i++)
+		{
+			Array<String> p;
+			ListAt(i).Split(p, ",", TOK_SKIPEMPTY);
+
+			int hit = 0;
+			for(int k = 0; k < guns.Size(); k++)
+				if(HasAt(i, guns[k])) hit++;
+
+			if(hit > 0 && hit == p.Size() && hit == guns.Size()) return i;
+		}
+
+		return -1;
+	}
 
 	// Index of the first custom set, where the group divider is drawn.
 	// Equals Size() when all are defaults, 0 when none are.
@@ -109,14 +234,35 @@ class PDA_LoadoutSets
 		return dooms.Size();
 	}
 
-	int CountAt(int i) const
+	// Contents by kind and the NO NEW WEAPONS mark, as every set list shows them.
+	String SummaryAt(int i) const
 	{
-		if(!Valid(i) || lists[i].Length() == 0) return 0;
+		if(BuiltinAt(i)) return "BUILT IN";
 
 		Array<String> p;
-		p.Clear();
-		lists[i].Split(p, ",", TOK_SKIPEMPTY);
-		return p.Size();
+		ListAt(i).Split(p, ",", TOK_SKIPEMPTY);
+
+		int guns, ups, gone;
+
+		for(int k = 0; k < p.Size(); k++)
+		{
+			let inv = LoadedEntry(p[k]);
+
+			if(!inv) gone++;
+			else if((class<Weapon>)(inv)) guns++;
+			else ups++;
+		}
+
+		String what;
+		if(guns > 0 || p.Size() == 0)
+			what = String.Format("%d %s", guns, guns == 1 ? "WEAPON" : "WEAPONS");
+		if(ups > 0)
+			what = what .. String.Format("%s%d %s", what.Length() > 0 ? " + " : "",
+										 ups, ups == 1 ? "UPGRADE" : "UPGRADES");
+		if(gone > 0)
+			what = what .. String.Format("%s%d NOT LOADED", what.Length() > 0 ? " + " : "", gone);
+
+		return what .. (HardAt(i) ? "  NO NEW WEAPONS" : "");
 	}
 
 	bool HasAt(int i, String cls) const
@@ -124,7 +270,6 @@ class PDA_LoadoutSets
 		if(!Valid(i) || cls.Length() == 0) return false;
 
 		Array<String> p;
-		p.Clear();
 		lists[i].Split(p, ",", TOK_SKIPEMPTY);
 
 		for(int k = 0; k < p.Size(); k++)
@@ -139,13 +284,13 @@ class PDA_LoadoutSets
 
 	clearscope static bool IsDouble(String entry)
 	{
-		int n = entry.Length();
-		return n > 2 && entry.Mid(n - 2) == DOUBLE_MARK;
+		int n = entry.Length() - DOUBLE_MARK.Length();
+		return n > 0 && entry.Mid(n) == DOUBLE_MARK;
 	}
 
 	clearscope static String BareName(String entry)
 	{
-		return IsDouble(entry) ? entry.Left(entry.Length() - 2) : entry;
+		return IsDouble(entry) ? entry.Left(entry.Length() - DOUBLE_MARK.Length()) : entry;
 	}
 
 	bool DoubleAt(int i, String cls) const
@@ -153,7 +298,6 @@ class PDA_LoadoutSets
 		if(!Valid(i) || cls.Length() == 0) return false;
 
 		Array<String> p;
-		p.Clear();
 		lists[i].Split(p, ",", TOK_SKIPEMPTY);
 
 		for(int k = 0; k < p.Size(); k++)
@@ -171,7 +315,6 @@ class PDA_LoadoutSets
 		if(cls.Length() == 0) return;
 
 		Array<String> p;
-		p.Clear();
 		lists[i].Split(p, ",", TOK_SKIPEMPTY);
 
 		String want = on ? cls .. DOUBLE_MARK : cls;
@@ -205,7 +348,6 @@ class PDA_LoadoutSets
 		if(cls.Length() == 0) return;
 
 		Array<String> p;
-		p.Clear();
 		lists[i].Split(p, ",", TOK_SKIPEMPTY);
 
 		int found = -1;
@@ -228,49 +370,22 @@ class PDA_LoadoutSets
 		if(Valid(i)) hards[i] = on ? 1 : 0;
 	}
 
-	// Marks a set as a Doom default and moves it to the group boundary to keep the grouping.
-	// Used by the PDA_LoadoutRoster migration. The flag is never cleared.
-	void MarkBuiltinAt(int i)
-	{
-		if(!Valid(i) || dooms[i] != 0) return;
-
-		String nm = names[i], ls = lists[i];
-		int st = strips[i], hd = hards[i];
-
-		RemoveAt(i);
-
-		int at = FirstCustom();
-
-		names.Insert(at, nm);
-		strips.Insert(at, st);
-		lists.Insert(at, ls);
-		hards.Insert(at, hd);
-		dooms.Insert(at, 1);
-	}
-
 	void RenameAt(int i, String nm)
 	{
 		if(!Valid(i)) return;
 
 		nm = Clean(nm);
-		names[i] = nm.Length() > 0 ? nm : "UNNAMED";
+		names[i] = nm.Length() > 0 ? nm : UNNAMED;
 	}
 
-	// Returns the new row's index. A default is inserted at the group boundary.
-	int Add(String nm, bool builtin = false)
+	// Returns the new row's index.
+	int Add(String nm)
 	{
 		nm = Clean(nm);
-		if(nm.Length() == 0) nm = "UNNAMED";
 
-		int at = builtin ? FirstCustom() : names.Size();
+		Push(nm.Length() > 0 ? nm : UNNAMED, false, "", false, false);
 
-		names.Insert(at, nm);
-		strips.Insert(at, 0);
-		lists.Insert(at, "");
-		hards.Insert(at, 0);
-		dooms.Insert(at, builtin ? 1 : 0);
-
-		return at;
+		return names.Size() - 1;
 	}
 
 	void RemoveAt(int i)
@@ -286,60 +401,69 @@ class PDA_LoadoutSets
 
 	// Writes
 
+	// The set in the header's format.
+	private String RecordAt(int i) const
+	{
+		return Pack(i, lists[i]);
+	}
+
+	private String Pack(int i, String list) const
+	{
+		return String.Format("%s;%d;%s;%d;%d", names[i], strips[i], list,
+							 hards[i], dooms[i]);
+	}
+
 	void Save()
 	{
 		String packed;
 
-		for(int i = 0; i < names.Size(); i++)
-			packed = packed .. (i > 0 ? "|" : "")
-				.. String.Format("%s;%d;%s;%d;%d", names[i], strips[i],
-								 lists[i], hards[i], dooms[i]);
+		for(int i = FirstCustom(); i < names.Size(); i++)
+			packed = packed .. (packed.Length() > 0 ? "|" : "") .. RecordAt(i);
 
-		let c = CVar.FindCVar('pda_loadout_sets');
-		if(c) c.SetString(packed);
+		CVar.FindCVar('pda_loadout_sets').SetString(packed);
 
 		src = packed;
 	}
 
-	// Arms a set for the next new game. Converts the "," class list to pda_loadout's ";" format.
+	// The launched set: its loaded entries, recorded in `pda_loadout_chosen`.
+
+	// Makes a set the NEW GAME choice. The entries are tested here, against the slots the
+	// screen shows; a spawning pawn's KEYCONF and ini slots are still unset (a_weapons.cpp, LocalSetup).
 	void ActivateAt(int i)
 	{
-		String l = ListAt(i);
-		l.Replace(",", ";");
-
-		PDA_NewGameGrants.SetLoadout(l);
-		PDA_NewGameGrants.SetStrip(StripAt(i));
-		PDA_NewGameGrants.SetHardcore(HardAt(i));
+		CVar.FindCVar('pda_loadout_chosen').SetString(LaunchRecordAt(i));
 	}
 
-	// Index of the armed set, or -1, derived from the armed cvars. Matches on kit and strip only:
-	// hardcore is SERVERINFO and lands a tic or two later via the net stream. Ties go to the first.
-	int ArmedIndex() const
+	// RecordAt with the entries this stack lacks left out.
+	private String LaunchRecordAt(int i) const
 	{
-		String armed = PDA_NewGameGrants.Loadout();
-		if(armed.Length() == 0) return -1;
+		Array<String> p;
+		lists[i].Split(p, ",", TOK_SKIPEMPTY);
 
-		for(int i = 0; i < names.Size(); i++)
-		{
-			String l = lists[i];
-			l.Replace(",", ";");
+		String loaded;
+		for(int k = 0; k < p.Size(); k++)
+			if(LoadedEntry(p[k])) loaded = loaded .. (loaded.Length() > 0 ? "," : "") .. p[k];
 
-			if(l == armed && StripAt(i) == PDA_NewGameGrants.Strip())
-				return i;
-		}
-
-		return -1;
+		return Pack(i, loaded);
 	}
 
-	// Clears the armed loadout, for launches with no sets.
+	// Clears the choice, for a launch with the normal weapons.
 	clearscope static void Deactivate()
 	{
-		PDA_NewGameGrants.SetLoadout("");
-		PDA_NewGameGrants.SetStrip(false);
-		PDA_NewGameGrants.SetHardcore(false);
+		CVar.FindCVar('pda_loadout_chosen').SetString("");
 	}
 
-	// Replaces the separators and newlines, which the format and the ini cannot hold.
+	// The choice as a library holding that one set, or none.
+	clearscope static PDA_LoadoutSets Chosen()
+	{
+		let t = new("PDA_LoadoutSets");
+		t.Take(pda_loadout_chosen, false);
+		t.Take(pda_loadout_chosen, true);
+		return t;
+	}
+
+	// Replaces the separators and newlines, which the format and the ini cannot hold, then
+	// trims whitespace so an all-space name comes back empty (zstring.cpp FString::StripLeftRight).
 	clearscope static String Clean(String s)
 	{
 		s.Replace("|", " ");
@@ -347,6 +471,7 @@ class PDA_LoadoutSets
 		s.Replace(",", " ");
 		s.Replace("\n", " ");
 		s.Replace("\r", " ");
+		s.StripLeftRight();
 		return s;
 	}
 }

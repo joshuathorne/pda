@@ -1,15 +1,11 @@
-// PDA_SkinService - a mod contributes a skin through Service with no dependency:
-//   GetStringUI("skin.name")    display name, 24 chars max; "" opts out
-//   GetStringUI("skin.base")    "" / "default", "brutal", "station", "plain"
-//   GetStringUI("skin.roles")   "role=value|role=value|..."; unnamed roles keep the base
-// Values: Color RRGGBB (opaque) or AARRGGBB hex; double "0.72"; int "20";
-//   bool "1"/"0" or "true"/"false"; String as is.
-// Console: set pda_skin_roles "accent=ff4040|rule=802020|dim=0.9" applies the same
-// string over the current skin, live.
+// Contract: DEVELOPING.md "Contributed skins" and "Value formats".
 class PDA_SkinService ui
 {
+	// Longest skin name a settings row fits.
+	const NAME_MAX = 24;
+
 	// Contributed skins: names and services, index-aligned.
-	static void Collect(out Array<String> names, out Array<Service> mods)
+	private ui static void Collect(out Array<String> names, out Array<Service> mods)
 	{
 		names.Clear();
 		mods.Clear();
@@ -29,11 +25,11 @@ class PDA_SkinService ui
 
 			offered++;
 
-			if(n.Length() > 24)
+			if(n.Length() > NAME_MAX)
 			{
-				PDA_Report.Bad(s, "skin.name", n,
-							   "a skin name must fit a settings row - 24 "
-							   "characters or fewer.");
+				PDA_Report.Bad(s, "skin.name", n, String.Format(
+							   "a skin name must fit a settings row - %d "
+							   "characters or fewer.", NAME_MAX));
 				continue;
 			}
 
@@ -44,28 +40,46 @@ class PDA_SkinService ui
 		PDA_Report.Found("skins (skin.*)", names.Size(), offered);
 	}
 
-	// The skin a mod describes, or null if it describes none.
-	static PDA_Skin Build(Service s)
+	// The skin a mod describes.
+	private ui static PDA_Skin Build(Service s)
 	{
-		if(!s) return null;
+		let sk = PDA_Skin.Base(s.GetStringUI("skin.base"));
 
-		let sk = BaseNamed(s.GetStringUI("skin.base"));
-		if(!sk) return null;
-
-		Apply(sk, s.GetStringUI("skin.roles"), s);
+		Apply(sk, s.GetStringUI("skin.roles"), s, "skin.roles");
 
 		return sk;
 	}
 
-	// Which skin the player asked for, or "" for the page's own choice.
-	static String Chosen()
+	// The device's skin: the contributed skin named by pda_skin, else `palette`, else
+	// the pda_palette base; pda_skin_roles applies last. The device and the automap overlay
+	// resolve through here; pick.skin passes on only the result's baseName.
+	ui static PDA_Skin Resolve(PDA_Skin palette = null)
 	{
-		let c = CVar.GetCVar('pda_skin');
-		return c ? c.GetString() : "";
+		let sk = Named(Chosen());
+
+		if(!sk) sk = palette ? palette : PDA_Skin.ByIndex(pda_palette);
+
+		Apply(sk, pda_skin_roles, null, "pda_skin_roles");
+
+		return sk;
 	}
 
-	// Contributed skin by name, or null; the caller picks the fallback.
-	static PDA_Skin Named(String want)
+	// Changes whenever Resolve would answer differently for the same `palette`.
+	clearscope static String Stamp()
+	{
+		return String.Format("%d|%f|%f|%s|%s", pda_palette, pda_dim,
+							 pda_station_dim_gain, Chosen(), pda_skin_roles);
+	}
+
+	// pda_skin, read by name: the bare identifier resolves to the class PDA_Skin, since
+	// identifiers are case-insensitive and globals are tried (codegen.cpp:6753) before cvars (6812).
+	private clearscope static String Chosen()
+	{
+		return CVar.GetCVar('pda_skin').GetString();
+	}
+
+	// Contributed skin by name, or null.
+	private ui static PDA_Skin Named(String want)
 	{
 		if(want.Length() == 0) return null;
 
@@ -79,17 +93,9 @@ class PDA_SkinService ui
 		return null;
 	}
 
-	private static PDA_Skin BaseNamed(String n)
-	{
-		if(n == "brutal")  return PDA_Skin.Brutal();
-		if(n == "station") return PDA_Skin.Station();
-		if(n == "plain")   return PDA_Skin.Plain();
-
-		return PDA_Skin.Default();
-	}
-
-	// Role parser. `who` names the offending mod in reports; null for the console cvar.
-	static void Apply(PDA_Skin sk, String roles, Service who = null)
+	// Role parser. `who` is the contributing Service, null for pda_skin_roles;
+	// `request` is where the string came from.
+	private ui static void Apply(PDA_Skin sk, String roles, Service who, String request)
 	{
 		if(!sk || roles.Length() == 0) return;
 
@@ -103,136 +109,174 @@ class PDA_SkinService ui
 
 			if(eq <= 0)
 			{
-				PDA_Report.Bad(who, "skin.roles", rec,
-							   "every field is \"role=value\".");
+				Reject(who, request, rec, "every field is \"role=value\".");
 				continue;
 			}
 
-			String key = rec.Left(eq);
-			String val = rec.Mid(eq + 1);
+			String why = Set(sk, rec.Left(eq), rec.Mid(eq + 1));
 
-			if(!Set(sk, key, val))
-				PDA_Report.Bad(who, "skin.roles", rec,
-							   String.Format("no role called \"%s\". See "
-											 "PDA_Skin for the list.", key));
+			if(why.Length() > 0) Reject(who, request, rec, why);
 		}
 	}
 
-	// Six digits is opaque; eight carry alpha.
-	private static Color HexColor(String v)
+	// A null `who` is the player's own console cvar, which PDA_Report.Bad would print
+	// as an unknown service.
+	private clearscope static void Reject(Service who, String request, String rec, String why)
 	{
+		if(who) PDA_Report.Bad(who, request, rec, why);
+		else    PDA_Report.Note(String.Format("console  %s -> \"%s\"\n       %s",
+											  request, rec, why));
+	}
+
+	// RRGGBB is opaque, AARRGGBB carries alpha; a leading "#" is allowed.
+	private clearscope static bool ReadColor(String raw, out Color c)
+	{
+		String v = raw.Left(1) == "#" ? raw.Mid(1) : raw;
+
 		int n = v.Length();
+		if(n != 6 && n != 8) return false;
+
+		for(int i = 0; i < n; i++)
+		{
+			int ch = v.ByteAt(i);
+
+			bool hex = (ch >= 0x30 && ch <= 0x39)		// 0-9
+					|| (ch >= 0x41 && ch <= 0x46)		// A-F
+					|| (ch >= 0x61 && ch <= 0x66);		// a-f
+
+			if(!hex) return false;
+		}
+
 		int packed = v.ToInt(16);
 
-		if(n <= 6) return Color(255, (packed >> 16) & 0xFF,
-								(packed >> 8) & 0xFF, packed & 0xFF);
+		c = Color(n == 6 ? 255 : (packed >> 24) & 0xFF, (packed >> 16) & 0xFF,
+				  (packed >> 8) & 0xFF, packed & 0xFF);
 
-		return Color((packed >> 24) & 0xFF, (packed >> 16) & 0xFF,
-					 (packed >> 8) & 0xFF, packed & 0xFF);
+		return true;
 	}
 
-	private static bool Truth(String v)
+	// Optional sign, digits, at most one point, at least one digit.
+	private clearscope static bool IsNumber(String v, bool whole)
 	{
-		return v == "1" || v == "true" || v == "TRUE" || v == "yes";
+		int digits, points;
+
+		for(int i = 0; i < int(v.Length()); i++)
+		{
+			int ch = v.ByteAt(i);
+
+			if(ch >= 0x30 && ch <= 0x39) digits++;
+			else if(ch == 0x2E && !whole) points++;		// .
+			else if(i > 0 || (ch != 0x2D && ch != 0x2B)) return false;		// - +
+		}
+
+		return digits > 0 && points <= 1;
 	}
 
-	// Sets one role; false for an unknown name.
-	private static bool Set(PDA_Skin s, String k, String v)
+	// 1 true, 0 false, -1 not a bool.
+	private clearscope static int ReadBool(String v)
 	{
+		String t = v.MakeLower();
+
+		if(t == "1" || t == "true" || t == "yes") return 1;
+		if(t == "0" || t == "false" || t == "no") return 0;
+
+		return -1;
+	}
+
+	// Sets one role. Returns "" or what is wrong with the field.
+	private ui static String Set(PDA_Skin s, String k, String v)
+	{
+		Color c;
+		bool okC = ReadColor(v, c);
+		bool okD = IsNumber(v, false);
+		bool okI = IsNumber(v, true);
+		int b = ReadBool(v);
+		double d = v.ToDouble();
+		int n = v.ToInt();
+
+		String eC = okC ? "" : "a colour is RRGGBB or AARRGGBB in hex, such as ff4040.";
+		String eD = okD ? "" : "this role takes a number, such as 0.72.";
+		String eI = okI ? "" : "this role takes a whole number, such as 20.";
+		String eB = b >= 0 ? "" : "this role takes true or false.";
+
 		// Device
-		if(k == "ground")       { s.ground = HexColor(v);      return true; }
-		if(k == "chassis")      { s.chassis = HexColor(v);     return true; }
-		if(k == "glass")        { s.glass = HexColor(v);       return true; }
-		if(k == "glassEdge")    { s.glassEdge = HexColor(v);   return true; }
-		if(k == "well")         { s.well = HexColor(v);        return true; }
+		if(k == "ground")       { if(okC) s.ground = c;          return eC; }
+		if(k == "chassis")      { if(okC) s.chassis = c;         return eC; }
+		if(k == "glass")        { if(okC) s.glass = c;           return eC; }
+		if(k == "glassEdge")    { if(okC) s.glassEdge = c;       return eC; }
+		if(k == "well")         { if(okC) s.well = c;            return eC; }
 
 		// Structure
-		if(k == "rule")         { s.rule = HexColor(v);        return true; }
-		if(k == "divider")      { s.divider = HexColor(v);     return true; }
-		if(k == "scan")         { s.scan = HexColor(v);        return true; }
+		if(k == "rule")         { if(okC) s.rule = c;            return eC; }
+		if(k == "divider")      { if(okC) s.divider = c;         return eC; }
+		if(k == "scan")         { if(okC) s.scan = c;            return eC; }
 
 		// State
-		if(k == "accent")       { s.accent = HexColor(v);      return true; }
-		if(k == "accentDim")    { s.accentDim = HexColor(v);   return true; }
-		if(k == "select")       { s.select = HexColor(v);      return true; }
-		if(k == "hover")        { s.hover = HexColor(v);       return true; }
+		if(k == "accent")       { if(okC) s.accent = c;          return eC; }
+		if(k == "accentDim")    { if(okC) s.accentDim = c;       return eC; }
+		if(k == "select")       { if(okC) s.select = c;          return eC; }
+		if(k == "hover")        { if(okC) s.hover = c;           return eC; }
 
 		// Motion
-		if(k == "glow")         { s.glow = HexColor(v);        return true; }
-		if(k == "seek")         { s.seek = HexColor(v);        return true; }
-		if(k == "flash")        { s.flash = HexColor(v);       return true; }
-		if(k == "flare")        { s.flare = HexColor(v);       return true; }
+		if(k == "glow")         { if(okC) s.glow = c;            return eC; }
+		if(k == "seek")         { if(okC) s.seek = c;            return eC; }
+		if(k == "flash")        { if(okC) s.flash = c;           return eC; }
+		if(k == "flare")        { if(okC) s.flare = c;           return eC; }
 
 		// Marks
-		if(k == "inkHover")     { s.inkHover = HexColor(v);    return true; }
-		if(k == "inkPress")     { s.inkPress = HexColor(v);    return true; }
-		if(k == "ink")          { s.ink = HexColor(v);         return true; }
-		if(k == "inkDim")       { s.inkDim = HexColor(v);      return true; }
-		if(k == "cursor")       { s.cursor = HexColor(v);      return true; }
-		if(k == "absent")       { s.absent = HexColor(v);      return true; }
+		if(k == "inkHover")     { if(okC) s.inkHover = c;        return eC; }
+		if(k == "ink")          { if(okC) s.ink = c;             return eC; }
+		if(k == "inkDim")       { if(okC) s.inkDim = c;          return eC; }
+		if(k == "cursor")       { if(okC) s.cursor = c;          return eC; }
+		if(k == "absent")       { if(okC) s.absent = c;          return eC; }
 
 		// Alpha
-		if(k == "dim")          { s.dim = v.ToDouble();        return true; }
-		if(k == "scanAlpha")    { s.scanAlpha = v.ToDouble();  return true; }
-		if(k == "chromeAlpha")  { s.chromeAlpha = v.ToDouble();return true; }
+		if(k == "dim")          { if(okD) s.dim = d;             return eD; }
+		if(k == "scanAlpha")    { if(okD) s.scanAlpha = d;       return eD; }
 
 		// Graticule
-		if(k == "grid")         { s.grid = HexColor(v);        return true; }
-		if(k == "gridAlpha")    { s.gridAlpha = v.ToDouble();  return true; }
-		if(k == "gridDiv")      { s.gridDiv = v.ToInt();       return true; }
-		if(k == "gridMajor")    { s.gridMajor = v.ToInt();     return true; }
-		if(k == "gridSquare")   { s.gridSquare = Truth(v);     return true; }
-		if(k == "regMarks")     { s.regMarks = Truth(v);       return true; }
+		if(k == "grid")         { if(okC) s.grid = c;            return eC; }
+		if(k == "gridAlpha")    { if(okD) s.gridAlpha = d;       return eD; }
+		if(k == "gridDiv")      { if(okI) s.gridDiv = n;         return eI; }
+		if(k == "gridMajor")    { if(okI) s.gridMajor = n;       return eI; }
+		if(k == "gridSquare")   { if(b >= 0) s.gridSquare = (b == 1); return eB; }
+		if(k == "regMarks")     { if(b >= 0) s.regMarks = (b == 1); return eB; }
 
-		if(k == "wash")         { s.wash = HexColor(v);        return true; }
-		if(k == "washAlpha")    { s.washAlpha = v.ToDouble();  return true; }
-		if(k == "washFromTop")  { s.washFromTop = Truth(v);    return true; }
+		if(k == "wash")         { if(okC) s.wash = c;            return eC; }
+		if(k == "washAlpha")    { if(okD) s.washAlpha = d;       return eD; }
+		if(k == "washFromTop")  { if(b >= 0) s.washFromTop = (b == 1); return eB; }
 
 		// Line
-		if(k == "ruleWeight")   { s.ruleWeight = v.ToDouble(); return true; }
-		if(k == "ringScale")    { s.ringScale = v.ToDouble();  return true; }
+		if(k == "ruleWeight")   { if(okD) s.ruleWeight = d;      return eD; }
+		if(k == "ringScale")    { if(okD) s.ringScale = d;       return eD; }
 
 		// Plate
-		if(k == "headerInk")    { s.headerInk = HexColor(v);   return true; }
-		if(k == "headerSplit")  { s.headerSplit = v.ToDouble();return true; }
-		if(k == "markInk")      { s.markInk = HexColor(v);     return true; }
-		if(k == "deviceName")   { s.deviceName = v;            return true; }
+		if(k == "headerInk")    { if(okC) s.headerInk = c;       return eC; }
+		if(k == "headerSplit")  { if(okD) s.headerSplit = d;     return eD; }
+		if(k == "markInk")      { if(okC) s.markInk = c;         return eC; }
+		if(k == "deviceName")   { s.deviceName = v;              return ""; }
 
 		// Status lamp
-		if(k == "statusText")   { s.statusText = v;            return true; }
-		if(k == "statusInk")    { s.statusInk = HexColor(v);   return true; }
-		if(k == "statusLive")   { s.statusLive = v;            return true; }
-		if(k == "statusLiveInk"){ s.statusLiveInk = HexColor(v);return true; }
+		if(k == "statusText")   { s.statusText = v;              return ""; }
+		if(k == "statusInk")    { if(okC) s.statusInk = c;       return eC; }
+		if(k == "statusLive")   { s.statusLive = v;              return ""; }
+		if(k == "statusLiveInk"){ if(okC) s.statusLiveInk = c;   return eC; }
 
 		// Panels
-		if(k == "panelFill")    { s.panelFill = v.ToDouble();  return true; }
-		if(k == "panelScan")    { s.panelScan = v.ToDouble();  return true; }
-		if(k == "cornerCut")    { s.cornerCut = v.ToDouble();  return true; }
-		if(k == "edgeGround")   { s.edgeGround = v.ToDouble(); return true; }
+		if(k == "panelFill")    { if(okD) s.panelFill = d;       return eD; }
+		if(k == "panelScan")    { if(okD) s.panelScan = d;       return eD; }
+		if(k == "cornerCut")    { if(okD) s.cornerCut = d;       return eD; }
+		if(k == "edgeGround")   { if(okD) s.edgeGround = d;      return eD; }
 
 		// Rail
-		if(k == "railIconsOnly"){ s.railIconsOnly = Truth(v);  return true; }
-		if(k == "iconSuffix")   { s.iconSuffix = v;            return true; }
+		if(k == "railIconsOnly"){ if(b >= 0) s.railIconsOnly = (b == 1); return eB; }
+		if(k == "iconSuffix")   { s.iconSuffix = v;              return ""; }
 
 		// Emblem
-		if(k == "emblemAlpha")  { s.emblemAlpha = v.ToDouble();return true; }
-		if(k == "emblemFrac")   { s.emblemFrac = v.ToDouble(); return true; }
-		if(k == "emblemBiasX")  { s.emblemBiasX = v.ToDouble();return true; }
+		if(k == "emblemAlpha")  { if(okD) s.emblemAlpha = d;     return eD; }
+		if(k == "emblemFrac")   { if(okD) s.emblemFrac = d;      return eD; }
+		if(k == "emblemBiasX")  { if(okD) s.emblemBiasX = d;     return eD; }
 
-		return false;
-	}
-
-	// pda_skin_roles, applied last over whatever skin the page built.
-	static void ApplyConsole(PDA_Skin sk)
-	{
-		if(!sk) return;
-
-		let c = CVar.GetCVar('pda_skin_roles');
-		if(!c) return;
-
-		String r = c.GetString();
-		if(r.Length() == 0) return;
-
-		Apply(sk, r, null);
+		return String.Format("no role called \"%s\". See the Roles table in DEVELOPING.md.", k);
 	}
 }

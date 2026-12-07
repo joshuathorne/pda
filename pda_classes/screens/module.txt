@@ -1,34 +1,7 @@
 // PDA_ModuleTab: a destination supplied by another mod through `Service`
-// (engine/service.zs), so the module has no compile-time dependency on the PDA.
-// ServiceIterator and GetStringUI work from ui scope (measured, UZDoom 5.0.3).
-//
-// Protocol, all answered in ui:
-//   GetStringUI("pda.tab")              "LABEL;ORDER;CONTEXTS;ICON"; "" opts out
-//   GetStringUI("pda.head",   path)     heading, or "FIGURE|SUBLINE"
-//   GetIntUI   ("pda.rows",   path)     row count
-//   GetStringUI("pda.row",    path, n)  "CLASS;NAME;SUB;CHAINS"
-//   GetStringUI("pda.card",   path, n)  "TITLE|LINE|LINE|..."
-//   GetStringUI("pda.art",    path, n)  "path|path|..." or ""
-//   GetStringUI("pda.open",   path, n)  ENTER action, below
-//   GetStringUI("pda.layout", path)     "LIST", "PANEL", else grid
-//
-// Layouts: GRID (cells over a card), LIST (one line per row), PANEL (subject,
-// facts, shelf; one picture size for every row).
-// CLASS is an actor animated in the cell; CHAINS is a comma list of state labels
-// replacing Spawn/See/Missile/Melee. With no CLASS the cell draws the first pda.art.
-// `path` is opaque here; "" is the root. Answers depend only on (path, row).
-//
-// pda.open answers:
-//   ""                  ENTER pages the row's pictures
-//   ">SUBPATH"          descend; Esc returns to the same cursor
-//   "map:LUMP"          start that level after a yes/no
-//   "event:NAME,a,b,c"  SendNetworkEvent to the module's play side
-//   "tab:CLASS,ARG"     focus that destination and pass it ARG
-//
-// Separators: "|" between records, ";" between fields, "," inside a field.
-// A nested list that reuses its parent's separator is split into the parent.
-// A module may cache in `ui`-qualified fields; one Service instance lives for the
-// session (measured, UZDoom 5.0.3). Unqualified fields are play scope.
+// (engine/service.zs); the pda.* protocol is DEVELOPING.md "Destinations".
+// ServiceIterator and GetStringUI work from ui scope, and one Service instance
+// lives for the session, so its fields cache (measured, UZDoom 5.0.3).
 class PDA_ModuleTab : PDA_SharedTab
 {
 	// Set before the page adopts the tab; Label() is called before OnAttach.
@@ -36,13 +9,13 @@ class PDA_ModuleTab : PDA_SharedTab
 
 	private String modLabel;
 	private int modOrder;
+	private bool modOrdered;	// false: Order() is PDA_Tab's default
 	private int modContexts;
 	private String modIcon;
 
 	// One animator per row, kept so scrolling preserves each animation.
 	// PDA_LabelView takes its chain set as data; an empty set uses the monster chains.
 	private Array<PDA_LabelView> views;
-	private int cellFlareTic;
 
 	// Picture index per row.
 	private Array<int> artFrame;
@@ -52,14 +25,11 @@ class PDA_ModuleTab : PDA_SharedTab
 	private Array<String> trail;
 	private Array<int> trailCursor;
 
-	// Cursor to apply after Layout; FollowCursor needs the column count.
-	private int wantCursor;
-
 	// Command awaiting the confirmation answer.
 	private String pendingCmd;
 
-	// Set when a confirmation is owed; see AskLaunch.
-	private int askTic;
+	// Why a launch was refused; drawn on the hint line until the selection or path changes.
+	private String notice;
 
 	private bool listView;
 
@@ -85,7 +55,7 @@ class PDA_ModuleTab : PDA_SharedTab
 	const CELL_NAME_SCL =  0.17;
 	const CELL_SUB_SCL  =  0.18;
 
-	// List row; 34 matches the save panel's row height.
+	// List row height, design units.
 	const ROW_H         = 34.0;
 	const ROW_NAME_SCL  =  0.24;
 	// Raw scale: PDA_Page.PText applies the skin-face compensation.
@@ -101,32 +71,40 @@ class PDA_ModuleTab : PDA_SharedTab
 	const STRIP_ROW  =  20.0;   // move row height
 	const STRIP_W    = 190.0;   // one move column
 	const STRIP_COLS =   2;
+	const STRIP_TOP  =  12.0;   // card top to the strip
+	const STRIP_PAD  =  20.0;   // card height the strip leaves unused, top and bottom
 
 	// Preview pane width, design units.
 	const PANE_W     = 320.0;
-	const CARD_FOOT  =  40.0;   // the gap under the card, to the screen edge
 
-	// PANEL layout proportions, matching BESTIARY, ARMORY and EQUIPMENT.
-	const SHELF_FRAC  = 0.46;   // the shelf's share of the content width
-	const ART_FRAC    = 0.56;   // the picture's share of what is left
 	const PANEL_TITLE = 44.0;   // the title band over both columns
-	const PANEL_FOOT  = 96.0;   // what the page keeps clear under the body
 	const SUBJ_FOOT   = 54.0;   // the caption and pager under the picture
 	const HEAD_FIG    = 1.15;   // heading figure scale
 	const HEAD_SUB    = 0.40;
+	const SHELF_TEXT  = 0.22;   // the caption under the shelf
+	const SHELF_GAP   = 6.0;    // the last shelf row to that caption
+	const NOTICE_TEXT = 0.26;
 
-	// Move row height; 34 matches the save panel's clickable rows.
+	// Move row height, design units.
 	const MOVE_ROW    = 34.0;
 	const MOVE_MIN_W  = 150.0;  // minimum readable column width
-	const PACE_W      =  44.0;
+	const PACE_W      =  44.0;  // widest pace button; narrower when the row would overflow
 	const PACE_H      =  28.0;
+	const PACE_LBL_W  =  62.0;  // the "PACE" label before the buttons
+	const PACE_GAP_STRIP =  4.0;   // under the pace row: card strip, panel
+	const PACE_GAP_PANEL = 12.0;
+
+	// Move text scales: the card strip uses STRIP_TEXT throughout.
+	const STRIP_TEXT    = 0.18;
+	const MOVE_KEY_TEXT = 0.20;   // panel digit keys, pace label and hint
+	const MOVE_TEXT     = 0.24;   // panel move names and pace figures
 
 	// Discovery
 
 	// One tab per service answering "pda.tab"; descriptors without a label are skipped.
-	static void Discover(PDA_Page page, out Array<PDA_Tab> into)
+	ui static void Discover(PDA_Page page, out Array<PDA_Tab> into)
 	{
-		// "" matches every service: Find uses IndexOf (service.zs:139-141).
+		// "" matches every service: Find uses IndexOf (service.zs:147).
 		ServiceIterator it = ServiceIterator.Find("");
 		if (!it) return;
 
@@ -153,7 +131,7 @@ class PDA_ModuleTab : PDA_SharedTab
 			{
 				PDA_Report.Bad(s, "pda.tab", desc,
 							   "a destination needs a LABEL. Format is "
-							   "\"LABEL;ORDER;CONTEXTS\" and only LABEL is "
+							   "\"LABEL;ORDER;CONTEXTS;ICON\" and only LABEL is "
 							   "required.");
 				continue;
 			}
@@ -161,9 +139,25 @@ class PDA_ModuleTab : PDA_SharedTab
 			let t = new("PDA_ModuleTab");
 			t.mod = s;
 			t.modLabel = p[0];
-			t.modOrder = p.Size() > 1 ? p[1].ToInt() : 100;
-			// Default: every context.
-			t.modContexts = p.Size() > 2 ? p[2].ToInt() : PDA_Page.CTX_ALL;
+			String order = p.Size() > 1 ? p[1] : "";
+			order.StripLeftRight();
+			t.modOrdered = PDA_Text.IsNumber(order, true);
+			if (t.modOrdered) t.modOrder = order.ToInt(10);
+			else if (p.Size() > 1)
+				PDA_Report.Bad(s, "pda.tab", desc,
+							   String.Format("ORDER \"%s\" is not a whole number, so the "
+											 "tab takes the default rail position %d.",
+											 order, t.Order()));
+
+			// Default: every context. An empty field is the default.
+			String ctx = p.Size() > 2 ? p[2] : "";
+			ctx.StripLeftRight();
+			bool ctxGiven = PDA_Text.IsNumber(ctx, true);
+			t.modContexts = ctxGiven ? ctx.ToInt(10) : 0;
+			if (!ctxGiven && ctx.Length() > 0)
+				PDA_Report.Bad(s, "pda.tab", desc,
+							   String.Format("CONTEXTS \"%s\" is not a whole number, so "
+											 "the tab shows in every context.", ctx));
 			if (t.modContexts == 0) t.modContexts = PDA_Page.CTX_ALL;
 
 			// Optional rail icon, as a full path with extension: bare lump names truncate
@@ -179,7 +173,7 @@ class PDA_ModuleTab : PDA_SharedTab
 	}
 
 	override String Label() { return modLabel; }
-	override int Order() { return modOrder; }
+	override int Order() { return modOrdered ? modOrder : Super.Order(); }
 	override int Contexts() { return modContexts; }
 	override String Icon() { return modIcon; }
 
@@ -200,9 +194,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		panelView = (shape == "PANEL");
 
 		grid = listView ? PDA_Grid.CreateList(ROW_H) : PDA_Grid.Create();
-		grid.Reset();
-		cellFlareTic = -1;
-		wantCursor = 0;
+		notice = "";
 
 		// -1 means none; Hover writes these only after a pointer appears.
 		stripHover = -1;
@@ -213,9 +205,19 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		views.Clear();
 		artFrame.Clear();
+		FitRows(Rows());
+	}
 
-		int n = Rows();
-		for (int i = 0; i < n; i++)
+	// Sizes the per-row state to n rows; kept rows keep their animator and picture.
+	private void FitRows(int n)
+	{
+		if (views.Size() > n)
+		{
+			views.Delete(n, views.Size() - n);
+			artFrame.Delete(n, artFrame.Size() - n);
+		}
+
+		while (views.Size() < n)
 		{
 			views.Push(null);
 			artFrame.Push(0);
@@ -248,15 +250,17 @@ class PDA_ModuleTab : PDA_SharedTab
 
 	override void Tick()
 	{
+		// A NO leaves pendingCmd set (Confirmed runs on YES only); it lives as long
+		// as its prompt, so a later YES for another tab cannot launch it.
+		if (page && !page.Asking()) pendingCmd = "";
+
 		for (int i = 0; i < views.Size(); i++)
 		{
 			if (views[i]) views[i].Tick();
 		}
-
-		Ask();
 	}
 
-	override void OnEnter() { cellFlareTic = -1; }
+	override void OnLeave() { notice = ""; }
 
 	// Module queries
 
@@ -277,7 +281,13 @@ class PDA_ModuleTab : PDA_SharedTab
 
 	override void Wheel(int step)
 	{
-		if (grid && grid.ScrollView(step)) Menu.MenuSound("intermission/tick");
+		if (!grid) return;
+
+		int from = grid.cursor;
+		if (!grid.ScrollView(step)) return;
+
+		if (grid.cursor != from) CursorMoved(from);
+		else Menu.MenuSound("intermission/tick");
 	}
 
 	override void Hover(double mx, double my, bool moved)
@@ -318,52 +328,59 @@ class PDA_ModuleTab : PDA_SharedTab
 		// Only while the pointer moves; see PDA_Tab.Hover.
 		if (!moved) return;
 
-		if (grid.cursor != grid.hover)
-		{
-			Menu.MenuSound("intermission/tick");
-			cellFlareTic = page ? page.pageTic : -1;
-		}
-
+		int from = grid.cursor;
 		grid.cursor = grid.hover;
-		grid.FollowCursor();
+		if (grid.cursor != from) CursorMoved(from);
 	}
 
-	// Enter acts on the pointer's region (Hover ran this frame): a move plays,
-	// another cell is selected, the selected cell runs pda.open.
+	// Follows every selection change: the row left releases its held move.
+	private void CursorMoved(int from)
+	{
+		let v = ViewFor(from);
+		if (v) v.Resume();
+
+		grid.FollowCursor();
+		Menu.MenuSound("intermission/tick");
+		notice = "";
+	}
+
+	// A click acts on the region Hover found when the click latched (PDA_Page.DispatchClick): a
+	// move plays, another cell is selected, the selected cell runs pda.open. Enter runs the cursor.
 	override void Activate()
 	{
-		// Pace changes only on click; SetVariant restarts the move.
-		if (paceHover >= 0)
+		if (ByPointer())
 		{
-			let v = SelView();
-			if (v) { v.SetVariant(paceHover); Menu.MenuSound("intermission/tick"); }
-			return;
+			// The controls drawn last frame. Pace changes only on click; SetVariant restarts the move.
+			if (paceHover >= 0 && paceHover < paceX.Size())
+			{
+				let v = SelView();
+				if (v) { v.SetVariant(paceHover); Menu.MenuSound("intermission/tick"); }
+				return;
+			}
+
+			if (stripHover >= 0 && stripHover < stripY.Size()) { PickMove(stripHover); return; }
+
+			if (subject && subject.hover >= 0)
+			{
+				if (subject.Go(subject.hover)) Menu.MenuSound("intermission/tick");
+				SaveSubjectPage();
+				return;
+			}
 		}
 
-		if (stripHover >= 0) { PickMove(stripHover); return; }
+		if (!grid) return;
 
-		if (subject && subject.hover >= 0)
-		{
-			if (subject.Go(subject.hover)) Menu.MenuSound("intermission/tick");
-			SaveSubjectPage();
-			return;
-		}
-
-		// A click first selects the cell under the pointer; the cursor follows only a
-		// moving pointer. hover is -1 for the keyboard.
-		if (grid && grid.hover >= 0 && grid.hover != grid.cursor)
-		{
-			grid.cursor = grid.hover;
-			grid.FollowCursor();
-			ResumeMove();
-
-			Menu.MenuSound("intermission/tick");
-			cellFlareTic = page ? page.pageTic : -1;
-			return;
-		}
-
-		int sel = grid ? grid.cursor : -1;
+		int sel = ActTarget(grid.hover, grid.cursor);
 		if (sel < 0 || sel >= artFrame.Size()) return;
+
+		// A click on another cell selects it; the cursor follows only a moving pointer.
+		if (sel != grid.cursor)
+		{
+			int from = grid.cursor;
+			grid.cursor = sel;
+			CursorMoved(from);
+			return;
+		}
 
 		// pda.open first; with no answer, Enter pages the row's pictures.
 		String go = mod ? mod.GetStringUI("pda.open", path, sel) : "";
@@ -405,35 +422,42 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (go.Mid(0, 1) == ">") { Enter(go.Mid(1)); return; }
 
 		int colon = go.IndexOf(":");
-		if (colon < 0) return;
+		String verb = colon < 0 ? "" : go.Left(colon);
+		String arg = colon < 0 ? "" : go.Mid(colon + 1);
 
-		String verb = go.Left(colon);
-		String arg = go.Mid(colon + 1);
-
-		if (verb == "map")   { AskLaunch(arg); return; }
-		if (verb == "event") { SendEvent(arg); return; }
-		if (verb == "tab")   { GoTab(arg); return; }
+		if (verb == "map")        AskLaunch(arg);
+		else if (verb == "event") SendEvent(arg);
+		else if (verb == "tab")   GoTab(arg);
+		else Refuse(go, "expected >SUBPATH, map:LUMP, event:NAME,a,b,c or tab:CLASS,ARG.");
 	}
 
-	// "CLASS,ARG": focus that destination and pass it ARG. Matched with `is`
-	// on a string; an unknown class does nothing.
+	// Reports a pda.open answer that does nothing.
+	private void Refuse(String go, String why)
+	{
+		PDA_Report.Bad(mod, "pda.open", go, why);
+		Menu.MenuSound("menu/invalid");
+	}
+
+	// "CLASS,ARG": focus that destination and pass it ARG. Matched with `is` on a string.
 	private void GoTab(String spec)
 	{
 		int comma = spec.IndexOf(",");
 		String cls = comma < 0 ? spec : spec.Left(comma);
 		String arg = comma < 0 ? "" : spec.Mid(comma + 1);
 
-		if (!page || cls.Length() == 0) return;
+		if (!page) return;
 
 		for (int i = 0; i < page.tabs.Size(); i++)
 		{
-			if (!(page.tabs[i] is cls)) continue;
+			if (cls.Length() == 0 || !(page.tabs[i] is cls)) continue;
 
 			page.Focus(i);
 			page.tabs[i].Handoff(arg);
 			Menu.MenuSound("intermission/tick");
 			return;
 		}
+
+		Refuse("tab:" .. spec, "no destination of that class is on the rail here.");
 	}
 
 	// Descends into the module's tree, recording the way back.
@@ -446,7 +470,6 @@ class PDA_ModuleTab : PDA_SharedTab
 		Rebuild();
 
 		Menu.MenuSound("intermission/tick");
-		if (page) cellFlareTic = page.pageTic;
 	}
 
 	// Esc pops one path level; false at the root lets the page close.
@@ -463,37 +486,37 @@ class PDA_ModuleTab : PDA_SharedTab
 		trailCursor.Delete(last);
 
 		Rebuild();
-
-		// Applied after Layout, which resolves the column count.
-		wantCursor = cur;
+		grid.cursor = cur;
 
 		Menu.MenuSound("intermission/tick");
 		return true;
 	}
 
-	// Map launch needs a yes, which also lets RunCommand run. The question opens
-	// a tic later from Tick(): Activate runs on button down (menu.zs:230) and an
-	// open message box takes the button up as Yes (messagebox.zs:276-302).
+	// Map launch needs a yes; `closemenu` clears the stack (menu.cpp:973-976).
 	private void AskLaunch(String mapLump)
 	{
+		if (!page) return;
+
+		if (netgame)
+		{
+			notice = PDA_Page.NetRefusal();
+			Menu.MenuSound("menu/invalid");
+			return;
+		}
+
+		// CCMD map's own test, which refuses with only a console line (VkDoom g_level.cpp:324).
+		if (mapLump.Length() == 0 || !LevelInfo.MapExists(mapLump))
+		{
+			notice = mapLump.Length() > 0 ? mapLump.MakeUpper() .. " IS NOT LOADED"
+										  : "THIS ENTRY NAMES NO MAP";
+			Refuse("map:" .. mapLump, "no loaded archive has that map.");
+			return;
+		}
+
+		notice = "";
 		pendingCmd = "map " .. mapLump;
-		askTic = 1;
-	}
-
-	// Puts the pending question; called from Tick.
-	private void Ask()
-	{
-		if (askTic <= 0 || !page) return;
-
-		askTic = 0;
-
-		Array<String> f;
-		f.Clear();
-		pendingCmd.Split(f, " ");
-
-		page.Confirm(String.Format(
-			"\c[Gold]%s\c-\n\nSTART IT? THIS LEAVES THE GAME YOU ARE IN.",
-			f.Size() > 1 ? f[1] : pendingCmd));
+		page.Confirm(String.Format("\c[Gold]%s\c-\n\nSTART IT?%s", mapLump,
+			page.context == PDA_Page.CTX_TITLE ? "" : " THIS LEAVES THE GAME YOU ARE IN."));
 	}
 
 	override void Confirmed()
@@ -501,18 +524,29 @@ class PDA_ModuleTab : PDA_SharedTab
 		String cmd = pendingCmd;
 		pendingCmd = "";
 
-		if (cmd.Length() > 0) RunCommand(cmd);
+		if (cmd.Length() > 0 && page) page.DeferCommand(cmd .. "; closemenu");
 	}
 
-	// "NAME,a,b,c" to the module's play side. SendNetworkEvent is clearscope
-	// (events.zs:220).
+	// "NAME,a,b,c" to the module's play side. SendNetworkEvent is clearscope and void
+	// (events.zs:220); it drops the event outside a level or title map (events.cpp:383),
+	// so that test is made here to refuse audibly.
 	private void SendEvent(String spec)
 	{
 		Array<String> f;
 		f.Clear();
 		spec.Split(f, ",");
 
-		if (f.Size() == 0 || f[0].Length() == 0) return;
+		if (f.Size() == 0 || f[0].Length() == 0)
+		{
+			Refuse("event:" .. spec, "an event needs a NAME.");
+			return;
+		}
+
+		if (gamestate != GS_LEVEL && gamestate != GS_TITLELEVEL)
+		{
+			Refuse("event:" .. spec, "network events need a level or title map.");
+			return;
+		}
 
 		EventHandler.SendNetworkEvent(f[0],
 			f.Size() > 1 ? f[1].ToInt() : 0,
@@ -522,42 +556,18 @@ class PDA_ModuleTab : PDA_SharedTab
 		Menu.MenuSound("intermission/tick");
 	}
 
-	// Runs a console command through OptionMenuItemSafeCommand: DoCommand is private
-	// to OptionMenuItemCommand (optionmenuitems.zs:246); SafeCommand skips the
-	// current-OptionMenu check (:251-256); MKEY_MBYes skips its confirm (:306-313).
-	// Aborts unless DMenu::InMenu is set (vmnatives.cpp:1104-1112); measured set in Drawer, MenuEvent, OnUIEvent, OnInputEvent.
-	private void RunCommand(String cmd)
-	{
-		let item = OptionMenuItemSafeCommand(new("OptionMenuItemSafeCommand"));
-		if (!item) return;
-
-		item.Init("", cmd);
-		item.MenuEvent(Menu.MKEY_MBYes, false);
-
-		// Close every menu; Close asserts it is current (menu.cpp:352-354) and returns on an empty stack (:355).
-		let m = Menu.GetCurrentMenu();
-		while (m)
-		{
-			m.Close();
-
-			let next = Menu.GetCurrentMenu();
-			if (next == m) break;
-			m = next;
-		}
-	}
-
 	// Digits pick a move, `0` resumes. Arrives via TypedChar, so game bindings
 	// (addmenukey) do not fire.
 	override bool TypedChar(int ch)
 	{
-		// `-` and `=` step the pace; the digits pick moves.
-		if (ch == 45 || ch == 61)                           // '-' and '='
+		// '-' and '+' step the pace ('=' is an unshifted '+'); the digits pick moves.
+		if (ch == 45 || ch == 43 || ch == 61)
 		{
 			let v = SelView();
 			if (v && v.VariantCount() > 1)
 			{
 				int n = v.VariantCount();
-				v.SetVariant((v.VariantIndex() + (ch == 61 ? 1 : n - 1)) % n);
+				v.SetVariant((v.VariantIndex() + (ch == 45 ? n - 1 : 1)) % n);
 				Menu.MenuSound("intermission/tick");
 			}
 			return true;
@@ -586,13 +596,9 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 
 		if (!grid) return;
-		if (grid.MoveCursor(dx, dy))
-		{
-			// Leaving a row releases its held move.
-			ResumeMove();
-			Menu.MenuSound("intermission/tick");
-			cellFlareTic = page ? page.pageTic : -1;
-		}
+
+		int from = grid.cursor;
+		if (grid.MoveCursor(dx, dy)) CursorMoved(from);
 	}
 
 	// Through ViewFor so a row not yet drawn still has a view.
@@ -620,7 +626,6 @@ class PDA_ModuleTab : PDA_SharedTab
 	// Pace button under the pointer, or -1.
 	private int PaceAt(double mx, double my) const
 	{
-		if (paceX.Size() == 0 || paceH <= 0) return -1;
 		if (my < paceY || my >= paceY + paceH) return -1;
 
 		for (int i = 0; i < paceX.Size(); i++)
@@ -633,7 +638,6 @@ class PDA_ModuleTab : PDA_SharedTab
 	// Move row under the pointer, or -1, from the rectangles recorded while drawing.
 	private int StripAt(double mx, double my) const
 	{
-		if (stripY.Size() == 0 || stripH <= 0) return -1;
 		if (mx < stripX || mx > stripX2) return -1;
 
 		for (int i = 0; i < stripY.Size(); i++)
@@ -662,19 +666,6 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 	}
 
-
-	// Truncates a label to `room`. One proportional cut: runs per visible cell per frame.
-	static String Fit(Font f, String s, double room, double scl)
-	{
-		if (!f || s.Length() == 0 || room <= 0) return s;
-
-		double w = f.StringWidth(s) * scl;
-		if (w <= room) return s;
-
-		int keep = clamp(int(s.Length() * room / w) - 2, 3, s.Length());
-		return s.Mid(0, keep) .. "..";
-	}
-
 	// Drawing
 
 	// Heading. PANEL draws "FIGURE|SUBLINE" centred on two lines; other layouts
@@ -698,8 +689,10 @@ class PDA_ModuleTab : PDA_SharedTab
 			String one = p[0];
 			for (int i = 1; i < p.Size(); i++) one = one .. "  -  " .. p[i];
 
-			page.PText(f, one, left, y, Font.CR_GRAY, 0.30 * u, false, a);
-			return y + f.GetHeight() * 0.30 * u + 14 * u;
+			double ls = 0.30 * u;
+
+			page.PText(f, one, left, y, Font.CR_GRAY, ls, false, a);
+			return y + page.PHeight(f, ls) + 14 * u;
 		}
 
 		double cx = page.cx;
@@ -708,7 +701,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		page.PText(f, p[0], cx, y, Font.CR_GOLD, HEAD_FIG * u, true,
 				   page.LabelAlpha(pr));
-		y += f.GetHeight() * HEAD_FIG * u + 6 * u;
+		y += page.PHeight(f, HEAD_FIG * u) + 6 * u;
 
 		if (p.Size() > 1)
 		{
@@ -716,7 +709,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 			page.PText(f, p[1], cx, y, Font.CR_WHITE, HEAD_SUB * u, true,
 					   page.LabelAlpha(pr));
-			y += f.GetHeight() * HEAD_SUB * u + 8 * u;
+			y += page.PHeight(f, HEAD_SUB * u) + 8 * u;
 		}
 
 		y += 8 * u;
@@ -729,13 +722,22 @@ class PDA_ModuleTab : PDA_SharedTab
 
 	override void Draw(Font f, double left, double right, double top, double u)
 	{
+		// Only a control drawn this frame can be hit.
+		stripY.Clear();
+		stripXs.Clear();
+		paceX.Clear();
+
 		if (!page || !grid || !mod) return;
 
 		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
 
+		page.PText(f, notice, left, Screen.GetHeight() - PDA_Layout.FOOT_INSET * u, Font.CR_BRICK,
+				   page.PShrink(f, notice, NOTICE_TEXT * u, right - left), false, a);
+
 		double y = DrawHead(f, left, right, top, u, a);
 
 		int n = Rows();
+		FitRows(n);
 
 		if (n <= 0)
 		{
@@ -752,33 +754,30 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 
 		// CARD_MAX comes off the grid floor unconditionally; see the constants.
-		double floorY = Screen.GetHeight() - CARD_FOOT * u - CARD_MAX * u;
+		double floorY = page.bottom - CARD_MAX * u;
 
 		grid.Layout(left, right, y, floorY, u, n);
-
-		// Deferred cursor from Back(), applied once Layout has set the column count.
-		if (wantCursor > 0)
-		{
-			grid.cursor = clamp(wantCursor, 0, n - 1);
-			grid.FollowCursor();
-			wantCursor = 0;
-		}
-
-		if (page.viewFlareTic >= 0)
-		{
-			PDA_Chrome.Flare(left, y, right - left, grid.visRows * grid.cellH, u,
-							 page.pageTic - page.viewFlareTic, Sk(), 16);
-		}
-
-		int first = grid.FirstVisible();
-		int last = grid.LastVisible();
-		for (int i = first; i < last; i++) DrawCell(f, i, u, a);
+		DrawCells(f, u, a);
 
 		// The card sits under the last used row, capped at the reserved floor.
 		int usedRows = min(grid.visRows, (n + grid.cols - 1) / grid.cols);
 		double cardY = min(floorY, y + usedRows * grid.cellH + 10 * u);
 
 		DrawCard(f, left, right, cardY, u, a);
+	}
+
+	// The laid-out grid: arrival flare, visible cells, scrollbar.
+	private void DrawCells(Font f, double u, double a)
+	{
+		double h = grid.visRows * grid.cellH;
+
+		if (page.viewFlareTic >= 0)
+			PDA_Chrome.Flare(grid.x, grid.y, grid.w, h, u,
+							 page.pageTic - page.viewFlareTic, Sk(), 16);
+
+		for (int i = grid.FirstVisible(); i < grid.LastVisible(); i++) DrawCell(f, i, u, a);
+
+		grid.DrawBar(Sk(), h, a);
 	}
 
 	private void DrawCell(Font f, int row, double u, double a)
@@ -826,13 +825,13 @@ class PDA_ModuleTab : PDA_SharedTab
 		// LIST row: name left, SUB right-aligned.
 		if (listView)
 		{
-			double ly = cy + (ch - f.GetHeight() * ROW_NAME_SCL * u) * 0.5;
+			double ly = cy + (ch - page.PHeight(f, ROW_NAME_SCL * u)) * 0.5;
 			double right = cx + cw - 10 * u;
 
 			if (sub.Length() > 0)
 			{
 				double scl = ROW_SUB_SCL * u;
-				double sw = f.StringWidth(sub) * scl;
+				double sw = page.PWidth(f, sub, scl);
 
 				page.PText(f, sub, right - sw, ly + 2 * u,
 						   sel ? Font.CR_GOLD : Font.CR_DARKGRAY, scl, false, a);
@@ -840,7 +839,7 @@ class PDA_ModuleTab : PDA_SharedTab
 				right -= sw + 12 * u;
 			}
 
-			page.PText(f, Fit(f, nm, right - (cx + 10 * u), ROW_NAME_SCL * u),
+			page.PText(f, PDA_Text.Fit(f, nm, right - (cx + 10 * u), page.PScale(f, ROW_NAME_SCL * u)),
 					   cx + 10 * u, ly,
 					   sel ? Font.CR_WHITE : Font.CR_GRAY, ROW_NAME_SCL * u,
 					   false, a);
@@ -864,44 +863,26 @@ class PDA_ModuleTab : PDA_SharedTab
 			TextureID tex;
 			if (art.Size() > 0)
 			{
-				int fr = (row < artFrame.Size()) ? clamp(artFrame[row], 0, art.Size() - 1) : 0;
+				int fr = clamp(artFrame[row], 0, art.Size() - 1);
 				tex = TexMan.CheckForTexture(art[fr], TexMan.Type_Any);
 			}
 
 			if (tex.IsValid())
-			{
-				vector2 sz = TexMan.GetScaledSize(tex);
-
-				if (sz.x > 0 && sz.y > 0)
-				{
-					double iw = cw - 12 * u;
-					double ih = artH - 6 * u;
-					double s = min(iw / sz.x, ih / sz.y);
-
-					double dw = sz.x * s;
-					double dh = sz.y * s;
-
-					Screen.DrawTexture(tex, false,
-									   cx + 6 * u + (iw - dw) * 0.5,
-									   cy + 6 * u + (ih - dh) * 0.5,
-									   DTA_DestWidthF, dw,
-									   DTA_DestHeightF, dh,
-									   DTA_Alpha, a);
-				}
-			}
+				PDA_Viewport.DrawFitted(PDA_Rect.Make(cx + 6 * u, cy + 6 * u,
+													  cw - 12 * u, artH - 6 * u), tex, a);
 			else if (sk)
 			{
-				page.PText(f, "NO ART", cx + cw * 0.5, cy + artH * 0.5,
+				page.PText(f, "NO PICTURE", cx + cw * 0.5, cy + artH * 0.5,
 						   Font.CR_DARKGRAY, 0.20 * u, true, a);
 			}
 		}
 
 		double ty = cy + artH + 4 * u;
 
-		page.PText(f, Fit(f, nm, cw - 8 * u, CELL_NAME_SCL * u), cx + cw * 0.5, ty,
+		page.PText(f, PDA_Text.Fit(f, nm, cw - 8 * u, page.PScale(f, CELL_NAME_SCL * u)), cx + cw * 0.5, ty,
 				   sel ? Font.CR_WHITE : Font.CR_GRAY, CELL_NAME_SCL * u, true, a);
 
-		ty += f.GetHeight() * CELL_NAME_SCL * u + 4 * u;
+		ty += page.PHeight(f, CELL_NAME_SCL * u) + 4 * u;
 
 		if (sub.Length() > 0)
 		{
@@ -911,21 +892,21 @@ class PDA_ModuleTab : PDA_SharedTab
 	}
 
 	// Card height in design units for the given content.
-	private double CardHeight(int nLines, bool pageable, int nMoves) const
+	private double CardHeight(Font f, int nLines, bool pageable, int nMoves) const
 	{
 		double h = CARD_TOP + max(0, nLines - 1) * CARD_LINE;
+		if (pageable) h += CARD_FOOTR;
+		h += 16.0;
 
-		// Moves sit beside the text and add height only past its tallest column.
-		// Uses STRIP_COLS; the fitted column count depends on this height.
+		// Moves sit beside the text and add height only past it. The strip is sized as
+		// DrawMoveControls lays it out, at STRIP_COLS; the pace row is always reserved.
 		if (nMoves > 1)
 		{
 			int perCol = (nMoves + STRIP_COLS - 1) / STRIP_COLS;
-			// +1 row for pace, always reserved so the card height is constant across rows.
-			h = max(h, CARD_TOP + (perCol + 1) * STRIP_ROW + 20.0);
+			h = max(h, STRIP_PAD + PaceBand(true) + perCol * STRIP_ROW + HintH(f, true, 1.0));
 		}
 
-		if (pageable) h += CARD_FOOTR;
-		return clamp(h + 16.0, CARD_MIN, CARD_MAX);
+		return clamp(h, CARD_MIN, CARD_MAX);
 	}
 
 	private void DrawCard(Font f, double left, double right, double y, double u,
@@ -939,7 +920,7 @@ class PDA_ModuleTab : PDA_SharedTab
 			return;
 		}
 
-		// Art first; it sets the text column's right edge.
+		// Right to left: picture, move strip, pane; the text takes the rest.
 		Array<String> art;
 		ArtOf(sel, art);
 
@@ -952,7 +933,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		let v = SelView();
 		int nMoves = (v && v.PhaseCount() > 1) ? v.PhaseCount() : 0;
 
-		double ch = CardHeight(lines.Size(), art.Size() > 1, nMoves) * u;
+		double ch = CardHeight(f, lines.Size(), art.Size() > 1, nMoves) * u;
 
 		PDA_Chrome.Panel(left, y, right - left, ch, u, Sk(), 0.9 * a);
 
@@ -960,38 +941,25 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		if (art.Size() > 0)
 		{
-			int fr = (sel < artFrame.Size()) ? artFrame[sel] : 0;
-			fr = clamp(fr, 0, art.Size() - 1);
+			int fr = clamp(artFrame[sel], 0, art.Size() - 1);
 
 			TextureID tex = TexMan.CheckForTexture(art[fr], TexMan.Type_Any);
-			if (tex.IsValid())
-			{
-				// Fit to the texture's aspect; a set mixes aspect ratios.
-				vector2 sz = TexMan.GetScaledSize(tex);
-				if (sz.x > 0 && sz.y > 0)
-				{
-					double slotH = ch - 16 * u;
-					// 0.42 of the card leaves the text a readable column.
-					double slotW = (right - left) * 0.42;
 
-					double s = min(slotW / sz.x, slotH / sz.y);
-					double iw = sz.x * s;
-					double ih = sz.y * s;
-
-					Screen.DrawTexture(tex, false, right - 12 * u - iw,
-									   y + 8 * u + (slotH - ih) * 0.5,
-									   DTA_DestWidthF, iw,
-									   DTA_DestHeightF, ih,
-									   DTA_Alpha, a);
-					textRight = right - 20 * u - iw;
-				}
-			}
+			// Fitted per picture: a set mixes aspect ratios. 0.42 of the card leaves the text
+			// a readable column.
+			double slotW = (right - left) * 0.42;
+			vector2 d = PDA_Viewport.DrawFitted(PDA_Rect.Make(right - 12 * u - slotW, y + 8 * u,
+															  slotW, ch - 16 * u),
+												tex, a, true, PDA_Viewport.FIT_RIGHT);
+			if (d.x > 0) textRight = right - 20 * u - d.x;
 		}
 
-		if (lines.Size() == 0) return;
+		textRight = DrawMoves(f, v, nMoves, textRight, y, ch, u, a);
+		textRight = DrawPane(f, v, left, textRight, y, ch, u, a);
 
 		double lx = left + 12 * u;
 		double ly = y + 10 * u;
+		double room = max(1.0, textRight - lx);
 
 		for (int i = 0; i < lines.Size(); i++)
 		{
@@ -1002,24 +970,17 @@ class PDA_ModuleTab : PDA_SharedTab
 			int col = (i == 0) ? Font.CR_WHITE
 							   : (i == 1 ? Font.CR_GOLD : Font.CR_GRAY);
 
-			page.PText(f, lines[i], lx, ly, col, scl * u, false, a);
-			ly += f.GetHeight() * scl * u + 5 * u;
+			page.PText(f, PDA_Text.Fit(f, lines[i], room, page.PScale(f, scl * u)), lx, ly, col,
+					   scl * u, false, a);
+			ly += page.PHeight(f, scl * u) + 5 * u;
 
 			if (ly > y + ch - 8 * u) break;
 		}
 
-		// Right to left: picture, strip, pane; each returns its left edge and the
-		// text takes the rest.
-		double stripRight = textRight;
-		DrawMoves(f, v, nMoves, stripRight, y, ch, u, a);
-
-		double paneRight = (nMoves > 1) ? stripX - 10 * u : stripRight;
-		textRight = DrawPane(f, v, paneRight, y, ch, u, a);
-
 		// Paging hint only when there is more than one picture.
 		if (art.Size() > 1)
 		{
-			int fr = (sel < artFrame.Size()) ? clamp(artFrame[sel], 0, art.Size() - 1) : 0;
+			int fr = clamp(artFrame[sel], 0, art.Size() - 1);
 			String hint = String.Format("%d/%d   ENTER - NEXT",
 										fr + 1, art.Size());
 			page.PText(f, hint, lx, y + ch - 18 * u, Font.CR_GREEN,
@@ -1027,126 +988,110 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 	}
 
-	// Move strip: hover (outside PANEL), click or Enter plays a move, 1-9 pick by
-	// number, left/right step when held. Records row rectangles for StripAt.
-	private void DrawMoves(Font f, PDA_LabelView v, int nMoves, double rx,
-						   double y, double ch, double u, double a)
+	// Card layout's move strip, right-aligned at `rx`: one STRIP_W column per column
+	// DrawMoveList will fit, up to STRIP_COLS. Returns the right edge left for the rest.
+	private double DrawMoves(Font f, PDA_LabelView v, int nMoves, double rx,
+							 double y, double ch, double u, double a)
 	{
-		stripY.Clear();
-		stripXs.Clear();
-		paceX.Clear();
-		stripH = 0;
-		paceH = 0;
+		if (!v || nMoves <= 1) return rx;
 
-		if (!v || nMoves <= 1) { stripHover = -1; return; }
+		let box = PDA_Rect.Make(rx - STRIP_COLS * STRIP_W * u, y + STRIP_TOP * u,
+								STRIP_COLS * STRIP_W * u, ch - STRIP_PAD * u);
+		int perCol;
+		int cols = MoveCols(nMoves, MoveListH(f, v, box.h, true, u), box.w,
+							true, u, perCol);
+		double w = cols * STRIP_W * u;
 
-		double rowH = STRIP_ROW * u;
-		double top = y + 12 * u;
-
-		// Pace row above the moves when there is more than one pace; see
-		// PDA_SpriteView.MAX_VARS.
-		int nPace = v.VariantCount();
-		if (nPace > 1)
-		{
-			double bw = 26 * u;
-			double bx = rx - nPace * bw;
-
-			paceY = top;
-			paceW = bw;
-			paceH = rowH;
-
-			page.PText(f, "PACE", bx - 46 * u, top + 2 * u, Font.CR_DARKGRAY,
-					   0.18 * u, false, a);
-
-			for (int k = 0; k < nPace; k++)
-			{
-				bool on = v.VariantIndex() == k;
-				let sk2 = Sk();
-
-				if (sk2)
-				{
-					Screen.Dim(on ? sk2.select : sk2.glass, (on ? 0.65 : 0.22) * a,
-							   int(bx + k * bw), int(top), int(bw - 3 * u),
-							   int(rowH - 2 * u));
-				}
-
-				page.PText(f, String.Format("%d", k + 1),
-						   bx + k * bw + bw * 0.5 - 2 * u, top + 2 * u,
-						   on ? Font.CR_WHITE : Font.CR_GRAY, 0.18 * u, false, a);
-
-				paceX.Push(bx + k * bw);
-			}
-
-			top += rowH + 4 * u;
-		}
-
-		// Height above the bottom hint line.
-		double avail = (y + ch - 20 * u) - top;
-		int perCol = max(1, int(avail / rowH));
-
-		// Up to STRIP_COLS columns so a long roster (11 moves) is not cut off.
-		int cols = clamp((nMoves + perCol - 1) / perCol, 1, STRIP_COLS);
-
-		// Balance the columns (11 moves: 6 and 5).
-		if (cols > 1) perCol = (nMoves + cols - 1) / cols;
-		double colW = STRIP_W * u;
-
-		stripX = rx - cols * colW;
-		stripX2 = rx;
-		stripH = rowH;
-		stripColW = colW;
-
-		int shown = min(nMoves, cols * perCol);
-
-		for (int i = 0; i < shown; i++)
-		{
-			int c = i / perCol;
-			int r = i % perCol;
-
-			double x = stripX + c * colW;
-			double ly = top + r * rowH;
-
-			bool on = v.Holding() && v.PhaseIndex() == i;
-			let sk = Sk();
-
-			if (sk)
-			{
-				Screen.Dim(on ? sk.select : sk.glass, (on ? 0.65 : 0.22) * a,
-						   int(x), int(ly), int(colW - 4 * u), int(rowH - 2 * u));
-			}
-
-			// Digit key label for moves 1-9.
-			if (i < 9)
-			{
-				page.PText(f, String.Format("%d", i + 1), x + 5 * u, ly + 2 * u,
-						   on ? Font.CR_WHITE : Font.CR_DARKGRAY, 0.18 * u,
-						   false, a);
-			}
-
-			page.PText(f, v.LabelAt(i), x + 20 * u, ly + 2 * u,
-					   on ? Font.CR_WHITE : Font.CR_GRAY, 0.18 * u, false, a);
-
-			stripY.Push(ly);
-			stripXs.Push(x);
-		}
-
-		// Strip hint; the text changes once a move is held.
-		String hint = v.Holding()
-					? "0 - RESUME THE CYCLE" .. (nPace > 1 ? "   MINUS PLUS - PACE" : "")
-					: "CLICK OR 1-9 - PLAY ONE";
-
-		page.PText(f, hint, stripX, y + ch - 15 * u, Font.CR_DARKGRAY,
-				   0.17 * u, false, a);
+		DrawMoveControls(f, v, PDA_Rect.Make(rx - w, box.y, w, box.h), true, u, a);
+		return rx - w - 10 * u;
 	}
 
-	// Preview pane: the selected row's view, the same object the cell draws.
-	// Returns its left edge.
-	private double DrawPane(Font f, PDA_LabelView v, double rx, double y,
+	// The move strip both layouts draw: pace buttons, move rows, then the hint. Hover (outside
+	// PANEL) or a click plays a move, 1-9 pick by number, left/right step when held.
+	// `compact` is the card's row height and text size.
+	private void DrawMoveControls(Font f, PDA_LabelView v, PDA_Rect box,
+									bool compact, double u, double a)
+	{
+		double textScl = KeyScl(compact, u);
+		double hintH = HintH(f, compact, u);
+
+		double y = DrawPaceRow(f, v, PDA_Rect.Make(box.x, box.y, box.w, max(0.0, box.h - hintH)),
+							   compact, u, a);
+		y = DrawMoveList(f, v, PDA_Rect.Make(box.x, y, box.w, MoveListH(f, v, box.h, compact, u)),
+						 compact, u, a);
+
+		String hint = v.Holding() ? "0 - RESUME THE CYCLE"
+								  : "CLICK OR 1-9 - PLAY ONE";
+
+		// The pace clause goes first when the strip is too narrow; the pace buttons show it.
+		if (v.VariantCount() > 1)
+		{
+			String paced = hint .. "   MINUS PLUS - PACE";
+			if (page.PWidth(f, paced, textScl) <= box.w) hint = paced;
+		}
+
+		page.PText(f, PDA_Text.Fit(f, hint, box.w, page.PScale(f, textScl)), box.x, y + 8 * u,
+				   Font.CR_DARKGRAY, textScl, false, a);
+	}
+
+	// Digit keys, pace label and hint.
+	private clearscope static double KeyScl(bool compact, double u)
+	{
+		return (compact ? STRIP_TEXT : MOVE_KEY_TEXT) * u;
+	}
+
+	// Move names and pace figures.
+	private clearscope static double MoveScl(bool compact, double u)
+	{
+		return (compact ? STRIP_TEXT : MOVE_TEXT) * u;
+	}
+
+	private double HintH(Font f, bool compact, double u) const
+	{
+		return page.PHeight(f, KeyScl(compact, u)) + 10 * u;
+	}
+
+	// The pace row with its gap, design units.
+	private clearscope static double PaceBand(bool compact)
+	{
+		return compact ? STRIP_ROW + PACE_GAP_STRIP : PACE_H + PACE_GAP_PANEL;
+	}
+
+	// PaceBand on screen; 0 with one pace.
+	private ui static double PaceRowH(PDA_LabelView v, bool compact, double u)
+	{
+		if (!v || v.VariantCount() <= 1) return 0;
+		return PaceBand(compact) * u;
+	}
+
+	// Height left for the move rows in a DrawMoveControls box of height `h`.
+	private double MoveListH(Font f, PDA_LabelView v, double h, bool compact, double u) const
+	{
+		return max(0.0, h - HintH(f, compact, u) - PaceRowH(v, compact, u));
+	}
+
+	// Columns for `n` rows in a list `h` high and `w` wide: up to STRIP_COLS, each at least
+	// MOVE_MIN_W, balanced. `perCol` is the rows per column.
+	private clearscope static int MoveCols(int n, double h, double w, bool compact, double u, out int perCol)
+	{
+		// The slack keeps an exact fit from rounding down under the u scaling.
+		perCol = max(1, int(h / ((compact ? STRIP_ROW : MOVE_ROW) * u) + 0.001));
+
+		int cols = clamp((n + perCol - 1) / perCol, 1, STRIP_COLS);
+		if (cols > 1 && w / cols < MOVE_MIN_W * u) cols = 1;
+
+		if (cols > 1) perCol = min(perCol, (n + cols - 1) / cols);
+		return cols;
+	}
+
+	// Preview pane: the selected row's view, the same object the cell draws. At most half
+	// of the room between the card's left edge `lx` and `rx`. Returns its left edge.
+	private double DrawPane(Font f, PDA_LabelView v, double lx, double rx, double y,
 							double ch, double u, double a)
 	{
 		if (!v || !v.Live()) return rx;
 
-		double w = min(PANE_W * u, (rx - 0) * 0.5);
+		double w = min(PANE_W * u, (rx - lx) * 0.5);
 		if (w < 40 * u) return rx;
 
 		double x = rx - w;
@@ -1171,19 +1116,17 @@ class PDA_ModuleTab : PDA_SharedTab
 		return x - 10 * u;
 	}
 
-	// PANEL layout: subject, facts, shelf; same proportions as BESTIARY, ARMORY
-	// and EQUIPMENT, with one picture size for every row.
+	// PANEL layout: subject, facts, shelf in PDA_Layout's catalogue proportions,
+	// with one picture size for every row.
 
 	private void DrawCatalogue(Font f, double left, double right, double y,
 							   double u, double a, int n)
 	{
-		double floorY = Screen.GetHeight() - PANEL_FOOT * u;
-
-		let body = PDA_Rect.Make(left, y, right - left, max(0.0, floorY - y));
+		let body = PDA_Rect.Make(left, y, right - left, max(0.0, page.bottom - y));
 		if (body.Empty()) return;
 
 		PDA_Rect shelf, panel;
-		[shelf, panel] = body.SplitRight(body.w * SHELF_FRAC);
+		[shelf, panel] = body.SplitRight(body.w * PDA_Layout.SHELF_FRAC);
 
 		// Shelf first: it clamps the cursor the panel describes. The reveal cursor is
 		// rewound so both columns reveal together.
@@ -1202,37 +1145,22 @@ class PDA_ModuleTab : PDA_SharedTab
 	// Right column: the roster.
 	private void DrawShelf(Font f, PDA_Rect box, double u, double a, int n)
 	{
-		grid.Layout(box.x, box.Right(), box.y, box.Bottom(), u, n);
+		double capH = SHELF_GAP * u + page.PHeight(f, SHELF_TEXT * u);
 
-		// Deferred cursor from Back(); needs Layout first.
-		if (wantCursor > 0)
-		{
-			grid.cursor = clamp(wantCursor, 0, n - 1);
-			grid.FollowCursor();
-			wantCursor = 0;
-		}
-
-		if (page.viewFlareTic >= 0)
-		{
-			PDA_Chrome.Flare(box.x, box.y, box.w, grid.visRows * grid.cellH, u,
-							 page.pageTic - page.viewFlareTic, Sk(), 16);
-		}
-
-		int first = grid.FirstVisible();
-		int last = grid.LastVisible();
-		for (int i = first; i < last; i++) DrawCell(f, i, u, a);
+		grid.Layout(box.x, box.Right(), box.y, box.Bottom() - capH, u, n);
+		DrawCells(f, u, a);
 
 		// Footer under the used rows. Named `used`: identifiers are case-insensitive
 		// and this class has Rows().
 		int used = min(grid.visRows, (n + grid.cols - 1) / grid.cols);
-		double gy = box.y + used * grid.cellH + 6 * u;
+		double gy = box.y + used * grid.cellH + SHELF_GAP * u;
 
 		// Range shown, when the roster scrolls.
 		String foot = grid.Scrollable()
-			? String.Format("%d-%d OF %d   ", first + 1, last, n) : "";
+			? String.Format("%d-%d OF %d   ", grid.FirstVisible() + 1, grid.LastVisible(), n) : "";
 
 		page.PText(f, foot .. "ARROWS OR CLICK - PICK ONE", box.MidX(), gy,
-				   Font.CR_DARKGRAY, 0.22 * u, true, a);
+				   Font.CR_DARKGRAY, SHELF_TEXT * u, true, a);
 	}
 
 	// Left column: title, picture and facts.
@@ -1265,7 +1193,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		DrawPanelTitle(f, title, u, a, nm, sub);
 
 		PDA_Rect facts, art;
-		[facts, art] = rest.SplitRight(rest.w * (1.0 - ART_FRAC));
+		[facts, art] = rest.SplitRight(rest.w * (1.0 - PDA_Layout.ART_FRAC));
 
 		DrawSubject(f, art.Inset(6 * u), u, a, sel);
 		DrawFacts(f, facts.Inset(10 * u), u, a, lines);
@@ -1279,16 +1207,15 @@ class PDA_ModuleTab : PDA_SharedTab
 		double subScl = 0.26 * u;
 
 		double room = box.w - (sub.Length() > 0
-							   ? f.StringWidth(sub) * subScl + 24 * u : 0);
+							   ? page.PWidth(f, sub, subScl) + 24 * u : 0);
 
-		double w = f.StringWidth(nm) * scl;
-		if (w > room && w > 0 && room > 0) scl *= room / w;
+		scl = page.PShrink(f, nm, scl, room);
 
 		page.PText(f, nm, box.x, box.y, Font.CR_GOLD, scl, false, a);
 
 		if (sub.Length() > 0)
 		{
-			page.PText(f, sub, box.Right() - f.StringWidth(sub) * subScl,
+			page.PText(f, sub, box.Right() - page.PWidth(f, sub, subScl),
 					   box.y + 6 * u, Font.CR_DARKGRAY, subScl, false, a);
 		}
 
@@ -1314,11 +1241,8 @@ class PDA_ModuleTab : PDA_SharedTab
 		subject.SetCount((live ? 1 : 0) + art.Size());
 
 		// Restore this row's page; writing it back clamps it to this row's set.
-		if (sel >= 0 && sel < artFrame.Size())
-		{
-			subject.Go(artFrame[sel]);
-			artFrame[sel] = subject.page;
-		}
+		subject.Go(artFrame[sel]);
+		artFrame[sel] = subject.page;
 
 		let inner = box.Inset(10 * u);
 
@@ -1342,7 +1266,8 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 		else if (pic >= 0 && pic < art.Size())
 		{
-			DrawFitted(art[pic], canvas, a);
+			PDA_Viewport.DrawFitted(canvas,
+				TexMan.CheckForTexture(art[pic], TexMan.Type_Any), a);
 			caption = String.Format("PICTURE %d OF %d", pic + 1, art.Size());
 		}
 		else
@@ -1367,30 +1292,6 @@ class PDA_ModuleTab : PDA_SharedTab
 		}
 	}
 
-	// One texture fitted to its own aspect inside box.
-	private void DrawFitted(String texPath, PDA_Rect box, double a)
-	{
-		if (box.Empty() || texPath.Length() == 0) return;
-
-		TextureID tex = TexMan.CheckForTexture(texPath, TexMan.Type_Any);
-		if (!tex.IsValid()) return;
-
-		vector2 sz = TexMan.GetScaledSize(tex);
-		if (sz.x <= 0 || sz.y <= 0) return;
-
-		double s = min(box.w / sz.x, box.h / sz.y);
-
-		double dw = sz.x * s;
-		double dh = sz.y * s;
-
-		Screen.DrawTexture(tex, false,
-						   box.x + (box.w - dw) * 0.5,
-						   box.y + (box.h - dh) * 0.5,
-						   DTA_DestWidthF, dw,
-						   DTA_DestHeightF, dh,
-						   DTA_Alpha, a);
-	}
-
 	// Middle column: card lines, then the move controls.
 	private void DrawFacts(Font f, PDA_Rect box, double u, double a,
 						   Array<String> lines)
@@ -1398,7 +1299,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (box.Empty()) return;
 
 		double scl = 0.24 * u;
-		double lh = f.GetHeight() * scl + 9 * u;
+		double lh = page.PHeight(f, scl) + 9 * u;
 		double y = box.y;
 
 		// From 1; line 0 is drawn as the panel title.
@@ -1407,23 +1308,13 @@ class PDA_ModuleTab : PDA_SharedTab
 			if (lines[i].Length() == 0) continue;
 			if (y + lh > box.Bottom()) break;
 
-			page.PText(f, Fit(f, lines[i], box.w, scl), box.x, y,
+			page.PText(f, PDA_Text.Fit(f, lines[i], box.w, page.PScale(f, scl)), box.x, y,
 					   i == 1 ? Font.CR_GOLD : Font.CR_GRAY, scl, false, a);
 			y += lh;
 		}
 
 		let v = SelView();
-		if (!v || v.PhaseCount() <= 1)
-		{
-			stripY.Clear();
-			stripXs.Clear();
-			paceX.Clear();
-			stripH = 0;
-			paceH = 0;
-			stripHover = -1;
-			paceHover = -1;
-			return;
-		}
+		if (!v || v.PhaseCount() <= 1) return;
 
 		y += 8 * u;
 
@@ -1431,45 +1322,26 @@ class PDA_ModuleTab : PDA_SharedTab
 				   max(1, int(box.w)), max(1, int(2 * u)));
 		y += 14 * u;
 
-		// Reserve a line for the hint.
-		double hintH = f.GetHeight() * 0.20 * u + 10 * u;
-		double avail = max(0.0, box.Bottom() - hintH - y);
-
-		y = DrawPaceRow(f, v, PDA_Rect.Make(box.x, y, box.w, avail), u, a);
-
-		avail = max(0.0, box.Bottom() - hintH - y);
-
-		y = DrawMoveList(f, v, PDA_Rect.Make(box.x, y, box.w, avail), u, a);
-
-		// Hint directly under the list.
-		String hint = v.Holding() ? "0 - RESUME THE CYCLE"
-								  : "CLICK OR 1-9 - PLAY ONE";
-
-		if (v.VariantCount() > 1) hint = hint .. "   MINUS PLUS - PACE";
-
-		page.PText(f, hint, box.x, y + 8 * u, Font.CR_DARKGRAY, 0.20 * u,
-				   false, a);
+		DrawMoveControls(f, v, PDA_Rect.Make(box.x, y, box.w, max(0.0, box.Bottom() - y)),
+						 false, u, a);
 	}
 
 	// Pace buttons. Returns the y where the next row starts.
 	private double DrawPaceRow(Font f, PDA_LabelView v, PDA_Rect box,
-							   double u, double a)
+							   bool compact, double u, double a)
 	{
-		paceX.Clear();
-		paceH = 0;
-
 		int n = v ? v.VariantCount() : 0;
-		if (n <= 1 || box.Empty()) { paceHover = -1; return box.y; }
+		if (n <= 1 || box.Empty()) return box.y;
 
-		double bw = PACE_W * u;
-		double bh = PACE_H * u;
+		double bw = min(PACE_W * u, (box.w - PACE_LBL_W * u) / n);
+		double bh = (compact ? STRIP_ROW : PACE_H) * u;
 
-		double lblScl = 0.20 * u;
+		double lblScl = KeyScl(compact, u);
 
-		page.PText(f, "PACE", box.x, box.y + (bh - f.GetHeight() * lblScl) * 0.5,
+		page.PText(f, "PACE", box.x, box.y + (bh - page.PHeight(f, lblScl)) * 0.5,
 				   Font.CR_GRAY, lblScl, false, a);
 
-		double bx = box.x + 62 * u;
+		double bx = box.x + PACE_LBL_W * u;
 
 		paceY = box.y;
 		paceW = bw;
@@ -1490,40 +1362,29 @@ class PDA_ModuleTab : PDA_SharedTab
 						   max(1, int(bw - 5 * u)), max(1, int(bh - 3 * u)));
 			}
 
-			double ns = 0.24 * u;
+			double ns = MoveScl(compact, u);
 
 			page.PText(f, String.Format("%d", k + 1),
 					   bx + k * bw + (bw - 5 * u) * 0.5,
-					   box.y + (bh - f.GetHeight() * ns) * 0.5,
+					   box.y + (bh - page.PHeight(f, ns)) * 0.5,
 					   on || hot ? Font.CR_WHITE : Font.CR_GRAY, ns, true, a);
 
 			paceX.Push(bx + k * bw);
 		}
 
-		return box.y + bh + 12 * u;
+		return box.y + PaceRowH(v, compact, u);
 	}
 
 	// Move rows; records rectangles into stripY/stripXs/stripH for StripAt.
 	private double DrawMoveList(Font f, PDA_LabelView v, PDA_Rect box,
-								double u, double a)
+								bool compact, double u, double a)
 	{
-		stripY.Clear();
-		stripXs.Clear();
-		stripH = 0;
-
 		int n = v ? v.PhaseCount() : 0;
-		if (n <= 1 || box.Empty()) { stripHover = -1; return box.y; }
+		if (n <= 1 || box.Empty()) return box.y;
 
-		double rowH = MOVE_ROW * u;
-		int perCol = max(1, int(box.h / rowH));
-
-		// Second column only if each stays at least MOVE_MIN_W wide.
-		int cols = clamp((n + perCol - 1) / perCol, 1, STRIP_COLS);
-		if (cols > 1 && box.w / cols < MOVE_MIN_W * u) cols = 1;
-
-		// Balance the columns.
-		if (cols > 1) perCol = (n + cols - 1) / cols;
-
+		double rowH = (compact ? STRIP_ROW : MOVE_ROW) * u;
+		int perCol;
+		int cols = MoveCols(n, box.h, box.w, compact, u, perCol);
 		double colW = box.w / cols;
 
 		stripX = box.x;
@@ -1533,8 +1394,8 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		int shown = min(n, cols * perCol);
 
-		double keyScl = 0.20 * u;
-		double scl = 0.24 * u;
+		double keyScl = KeyScl(compact, u);
+		double scl = MoveScl(compact, u);
 
 		let sk = Sk();
 
@@ -1561,15 +1422,15 @@ class PDA_ModuleTab : PDA_SharedTab
 			if (i < 9)
 			{
 				page.PText(f, String.Format("%d", i + 1), x + 9 * u,
-						   ly + (rowH - f.GetHeight() * keyScl) * 0.5,
+						   ly + (rowH - page.PHeight(f, keyScl)) * 0.5,
 						   on ? Font.CR_WHITE : Font.CR_DARKGRAY, keyScl,
 						   false, a);
 			}
 
 			double tx = x + 30 * u;
 
-			page.PText(f, Fit(f, v.LabelAt(i), colW - 42 * u, scl), tx,
-					   ly + (rowH - f.GetHeight() * scl) * 0.5,
+			page.PText(f, PDA_Text.Fit(f, v.LabelAt(i), colW - 42 * u, page.PScale(f, scl)), tx,
+					   ly + (rowH - page.PHeight(f, scl)) * 0.5,
 					   on || hot ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
 					   a);
 

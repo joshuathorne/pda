@@ -1,29 +1,31 @@
 // Autosave setting values in player units (seconds, metres, saves per event), with named bands.
-// Used by PDA_TabAutosave.ValueText and the TemporalSlider rows in MENUDEF.txt.
+// Used by the TemporalSlider rows in MENUDEF.txt.
 class Temporal_Words ui
 {
 	// A slider's value as words, or "" for an unhandled cvar.
-	static String Value(Name act)
+	clearscope static String Value(Name act)
 	{
-		int v = Cv(act);
-		int need = max(1, Cv("temporal_threshold"));
+		let c = CVar.FindCVar(act);
+		if(!c) return "";
+
+		int v = c.GetInt();
 
 		if(act == 'temporal_cooldown')
 			return Band(v, 90, 240, 0, "OFTEN", "NORMAL", "RARELY", "")
-				.. " - " .. Dur(v);
+				.. " - " .. Dur(Temporal_Handler.Cooldown());
 
 		if(act == 'temporal_threshold')
 			return Band(v, 60, 150, 250, "LOW", "NORMAL", "HIGH", "VERY HIGH");
 
-		if(act == 'temporal_w_secret') return Per(v, need, "SECRETS");
-		if(act == 'temporal_w_weapon') return Per(v, need, "WEAPONS");
-		if(act == 'temporal_w_boss')   return Per(v, need, "BOSSES");
-		if(act == 'temporal_w_area')   return Per(v, need, "AREAS");
+		if(act == 'temporal_w_secret') return Per(v, "SECRETS");
+		if(act == 'temporal_w_weapon') return Per(v, "WEAPONS");
+		if(act == 'temporal_w_boss')   return Per(v, "BOSSES");
+		if(act == 'temporal_w_area')   return Per(v, "AREAS");
 
 		if(act == 'temporal_w_clock')
 		{
 			if(v <= 0) return "OFF";
-			return "1 SAVE PER " .. Dur((need + v - 1) / v);
+			return "1 SAVE PER " .. Dur(max(Needed(v), Temporal_Handler.Cooldown()));
 		}
 
 		if(act == 'temporal_dwell')
@@ -65,32 +67,31 @@ class Temporal_Words ui
 
 	// Slot count and time reach. The reach holds only within one map with disableautosave > 0:
 	// level-start saves share the ring and the cooldown resets per map.
-	static String Slots(int n)
+	clearscope static String Slots(int n)
 	{
 		String s = n == 1 ? "1 SLOT" : String.Format("%d SLOTS", n);
 
-		if(Cv("disableautosave") <= 0) return s .. " - LEVEL STARTS SHARE THEM";
+		if(disableautosave <= 0) return s .. " - LEVEL STARTS SHARE THEM";
 		if(n < 2) return s;
 
-		return s .. " - " .. Dur((n - 1) * Cv("temporal_cooldown"))
+		return s .. " - " .. Dur((n - 1) * Temporal_Handler.Cooldown())
 			.. "+ BACK IN A MAP";
 	}
 
-	// What earns one save under the current weights.
-	static String Recipe()
+	// What earns one save under the current weights; "" when nothing does.
+	clearscope static String Recipe()
 	{
-		int need = max(1, Cv("temporal_threshold"));
 		Array<String> ways;
 
-		Count(ways, Cv("temporal_w_secret"), need, "A SECRET", "SECRETS");
-		Count(ways, Cv("temporal_w_weapon"), need, "A WEAPON", "WEAPONS");
-		Count(ways, Cv("temporal_w_boss"), need, "A BOSS", "BOSSES");
-		Count(ways, Cv("temporal_w_area"), need, "A NEW AREA", "NEW AREAS");
+		Count(ways, temporal_w_secret, "A SECRET", "SECRETS");
+		Count(ways, temporal_w_weapon, "A WEAPON", "WEAPONS");
+		Count(ways, temporal_w_boss, "A BOSS", "BOSSES");
+		Count(ways, temporal_w_area, "A NEW AREA", "NEW AREAS");
 
-		int clock = Cv("temporal_w_clock");
-		if(clock > 0) ways.Push(Dur((need + clock - 1) / clock) .. " ALIVE");
+		if(temporal_w_clock > 0)
+			ways.Push(Dur(Needed(temporal_w_clock)) .. " ALIVE");
 
-		if(ways.Size() == 0) return "NOTHING - EVERY KIND IS OFF";
+		if(ways.Size() == 0) return "";
 
 		String s = ways[0];
 		for(int i = 1; i < ways.Size(); i++)
@@ -99,14 +100,14 @@ class Temporal_Words ui
 		return s;
 	}
 
-	static int Cv(Name cv)
+	// For a cvar known to be declared.
+	clearscope static int Cv(Name cv)
 	{
-		let c = CVar.FindCVar(cv);
-		return c ? c.GetInt() : 0;
+		return CVar.FindCVar(cv).GetInt();
 	}
 
 	// Band name for v. c <= 0 means three bands.
-	private static String Band(int v, int a, int b, int c, String n0,
+	private clearscope static String Band(int v, int a, int b, int c, String n0,
 							   String n1, String n2, String n3)
 	{
 		if(v <= a) return n0;
@@ -115,29 +116,34 @@ class Temporal_Words ui
 		return n3;
 	}
 
-	// Events per save at weight w. A save spends the whole total (Temporal_Handler.Want),
-	// so overshoot never carries over.
-	private static String Per(int w, int need, String plural)
+	// Events (seconds, for the clock) that earn one save at weight w > 0. A save spends the
+	// whole total (Temporal_Handler.Fire), so overshoot never carries over.
+	private clearscope static int Needed(int w)
+	{
+		return (Temporal_Handler.Threshold() + w - 1) / w;
+	}
+
+	private clearscope static String Per(int w, String plural)
 	{
 		if(w <= 0) return "OFF";
 
-		int k = (need + w - 1) / w;
+		int k = Needed(w);
 		if(k > 1) return String.Format("1 SAVE PER %d %s", k, plural);
 
 		return "1 SAVE EACH";
 	}
 
-	private static void Count(out Array<String> ways, int w, int need,
+	private clearscope static void Count(out Array<String> ways, int w,
 							  String one, String plural)
 	{
 		if(w <= 0) return;
 
-		int k = (need + w - 1) / w;
+		int k = Needed(w);
 		ways.Push(k <= 1 ? one : String.Format("%d %s", k, plural));
 	}
 
 	// "45 S", "1.5 MIN", "3 MIN".
-	static String Dur(double secs)
+	clearscope static String Dur(double secs)
 	{
 		if(secs < 60)
 			return secs == floor(secs) ? String.Format("%d S", int(secs))
@@ -149,43 +155,14 @@ class Temporal_Words ui
 	}
 
 	// 32 map units per metre (player height 56 = 1.75 m).
-	private static String Metres(int units)
+	private clearscope static String Metres(int units)
 	{
 		return String.Format("%d M", units / 32);
 	}
 }
 
-// Slider that draws Temporal_Words beside the bar. MENUDEF name `TemporalSlider`, same args as
-// `Slider`. Bar length matches the engine's (optionmenuitems.zs:747); the words replace the bar
-// when both do not fit.
-class OptionMenuItemTemporalSlider : OptionMenuItemSlider
+// MENUDEF name `TemporalSlider`, same args as `Slider`.
+class OptionMenuItemTemporalSlider : PDA_WordSlider
 {
-	override int Draw(OptionMenuDescriptor desc, int y, int indent,
-					  bool selected)
-	{
-		String words = Temporal_Words.Value(mAction);
-		if(words.Length() == 0) return Super.Draw(desc, y, indent, selected);
-
-		bool grey = IsGrayed();
-		drawLabel(indent, y, selected ? OptionMenuSettings.mFontColorSelection
-									  : OptionMenuSettings.mFontColor, grey);
-		mDrawX = indent + CursorSpace();
-
-		int bar = (12 * 16 + 4) * CleanXfac_1;
-		int wide = Menu.OptionWidth(words) * CleanXfac_1;
-
-		if(mDrawX + bar + wide <= screen.GetWidth())
-		{
-			DrawSlider(mDrawX, y, mMin, mMax, GetSliderValue(), -1, indent,
-					   grey);
-			drawText(mDrawX + bar, y, Font.CR_DARKGRAY, words, grey);
-		}
-		else
-		{
-			mSliderShort = 0;
-			drawText(mDrawX, y, Font.CR_DARKGRAY, words, grey);
-		}
-
-		return indent;
-	}
+	override String Words() { return Temporal_Words.Value(mAction); }
 }

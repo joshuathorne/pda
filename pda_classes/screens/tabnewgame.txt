@@ -1,11 +1,10 @@
-// PDA_TabNewGame: start a game. Each column's cursor is its answer; the
-// breadcrumb reads them back. Down off any column reaches LAUNCH.
-// The EPISODE column shows only for more than one episode (see BuildEpisode).
+// PDA_TabNewGame: each column's cursor is its answer and the breadcrumb reads them back.
 class PDA_TabNewGame : PDA_SharedTab
 {
 	override String Label() { return "NEW GAME"; }
 	override String Icon() { return "graphics/pdaicon/pda_tab_newgame.png"; }
 	override int Order() { return 5; }
+	override bool IsTitleExit() { return true; }
 
 	override int Contexts()
 	{
@@ -14,6 +13,7 @@ class PDA_TabNewGame : PDA_SharedTab
 
 	enum ENewCol
 	{
+		COL_CLASS,
 		COL_EPISODE,
 		COL_MAP,
 		COL_SKILL,
@@ -22,32 +22,24 @@ class PDA_TabNewGame : PDA_SharedTab
 		COL_COUNT,
 	}
 
-	// One grid per column. The inherited `grid` tracks the focused one, so
-	// PDA_Tab's press forwarding and NavGrid need no special case.
+	// One grid per column; NavGrid() returns the focused one.
 	private Array<PDA_Grid> col;
 
+	private bool chosen;		// the columns hold choices made on this page
 	private int focus;			// column with keyboard focus
 	private bool btnZone;		// keyboard is on LAUNCH
+	private bool btnHover;		// pointer last moved onto LAUNCH
 
-	// Column under the pointer, or -1. Set by Hover from the last frame's
-	// rectangles; Activate acts on this column.
-	private int ptrCol;
-
-	// Rectangles from the last Draw, used for hit tests.
-	private double colX[COL_COUNT], colW[COL_COUNT];
+	// LAUNCH as drawn last frame, for hit tests.
 	private double btnX, btnY, btnW, btnH;
-	private bool btnHot;
 
 	private double ptrX, ptrY;
 
-	// Whole-stack map list. Built once: each name costs a lump lookup and an
-	// 18 KB table read.
-	private Array<String> mapLump;
-	private Array<String> mapLine;
-	private bool mapsBuilt;
+	// Whole-stack map list: PDA_MapData, read once a session.
+	private PDA_MapData maps;
 
 	// Map set handed over by a catalogue (Handoff); replaces the map column
-	// while set. Cleared by OnEnter and by an episode change.
+	// while set. Cleared by an episode change and by DEL.
 	private String setName;
 	private Array<String> setLump;
 	private Array<String> setLine;
@@ -55,17 +47,32 @@ class PDA_TabNewGame : PDA_SharedTab
 	// Held across calls; reopening per row costs 0.14 ms a frame at twenty sets (measured). Refreshed once per Draw.
 	private PDA_LoadoutSets sets;
 
-	// The selected episode's maps; empty when the stack has one episode.
-	// `epFor` is the episode row they were built for (-1 = unbuilt).
-	private Array<String> epLump;
-	private Array<String> epLine;
+	// Library index of each LOADOUT row past USUAL_ROW: the sets this stack can equip.
+	private Array<int> offered;
+
+	// The weapons a launch with no kit starts with, and the name of their row.
+	private Array<String> normalGuns;
+	private String normalName;
+
+	// Player class of each CLASS row.
+	private Array<class<PlayerPawn> > classes;
+
+	// PDA_NewGameGrants row of each START WITH row.
+	private Array<int> starts;
+
+	// The selected episode's rows of the whole-stack list; empty when the stack
+	// has one episode. `epFor` is the episode row they were built for (-1 = unbuilt).
+	private Array<int> epRow;
 	private int epFor;
+
+	// PDA_EngineCaps skill index of each DIFFICULTY row; NoMenu skills have none, as in the
+	// engine's menu (doommenu.cpp:1142).
+	private Array<int> skills;
 
 	// START WITH toggles, as PDA_NewGameGrants bits.
 	private int grants;
 
-	// Breadcrumb, rebuilt only when `crumbKey` (the packed answers) changes;
-	// building it reads a lump and an 18 KB table.
+	// Breadcrumb, rebuilt only when `crumbKey` (the packed answers) changes.
 	private String crumbLine;
 	private String crumbKey;
 
@@ -73,25 +80,29 @@ class PDA_TabNewGame : PDA_SharedTab
 	// glyph prints as nothing.
 	const SEP = "   -   ";
 
-	// Tallest description per column, and whether it has been measured.
-	private double maxPanel[COL_COUNT];
-	private bool maxDone[COL_COUNT];
+	// A description line drawn as a rule; MustConfirmText marks its rules the same way.
+	const RULE = "---";
 
-	const TITLE_SCL  = 0.44;
 	const CRUMB_SCL  = 0.30;
-	const HEAD_SCL   = 0.26;	// column heading
+	const HEAD_SCL   = 0.26;	// column heading and key hint
 	const NAME_SCL   = 0.30;	// row label
+	const COUNT_SCL  = 0.22;	// a scrolling column's position
+	const DESC_SCL   = 0.34;	// description panel: its row's name
+	const BODY_SCL   = 0.24;	// and its text
+	const COUNT_GAP  = 12.0;	// heading to that position
 	const ROW_H      = 34.0;
 	const HEAD_H     = 30.0;
+	const HEAD_GAP   = 8.0;		// heading rule to the first row
 	const RULE_H     = 14.0;
 	const PANEL_T    = 36.0;
 	const PANEL_B    = 28.0;
+	const PANEL_FRAC = 0.62;	// most of the side column the description takes
 
 	const BTN_H      = 64.0;
 	const BTN_W      = 420.0;
 	const BTN_GAP    = 16.0;
 
-	// LAUNCH label scale, same units as TITLE_SCL.
+	// LAUNCH label scale, same units as PDA_Page.TITLE_SCL.
 	const PLATE_TEXT = 0.42;
 
 	// Gap between DIFFICULTY and the LOADOUT list under it, in design units.
@@ -106,33 +117,83 @@ class PDA_TabNewGame : PDA_SharedTab
 	// Right panel's share of the content width; the list columns split the rest.
 	const SIDE_FRAC  = 0.34;
 
+	// A description line's kind.
+	enum ELine
+	{
+		LINE_TEXT,
+		LINE_RULE,
+		LINE_GAP,
+	}
+
 	private int EpisodeRow() const
 	{
-		return (col.Size() > COL_EPISODE && col[COL_EPISODE])
-			 ? clamp(col[COL_EPISODE].cursor, 0, max(0, AllEpisodes.Size() - 1))
-			 : 0;
+		return clamp(col[COL_EPISODE].cursor, 0, max(0, PDA_EngineCaps.EpisodeCount() - 1));
+	}
+
+	private int ClassRow() const
+	{
+		return clamp(col[COL_CLASS].cursor, 0, max(0, classes.Size() - 1));
+	}
+
+	// "$KEY" resolves through LANGUAGE.
+	private String ClassLabel(int i) const
+	{
+		return i >= 0 && i < classes.Size()
+			? StringTable.Localize(PlayerPawn.GetPrintableDisplayName(classes[i])).MakeUpper() : "";
 	}
 
 	private int SkillRow() const
 	{
-		return (col.Size() > COL_SKILL && col[COL_SKILL])
-			 ? clamp(col[COL_SKILL].cursor, 0, max(0, AllSkills.Size() - 1))
-			 : 0;
+		return clamp(col[COL_SKILL].cursor, 0, max(0, skills.Size() - 1));
 	}
 
 	private int MapRow() const
 	{
-		return (col.Size() > COL_MAP && col[COL_MAP]) ? col[COL_MAP].cursor : 0;
+		return col[COL_MAP].cursor;
 	}
 
-	// Index into the loadout library. Every row is a kit; the RIFLE default
-	// equals PB's own start items (DMR, pistol, fists).
+	// LOADOUT's first row launches with no kit; the rest are the library, one row down.
+	const USUAL_ROW = 0;
+
 	private int LoadoutRow() const
 	{
-		if(col.Size() <= COL_LOADOUT || !col[COL_LOADOUT] || !sets) return 0;
+		return clamp(col[COL_LOADOUT].cursor, USUAL_ROW, int(offered.Size()));
+	}
 
-		return clamp(col[COL_LOADOUT].cursor, 0,
-					 max(0, sets.Size() - 1));
+	// Library index of a LOADOUT row, or -1 on the first row.
+	private int SetOf(int row) const
+	{
+		int k = row - 1;
+		return k >= 0 && k < offered.Size() ? offered[k] : -1;
+	}
+
+	private void OfferSets()
+	{
+		PDA_LoadoutRoster.StartGuns(normalGuns, PDA_LoadoutRoster.NewGameType());
+
+		// The built-in set of the same weapons gives the first row its name and has no row of its own.
+		int same = sets.BuiltinOf(normalGuns);
+		normalName = sets.NormalName();
+
+		offered.Clear();
+
+		for(int i = 0; i < sets.Size(); i++)
+			if(i != same && sets.UsableAt(i)) offered.Push(i);
+	}
+
+	// Rows above the player's own sets: the first row and the built-in sets offered.
+	private int BuiltinRows() const
+	{
+		int n = 1;
+		while(sets.BuiltinAt(SetOf(n))) n++;
+
+		return n;
+	}
+
+	// PDA_NewGameGrants row of a START WITH row, or -1.
+	private int StartOf(int row) const
+	{
+		return row >= 0 && row < starts.Size() ? starts[row] : -1;
 	}
 
 	private bool Filtered() const
@@ -142,7 +203,7 @@ class PDA_TabNewGame : PDA_SharedTab
 
 	private bool ByEpisode() const
 	{
-		return epLump.Size() > 0;
+		return epRow.Size() > 0;
 	}
 
 	// Map column source, by precedence: catalogue set, selected episode, whole
@@ -155,9 +216,9 @@ class PDA_TabNewGame : PDA_SharedTab
 	private int MapCount() const
 	{
 		if(Filtered()) return setLump.Size();
-		if(ByEpisode()) return epLump.Size();
+		if(ByEpisode()) return epRow.Size();
 
-		return mapLump.Size();
+		return maps ? maps.MapTotal() : 0;
 	}
 
 	private String MapLumpAt(int row) const
@@ -166,9 +227,10 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(k < 0) return "";
 		if(Filtered()) return (k < setLump.Size()) ? setLump[k] : "";
-		if(ByEpisode()) return (k < epLump.Size()) ? epLump[k] : "";
+		if(!maps) return "";
+		if(ByEpisode()) return (k < epRow.Size()) ? maps.MapAt(epRow[k]) : "";
 
-		return (k < mapLump.Size()) ? mapLump[k] : "";
+		return maps.MapAt(k);
 	}
 
 	private String MapLineAt(int row) const
@@ -177,17 +239,36 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(k < 0) return "WHERE THE EPISODE STARTS";
 		if(Filtered()) return (k < setLine.Size()) ? setLine[k] : "";
-		if(ByEpisode()) return (k < epLine.Size()) ? epLine[k] : "";
+		if(!maps) return "";
+		if(ByEpisode()) return (k < epRow.Size()) ? maps.LineAt(epRow[k]) : "";
 
-		return (k < mapLine.Size()) ? mapLine[k] : "";
+		return maps.LineAt(k);
+	}
+
+	// Unread MAPINFO: LAUNCH opens the engine's new game menu, which asks for the
+	// episode and the difficulty.
+	private bool Unlisted() const
+	{
+		return PDA_EngineCaps.SkillCount() == 0;
+	}
+
+	private bool CanLaunch() const
+	{
+		return Unlisted() || skills.Size() > 0;
+	}
+
+	private int FirstCol() const
+	{
+		return Shown(COL_CLASS) ? COL_CLASS : Shown(COL_EPISODE) ? COL_EPISODE
+			 : Unlisted() ? COL_START : COL_MAP;
 	}
 
 	private bool Shown(int c) const
 	{
-		if(c == COL_EPISODE) return AllEpisodes.Size() > 1;
+		if(Unlisted()) return c == COL_START;
 
-		// An empty library hides the column; sets are made on the LOADOUT screen.
-		if(c == COL_LOADOUT) return sets && sets.Size() > 0;
+		if(c == COL_CLASS) return classes.Size() > 1;
+		if(c == COL_EPISODE) return PDA_EngineCaps.EpisodeCount() > 1;
 
 		return true;
 	}
@@ -196,6 +277,7 @@ class PDA_TabNewGame : PDA_SharedTab
 	{
 		switch(c)
 		{
+			case COL_CLASS:   return "CLASS";
 			case COL_EPISODE: return "EPISODE";
 			case COL_MAP:
 				return Filtered() ? ("START MAP  -  " .. setName.MakeUpper())
@@ -212,12 +294,13 @@ class PDA_TabNewGame : PDA_SharedTab
 	{
 		switch(c)
 		{
-			case COL_EPISODE: return AllEpisodes.Size();
+			case COL_CLASS:   return classes.Size();
+			case COL_EPISODE: return PDA_EngineCaps.EpisodeCount();
 
 			case COL_MAP:     return MapCount() + MapBase();
-			case COL_SKILL:   return AllSkills.Size();
-			case COL_LOADOUT: return sets ? sets.Size() : 0;
-			case COL_START:   return PDA_NewGameGrants.ROW_COUNT;
+			case COL_SKILL:   return skills.Size();
+			case COL_LOADOUT: return offered.Size() + 1;
+			case COL_START:   return starts.Size();
 		}
 
 		return 0;
@@ -232,48 +315,35 @@ class PDA_TabNewGame : PDA_SharedTab
 		for(int c = 0; c < COL_COUNT; c++)
 			col.Push(PDA_Grid.CreateList(ROW_H));
 
-		sets = PDA_LoadoutSets.Open();
+		PDA_LoadoutRoster.Playable(classes);
+
+		sets = PDA_LoadoutSets.Open(PDA_LoadoutRoster.NewGameType());
+		OfferSets();
+
+		starts.Clear();
+
+		for(int i = 0; i < PDA_NewGameGrants.ROW_COUNT; i++)
+			if(PDA_NewGameGrants.Offered(i)) starts.Push(i);
+
+		skills.Clear();
+
+		for(int i = 0; i < PDA_EngineCaps.SkillCount(); i++)
+			if(!(PDA_EngineCaps.SkillFlags(i) & PDA_SF_NOMENU)) skills.Push(i);
 
 		// -1 forces the first BuildEpisode; 0 is a valid episode.
 		epFor = -1;
 
-		BuildMaps();
+		maps = PDA_MapData.Get();
 	}
 
-	// Handoff argument, one of:
-	//   MAP01                                       a lump: move the cursor to it
-	//   SET=<name>|PICK=<lump>|<lump>;<title>|...   a catalogue set (built by the catalogue template's OpenOf)
+	// Takes a catalogue set, SET=<name>|PICK=<lump>|<lump>;<title>|..., built by the catalogue
+	// template's OpenOf.
 	override void Handoff(String arg)
 	{
-		if(arg.Length() == 0) return;
+		if(Unlisted()) return;
 
-		BuildMaps();
 		ClearSet();
-
-		if(arg.IndexOf("|") >= 0)
-		{
-			TakeSet(arg);
-			return;
-		}
-
-		BuildEpisode();
-
-		// Search the list the column is showing; row indices are relative to
-		// it. A lump missing from that list leaves the cursor unchanged.
-		String up = arg.MakeUpper();
-
-		for(int i = 0; i < MapCount(); i++)
-		{
-			int row = i + MapBase();
-
-			if(MapLumpAt(row).MakeUpper() != up) continue;
-
-			if(col.Size() > COL_MAP && col[COL_MAP])
-				col[COL_MAP].cursor = row;
-
-			focus = COL_MAP;
-			return;
-		}
+		TakeSet(arg);
 	}
 
 	private void ClearSet()
@@ -283,7 +353,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		setLine.Clear();
 	}
 
-	// Split APPENDS and never clears (zstring.cpp:1265-1291), so every array
+	// Split appends and never clears (zstring.cpp:1265-1291), so every array
 	// here is cleared before it is filled.
 	private void TakeSet(String arg)
 	{
@@ -309,14 +379,10 @@ class PDA_TabNewGame : PDA_SharedTab
 						 ? (fld[0] .. "   " .. fld[1]) : fld[0]);
 		}
 
-		if(setLump.Size() == 0) { ClearSet(); return; }
+		if(setLump.Size() == 0) { ClearSet(); ShowEpisode(); return; }
 
 		focus = COL_MAP;
-
-		if(col.Size() <= COL_MAP || !col[COL_MAP]) return;
-
 		col[COL_MAP].Reset();
-		col[COL_MAP].cursor = 0;
 
 		for(int i = 0; i < setLump.Size(); i++)
 			if(setLump[i].MakeUpper() == pick)
@@ -330,58 +396,72 @@ class PDA_TabNewGame : PDA_SharedTab
 	{
 		Super.OnEnter();
 
-		// Start from the armed switches: they are archived, and drawing from
-		// zero would write all-off back on the next launch.
-		grants = PDA_NewGameGrants.Armed();
 		btnZone = false;
-		ptrCol = -1;
+		DropHover();
 		crumbKey = "";
 
-		// A catalogue set lasts one visit.
-		ClearSet();
+		// Before RegularRow(), which reads the library.
+		SyncSets();
 
-		// Seed before Shown(): the loadout column hides when the library is empty.
-		PDA_LoadoutRoster.SeedDefaults();
+		// The page keeps its choices while another tab is open.
+		if(!chosen)
+		{
+			chosen = true;
+			Regular();
+		}
 
-		// Refresh after seeding, or RegularRow places the loadout cursor
-		// against an empty library.
-		if(!sets) sets = PDA_LoadoutSets.Open();
-		sets.Refresh();
+		if(!Shown(focus)) focus = FirstCol();
 
-		focus = Shown(COL_EPISODE) ? COL_EPISODE : COL_MAP;
+		if(PDA_Report.On())
+			PDA_Report.Note(String.Format("NEW GAME enter: episode %d, maps for %d, starts on %s",
+										  EpisodeRow(), epFor, StartLump()));
+	}
 
-		// Before placing cursors: MapBase() depends on the episode list.
-		epFor = -1;
-		BuildEpisode();
+	// Re-reads the library, keeping the LOADOUT cursor on its set by name: an edit on the
+	// LOADOUT screen can renumber the rows.
+	private void SyncSets()
+	{
+		int at = LoadoutRow();
+		String nm = sets.NameAt(SetOf(at));
+
+		if(!sets.Refresh(PDA_LoadoutRoster.NewGameType())) return;
+
+		OfferSets();
+		if(at == USUAL_ROW || sets.NameAt(SetOf(at)) == nm) return;
+
+		for(int i = USUAL_ROW + 1; i < Rows(COL_LOADOUT); i++)
+			if(sets.NameAt(SetOf(i)) == nm) { col[COL_LOADOUT].cursor = i; return; }
+	}
+
+	// Every column at its default row, and START WITH as last launched.
+	private void Regular()
+	{
+		grants = PDA_NewGameGrants.Grants();
+
+		focus = FirstCol();
 
 		for(int c = 0; c < COL_COUNT; c++)
 		{
-			if(!col[c]) continue;
-
 			col[c].Reset();
 			col[c].cursor = RegularRow(c);
-			maxDone[c] = false;
 		}
 
-		grid = col[focus];
+		// After the reset: ShowEpisode reads the episode cursor.
+		epFor = -1;
+		ShowEpisode();
 	}
 
-	// Default row per column. Skill: the engine's fallback is the middle entry
+	// Default row per column. Skill: the engine's fallback is the middle of its list
 	// (doommenu.cpp:1152-1155); DefaultSkill and LastSkill are absent from ZScript.
-	// PB's DefaultSkill `normal` is index 2 of 5 (zmapinfo.txt:57-59), so they agree.
+	// PB's DefaultSkill `normal` is index 2 of 5 (zmapinfo.txt), so they agree.
 	private int RegularRow(int c) const
 	{
-		if(c == COL_SKILL) return max(0, (AllSkills.Size() - 1) / 2);
+		if(c == COL_SKILL) return max(0, (skills.Size() - 1) / 2);
 
-		// The armed set, else the last Doom default (RIFLE), which matches
-		// PB's start items. Row 0 is FISTS with strip on.
-		if(c == COL_LOADOUT)
+		if(c == COL_CLASS)
 		{
-			if(!sets) return 0;
-
-			int armed = sets.ArmedIndex();
-
-			return armed >= 0 ? armed : max(0, sets.FirstCustom() - 1);
+			int k = classes.Find(PDA_LoadoutRoster.NewGameType());
+			return k < classes.Size() ? k : 0;
 		}
 
 		return 0;
@@ -389,36 +469,72 @@ class PDA_TabNewGame : PDA_SharedTab
 
 	override PDA_Grid NavGrid()
 	{
-		return (col.Size() > focus && focus >= 0) ? col[focus] : null;
+		return col[focus];
 	}
 
+	// Follows the pointer only on frames it moved (tab.txt Hover), so a resting
+	// pointer leaves the arrow keys in charge.
 	override void Hover(double mx, double my, bool moved)
 	{
 		ptrX = mx;
 		ptrY = my;
-		ptrCol = -1;
 
-		// Clear every column; a stale hover would still take a click.
+		if(!moved) return;
+
+		btnZone = false;
+		DropHover();
+
+		btnHover = OnButton(mx, my);
+		if(btnHover) return;
+
+		int c, cell;
+		[c, cell] = Pointed();
+
+		if(c >= 0) col[c].hover = cell;
+	}
+
+	private void DropHover()
+	{
+		btnHover = false;
+
 		for(int c = 0; c < COL_COUNT; c++)
-			if(col[c]) col[c].hover = -1;
+			col[c].hover = -1;
+	}
 
-		if(btnHot) return;
-
+	// The shown column and row under the pointer, or -1, -1. Hit-tested live, so a
+	// click lands where it points even after the arrow keys dropped the hover.
+	private int, int Pointed() const
+	{
 		for(int c = 0; c < COL_COUNT; c++)
 		{
-			if(!Shown(c) || !col[c]) continue;
+			if(!Shown(c)) continue;
 
-			int cell = col[c].CellAt(mx, my);
-			if(cell < 0) continue;
-
-			col[c].hover = cell;
-			ptrCol = c;
-			return;
+			int cell = col[c].CellAt(ptrX, ptrY);
+			if(cell >= 0) return c, cell;
 		}
+
+		return -1, -1;
+	}
+
+	private bool OnButton(double x, double y) const
+	{
+		return btnW > 0 && x >= btnX && x <= btnX + btnW
+			&& y >= btnY && y <= btnY + btnH;
+	}
+
+	// The hovered column, or -1.
+	private int HoverCol() const
+	{
+		for(int c = 0; c < COL_COUNT; c++)
+			if(Shown(c) && col[c].hover >= 0) return c;
+
+		return -1;
 	}
 
 	override void Nav(int dx, int dy)
 	{
+		DropHover();
+
 		if(dx != 0) Travel(dx);
 		if(dy != 0) Step(dy);
 	}
@@ -426,35 +542,44 @@ class PDA_TabNewGame : PDA_SharedTab
 	// Scrolls the column under the pointer, else the focused one.
 	override void Wheel(int step)
 	{
-		int c = (ptrCol >= 0) ? ptrCol : focus;
+		int c, cell;
+		[c, cell] = Pointed();
 
-		if(c < 0 || c >= COL_COUNT || !col[c]) return;
+		if(c < 0) c = focus;
 
-		col[c].ScrollView(step);
+		int was = col[c].cursor;
+
+		if(!col[c].ScrollView(step)) return;
+
+		// The rows slid under a resting pointer.
+		if(col[c].hover >= 0) col[c].hover = col[c].CellAt(ptrX, ptrY);
+
+		if(col[c].cursor != was) AfterMove(c);
 	}
 
-	// Moves focus across shown columns; stops at the ends.
+	// Moves focus across shown columns; stops at the ends. LOADOUT shares
+	// DIFFICULTY's place in the row (DrawLists), so travel skips it.
 	private void Travel(int dx)
 	{
 		if(btnZone) return;
 
-		int c = focus;
+		int c = StackedUnder(focus) ? COL_SKILL : focus;
 
 		for(int n = 0; n < COL_COUNT; n++)
 		{
 			c += (dx > 0) ? 1 : -1;
 
 			if(c < 0 || c >= COL_COUNT) return;
-			if(!Shown(c)) continue;
+			if(!Shown(c) || StackedUnder(c)) continue;
 
 			focus = c;
-			grid = col[focus];
 			Menu.MenuSound("intermission/tick");
 			return;
 		}
 	}
 
-	// Moves within the column; past the last row moves to LAUNCH.
+	// Moves within the column. Past the last row of DIFFICULTY continues into the
+	// LOADOUT list under it; past any other last row moves to LAUNCH.
 	private void Step(int dy)
 	{
 		if(btnZone)
@@ -468,12 +593,20 @@ class PDA_TabNewGame : PDA_SharedTab
 			return;
 		}
 
-		let g = NavGrid();
-		if(!g) return;
+		let g = col[focus];
 
 		if(dy > 0 && g.cursor >= Rows(focus) - 1)
 		{
-			btnZone = true;
+			if(focus == COL_SKILL) focus = COL_LOADOUT;
+			else btnZone = true;
+
+			Menu.MenuSound("intermission/tick");
+			return;
+		}
+
+		if(dy < 0 && g.cursor <= 0 && StackedUnder(focus))
+		{
+			focus = COL_SKILL;
 			Menu.MenuSound("intermission/tick");
 			return;
 		}
@@ -485,85 +618,118 @@ class PDA_TabNewGame : PDA_SharedTab
 		}
 	}
 
-	// An episode change resets the map column to row 0; a map kept from the
-	// previous episode would override the new episode at LAUNCH.
 	private void AfterMove(int c)
 	{
+		if(c == COL_CLASS) { ShowClass(); return; }
+
 		if(c != COL_EPISODE) return;
 
 		// An episode choice also drops a catalogue set.
 		ClearSet();
 
-		BuildEpisode();
-
-		if(col.Size() <= COL_MAP || !col[COL_MAP]) return;
-
-		col[COL_MAP].cursor = 0;
-		col[COL_MAP].Reset();
+		ShowEpisode();
 	}
 
-	// Enter or click. Toggles a START WITH row; elsewhere a click moves the cursor.
+	// Keeps the class and lists its loadouts. A set that class lacks gives way to the first row.
+	private void ShowClass()
+	{
+		CVar.FindCVar('pda_newgame_class').SetString(
+			String.Format("%s", classes[ClassRow()].GetClassName()));
+
+		String was = sets.NameAt(SetOf(LoadoutRow()));
+		SyncSets();
+
+		if(sets.NameAt(SetOf(LoadoutRow())) != was) col[COL_LOADOUT].cursor = USUAL_ROW;
+	}
+
+	// DEL drops a catalogue set.
+	override void Remove()
+	{
+		if(!Filtered()) return;
+
+		ClearSet();
+		ShowEpisode();
+		Menu.MenuSound("intermission/tick");
+	}
+
+	// Rebuilds the map column for the selected episode, with the cursor on the episode's start:
+	// its list is in declaration order, where another map can come first.
+	private void ShowEpisode()
+	{
+		BuildEpisode();
+
+		col[COL_MAP].Reset();
+		if(!ByEpisode()) return;
+
+		int at = epRow.Find(maps.RowOf(EpisodeMap()));
+		if(at < epRow.Size()) col[COL_MAP].cursor = at;
+	}
+
+	// Enter acts on the keyboard cursor, a click on what the pointer is over.
+	// Toggles a START WITH row; elsewhere a click moves the cursor.
 	override void Activate()
 	{
-		bool byPtr = page && page.actByPointer;
-
-		bool onBtn = byPtr ? (btnW > 0 && ptrX >= btnX && ptrX <= btnX + btnW
-							  && ptrY >= btnY && ptrY <= btnY + btnH)
-						   : btnZone;
+		bool onBtn = ByPointer() ? OnButton(ptrX, ptrY) : btnZone;
 
 		if(onBtn)
 		{
-			if(AllSkills.Size() > 0) Start(SkillRow());
+			if(CanLaunch()) Start(skills.Size() > 0 ? skills[SkillRow()] : 0);
 			return;
 		}
 
-		// A click acts on the column under the pointer.
-		int c = byPtr ? ptrCol : focus;
+		int pc, pcell;
+		[pc, pcell] = Pointed();
 
-		if(c < 0 || c >= COL_COUNT || !Shown(c) || !col[c]) return;
+		int c = ActTarget(pc, focus);
+		if(c < 0 || !Shown(c)) return;
 
-		if(byPtr)
+		int i = ActTarget(pcell, col[c].cursor);
+		if(i < 0) return;
+
+		bool did = false;
+
+		if(ByPointer())
 		{
-			if(col[c].hover < 0) return;
+			bool moved = col[c].cursor != i;
+			did = moved || focus != c || btnZone;
 
 			focus = c;
-			grid = col[c];
-
-			bool moved = col[c].cursor != col[c].hover;
-			col[c].cursor = col[c].hover;
+			btnZone = false;
+			col[c].cursor = i;
 
 			if(moved) AfterMove(c);
 		}
 
-		if(c == COL_START)
+		if(Locked(c, i)) { Menu.MenuSound("menu/invalid"); return; }
+
+		if(c == COL_START && i < starts.Size())
 		{
-			int i = col[c].cursor;
+			did = true;
+			i = StartOf(i);
 
-			if(i >= 0 && i < PDA_NewGameGrants.ROW_COUNT)
-			{
-				int bit = PDA_NewGameGrants.GrantBit(i);
+			int bit = PDA_NewGameGrants.GrantBit(i);
 
-				// A grant is held until LAUNCH; a rule row writes its cvar immediately.
-				if(bit != 0) grants ^= bit;
-				else PDA_NewGameGrants.SetRule(i,
-						!PDA_NewGameGrants.RowOn(i, grants));
-			}
+			// A grant is held until LAUNCH; a rule row writes its cvar immediately.
+			if(bit != 0) grants ^= bit;
+			else PDA_NewGameGrants.SetRule(i, !PDA_NewGameGrants.RowOn(i, grants));
 		}
 
-		Menu.MenuSound("intermission/tick");
+		if(did) Menu.MenuSound("intermission/tick");
 	}
 
-	override bool Back()
-	{
-		return false;
-	}
-
-	// Breadcrumb, in column order. Rebuilt only when an answer changes:
-	// PDA_MapName.PackAndMap reads a lump and an 18 KB table.
+	// Breadcrumb, in column order. Rebuilt only when an answer changes.
 	private String Crumbs()
 	{
-		String key = String.Format("%s|%d|%d|%d|%d|%d", setName, EpisodeRow(),
-								   MapRow(), SkillRow(), grants, LoadoutRow());
+		if(Unlisted()) return PDA_MapName.IWadPack().MakeUpper();
+
+		// Every START WITH row, rule rows included: those read their cvar.
+		int on = 0;
+
+		for(int i = 0; i < starts.Size(); i++)
+			if(PDA_NewGameGrants.RowOn(starts[i], grants)) on |= 1 << starts[i];
+
+		String key = String.Format("%s|%d|%d|%d|%d|%d|%d", setName, ClassRow(), EpisodeRow(),
+								   MapRow(), SkillRow(), on, LoadoutRow());
 
 		if(key == crumbKey) return crumbLine;
 
@@ -585,30 +751,30 @@ class PDA_TabNewGame : PDA_SharedTab
 			if(Shown(COL_EPISODE))
 				crumbLine = crumbLine .. SEP
 					   .. StringTable.Localize(
-							AllEpisodes[EpisodeRow()].mEpisodeName).MakeUpper();
+							PDA_EngineCaps.EpisodeName(EpisodeRow())).MakeUpper();
 		}
+
+		if(Shown(COL_CLASS)) crumbLine = crumbLine .. SEP .. ClassLabel(ClassRow());
 
 		if(row.Length() > 0)
 			crumbLine = crumbLine .. SEP .. row.MakeUpper();
 
-		if(AllSkills.Size() > 0)
+		if(skills.Size() > 0)
 			crumbLine = crumbLine .. SEP .. SkillName(SkillRow()).MakeUpper();
 
-		if(Shown(COL_LOADOUT))
-		{
-			int ld = LoadoutRow();
+		int ld = LoadoutRow();
 
-			crumbLine = crumbLine .. SEP .. sets.NameAt(ld).MakeUpper();
+		crumbLine = crumbLine .. SEP
+			.. (ld == USUAL_ROW ? normalName : sets.NameAt(SetOf(ld)).MakeUpper());
 
-			// HARDCORE is read back because the set name omits it.
-			if(sets.HardAt(ld)) crumbLine = crumbLine .. " + HARDCORE";
-		}
+		// NO NEW WEAPONS is read back because the set name omits it.
+		if(sets.HardAt(SetOf(ld))) crumbLine = crumbLine .. " + NO NEW WEAPONS";
 
 		String with = "";
 
 		for(int i = 0; i < PDA_NewGameGrants.ROW_COUNT; i++)
 		{
-			if(!PDA_NewGameGrants.RowOn(i, grants)) continue;
+			if(!(on & (1 << i))) continue;
 
 			if(with.Length() > 0) with = with .. " + ";
 			with = with .. PDA_NewGameGrants.GrantName(i).MakeUpper();
@@ -623,8 +789,7 @@ class PDA_TabNewGame : PDA_SharedTab
 	{
 		if(!page) return;
 
-		if(!sets) sets = PDA_LoadoutSets.Open();
-		sets.Refresh();
+		SyncSets();
 
 		double H = Screen.GetHeight();
 		double cx = page.cx;
@@ -633,18 +798,15 @@ class PDA_TabNewGame : PDA_SharedTab
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 		double a = page.LabelAlpha(p);
 
-		page.PText(f, "NEW GAME", cx, y, Font.CR_GRAY, TITLE_SCL * u, true, a);
-		y += f.GetHeight() * TITLE_SCL * u + 10 * u;
+		page.PText(f, "NEW GAME", cx, y, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, true, a);
+		y += page.PHeight(f, PDA_Page.TITLE_SCL * u) + 10 * u;
 
 		String crumb = Crumbs();
-		double cs = CRUMB_SCL * u;
-		double cw = f.StringWidth(crumb) * cs;
 		double fit = right - left;
-
-		if(cw > fit && cw > 0) cs *= fit / cw;
+		double cs = page.PShrink(f, crumb, CRUMB_SCL * u, fit);
 
 		page.PText(f, crumb, cx, y, Font.CR_GOLD, cs, true, a);
-		y += f.GetHeight() * cs + 14 * u;
+		y += page.PHeight(f, cs) + 14 * u;
 
 		Screen.Dim(Sk().divider, 0.5 * a, int(left), int(y),
 				   int(right - left), max(1, int(2 * u)));
@@ -653,7 +815,7 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		// Reserve the button band first so LAUNCH stays on the page.
 		let box = PDA_Rect.Make(left, y, right - left,
-								max(0.0, H - 150 * u - y));
+								max(0.0, page.bottom - y));
 
 		PDA_Rect body, band;
 		[body, band] = box.SplitTop(max(0.0, box.h - (BTN_H + BTN_GAP) * u));
@@ -663,10 +825,13 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		DrawLists(f, lists, u, a);
 		DrawSide(f, side, u, a);
-		DrawButton(f, band, u);
+		DrawButton(f, band, u, a);
 
-		page.PText(f, "ARROWS - MOVE   ENTER - TOGGLE   LAUNCH - STARTS IT",
-				   left, H - 54 * u, Font.CR_DARKGRAY, 0.26 * u, false, 1.0);
+		String hint = netgame ? PDA_Page.NetRefusal() : KeyHint();
+		int hintColor = netgame ? Font.CR_BRICK : Font.CR_DARKGRAY;
+
+		page.PText(f, hint, left, H - PDA_Layout.FOOT_INSET * u, hintColor,
+				   page.PShrink(f, hint, HEAD_SCL * u, fit), false, 1.0);
 	}
 
 	// List columns share the width left by the side panel. START WITH draws in
@@ -688,7 +853,7 @@ class PDA_TabNewGame : PDA_SharedTab
 			if(OnSide(c) || StackedUnder(c) || !Shown(c)) continue;
 
 			// DIFFICULTY is sized to its rows; LOADOUT takes the rest.
-			if(c == COL_SKILL && Shown(COL_LOADOUT))
+			if(c == COL_SKILL)
 			{
 				double mine = min(ColHeight(COL_SKILL, u), box.h);
 
@@ -724,35 +889,37 @@ class PDA_TabNewGame : PDA_SharedTab
 	// required: PDA_Grid rows are int((floor - top) / cellH), so an exact fit drops one.
 	private double ColHeight(int c, double u) const
 	{
-		return (HEAD_H + 8.0 + Rows(c) * ROW_H + 2.0) * u;
+		return (HEAD_H + HEAD_GAP + Rows(c) * ROW_H + 2.0) * u;
 	}
 
 	private void DrawColumn(Font f, int c, PDA_Rect box, double u, double a)
 	{
-		colX[c] = box.x;
-		colW[c] = box.w;
-
 		let inner = PDA_Rect.Make(box.x, box.y, max(0.0, box.w - 12 * u), box.h);
-
-		page.PText(f, ColName(c), inner.x, inner.y,
-				   (c == focus && !btnZone) ? Font.CR_GOLD : Font.CR_DARKGRAY,
-				   HEAD_SCL * u, false, a);
 
 		double hy = inner.y + HEAD_H * u;
 
 		Screen.Dim(Sk().divider, 0.35 * a, int(inner.x), int(hy),
 				   int(inner.w), max(1, int(1 * u)));
 
-		let list = PDA_Rect.Make(inner.x, hy + 8 * u, inner.w,
-								 max(0.0, inner.Bottom() - hy - 8 * u));
+		let list = PDA_Rect.Make(inner.x, hy + HEAD_GAP * u, inner.w,
+								 max(0.0, inner.Bottom() - hy - HEAD_GAP * u));
 
-		DrawRows(f, c, list, u, a);
+		// A catalogue's name is unbounded; the heading ends before the position count.
+		double room = inner.w - DrawRows(f, c, list, u, a);
+		String head = ColName(c);
+		double hs = page.PShrink(f, head, HEAD_SCL * u, room);
+
+		page.PText(f, PDA_Text.Fit(f, head, room, page.PScale(f, hs)), inner.x, inner.y,
+				   (c == focus && !btnZone) ? Font.CR_GOLD : Font.CR_DARKGRAY, hs, false, a);
 	}
 
-	private void DrawRows(Font f, int c, PDA_Rect box, double u, double a)
+	// Returns the width the position count takes of the heading line, pixels.
+	private double DrawRows(Font f, int c, PDA_Rect box, double u, double a)
 	{
 		int n = Rows(c);
-		if(n == 0 || box.Empty() || !col[c]) return;
+		if(n == 0 || box.Empty()) return 0;
+
+		double taken = 0;
 
 		let g = col[c];
 
@@ -765,17 +932,19 @@ class PDA_TabNewGame : PDA_SharedTab
 		if(g.Scrollable())
 		{
 			String cnt = String.Format("%d / %d", g.cursor + 1, n);
-			double cs = 0.22 * u;
+			double cs = COUNT_SCL * u;
+			double cw = page.PWidth(f, cnt, cs) + 4 * u;
+
+			taken = cw + COUNT_GAP * u;
 
 			// Right-aligned by measured width; PText draws from its x.
-			page.PText(f, cnt, box.Right() - f.StringWidth(cnt) * cs - 4 * u,
+			page.PText(f, cnt, box.Right() - cw,
 					   box.y - HEAD_H * u + 2 * u,
 					   Font.CR_DARKGRAY, cs, false, a, Sk().accentDim);
 		}
 
-		// First custom loadout row (end of the Doom defaults), or -1.
-		int cut = (c == COL_LOADOUT && sets)
-				? sets.FirstCustom() : -1;
+		// First custom loadout row (end of the built-in sets), or -1.
+		int cut = c == COL_LOADOUT ? BuiltinRows() : -1;
 
 		if(cut <= 0 || cut >= n) cut = -1;
 
@@ -798,27 +967,27 @@ class PDA_TabNewGame : PDA_SharedTab
 
 			if(sel || i == g.hover)
 				Screen.Dim(sel ? Sk().select : Sk().hover,
-						   (live ? 0.9 : (sel ? 0.45 : 0.3)) * a,
+						   (live ? 0.9 : (sel ? 0.7 : 0.3)) * a,
 						   int(box.x), int(ry),
 						   max(1, int(box.w)), max(1, int(rh - 4 * u)));
 
 			if(sel)
-				Screen.Dim(Sk().accent, (live ? 1.0 : 0.5) * a,
+				Screen.Dim(Sk().accent, a,
 						   int(box.x), int(ry),
 						   max(1, int(3 * u)), max(1, int(rh - 4 * u)));
 
 			String lab = RowLabel(c, i);
 
-			double ls = NAME_SCL * u;
-			double room = box.w - 16 * u;
-			double lw = f.StringWidth(lab) * ls;
+			double ls = page.PShrink(f, lab, NAME_SCL * u, box.w - 16 * u);
 
-			if(lw > room && lw > 0) ls *= room / lw;
+			int tc = Locked(c, i) ? Font.CR_DARKGRAY
+				   : sel ? Font.CR_WHITE : Font.CR_GRAY;
 
 			page.PText(f, lab, box.x + 8 * u,
-					   ry + (rh - f.GetHeight() * ls) * 0.5,
-					   sel ? Font.CR_WHITE : Font.CR_GRAY, ls, false, a);
+					   ry + (rh - page.PHeight(f, ls)) * 0.5, tc, ls, false, a);
 		}
+
+		return taken;
 	}
 
 	// Right panel: description of the looked-at row, START WITH below it.
@@ -830,10 +999,10 @@ class PDA_TabNewGame : PDA_SharedTab
 								  max(0.0, box.w - 12 * u), box.h);
 
 		// The hovered row takes precedence over the focused cursor.
-		int c = (ptrCol >= 0 && col[ptrCol] && col[ptrCol].hover >= 0)
-			  ? ptrCol : focus;
-		int i = (c == ptrCol) ? col[c].hover
-							  : (col[c] ? col[c].cursor : 0);
+		int c = HoverCol();
+		int i = (c >= 0) ? col[c].hover : col[focus].cursor;
+
+		if(c < 0) c = focus;
 
 		double used = DrawDescription(f, c, i, inner, u, a);
 
@@ -854,45 +1023,44 @@ class PDA_TabNewGame : PDA_SharedTab
 								   double u, double a)
 	{
 		Array<String> lines;
-		Array<int> rule;
-
-		BuildBody(c, i, lines, rule);
+		BuildBody(c, i, lines);
 
 		if(lines.Size() == 0) return 0;
 
-		double scl = 0.24 * u;
-		double lh = f.GetHeight() * scl + 5 * u;
-		double headH = f.GetHeight() * 0.34 * u + 10 * u;
+		double scl = BODY_SCL * u;
+		double headScl = DESC_SCL * u;
+		double lh = page.PHeight(f, scl) + 5 * u;
+		double headH = page.PHeight(f, headScl) + 10 * u;
 
 		// BreakLines measures in font pixels, so divide out the draw scale.
-		int room = max(1, int((box.w - 28 * u) / max(0.01, scl)));
+		int room = max(1, int((box.w - 28 * u) / max(0.01, page.PScale(f, scl))));
 
 		Array<String> body;
-		Array<int> kind;			// 0 text, 1 rule, 2 gap
+		Array<int> kind;			// ELine
 
 		for(int k = 0; k < lines.Size(); k++)
 		{
-			if(rule[k] == 1) { body.Push(""); kind.Push(1); continue; }
-			if(lines[k].Length() == 0) { body.Push(""); kind.Push(2); continue; }
+			if(lines[k] == RULE) { body.Push(""); kind.Push(LINE_RULE); continue; }
+			if(lines[k].Length() == 0) { body.Push(""); kind.Push(LINE_GAP); continue; }
 
 			let wrapped = f.BreakLines(lines[k], room);
 
 			for(int w = 0; w < wrapped.Count(); w++)
 			{
 				body.Push(wrapped.StringAt(w));
-				kind.Push(0);
+				kind.Push(LINE_TEXT);
 			}
 		}
 
 		double tall = PANEL_T * u + headH;
 
 		for(int k = 0; k < body.Size(); k++)
-			tall += (kind[k] == 1) ? RULE_H * u
-				  : (kind[k] == 2) ? lh * 0.5 : lh;
+			tall += (kind[k] == LINE_RULE) ? RULE_H * u
+				  : (kind[k] == LINE_GAP) ? lh * 0.5 : lh;
 
 		tall += PANEL_B * u;
 
-		double want = min(tall, box.h * 0.62);
+		double want = min(tall, box.h * PANEL_FRAC);
 
 		let panel = PDA_Rect.Make(box.x, box.y, box.w, want);
 
@@ -901,8 +1069,10 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		let in2 = panel.Inset(14 * u);
 
-		page.PText(f, RowLabel(c, i), in2.x, in2.y, Font.CR_GOLD, 0.34 * u,
-				   false, a);
+		String title = RowLabel(c, i);
+
+		page.PText(f, title, in2.x, in2.y, Font.CR_GOLD,
+				   page.PShrink(f, title, headScl, in2.w), false, a);
 
 		double yy = in2.y + headH;
 
@@ -910,7 +1080,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		{
 			if(yy > in2.Bottom()) break;
 
-			if(kind[k] == 1)
+			if(kind[k] == LINE_RULE)
 			{
 				Screen.Dim(Sk().divider, 0.5 * a, int(in2.x), int(yy),
 						   int(in2.w), max(1, int(1 * u)));
@@ -918,7 +1088,7 @@ class PDA_TabNewGame : PDA_SharedTab
 				continue;
 			}
 
-			if(kind[k] == 2) { yy += lh * 0.5; continue; }
+			if(kind[k] == LINE_GAP) { yy += lh * 0.5; continue; }
 
 			page.PText(f, body[k], in2.x, yy, Font.CR_GRAY, scl, false, a);
 			yy += lh;
@@ -927,73 +1097,24 @@ class PDA_TabNewGame : PDA_SharedTab
 		return want + 14 * u;
 	}
 
-	private void DrawButton(Font f, PDA_Rect box, double u)
+	private void DrawButton(Font f, PDA_Rect box, double u, double a)
 	{
-		btnHot = false;
 		btnW = 0;
 
-		if(box.Empty() || AllSkills.Size() == 0) return;
+		if(box.Empty() || !CanLaunch()) return;
 
 		btnH = BTN_H * u;
 		btnW = min(box.w, BTN_W * u);
 		btnX = box.MidX() - btnW * 0.5;
 		btnY = box.y + BTN_GAP * u;
 
-		btnHot = btnZone
-			  || (ptrX >= btnX && ptrX <= btnX + btnW
-			   && ptrY >= btnY && ptrY <= btnY + btnH);
-
-		PDA_Chrome.Plate(f, page, "LAUNCH", btnX, btnY, btnW, btnH, u,
-						 btnHot, PLATE_TEXT);
+		PDA_Chrome.Plate(f, Sk(), "LAUNCH", btnX, btnY, btnW, btnH, u,
+						 !netgame && (btnZone || btnHover),
+						 page.PScale(f, PLATE_TEXT * u), a);
 	}
 
-	// Every playable map MAPINFO declares, built once. GetLevelInfoCount also
-	// counts TITLEMAP and test maps (measured 43 vs 32 on DOOM2 + PB);
-	// MapExists filters to playable maps and TITLEMAP is dropped by name.
-	private void BuildMaps()
-	{
-		if(mapsBuilt) return;
-
-		mapsBuilt = true;
-
-		mapLump.Clear();
-		mapLine.Clear();
-
-		int n = LevelInfo.GetLevelInfoCount();
-
-		for(int i = 0; i < n; i++)
-		{
-			let li = LevelInfo.GetLevelInfo(i);
-			if(!li) continue;
-
-			String m = li.MapName;
-			if(m.Length() == 0) continue;
-
-			String up = m.MakeUpper();
-			if(up == "TITLEMAP") continue;
-
-			if(!LevelInfo.MapExists(m)) continue;
-
-			// MAPINFO may declare a map twice (a mod patching an IWAD map).
-			bool seen = false;
-
-			for(int k = 0; k < mapLump.Size(); k++)
-				if(mapLump[k].MakeUpper() == up) { seen = true; break; }
-
-			if(seen) continue;
-
-			// Same formatter as the breadcrumb.
-			String pack, row;
-			[pack, row] = PDA_MapName.PackAndMap(m);
-
-			mapLump.Push(m);
-			mapLine.Push(row);
-		}
-	}
-
-	// An episode's maps. MAPINFO names only the start map, so this walks
-	// NextMap and NextSecretMap from it; end markers are absent from mapLump,
-	// which stops the walk. Lines are reused from BuildMaps.
+	// An episode's maps. MAPINFO names only the start map, so this walks NextMap
+	// and NextSecretMap from it; an end marker has no LevelInfo, which ends that branch.
 	private void BuildEpisode()
 	{
 		int e = EpisodeRow();
@@ -1001,78 +1122,50 @@ class PDA_TabNewGame : PDA_SharedTab
 		if(epFor == e) return;
 		epFor = e;
 
-		epLump.Clear();
-		epLine.Clear();
+		epRow.Clear();
 
-		if(!Shown(COL_EPISODE)) return;
-		if(e < 0 || e >= AllEpisodes.Size()) return;
+		if(!maps || !Shown(COL_EPISODE)) return;
 
-		String start = AllEpisodes[e].mEpisodeMap;
+		String start = EpisodeMap();
 		if(start.Length() == 0) return;
 
 		// Chains loop (secret exits, hubs); `seen` prevents revisits.
-		Array<String> queue, seen;
+		Array<String> queue;
+		Map<String, int> seen;
 		queue.Push(start);
-		seen.Push(start.MakeUpper());
+		seen.Insert(start.MakeUpper(), 1);
 
 		// Which rows of the whole-stack list the walk reached.
 		Array<int> mine;
-		for(int i = 0; i < mapLump.Size(); i++) mine.Push(0);
+		for(int i = 0; i < maps.MapTotal(); i++) mine.Push(0);
 
 		for(int at = 0; at < queue.Size() && at < EP_CAP; at++)
 		{
 			let li = LevelInfo.FindLevelInfo(queue[at]);
 			if(!li) continue;
 
-			int k = StackRow(queue[at]);
+			int k = maps.RowOf(queue[at]);
 			if(k >= 0) mine[k] = 1;
 
-			Follow(queue, seen, li.NextMap);
-			Follow(queue, seen, li.NextSecretMap);
+			for(int j = 0; j < 2; j++)
+			{
+				String nx = maps.RealMap((j == 0) ? li.NextMap : li.NextSecretMap);
+				String up = nx.MakeUpper();
+
+				if(up.Length() == 0 || seen.CheckKey(up)) continue;
+
+				seen.Insert(up, 1);
+				queue.Push(nx);
+			}
 		}
 
 		// Emitted in MAPINFO declaration order. The breadth-first walk
 		// misorders secret maps (measured on Ultimate Doom: E1M1 E1M2 E1M9 E1M3).
-		for(int i = 0; i < mapLump.Size(); i++)
-		{
-			if(mine[i] == 0) continue;
-
-			epLump.Push(mapLump[i]);
-			epLine.Push(mapLine[i]);
-		}
+		for(int i = 0; i < mine.Size(); i++)
+			if(mine[i] != 0) epRow.Push(i);
 
 		// Fewer than two maps: fall back to the whole list.
-		if(epLump.Size() < 2)
-		{
-			epLump.Clear();
-			epLine.Clear();
-		}
-	}
-
-	// Queue a map the chain points at, once.
-	private void Follow(out Array<String> queue, out Array<String> seen,
-						String m)
-	{
-		if(m.Length() == 0) return;
-
-		String up = m.MakeUpper();
-
-		for(int i = 0; i < seen.Size(); i++)
-			if(seen[i] == up) return;
-
-		seen.Push(up);
-		queue.Push(m);
-	}
-
-	// Index in the whole-stack list, or -1 (unplayable or TITLEMAP).
-	private int StackRow(String m) const
-	{
-		String up = m.MakeUpper();
-
-		for(int i = 0; i < mapLump.Size(); i++)
-			if(mapLump[i].MakeUpper() == up) return i;
-
-		return -1;
+		if(epRow.Size() < 2) epRow.Clear();
 	}
 
 	// The map LAUNCH would start on, as the lump the engine knows it by.
@@ -1080,101 +1173,176 @@ class PDA_TabNewGame : PDA_SharedTab
 	{
 		String m = MapLumpAt(MapRow());
 
-		if(m.Length() > 0) return m;
-
-		int e = EpisodeRow();
-
-		return (e >= 0 && e < AllEpisodes.Size())
-			 ? AllEpisodes[e].mEpisodeMap : "";
+		return m.Length() > 0 ? m : EpisodeMap();
 	}
 
-	// Starts the game. The engine picks the player class; PB declares one
-	// (PlayerClasses is PB_PlayerPrawn, measured).
+	// Where the selected episode starts, or empty without a valid episode.
+	private String EpisodeMap() const
+	{
+		int e = EpisodeRow();
+
+		return (e >= 0 && e < PDA_EngineCaps.EpisodeCount()) ? PDA_MapName.EpisodeStart(e) : "";
+	}
+
+	// Starts the game. PB declares one player class (PlayerClasses is PB_PlayerPrawn, measured).
 	private void Start(int skill)
 	{
-		// Grants travel on a cvar: the player pawn does not exist yet.
-		PDA_NewGameGrants.Arm(grants);
+		// Draw shows PDA_Page.NetRefusal.
+		if(netgame)
+		{
+			Menu.MenuSound("menu/invalid");
+			return;
+		}
 
-		// A hidden loadout column (empty library) arms nothing.
-		if(Shown(COL_LOADOUT))
-			sets.ActivateAt(LoadoutRow());
-		else
-			PDA_LoadoutSets.Deactivate();
-
-		// Started by console command. Menu.StartGameDirect aborts outside
-		// DMenu::InMenu (doommenu.cpp:90,133), which only Drawer, OnUIEvent,
-		// OnInputEvent and MenuEvent set (measured); pointer clicks run from the Ticker.
-		//   skill      read by the next new game (g_game.cpp:119)
-		//   map        plain CCMD, allowed from a menu (g_level.cpp:308)
-		//   closemenu  the M_ClearMenus StartGameDirect performs (doommenu.cpp:129)
-		// StartLump() falls back to mEpisodeMap, as StartGameDirect does (doommenu.cpp:88-129).
 		String lump = StartLump();
 
-		if(lump.Length() == 0)
+		if(lump.Length() == 0 && !Unlisted())
 		{
 			Console.Printf("\cgPDA\c-: NEW GAME has no map to start - the "
 						   "episode names none and none was chosen");
 			return;
 		}
 
-		// Deferred to the page's next Drawer: a CCMD outside menu code, as from
-		// the Ticker, is a fatal error (vmnatives.cpp:1138-1141).
+		// The choices reach play through NewGame; the pawn does not exist yet.
+		PDA_NewGameGrants.SetGrants(grants);
+
+		int ld = LoadoutRow();
+
+		if(ld == USUAL_ROW || Unlisted()) PDA_LoadoutSets.Deactivate();
+		else sets.ActivateAt(SetOf(ld));
+
+		PDA_NewGameGrants.Launch();
+
+		// The main menu's own New Game action (menudef.txt, MainMenu).
+		if(Unlisted())
+		{
+			handedOver = true;
+			Menu.SetMenu('PlayerclassMenu');
+			return;
+		}
+
+		// The name the engine matches a class by (d_netinfo.cpp, D_PlayerClassToInt).
+		if(Shown(COL_CLASS))
+			CVar.FindCVar('playerclass').SetString(
+				PlayerPawn.GetPrintableDisplayName(classes[ClassRow()]));
+
+		// Episode start: the engine path plays the intro and sets FINISH_NoHub (g_level.cpp:273-301).
+		// Needs DMenu::InMenu (doommenu.cpp:91); Activate runs from an event or the Drawer (PDA_Page.ActInEvent).
+		if(IsEpisodeStart(lump))
+		{
+			Menu.StartGameDirect(false, false, null, EpisodeRow(), skill);
+			return;
+		}
+
+		// Any other map: CCMD map starts a plain new game there (g_level.cpp:265-271);
+		// `skill` is read by that new game (g_game.cpp:119), `closemenu` matches doommenu.cpp:129.
 		page.DeferCommand(String.Format("skill %d; map %s; closemenu",
 										skill, lump));
 	}
 
-	// Localized MenuName, falling back to SkillName as the engine does.
-	private String SkillName(int i) const
+	// LAUNCH opened the engine's new game menu.
+	private bool handedOver;
+
+	// Only the open menu ticks (menu.cpp:801-806), so the player backed out of that menu.
+	override void Tick()
 	{
-		String nm = AllSkills[i].MenuName;
+		if(!handedOver) return;
+
+		handedOver = false;
+		PDA_NewGameGrants.TakeLaunch();
+	}
+
+	// True when `lump` is where the selected episode starts. A catalogue set
+	// names maps of its own, so it never starts an episode.
+	private bool IsEpisodeStart(String lump) const
+	{
+		String start = EpisodeMap();
+
+		return !Filtered() && start.Length() > 0 && lump.MakeUpper() == start.MakeUpper();
+	}
+
+	// Rows greyed in a netgame, where the run kit would apply on one machine only.
+	// LAUNCH refuses a netgame (Start), and a grant row does not toggle.
+	private bool Locked(int c, int i) const
+	{
+		if(!netgame) return false;
+
+		return c == COL_LOADOUT
+			|| (c == COL_START && PDA_NewGameGrants.GrantBit(StartOf(i)) != 0);
+	}
+
+	// Enter changes a row only in START WITH; elsewhere the cursor is the choice (Activate).
+	// Down past the end goes where Step sends it.
+	private String KeyHint() const
+	{
+		if(Unlisted()) return "LAUNCH OPENS THE GAME'S OWN NEW GAME MENU";
+
+		if(btnZone) return "ENTER - START THE GAME   UP - BACK TO THE LISTS";
+
+		String past = focus == COL_SKILL ? "LOADOUT" : "LAUNCH";
+
+		if(focus == COL_START)
+			return "UP DOWN - MOVE   ENTER - TURN ON OR OFF   LEFT RIGHT - OTHER LISTS   DOWN PAST THE END - "
+				.. past;
+
+		return (Filtered() ? "DEL - ALL MAPS   " : "")
+			.. "UP DOWN - CHOOSE   LEFT RIGHT - OTHER LISTS   DOWN PAST THE END - " .. past;
+	}
+
+	// A DIFFICULTY row's localized MenuName, falling back to SkillName as the engine does.
+	private String SkillName(int row) const
+	{
+		int k = skills[row];
+		String nm = PDA_EngineCaps.SkillMenuName(k);
 
 		if(nm.Length() > 0) return StringTable.Localize(nm);
 
-		return String.Format("%s", AllSkills[i].SkillName);
+		return PDA_EngineCaps.SkillName(k);
 	}
 
-	// A figure line as "LABEL<tab>VALUE"; a factor of exactly 1 is omitted.
-	private void AddFigure(out Array<String> lines, out Array<int> rule,
-						   String label, double factor)
+	// A skill factor as a percentage of normal; a factor of exactly 1 is omitted.
+	private void AddFigure(out Array<String> lines, String label, double factor)
 	{
 		if(abs(factor - 1.0) < 0.001) return;
 
-		lines.Push(label .. "\t" .. String.Format("x%.2f", factor));
-		rule.Push(3);
+		lines.Push(String.Format("%s  %d%%", label, int(factor * 100 + 0.5)));
 	}
 
 	// Description lines, built before drawing so the panel can be measured.
-	// rule[k] == 1 marks a "---" separator, drawn as a rule.
-	private void BuildBody(int c, int i, out Array<String> lines,
-							out Array<int> rule)
+	private void BuildBody(int c, int i, out Array<String> lines)
 	{
-		// Split APPENDS and never clears (zstring.cpp:1265-1291).
-		lines.Clear();
-		rule.Clear();
+		if(c == COL_CLASS)
+		{
+			if(i < 0 || i >= classes.Size()) return;
+
+			Array<class<Weapon> > guns;
+			Array<int> at;
+			PDA_LoadoutRoster.SlotTable(guns, at, classes[i]);
+
+			lines.Push("WEAPONS");
+			lines.Push("");
+
+			for(int k = 0; k < guns.Size(); k++)
+				lines.Push(PDA_LoadoutRoster.TagForName(guns[k].GetClassName()));
+
+			return;
+		}
 
 		if(c == COL_EPISODE)
 		{
-			if(i < 0 || i >= AllEpisodes.Size()) return;
+			if(i < 0 || i >= PDA_EngineCaps.EpisodeCount()) return;
 
-			lines.Push("STARTS ON " .. AllEpisodes[i].mEpisodeMap);
-			rule.Push(0);
+			lines.Push("STARTS ON " .. PDA_MapName.EpisodeStart(i));
 			return;
 		}
 
 		if(c == COL_MAP)
 		{
-			if(i <= 0)
+			if(i < MapBase())
 			{
-				int e = EpisodeRow();
-
-				lines.Push("STARTS ON "
-						   .. ((e >= 0 && e < AllEpisodes.Size())
-							   ? AllEpisodes[e].mEpisodeMap : ""));
-				rule.Push(0);
+				lines.Push("STARTS ON " .. EpisodeMap());
 				lines.Push("");
-				rule.Push(0);
-				lines.Push("The map MAPINFO opens this episode on.");
-				rule.Push(0);
+				lines.Push("The map this episode opens on.");
 				return;
 			}
 
@@ -1182,72 +1350,64 @@ class PDA_TabNewGame : PDA_SharedTab
 			if(lump.Length() == 0) return;
 
 			lines.Push("STARTS ON " .. lump);
-			rule.Push(0);
 			lines.Push("");
-			rule.Push(0);
 
 			let li = LevelInfo.FindLevelInfo(lump);
 
 			if(li && li.AuthorName.Length() > 0)
-			{
 				lines.Push("BY " .. li.AuthorName);
-				rule.Push(0);
-			}
 
 			if(li && li.partime > 0)
-			{
-				lines.Push(String.Format("PAR  %d:%02d", li.partime / 60,
+				lines.Push(String.Format("PAR TIME  %d:%02d", li.partime / 60,
 										 li.partime % 60));
-				rule.Push(0);
-			}
 
-			lines.Push("---");
-			rule.Push(1);
+			// The opening map of an episode or a catalogue set has none before it.
+			if(IsEpisodeStart(lump) || (Filtered() && i == 0)) return;
 
-			lines.Push("You keep nothing a map before this would");
-			rule.Push(0);
-			lines.Push("have given you.");
-			rule.Push(0);
+			lines.Push(RULE);
+			lines.Push("You keep nothing a map before this would have given you.");
 			return;
 		}
 
 		if(c == COL_LOADOUT)
 		{
-			if(!sets || !sets.Valid(i)) return;
-
-			lines.Push(sets.StripAt(i) ? "THE WHOLE KIT" : "ADDED TO YOUR USUAL");
-			rule.Push(0);
-			lines.Push("");
-			rule.Push(0);
-
-			lines.Push(sets.StripAt(i)
-					   ? "Every other weapon is taken first."
-					   : "Nothing is taken away.");
-			rule.Push(0);
-
-			if(sets.BuiltinAt(i))
+			if(i == USUAL_ROW)
 			{
-				lines.Push("A Doom default, derived from this stack.");
-				rule.Push(0);
+				lines.Push("THE DEFAULT");
+				lines.Push("");
+				lines.Push("The weapons and ammo this game normally starts you with.");
+				lines.Push(RULE);
+
+				for(int n = 0; n < normalGuns.Size(); n++)
+					lines.Push(PDA_LoadoutRoster.TagForName(normalGuns[n]));
+
+				return;
 			}
+
+			i = SetOf(i);
+			if(!sets.Valid(i)) return;
+
+			Array<String> p;
+			String raw = sets.ListAt(i);
+			raw.Split(p, ",", TOK_SKIPEMPTY);
+
+			bool whole = sets.WholeAt(i);
+			bool none = sets.StripAt(i) && !whole && p.Size() > 0;
+
+			lines.Push(whole ? "REPLACES YOUR NORMAL WEAPONS" : none ? "NOT LOADED" : "ADDED TO YOUR NORMAL WEAPONS");
+			lines.Push("");
+
+			lines.Push(whole ? "You start with only these weapons."
+					 : none ? "None of these weapons are loaded. You start with your normal ones."
+					 : "Nothing is taken away.");
 
 			if(sets.HardAt(i))
 			{
-				lines.Push("HARDCORE - your loadout is all there is,");
-				rule.Push(0);
-				lines.Push("for the whole mapset.");
-				rule.Push(0);
-				lines.Push("A gun you already hold still drops ammo.");
-				rule.Push(0);
+				lines.Push("NO NEW WEAPONS - no pickups, no drops.");
+				lines.Push("Enemies with your weapons still drop ammo.");
 			}
 
-			lines.Push("---");
-			rule.Push(1);
-
-			Array<String> p;
-			p.Clear();
-			String raw = sets.ListAt(i);
-			raw.Split(p, ",", TOK_SKIPEMPTY);
+			lines.Push(RULE);
 
 			// Weapon tags, as the LOADOUT screen shows them. Capped at PANEL_ITEMS
 			// so a full-roster set keeps the panel short.
@@ -1258,120 +1418,107 @@ class PDA_TabNewGame : PDA_SharedTab
 				String tg = PDA_LoadoutRoster.TagForName(
 					PDA_LoadoutSets.BareName(p[n]));
 
-				lines.Push(PDA_LoadoutSets.IsDouble(p[n]) ? tg .. " x2" : tg);
-				rule.Push(0);
+				if(PDA_LoadoutSets.IsDouble(p[n])) tg = tg .. " x2";
+				if(!sets.LoadedEntry(p[n])) tg = tg .. "  NOT LOADED";
+
+				lines.Push(tg);
 			}
 
 			if(p.Size() > show)
-			{
 				lines.Push(String.Format("+ %d more", p.Size() - show));
-				rule.Push(0);
-			}
 
 			if(p.Size() == 0)
-			{
 				lines.Push("Empty. Fill it on the LOADOUT screen.");
-				rule.Push(0);
-			}
 
 			return;
 		}
 
 		if(c == COL_START)
 		{
-			if(i < 0 || i >= PDA_NewGameGrants.ROW_COUNT) return;
+			i = StartOf(i);
+			if(i < 0) return;
 
 			String one, two;
 			[one, two] = PDA_NewGameGrants.GrantFacts(i);
 
 			lines.Push(PDA_NewGameGrants.RowOn(i, grants) ? "ON" : "OFF");
-			rule.Push(0);
 			lines.Push("");
-			rule.Push(0);
 
-			if(one.Length() > 0) { lines.Push(one); rule.Push(0); }
-			if(two.Length() > 0) { lines.Push(two); rule.Push(0); }
+			if(one.Length() > 0) lines.Push(one);
+			if(two.Length() > 0) lines.Push(two);
 
-			lines.Push("---");
-			rule.Push(1);
-			lines.Push(PDA_NewGameGrants.GrantBit(i) != 0
-					   ? "Granted once, to the game this screen starts."
-					   : "A setting. It holds until you change it.");
-			rule.Push(0);
+			lines.Push(RULE);
+			lines.Push(PDA_NewGameGrants.Lifetime(i));
 			return;
 		}
 
-		if(i < 0 || i >= AllSkills.Size()) return;
+		if(i < 0 || i >= skills.Size()) return;
 
-		String blurb = AllSkills[i].MustConfirmText;
+		i = skills[i];
+
+		String blurb = StringTable.Localize(PDA_EngineCaps.SkillConfirmText(i));
 
 		if(blurb.Length() > 0)
 		{
 			Array<String> raw;
 			blurb.Split(raw, "\n");
 
-			// Trimmed: PB's MAPINFO continuation lines keep their indent, which
-			// breaks the "---" test. No-argument StripLeftRight strips isspace
-			// (stringformat.cpp:595-607, zstring.cpp:839).
+			// PB's MAPINFO continuation lines keep their indent; StripLeftRight strips isspace
+			// (stringformat.cpp:595-607, zstring.cpp:839) so the RULE test matches.
 			for(int k = 0; k < raw.Size(); k++)
 			{
 				String ln = raw[k];
 				ln.StripLeftRight();
-
 				lines.Push(ln);
-				rule.Push(ln == "---" ? 1 : 0);
 			}
 
 			lines.Push("");
-			rule.Push(0);
 		}
 
-		AddFigure(lines, rule, "DAMAGE TAKEN", AllSkills[i].DamageFactor);
-		AddFigure(lines, rule, "MONSTER HEALTH", AllSkills[i].MonsterHealth);
-		AddFigure(lines, rule, "AMMO", AllSkills[i].AmmoFactor);
+		AddFigure(lines, "DAMAGE TAKEN", PDA_EngineCaps.SkillDamage(i));
+		AddFigure(lines, "MONSTER HEALTH", PDA_EngineCaps.SkillMonsterHealth(i));
+		AddFigure(lines, "AMMO", PDA_EngineCaps.SkillAmmo(i));
 
+		int bits = PDA_EngineCaps.SkillFlags(i);
 		String flags = "";
 
-		if(AllSkills[i].FastMonsters)  flags = flags .. "FAST MONSTERS  ";
-		if(AllSkills[i].SlowMonsters)  flags = flags .. "SLOW MONSTERS  ";
-		if(AllSkills[i].PlayerRespawn) flags = flags .. "PLAYER RESPAWN  ";
-		if(AllSkills[i].EasyKey)       flags = flags .. "KEYS ON AUTOMAP  ";
-		if(AllSkills[i].DisableCheats) flags = flags .. "NO CHEATS  ";
+		if(bits & PDA_SF_FAST)    flags = flags .. "FAST MONSTERS  ";
+		if(bits & PDA_SF_SLOW)    flags = flags .. "SLOW MONSTERS  ";
+		if(bits & PDA_SF_RESPAWN) flags = flags .. "PLAYER RESPAWN  ";
+		if(bits & PDA_SF_EASYKEY) flags = flags .. "KEYS ON AUTOMAP  ";
+		if(bits & PDA_SF_NOCHEAT) flags = flags .. "NO CHEATS  ";
 
 		if(flags.Length() > 0)
 		{
 			lines.Push("");
-			rule.Push(0);
 			lines.Push(flags);
-			rule.Push(2);
 		}
 	}
-
 
 	// Row label for a column; grant rows include their ON/OFF state.
 	private String RowLabel(int c, int i) const
 	{
 		switch(c)
 		{
+			case COL_CLASS:
+				return ClassLabel(i);
+
 			case COL_EPISODE:
-				return StringTable.Localize(AllEpisodes[i].mEpisodeName);
+				return StringTable.Localize(PDA_EngineCaps.EpisodeName(i));
 
 			case COL_MAP:
 				return MapLineAt(i);
 
 			case COL_LOADOUT:
-			{
-					if(!sets || !sets.Valid(i)) return "";
+				if(i == USUAL_ROW) return normalName .. "   DEFAULT";
 
-				// Same marks and order as the LOADOUT screen's list.
-				return String.Format("%s%s   %d%s%s",
-									 sets.BuiltinAt(i) ? "DOOM  " : "",
-									 sets.NameAt(i), sets.CountAt(i),
-									 sets.StripAt(i) ? "  ONLY" : "",
-									 sets.HardAt(i) ? "  HARD" : "");
-			}
+				i = SetOf(i);
+				if(sets.BuiltinAt(i)) return sets.NameAt(i);
+
+				return sets.Valid(i) ? sets.NameAt(i) .. "   " .. sets.SummaryAt(i) : "";
 
 			case COL_START:
+				i = StartOf(i);
 				return PDA_NewGameGrants.GrantName(i)
 					.. (PDA_NewGameGrants.RowOn(i, grants) ? "   ON" : "   OFF");
 		}

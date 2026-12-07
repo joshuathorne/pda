@@ -1,7 +1,7 @@
-// CSH_TabEquipment: EQUIPMENT tab. Same layout and input as ARMORY (70/30
-// shelf and panel, selection drives the panel, click commits). Cells add an
-// ammo gauge. Picture routes: see CSH_Kit. Categories filter the shelf; a
-// chip's digit is its key.
+// CSH_TabEquipment: EQUIPMENT tab. Same layout and input as ARMORY (shelf and
+// panel split by PDA_Layout.SHELF_FRAC, selection drives the panel, click
+// commits). Cells add an ammo gauge. Picture routes: see CSH_Kit. Categories
+// filter the shelf; a chip's digit is its key.
 class CSH_TabEquipment : CSH_Tab
 {
 	override String Label() { return "EQUIPMENT"; }
@@ -10,15 +10,6 @@ class CSH_TabEquipment : CSH_Tab
 	// Directly after ARMORY (40).
 	override int Order() { return 45; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
-
-	// Hidden without the arcade (see PDA_ArcData).
-	override bool Listed() { return PDA_ArcData.Present(); }
-
-	// The left panel replaces the card under the grid, as in BESTIARY.
-	override bool RosterCard() { return false; }
-
-	// The 70/30 split is read from ARMORY so both screens line up.
-
 
 	const GAUGE_H    = 18.0;	// gauge height, design units
 	const AMMO_ART   = 44.0;	// ammo pickup box on the panel, design units
@@ -44,21 +35,11 @@ class CSH_TabEquipment : CSH_Tab
 		Super.OnAttach();
 
 		kit = CSH_Kit.Create();
-
-		grid = PDA_Grid.Create(PDA_Grid.CELL_W, PDA_Grid.CELL_H,
-							   PDA_Grid.BAR_W, GRID_COLS);
+		kit.Build();
 
 		cat = -1;
 		shown = -1;
 		chipHover = -1;
-	}
-
-	// Amounts are live; resync on entry.
-	override void OnEnter()
-	{
-		Super.OnEnter();
-
-		if(kit) kit.Sync();
 	}
 
 	override void HitTest(double mx, double my)
@@ -72,7 +53,7 @@ class CSH_TabEquipment : CSH_Tab
 
 	override void Activate()
 	{
-		if(chipHover >= 0) { GoCat(chipHover - 1); return; }
+		if(ByPointer() && chipHover >= 0) { GoCat(kit.CatOf(chipHover - 1)); return; }
 
 		Super.Activate();
 	}
@@ -82,9 +63,9 @@ class CSH_TabEquipment : CSH_Tab
 	{
 		if(ch == 48) { GoCat(-1); return true; }
 
-		if(ch > 48 && ch <= 48 + CSH_Kit.CAT_COUNT)
+		if(ch > 48 && ch <= 48 + kit.CatCount())
 		{
-			GoCat(ch - 49);
+			GoCat(kit.CatOf(ch - 49));
 			return true;
 		}
 
@@ -118,29 +99,19 @@ class CSH_TabEquipment : CSH_Tab
 	{
 		if(!page) return;
 
-		if(kit) kit.Sync();
+		let pm = PDA_Bridge.RunPawn();
+
+		if(!pm)
+		{
+			DrawEmpty(f, left, right, top + 40 * u, u,
+					  "NO KIT - START A GAME TO SEE YOUR EQUIPMENT");
+			return;
+		}
+
+		kit.Refresh(pm);
 
 		double H = Screen.GetHeight();
-		double cx = page.cx;
-		double y = top;
-
-		double p = page.Reveal(PDA_Page.ROW_STEP);
-
-		page.PText(f, "EQUIPMENT", cx, y, Font.CR_GRAY, HEAD_S * u, true,
-				   page.LabelAlpha(p));
-		y += f.GetHeight() * HEAD_S * u + 10 * u;
-
-		p = page.Reveal(PDA_Page.ROW_STEP * 3);
-
-		page.PText(f, page.Count(Held(), p), cx, y, Font.CR_GOLD, 1.15 * u,
-				   true, page.LabelAlpha(p));
-		y += f.GetHeight() * 1.15 * u + 6 * u;
-
-		p = page.Reveal(PDA_Page.ROW_STEP);
-
-		page.PText(f, SubLine(), cx, y, Font.CR_WHITE, 0.40 * u, true,
-				   page.LabelAlpha(p));
-		y += f.GetHeight() * 0.40 * u + 12 * u;
+		double y = DrawHeading(f, top, u, Label()) + 12 * u;
 
 		DrawChips(f, left, right, y, u,
 				  page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
@@ -150,39 +121,30 @@ class CSH_TabEquipment : CSH_Tab
 				   int(left), int(y), int(right - left), max(1, int(2 * u)));
 		y += 20 * u;
 
-		// Empty kit means no pawn; entries the player lacks still draw (DrawCell).
-		if(!kit || kit.Size() == 0)
-		{
-			DrawEmpty(f, left, right, y + 20 * u, u,
-					  "NO KIT - START A GAME TO SEE YOUR EQUIPMENT");
+		DrawBody(f, left, right, y, u, page.bottom);
 
-			page.PText(f, KeyHint(), left, H - 54 * u, Font.CR_DARKGRAY,
-					   0.26 * u, false, 1.0);
-			return;
-		}
-
-		DrawBody(f, left, right, y, u, H - CARD_BAND * u);
-
-		page.PText(f, KeyHint(), left, H - 54 * u, Font.CR_DARKGRAY,
+		page.PText(f, KeyHint(), left, H - PDA_Layout.FOOT_INSET * u, Font.CR_DARKGRAY,
 				   0.26 * u, false, 1.0);
 	}
 
-	private int Held() const
+	// Entries held in category c, or in all of them for -1.
+	private int HeldIn(int c) const
 	{
-		if(!kit) return 0;
-
-		if(cat >= 0) return kit.HeldInCat(cat);
+		if(c >= 0) return kit.HeldInCat(c);
 
 		int n = 0;
 
-		for(int c = 0; c < CSH_Kit.CAT_COUNT; c++) n += kit.HeldInCat(c);
+		for(int k = 0; k < CSH_Kit.CAT_COUNT; k++) n += kit.HeldInCat(k);
 
 		return n;
 	}
 
-	private String SubLine() const
+	override String HeadFigure(double p) { return page.Count(HeldIn(cat), p); }
+
+	override String HeadSub(double p)
 	{
-		if(!kit) return "";
+		// Only running powerups are listed, so there is no total to count against.
+		if(cat == CSH_Kit.CAT_POWER) return "ACTIVE NOW";
 
 		int total = (cat >= 0) ? kit.CountInCat(cat) : kit.Size();
 
@@ -192,9 +154,8 @@ class CSH_TabEquipment : CSH_Tab
 
 	private String KeyHint() const
 	{
-		// Digit range derives from CAT_COUNT.
 		return "ARROWS WHEEL OR CLICK - PICK AN ENTRY   1-"
-			   .. String.Format("%d", CSH_Kit.CAT_COUNT)
+			   .. String.Format("%d", kit.CatCount())
 			   .. " - FILTER   0 - ALL";
 	}
 
@@ -206,48 +167,49 @@ class CSH_TabEquipment : CSH_Tab
 		chipW.Clear();
 
 		double scl = 0.26 * u;
-		double gap = 10 * u;
 		double tail = 20 * u;
 		double pad = 8 * u;
 
 		chipY = y;
-		chipH = max(f.GetHeight() * scl, 20 * u);
+		chipH = max(page.PHeight(f, scl), 20 * u);
 
-		// Measure, then scale down (floor 0.55) to fit the content column.
+		// Measure, then shrink to the content column: the text to 0.55 at least, the
+		// padding by whatever is left.
 		Array<String> labs;
 
-		labs.Push(String.Format("0 ALL %d", Held()));
+		labs.Push(String.Format("0 ALL %d", HeldIn(-1)));
 
-		for(int c = 0; c < CSH_Kit.CAT_COUNT; c++)
-			labs.Push(String.Format("%d ", c + 1) .. CSH_Kit.CatLabel(c)
-					  .. String.Format(" %d", kit ? kit.HeldInCat(c) : 0));
+		for(int k = 0; k < kit.CatCount(); k++)
+			labs.Push(String.Format("%d ", k + 1) .. CSH_Kit.CatLabel(kit.CatOf(k))
+					  .. String.Format(" %d", kit.HeldInCat(kit.CatOf(k))));
 
-		double natural = 0;
+		double room = right - left;
+		double spacing = labs.Size() * (pad * 2 + tail);
+		double natural = LabelsWidth(f, labs, scl) + spacing;
 
-		for(int i = 0; i < labs.Size(); i++)
-			natural += f.StringWidth(labs[i]) * scl + pad * 2 + tail;
-
-		if(natural > right - left && natural > 0)
+		if(natural > room)
 		{
-			double k = max(0.55, (right - left) / natural);
+			double k = max(0.55, room / natural);
 
 			scl *= k;
-			gap *= k;
-			tail *= k;
-			pad *= k;
 
-			chipH = max(f.GetHeight() * scl, 20 * u * k);
+			double s = clamp((room - LabelsWidth(f, labs, scl)) / spacing, 0.0, 1.0);
+
+			tail *= s;
+			pad *= s;
+
+			chipH = max(page.PHeight(f, scl), 20 * u * k);
 		}
 
 		double x = left;
 
 		for(int i = 0; i < labs.Size(); i++)
 		{
-			// Chip 0 is ALL; chip i selects category i-1.
-			int which = i - 1;
+			// Chip 0 is ALL; CatOf(-1) is -1.
+			int which = kit.CatOf(i - 1);
 			bool on = (cat == which);
 
-			double w = f.StringWidth(labs[i]) * scl + pad * 2;
+			double w = page.PWidth(f, labs[i], scl) + pad * 2;
 
 			chipX.Push(x);
 			chipW.Push(w);
@@ -270,6 +232,15 @@ class CSH_TabEquipment : CSH_Tab
 
 			x += w + tail;
 		}
+	}
+
+	private double LabelsWidth(Font f, in Array<String> labs, double scl) const
+	{
+		double w = 0;
+
+		for(int i = 0; i < labs.Size(); i++) w += page.PWidth(f, labs[i], scl);
+
+		return w;
 	}
 
 	private int ChipAt(double mx, double my) const
@@ -295,81 +266,37 @@ class CSH_TabEquipment : CSH_Tab
 		let box = PDA_Rect.Make(left, y, right - left, max(0.0, floorY - y));
 
 		PDA_Rect panel, shelf;
-		[shelf, panel] = box.SplitRight(box.w * SHELF_FRAC);
+		[shelf, panel] = box.SplitRight(box.w * PDA_Layout.SHELF_FRAC);
 
 		if(rows.Size() == 0)
 		{
 			DrawEmpty(f, panel.x, panel.Right(), panel.y + 20 * u, u,
-					  "NOTHING IN THIS CATEGORY");
+					  cat == CSH_Kit.CAT_POWER ? "NO POWERUP ACTIVE"
+										 : "NOTHING CARRIED");
 			return;
 		}
 
-		DrawShelf(f, shelf.Inset(6 * u), u);
+		DrawShelf(f, shelf.Inset(6 * u), u, rows.Size());
 
 		Follow();
 
 		DrawPanel(f, panel, u);
 	}
 
-	private void DrawShelf(Font f, PDA_Rect box, double u)
-	{
-		grid.Layout(box.x, box.Right(), box.y, box.Bottom(), u, rows.Size());
-
-		if(grid.cursor >= rows.Size()) grid.Reset();
-
-		int first = grid.FirstVisible();
-		int last = grid.LastVisible();
-
-		// CellLeft/CellTop take the absolute index and subtract FirstVisible
-		// internally; pass `cell` unadjusted.
-		for(int cell = first; cell < last && cell < rows.Size(); cell++)
-			DrawCell(f, grid.CellLeft(cell), grid.CellTop(cell), u,
-					 rows[cell], cell == grid.cursor, cell == grid.hover);
-
-		if(grid.Scrollable())
-			page.PText(f, String.Format("%d / %d", grid.cursor + 1,
-										rows.Size()),
-					   box.MidX(), box.Bottom() + 4 * u, Font.CR_DARKGRAY,
-					   0.22 * u, true, 1.0);
-	}
+	override bool ShelfCarried(int cell) { return kit.CarriedAt(rows[cell]); }
 
 	// Shelf cell: icon, name, gauge. Entries with zero held still draw.
-	private void DrawCell(Font f, double cx, double cy, double u, int i,
-						  bool sel, bool hot)
+	override void DrawShelfCell(Font f, double cx, double cy, double u, int cell,
+								double a)
 	{
-		double p = page.Reveal(CSH_Tab.CELL_STEP);
-		double a = page.LabelAlpha(p);
+		int i = rows[cell];
 
-		double cw = PDA_Grid.CELL_W * u;
-		double chh = PDA_Grid.CELL_H * u;
+		double cw = grid.cellW;
+		double chh = grid.cellH;
 
-		bool have = kit.HeldAt(i);
+		bool have = kit.CarriedAt(i);
 
-		if(sel || hot)
-			Screen.Dim(sel ? Sk().select : Sk().hover, (sel ? 0.9 : 0.5) * a,
-					   int(cx), int(cy), max(1, int(cw - 4 * u)),
-					   max(1, int(chh - 4 * u)));
-
-		// Carried: accent frame, matching CSH_TabArmory.DrawCell.
-		if(kit.CarriedAt(i))
-		{
-			Color mark = Sk().accent;
-			double t = max(1.0, 2.0 * u);
-
-			double bw = max(1.0, cw - 4 * u);
-			double bh = max(1.0, chh - 4 * u);
-
-			Screen.Dim(mark, a, int(cx), int(cy), int(bw), int(t));
-			Screen.Dim(mark, a, int(cx), int(cy + bh - t), int(bw), int(t));
-			Screen.Dim(mark, a, int(cx), int(cy), int(t), int(bh));
-			Screen.Dim(mark, a, int(cx + bw - t), int(cy), int(t), int(bh));
-		}
-
-		if(sel)
-			Screen.Dim(Sk().accent, a, int(cx), int(cy),
-					   max(1, int(3 * u)), max(1, int(chh - 4 * u)));
-
-		double midX = cx + (cw - 4 * u) * 0.5;
+		double midX = cx + (cw - SHELF_GAP * u) * 0.5;
 		double artH = chh * 0.42;
 
 		String icon = kit.IconAt(i);
@@ -377,53 +304,23 @@ class CSH_TabEquipment : CSH_Tab
 		if(icon.Length() > 0)
 		{
 			TextureID tex = TexMan.CheckForTexture(icon, TexMan.Type_Any);
+			double aw = cw - 24 * u;
+			let r = PDA_Viewport.FitIn(PDA_Rect.Make(midX - aw * 0.5, cy + 10 * u, aw, artH), tex);
 
-			if(tex.IsValid())
-			{
-				vector2 sz = TexMan.GetScaledSize(tex);
-
-				if(sz.x > 0 && sz.y > 0)
-				{
-					double s = min((cw - 24 * u) / sz.x, artH / sz.y);
-
-					// Not held: stencil silhouette, as CSH_Tab.DrawCellArt
-					// draws a locked cell.
-					if(have)
-						Screen.DrawTexture(tex, false, midX,
-										   cy + 10 * u + artH * 0.5,
-										   DTA_DestWidth, max(1, int(sz.x * s)),
-										   DTA_DestHeight, max(1, int(sz.y * s)),
-										   DTA_CenterOffset, 1,
-										   DTA_KeepRatio, true,
-										   DTA_Alpha, a);
-					else
-						Screen.DrawTexture(tex, false, midX,
-										   cy + 10 * u + artH * 0.5,
-										   DTA_DestWidth, max(1, int(sz.x * s)),
-										   DTA_DestHeight, max(1, int(sz.y * s)),
-										   DTA_CenterOffset, 1,
-										   DTA_KeepRatio, true,
-										   DTA_LegacyRenderStyle, STYLE_Stencil,
-										   DTA_FillColor, Sk().absent,
-										   DTA_Alpha, a * 0.75);
-				}
-			}
+			if(r) DrawArt(tex, r.x, r.y, r.w, r.h, a, !have);
 		}
 
 		// Label on every cell; some icons look alike.
 		String lab = kit.NameAt(i);
 
-		double ls = 0.20 * u;
 		double fit = cw - 12 * u;
-		double lw = f.StringWidth(lab) * ls;
+		double ls = page.PShrink(f, lab, 0.20 * u, fit);
 
-		if(lw > fit && lw > 0) ls *= fit / lw;
+		FitText(f, lab, midX, cy + chh * 0.56,
+				have ? Font.CR_WHITE : Font.CR_GRAY, ls, fit, true,
+				have ? a : a * 0.7);
 
-		page.PText(f, lab, midX, cy + chh * 0.56,
-				   have ? Font.CR_WHITE : Font.CR_GRAY, ls, true,
-				   have ? a : a * 0.7);
-
-		// Gauge only for entries with a capacity; powerups show ACTIVE/NOT HELD.
+		// Gauge only for entries with a capacity; powerups show their time left.
 		if(kit.MaxAt(i) > 0)
 		{
 			Gauge(cx + 8 * u, cy + chh - 34 * u, cw - 20 * u,
@@ -437,10 +334,8 @@ class CSH_TabEquipment : CSH_Tab
 		}
 		else
 		{
-			page.PText(f, have ? "ACTIVE" : "NOT HELD", midX,
-					   cy + chh - 22 * u,
-					   have ? Font.CR_GOLD : Font.CR_DARKGRAY,
-					   0.20 * u, true, a);
+			page.PText(f, kit.StateAt(i), midX, cy + chh - 22 * u,
+					   Font.CR_GOLD, 0.20 * u, true, a);
 		}
 	}
 
@@ -467,7 +362,7 @@ class CSH_TabEquipment : CSH_Tab
 	// Runs every frame: the cursor moves from nav, pointer and scroll.
 	private void Follow()
 	{
-		if(!kit || !grid || rows.Size() == 0) return;
+		if(!grid || rows.Size() == 0) return;
 
 		int cell = clamp(grid.cursor, 0, rows.Size() - 1);
 
@@ -487,17 +382,14 @@ class CSH_TabEquipment : CSH_Tab
 
 		String nm = kit.NameAt(shown);
 
-		double ns = 0.42 * u;
 		double fit = title.w - 120 * u;
-		double nw = f.StringWidth(nm) * ns;
+		double ns = page.PShrink(f, nm, 0.42 * u, fit);
 
-		if(nw > fit && nw > 0) ns *= fit / nw;
-
-		page.PText(f, nm, title.x, title.y, Font.CR_GOLD, ns, false, a);
+		FitText(f, nm, title.x, title.y, Font.CR_GOLD, ns, fit, false, a);
 
 		String ct = CSH_Kit.CatLabel(kit.CatAt(shown));
 
-		page.PText(f, ct, title.Right() - f.StringWidth(ct) * 0.26 * u,
+		page.PText(f, ct, title.Right() - page.PWidth(f, ct, 0.26 * u),
 				   title.y + 4 * u, Font.CR_DARKGRAY, 0.26 * u, false, a);
 
 		Screen.Dim(Sk().divider, 0.5 * a, int(title.x),
@@ -515,99 +407,58 @@ class CSH_TabEquipment : CSH_Tab
 		if(icon.Length() > 0)
 		{
 			TextureID tex = TexMan.CheckForTexture(icon, TexMan.Type_Any);
+			double ww = pane.w * 0.5;
+			double hh = pane.h * 0.30;
 
-			if(tex.IsValid())
-			{
-				vector2 sz = TexMan.GetScaledSize(tex);
-
-				if(sz.x > 0 && sz.y > 0)
-				{
-					double hh = pane.h * 0.30;
-					double s = min(pane.w * 0.5 / sz.x, hh / sz.y);
-
-					Screen.DrawTexture(tex, false, pane.MidX(), yy + hh * 0.5,
-									   DTA_DestWidth, max(1, int(sz.x * s)),
-									   DTA_DestHeight, max(1, int(sz.y * s)),
-									   DTA_CenterOffset, 1,
-									   DTA_KeepRatio, true,
-									   DTA_Alpha, a);
-
-					yy += hh + 14 * u;
-				}
-			}
+			vector2 d = PDA_Viewport.DrawFitted(PDA_Rect.Make(pane.MidX() - ww * 0.5, yy, ww, hh),
+												tex, a);
+			if(d.x > 0) yy += hh + 14 * u;
 		}
 
 		// Amount, then " / max" and the gauge.
 		bool counted = kit.MaxAt(shown) > 0;
 
 		String amt = counted ? String.Format("%d", kit.AmountAt(shown))
-							 : (kit.HeldAt(shown) ? "ACTIVE" : "NOT HELD");
+							 : kit.StateAt(shown);
 
-		page.PText(f, amt, pane.x, yy,
-				   counted || kit.HeldAt(shown) ? Font.CR_GOLD
-												: Font.CR_DARKGRAY,
+		page.PText(f, amt, pane.x, yy, Font.CR_GOLD,
 				   counted ? 0.95 * u : 0.52 * u, false, a);
 
 		if(counted)
 		{
 			page.PText(f, " / " .. String.Format("%d", kit.MaxAt(shown)),
-					   pane.x + f.StringWidth(amt) * 0.95 * u,
-					   yy + f.GetHeight() * 0.45 * u,
+					   pane.x + page.PWidth(f, amt, 0.95 * u),
+					   yy + page.PHeight(f, 0.45 * u),
 					   Font.CR_DARKGRAY, 0.34 * u, false, a);
 
-			yy += f.GetHeight() * 0.95 * u + 10 * u;
+			yy += page.PHeight(f, 0.95 * u) + 10 * u;
 
 			Gauge(pane.x, yy, pane.w, GAUGE_H * u, u, kit.FillAt(shown), a);
 			yy += GAUGE_H * u + 16 * u;
 		}
-		else yy += f.GetHeight() * 0.52 * u + 16 * u;
+		else yy += page.PHeight(f, 0.52 * u) + 16 * u;
 
 		double scl = 0.26 * u;
-		double lh = f.GetHeight() * scl + 5 * u;
+		double lh = page.PHeight(f, scl) + 5 * u;
 		double p = page.Reveal(CSH_Tab.CELL_STEP);
 
 		if(counted)
-			yy = Fig(f, pane.x, pane.Right(), yy, lh, scl, "CAPACITY",
+			yy = Fig(f, pane.x, pane.Right(), yy, lh, scl, "FULL",
 					 String.Format("%d%%", int(kit.FillAt(shown) * 100 + 0.5)),
 					 Font.CR_WHITE, p);
-
-		// Weapons that draw on this pool.
-		String who = kit.UsersAt(shown);
-
-		if(who.Length() > 0)
-		{
-			page.PText(f, "USED BY", pane.x, yy, Font.CR_DARKGRAY, scl, false,
-					   page.LabelAlpha(p));
-			yy += lh;
-
-			double ws = 0.24 * u;
-			double wfit = pane.w;
-			double ww = f.StringWidth(who) * ws;
-
-			if(ww > wfit && ww > 0) ws *= wfit / ww;
-
-			page.PText(f, who, pane.x, yy, Font.CR_WHITE, ws, false,
-					   page.LabelAlpha(p));
-			yy += f.GetHeight() * ws + 8 * u;
-		}
 
 		DrawAmmoBlock(f, pane, yy, u, a, p);
 	}
 
-	// Ammo block: the ammo class's floor pickup sprite and class name. The large
-	// icon above is PB's wheel icon. Powerups have no ammo and show the class only.
+	// Ammo block: the ammo's floor pickup sprite and its tag. The large icon above is PB's
+	// wheel icon. Powerups have no ammo art and no block.
 	private void DrawAmmoBlock(Font f, PDA_Rect pane, double yy, double u,
 							   double a, double p)
 	{
 		String art = kit.AmmoArtAt(shown);
-		String cls = kit.ClassAt(shown);
+		if(art.Length() == 0) return;
 
-		if(art.Length() == 0)
-		{
-			page.PText(f, cls, pane.x, pane.Bottom() - 18 * u,
-					   Font.CR_DARKGRAY, 0.20 * u, false, a * 0.8);
-			return;
-		}
+		String pool = TagOf(kit.ClassAt(shown));
 
 		double scl = 0.24 * u;
 
@@ -617,42 +468,26 @@ class CSH_TabEquipment : CSH_Tab
 
 		page.PText(f, "AMMO", pane.x, yy, Font.CR_DARKGRAY, scl, false,
 				   page.LabelAlpha(p));
-		yy += f.GetHeight() * scl + 6 * u;
+		yy += page.PHeight(f, scl) + 6 * u;
 
 		double box = AMMO_ART * u;
 
 		TextureID t = TexMan.CheckForTexture(art, TexMan.Type_Any);
 
-		if(t.IsValid())
+		if(PDA_Viewport.Drawable(t))
 		{
-			vector2 sz = TexMan.GetScaledSize(t);
+			// Backing well keeps dark pickups visible.
+			Screen.Dim(Sk().well, 0.5 * a, int(pane.x), int(yy),
+					   max(1, int(box)), max(1, int(box)));
 
-			if(sz.x > 0 && sz.y > 0)
-			{
-				double sc = min(box / sz.x, box / sz.y);
-
-				// Backing well keeps dark pickups visible.
-				Screen.Dim(Sk().well, 0.5 * a, int(pane.x), int(yy),
-						   max(1, int(box)), max(1, int(box)));
-
-				Screen.DrawTexture(t, false, pane.x + box * 0.5,
-								   yy + box * 0.5,
-								   DTA_DestWidth, max(1, int(sz.x * sc)),
-								   DTA_DestHeight, max(1, int(sz.y * sc)),
-								   DTA_CenterOffset, 1,
-								   DTA_KeepRatio, true,
-								   DTA_Alpha, a);
-			}
+			PDA_Viewport.DrawFitted(PDA_Rect.Make(pane.x, yy, box, box), t, a);
 		}
 
 		double tx = pane.x + box + 10 * u;
-		double ts = 0.22 * u;
 		double fit = pane.Right() - tx;
-		double tw = f.StringWidth(cls) * ts;
+		double ts = page.PShrink(f, pool, 0.22 * u, fit);
 
-		if(tw > fit && tw > 0) ts *= fit / tw;
-
-		page.PText(f, cls, tx, yy + box * 0.5 - f.GetHeight() * ts * 0.5,
-				   Font.CR_WHITE, ts, false, a);
+		FitText(f, pool, tx, yy + box * 0.5 - page.PHeight(f, ts) * 0.5,
+				Font.CR_WHITE, ts, fit, false, a);
 	}
 }

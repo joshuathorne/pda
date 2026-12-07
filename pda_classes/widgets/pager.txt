@@ -1,19 +1,5 @@
-// PDA_Pager: page index, wrap, readout and an optional clickable pip strip;
-// the owner draws the page itself.
-//
-// Usage:
-//   OnAttach   pager = PDA_Pager.Create();
-//   Draw       pager.SetCount(n);                 // every frame; cheap
-//              ... draw page pager.page ...
-//              pager.Layout(cx, y, u);            // where the strip went
-//              pager.Draw(f, Sk(), alpha);
-//   Nav        pager.Move(dx);                    // accumulated travel
-//   Wheel      pager.Move(step);
-//   Hover      pager.hover = pager.PageAt(mx, my);   // also lights a button
-//   Activate   if(pager.hover >= 0) pager.Go(pager.hover);
-//   Back       return pager.Home();               // consume Esc to page 1
-//
-// Layout, Draw and PageAt are optional.
+// PDA_Pager: page index, wrap, readout and an optional clickable pip strip; the owner
+// draws the page. Layout, Draw and PageAt are optional.
 class PDA_Pager ui
 {
 	// Design units, converted by Layout().
@@ -23,12 +9,15 @@ class PDA_Pager ui
 	// PREV/NEXT button width.
 	const CARET_W = 46.0;
 
-	// Minimum PREV/NEXT height, independent of PIP_H.
+	// PREV/NEXT height, centred on the pips.
 	const CARET_H = 32.0;
-	const BTN_PAD =  8.0;	// click margin outside the strip
+	const BTN_PAD =  8.0;	// click margin above and below the pips
 
 	// Most pips drawn; beyond this the strip windows around the current page.
 	const PIP_MAX = 40;
+
+	// Readout height, design units.
+	const READ_PX = 14.3;
 
 	// Always a legal index when count > 0; every mutator clamps.
 	int page;
@@ -46,9 +35,10 @@ class PDA_Pager ui
 
 	// Set by Layout(), pixels. Zero until then, so PageAt never hits.
 	private double sx, sy, sw, sh, u;
+	private double btnY, btnH;	// PREV/NEXT band
 	private int first, shown;	// drawn pip window
 
-	static PDA_Pager Create(bool wrap = true)
+	ui static PDA_Pager Create(bool wrap = true)
 	{
 		let p = new("PDA_Pager");
 
@@ -134,6 +124,8 @@ class PDA_Pager ui
 		u = unit;
 		sh = PIP_H * u;
 		sy = top;
+		btnH = CARET_H * u;
+		btnY = sy + (sh - btnH) * 0.5;
 
 		if(count <= 0) { sw = 0; sx = cx; shown = 0; first = 0; return; }
 
@@ -154,21 +146,29 @@ class PDA_Pager ui
 
 		if(count <= 0 || sw <= 0) return -1;
 
-		// BTN_PAD of vertical hit margin.
-		double pad = BTN_PAD * u;
-
-		if(my < sy - pad || my > sy + sh + pad) return -1;
 		if(mx < sx || mx > sx + sw) return -1;
 
 		double caret = CARET_W * u;
+		bool prev = mx < sx + caret;
+		bool next = mx > sx + sw - caret;
 
-		if(mx < sx + caret)
+		double hy = btnY, hh = btnH;
+
+		if(!prev && !next)
+		{
+			hy = sy - BTN_PAD * u;
+			hh = sh + BTN_PAD * u * 2;
+		}
+
+		if(my < hy || my > hy + hh) return -1;
+
+		if(prev)
 		{
 			hoverPrev = true;
 			return wrap ? ((page - 1 + count) % count) : max(0, page - 1);
 		}
 
-		if(mx > sx + sw - caret)
+		if(next)
 		{
 			hoverNext = true;
 			return wrap ? ((page + 1) % count) : min(count - 1, page + 1);
@@ -190,13 +190,10 @@ class PDA_Pager ui
 		double bw = max(2.0, pw - gap);
 
 		// PREV/NEXT dim at an end when wrap is off.
-		double bh = max(sh + BTN_PAD * u, CARET_H * u);
-		double by = sy + sh * 0.5 - bh * 0.5;
-
-		Button(sx, by, caret, bh, false, skin, alpha,
+		Button(sx, btnY, caret, btnH, false, skin, alpha,
 			   wrap || !AtStart(), hoverPrev);
 
-		Button(sx + sw - caret, by, caret, bh, true, skin, alpha,
+		Button(sx + sw - caret, btnY, caret, btnH, true, skin, alpha,
 			   wrap || !AtEnd(), hoverNext);
 
 		for(int i = 0; i < shown; i++)
@@ -212,15 +209,16 @@ class PDA_Pager ui
 
 			double a = (which == page) ? 0.95 : (which == hover ? 0.8 : 0.35);
 
-			Screen.Dim(col, a * alpha,
-					   int(px), int(sy), max(1, int(bw)), max(1, int(sh)));
+			PDA_Clip.Fill(col, a * alpha,
+					      int(px), int(sy), max(1, int(bw)), max(1, int(sh)));
 		}
 
 		// Readout always drawn; past PIP_MAX the strip cannot show the position.
 		String r = Readout();
 
 		PDA_Text.Draw(f, r, sx + sw * 0.5, sy + sh + 6 * u, Font.CR_GRAY,
-					  0.22 * u, true, alpha);
+					  PDA_Text.Scale(f, READ_PX, u), true,
+					  alpha);
 	}
 
 	// PREV/NEXT button: well, edge and chevron. `live` false dims it; `hot` highlights it.
@@ -230,49 +228,24 @@ class PDA_Pager ui
 	{
 		if(alpha <= 0.01) return;
 
-		Screen.Dim(live && hot ? skin.hover : skin.well,
-				   (live ? 0.75 : 0.35) * alpha,
-				   int(bx), int(by), max(1, int(bw)), max(1, int(bh)));
+		PDA_Clip.Fill(live && hot ? skin.hover : skin.well,
+				      (live ? 0.75 : 0.35) * alpha,
+				      int(bx), int(by), max(1, int(bw)), max(1, int(bh)));
 
 		Color edge = live ? (hot ? skin.accent : skin.rule) : skin.inkDim;
 		double t = max(1.0, 1.5 * u);
 		double ea = (live ? (hot ? 0.9 : 0.45) : 0.25) * alpha;
 
-		Screen.Dim(edge, ea, int(bx), int(by), max(1, int(bw)), max(1, int(t)));
-		Screen.Dim(edge, ea, int(bx), int(by + bh - t),
-				   max(1, int(bw)), max(1, int(t)));
+		PDA_Clip.Fill(edge, ea, int(bx), int(by), max(1, int(bw)), max(1, int(t)));
+		PDA_Clip.Fill(edge, ea, int(bx), int(by + bh - t),
+				      max(1, int(bw)), max(1, int(t)));
 
-		// The consumer font (tools/make_font.py: digits, A-Z, + - ! % . , : / ' ?) has no < or >.
 		Color ink = live ? (hot ? skin.inkHover : skin.ink) : skin.inkDim;
 
-		Chevron(bx + bw * 0.5, by + bh * 0.5, min(bw, bh) * 0.46, right,
-				ink, (live ? (hot ? 1.0 : 0.8) : 0.3) * alpha);
-	}
+		// A chevron is half as wide as it is tall (PDA_Chrome.Chevron).
+		double ch = min(bw, bh) * 0.5;
 
-	// Chevron as two arms of square dots.
-	private void Chevron(double cx, double cy, double size, bool right,
-						 Color col, double alpha)
-	{
-		if(alpha <= 0.01 || size <= 0) return;
-
-		double t = max(2.0, size * 0.40);		// one dot
-		int n = 3;								// dots per arm
-		double dir = right ? 1.0 : -1.0;
-
-		// Built from the tip outward so NEXT points right and PREV left.
-		double tipX = cx + dir * (n - 1) * t * 0.5;
-
-		for(int i = 0; i < n; i++)
-		{
-			double x = tipX - dir * i * t;
-
-			Screen.Dim(col, alpha, int(x - t * 0.5),
-					   int(cy - i * t - t * 0.5),
-					   max(1, int(t)), max(1, int(t)));
-
-			Screen.Dim(col, alpha, int(x - t * 0.5),
-					   int(cy + i * t - t * 0.5),
-					   max(1, int(t)), max(1, int(t)));
-		}
+		PDA_Chrome.Chevron(bx + bw * 0.5 - ch * 0.25, by + (bh - ch) * 0.5, ch, ink,
+						   (live ? (hot ? 1.0 : 0.8) : 0.3) * alpha, u, !right);
 	}
 }

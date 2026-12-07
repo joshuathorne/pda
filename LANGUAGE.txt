@@ -1,6 +1,6 @@
 [enu default]
 
-// ---------------------------------------------------------- the device's own
+// Device settings
 PDA_SETTINGS  = "PDA Settings...";
 PDA_TITLE     = "THE PDA";
 PDA_PALETTE   = "Palette";
@@ -13,47 +13,69 @@ PDA_DIM       = "Darken The Backdrop";
 PDA_DIM_NOTE  = "0 leaves what is behind the device alone; 1 is a black card.";
 PDA_MAINMENU  = "PDA Replaces Main Menu";
 PDA_REVEAL    = "Count Up On Open";
-PDA_CC_BRIDGE = "Corruption Cards Bridge";
-PDA_CC_NOTE   = "Turn off if a Corruption Cards update renames an accessor.";
+PDA_CC_BRIDGE = "Read The Corruption Cards Deck";
+PDA_CC_NOTE   = "Lets the CARDS screen show your deck. If a Corruption Cards update makes the game stop with an \"ACS call to unknown ...\" error naming CCards, turn this off.";
 PDA_TITLE_QUIET      = "Quiet Other HUDs Off-Map";
 PDA_TITLE_QUIET_NOTE = "Parks the minimap and GloryKill's HUD while no map is running.";
-PDA_DEV       = "Developer Diagnostics";
-PDA_DEV_NOTE  = "Prints what each mod offered the device and what it took.";
 
-// The training range. Named from MENUDEF and nowhere else.
-RANGE_ENTER = "Enter The Training Range";
+// Training range
+// The range's music lump without its D_ prefix (mapinfo.txt PARRYRNG).
+RANGE_MUSIC = "RUNNIN";
 RANGE_SETTINGS = "Training Range Settings...";
 RANGE_MODE_PARRY = "Parry - ranged, on the firing line";
 RANGE_TITLE = "TRAINING RANGE";
 RANGE_ENTER_SHORT = "Enter The Range";
-
-// Stated on the range menu. It was defined in the parry mod, which left
-// the menu showing a raw $ token for anyone who had the range without it.
+RANGE_ENTER_PROMPT = "Starts a new game on the training range. Anything unsaved in the current game is lost.";
 RANGE_NO_DEATH_HERE = "You cannot die in the range.";
+RANGE_SINGLE_PLAYER = "The training range is single-player only: its drills do not run in a multiplayer game.";
+RANGE_USE_PEDESTAL = "Press Use on the pedestal to pick a partner.";
+RANGE_ROSTER_MISSING = "The partner list is missing from this copy of the PDA.";
+RANGE_NAME = "Training Range";
+RANGE_ROSTER_COUNT = "%d sparring partners, %d with a parryable shot";
+RANGE_ROSTER_TOTAL = "%d sparring partners";
+RANGE_SOLO_SKIPS_PEN = "One On One is on, so the pen monsters are not spawned.";
+RANGE_SOLO_REMOVES = "One On One is on: anything the partner summons is removed as it appears.";
+RANGE_PARTNER_FIRING_LINE = "%s on the firing line";
+RANGE_PARTNER_CANCEL = "%s in melee reach for cancel practice";
+RANGE_NO_SUCH_MONSTER = "no monster '%s' in the loaded mods";
+RANGE_WOULD_NOT_SPAWN = "'%s' would not spawn";
+RANGE_PEN_COUNT = "%d partners in the pen";
+RANGE_MELEE_COUNT = "%d melee partners";
+RANGE_NO_OPEN_SPACE = "no open space %.0f units ahead - turn to face down the lane";
+RANGE_PERFECT = "PERFECT";
+RANGE_CAUGHT = "CAUGHT";
+RANGE_MISSED = "MISSED";
+RANGE_CATCH_LINE = "at %.0f units  -  %d of %d, streak %d (best %d)";
+RANGE_MISS_LINE = "-  %d of %d";
 
-// ----------------------------------------------------------- the range menu
-//
-// A screen may only reference strings its OWN archive defines: the engine does
-// not fall back for an undefined id, it prints the id.
+// Training range menu
 RANGE_CANCEL_MELEE_IN_YOUR_FACE    = "Cancel - melee, in your face";
 RANGE_SPARRING                     = "Sparring";
 RANGE_MODE                         = "Mode";
 RANGE_PARTNER_ATTACK               = "The Partner's Attack";
 RANGE_ONE_ON_ONE                   = "One On One";
+// tools/make_range.py fails when these distances differ from its BAND_AT.
 RANGE_FLOOR_BANDS                  = "The floor is banded at 128, 256 and 384 units.";
 RANGE_AUTO_FIRE_AT_YOU             = "Auto-fire At You";
-RANGE_SHOT_SPEED                   = "Shot Speed";
-RANGE_FIRING_DISTANCE              = "Firing Distance";
-RANGE_TICS_BETWEEN_SHOTS           = "Tics Between Shots";
+RANGE_SHOT_SPEED                   = "Shot Speed (Imp Fireball 10, Rocket 20)";
+RANGE_FIRING_DISTANCE              = "Firing Distance (Map Units)";
+RANGE_TIME_BETWEEN_SHOTS           = "Time Between Shots";
 RANGE_RESPAWN_THE_PARTNER          = "Respawn The Partner";
 RANGE_CHOOSE_PARTNER               = "Choose Partner...";
+RANGE_PEN                          = "The Pens";
+RANGE_PEN_RANGED                   = "Ranged Pen";
+RANGE_PEN_MELEE                    = "Melee Pen";
+RANGE_PEN_SYNTAX                   = "Monsters to place, separated by commas; add *N for several, as in HellKnight*20. Placed as you enter the range while One On One is off.";
+RANGE_PEN_SYNTAX_PACK              = "Monsters to place, separated by commas; add *N for several, as in PB_KnightGK*20. Placed as you enter the range while One On One is off.";
 
-// --------------------------------------------------- the device's map
+// Map
 PDA_MAP_VIEW_FLAT = "Flat";
 PDA_MAP_VIEW_3D = "3D";
 PDA_MAP_VIEW_LAST = "Last Used";
 PDA_MAP_OVERLAY = "PDA Map Replaces Automap";
 PDA_MAP_OVERLAY_VIEW = "Automap Opens In";
+PDA_MAP_MARKSCALE = "Map Marker Size";
+PDA_MAP_MARKSCALE_NOTE = "Scales the map's markers and your arrow; 1 is the standard size.";
 PDA_KEY_MAP_KEYS = "Map: Toggle Keys";
 PDA_KEY_MAP_MONSTERS = "Map: Toggle Monsters";
 PDA_KEY_MAP_ITEMS = "Map: Toggle Items";
@@ -61,13 +83,17 @@ PDA_KEY_MAP_VIEW = "Map: Flat / 3D";
 PDA_KEY_MAP_ZOOMIN = "Map: Zoom In";
 PDA_KEY_MAP_ZOOMOUT = "Map: Zoom Out";
 PDA_KEY_MAP_FIT = "Map: Fit";
+RANGE_KEY_NEXT = "Range: Next Partner";
+RANGE_KEY_PREV = "Range: Previous Partner";
+RANGE_KEY_RESPAWN = "Range: Respawn The Partner";
 
-// --------------------------------------------- the device on the main menu
-// Short on purpose: it sits next to NEW GAME and OPTIONS, where every other
-// label is one or two words.
+// PDA_EmptyPickup
+PDA_EMPTY_PICKUP = "No new weapons in this run.";
+
+// Main menu entry
 CSH_PDA_ENTRY = "PDA";
 
-// ------------------------------------------------ the autosave (temporal_)
+// Autosave
 // Values are worded by Temporal_Words and help lines by PDA_TabAutosave.
 TT_TITLE     = "Autosave";
 TT_ENABLED   = "Autosave";
@@ -105,6 +131,5 @@ TT_H_ENGINE  = "ENGINE";
 TT_ENGINE    = "Engine autosave";
 TT_SLOTS     = "Autosave slots";
 
-// The on-screen notice. The ellipsis is animated rather than written, so the
-// string is the word alone - see Temporal_Handler.DrawNotice.
+// On-screen notice; Temporal_Handler.DrawNotice adds the dots.
 TT_SAVING = "AUTOSAVING";

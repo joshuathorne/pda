@@ -1,9 +1,9 @@
-// CSH_ResultsPage - the arcade's PDA page: skin, icons, cues, landing tab, leave rules.
+// CSH_ResultsPage - the arcade's PDA page: icons, cues, landing tab, leave rules.
 // Every method is an override; mechanism belongs in the framework or a PDA_Tab.
-// Destinations are CSH_Tab subclasses under csh_classes/tabs, found via AllClasses.
+// Destinations: CSH_Tab subclasses, the framework's PDA_SharedTabs and Service modules.
 class CSH_ResultsPage : PDA_Page
 {
-	// Rail shows only CSH_Tab subclasses.
+	// The page's own tabs; the rail also carries every PDA_SharedTab (PDA_Page.Discover).
 	override class<PDA_Tab> TabBase() { return "CSH_Tab"; }
 
 	// Arcade icons for the framework's tabs, matched by class.
@@ -21,37 +21,6 @@ class CSH_ResultsPage : PDA_Page
 		return "";
 	}
 
-	override PDA_Skin MakeSkin()
-	{
-		return SkinFor(pda_palette);
-	}
-
-	// PDA_Skin.ByIndex plus this mod's emblem, nine-slice art and face.
-	// Static for use outside a page.
-	static PDA_Skin SkinFor(int which)
-	{
-		PDA_Skin s = PDA_Skin.ByIndex(which);
-
-		// Path with extension (see tools/audit_art_names.py). SetEmblem skips a
-		// missing or zero-size texture.
-		if (which == SKIN_STATION)
-		{
-			s.SetEmblem("Graphics/pdaui/pda_emblem.png");
-
-			// PDAMONO: tools/make_mono_font.py, at PDAFACE's 65-unit height (see
-			// PDA_Page.FaceK). A null face keeps the page's own.
-			let mono = Font.FindFont("PDAMONO");
-			if (mono) s.face = mono;
-
-			// Insets are art pixels, printed by tools/make_ui_slices.py; rerun it after
-			// changing the art. Without these calls PDA_Chrome draws rectangles.
-			s.SetPanelArt("Graphics/pdaui/pda_panel9.png", 28, 28, 28, 28);
-			s.SetPlateArt("Graphics/pdaui/pda_plate9.png", 6, 23, 30, 23);
-		}
-
-		return s;
-	}
-
 	// Sound cues; the framework plays none.
 
 	// Count tick every fourth tic.
@@ -66,23 +35,18 @@ class CSH_ResultsPage : PDA_Page
 	// sound name is silent, which covers PB being absent.
 	override void FocusChanged()
 	{
-		Cue(pda_palette == SKIN_BRUTAL ? "PDAOPEN"
-										: "intermission/nextstage");
+		Cue(pda_palette == PDA_Skin.SKIN_BRUTAL ? "PDAOPEN"
+												: "intermission/nextstage");
 	}
 
-	// pda_palette values.
-	const SKIN_BRUTAL  = 1;
-	const SKIN_PLAIN   = 2;
-	const SKIN_STATION = 3;
-
 	// Same call as StatusScreen.PlaySound (statscreen.zs:783), which a Menu cannot reach.
-	private static void Cue(Sound snd)
+	private clearscope static void Cue(Sound snd)
 	{
 		S_StartSound(snd, CHAN_VOICE, CHANF_MAYBE_LOCAL | CHANF_UI, 1,
 					 ATTN_NONE);
 	}
 
-	// Header shows pack and map, from cvars CSH_MapIdent publishes on WorldLoaded.
+	// Header shows pack and map, from cvars PDA_MapIdent publishes on WorldLoaded.
 	override String HeaderText()
 	{
 		return MapLine();
@@ -108,8 +72,8 @@ class CSH_ResultsPage : PDA_Page
 		{
 			titlePackKnown = true;
 
-			titlePack = (AllEpisodes.Size() > 0)
-					  ? PDA_MapName.PackLine(AllEpisodes[0].mEpisodeMap)
+			titlePack = (PDA_EngineCaps.EpisodeCount() > 0)
+					  ? PDA_MapName.PackLine(PDA_MapName.EpisodeStart(0))
 					  : PDA_MapName.IWadPack();
 		}
 
@@ -155,11 +119,13 @@ class CSH_ResultsPage : PDA_Page
 		return fullTic < 0 || pageTic - fullTic >= max(0, pda_reveal_hold);
 	}
 
-	// At the title the device is the main menu: Esc stays. Exits are NEW GAME, LOAD
-	// and the QUIT tab (csh_classes/tabs/quit.txt).
+	// Standing in for the main menu at the title, the device holds Esc. Exits are
+	// NEW GAME, LOAD and the QUIT tab (tabs/quit.txt). Any other page closes to the menu beneath.
+	// An episode intro is CTX_TITLE but starts a run (g_level.cpp:282-299): Esc closes to it.
 	override bool Leave()
 	{
-		if(context == PDA_Page.CTX_TITLE) return true;
+		if(standIn && pda_mainmenu && context == PDA_Page.CTX_TITLE
+		   && gamestate != GS_CUTSCENE) return true;
 
 		return Super.Leave();
 	}
@@ -185,8 +151,8 @@ class CSH_ResultsPage : PDA_Page
 		if(!r || r.Empty()) return;
 
 		double scl = 0.22 * u;
-		double w = f.StringWidth(line) * scl;
-		double h = f.GetHeight() * scl;
+		double w = PWidth(f, line, scl);
+		double h = PHeight(f, scl);
 
 		// Right-aligned so it clears the button at narrow aspects.
 		double y = max(lay.bandBot, lay.bandBot + (r.y - lay.bandBot - h) * 0.5);

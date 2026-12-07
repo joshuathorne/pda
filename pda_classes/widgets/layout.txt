@@ -11,8 +11,6 @@
 //
 // Rearranging: override these fields. Replacing a component: override the matching
 // PDA_Page virtual (the rail: MakeRail() plus a PDA_Tabs subclass).
-// The rail is vertical; a horizontal strip overflows by 57px at 1280x1024 with seven
-// destinations (tools/audit_statscreen_bounds.py). A horizontal rail goes through MakeRail().
 
 // A rectangle in real pixels.
 class PDA_Rect ui
@@ -29,7 +27,6 @@ class PDA_Rect ui
 	double MidX() const { return x + w * 0.5; }
 	double MidY() const { return y + h * 0.5; }
 
-	// The framework's only hit test.
 	bool Contains(double px, double py) const
 	{
 		return px >= x && px <= x + w && py >= y && py <= y + h;
@@ -37,11 +34,10 @@ class PDA_Rect ui
 
 	bool Empty() const { return w <= 0 || h <= 0; }
 
-	// Splitting. Pure: each returns new rectangles, so tools/audit_statscreen_bounds.py can
-	// resolve a card's bands without drawing. An over-large cut clamps to an empty remainder.
+	// Pure: each returns new rectangles. An over-large cut clamps to an empty remainder.
 	//
 	//     [head, body] = content.SplitTop(40 * u);
-	//     [art, text]  = body.SplitLeft(body.w * 0.4);
+	//     [side, rest] = body.SplitRight(body.w * 0.4);
 
 	// Returns the top `hh` and the remainder below.
 	PDA_Rect, PDA_Rect SplitTop(double hh) const
@@ -57,13 +53,6 @@ class PDA_Rect ui
 		double cut = clamp(hh, 0.0, h);
 
 		return Make(x, y + h - cut, w, cut), Make(x, y, w, h - cut);
-	}
-
-	PDA_Rect, PDA_Rect SplitLeft(double ww) const
-	{
-		double cut = clamp(ww, 0.0, w);
-
-		return Make(x, y, cut, h), Make(x + cut, y, w - cut, h);
 	}
 
 	PDA_Rect, PDA_Rect SplitRight(double ww) const
@@ -83,7 +72,7 @@ class PDA_Rect ui
 	}
 
 	// Allocator for the splitters; ZScript has no struct literal.
-	static PDA_Rect Make(double nx, double ny, double nw, double nh)
+	ui static PDA_Rect Make(double nx, double ny, double nw, double nh)
 	{
 		let r = new("PDA_Rect");
 		r.Set(nx, ny, nw, nh);
@@ -106,22 +95,7 @@ class PDA_Layout ui
 		REG_COUNT,
 	}
 
-	// Rail edge.
-	enum ERailEdge
-	{
-		RAIL_LEFT,
-		RAIL_RIGHT,
-		RAIL_NONE,		// single-destination device
-	}
-
-	// Footer corner.
-	enum EFootCorner
-	{
-		FOOT_BOTTOMRIGHT,
-		FOOT_BOTTOMLEFT,
-	}
-
-	// Design canvas. tools/audit_statscreen_bounds.py reads these consts from this file.
+	// Design canvas. joshs_arcade_doom/tools/audit_statscreen_bounds.py reads these consts from this file.
 	// The fields below hold the values Resolve() uses, so a consumer can change the canvas.
 	const DESIGN_W = 1920.0;
 	const DESIGN_H = 1080.0;
@@ -129,13 +103,19 @@ class PDA_Layout ui
 	const MARGIN_W =   40.0;	// content margin from the glass edge
 								// (identifiers are case-insensitive; MARGIN would collide with `margin`)
 
-	// Footer box, design units. Read by the audit to check the footer is on screen.
+	// Footer box, design units.
 	const FOOT_INSET =  54.0;	// up from the bottom edge
 	const FOOT_H     =  46.0;
+	const FOOT_CLEAR =  24.0;	// gap from the button's top to the bottom chassis rule
+
+	// Catalogue layout (BESTIARY, ARMORY, EQUIPMENT, a module PANEL):
+	//     |<----- SUBJECT ----->|<-- FACTS -->|<------- SHELF ------->|
+	//      ART_FRAC of the panel              SHELF_FRAC of the width
+	const SHELF_FRAC = 0.46;	// the shelf's share of the content width
+	const ART_FRAC   = 0.56;	// the picture's share of what is left
 
 	// Space reserved for the footer; the bottom chassis rule sits on this edge.
-	// INSET + H = 100, leaving 24 units above the button.
-	const FOOT_BAND  = 124.0;
+	const FOOT_BAND  = FOOT_INSET + FOOT_H + FOOT_CLEAR;
 
 	// Design canvas size; `unit` maps it to the screen by the limiting dimension.
 	double designW, designH;
@@ -143,10 +123,6 @@ class PDA_Layout ui
 	// Content half-width and its margin from the glass edge, design units.
 	double halfW;
 	double margin;
-
-	// Rail
-	int railEdge;
-	double railGap;		// rail to content, design units
 
 	// Header
 	bool header;
@@ -159,7 +135,6 @@ class PDA_Layout ui
 	double bandGap;
 
 	// Footer
-	int footCorner;
 	double footInset;	// up from the bottom edge, design units
 	double footH;		// design units
 
@@ -172,7 +147,7 @@ class PDA_Layout ui
 	// Design-to-pixel scale for the current frame.
 	double unit;
 
-	static PDA_Layout Default()
+	ui static PDA_Layout Default()
 	{
 		let l = new("PDA_Layout");
 
@@ -182,30 +157,15 @@ class PDA_Layout ui
 		l.halfW  = HALF_W;
 		l.margin = MARGIN_W;
 
-		l.railEdge = RAIL_LEFT;
-		l.railGap  = 26.0;
-
 		l.header    = true;
 		l.headerGap = 26.0;
 		l.bandGap   = 14.0;
 
-		l.footCorner = FOOT_BOTTOMRIGHT;
 		l.footInset  = FOOT_INSET;
 		l.footH      = FOOT_H;
 		l.footBand   = FOOT_BAND;
 
 		for (int i = 0; i < REG_COUNT; i++) l.rects.Push(new("PDA_Rect"));
-
-		return l;
-	}
-
-	// Rail on the right, footer bottom-left.
-	static PDA_Layout Mirrored()
-	{
-		let l = Default();
-
-		l.railEdge   = RAIL_RIGHT;
-		l.footCorner = FOOT_BOTTOMLEFT;
 
 		return l;
 	}
@@ -226,7 +186,7 @@ class PDA_Layout ui
 	}
 
 	// Scale against the default canvas, for screens without a layout (PDA_Picker, map overlays).
-	static double Scale(double W, double H)
+	clearscope static double Scale(double W, double H)
 	{
 		return min(H / DESIGN_H, W / DESIGN_W);
 	}
@@ -242,14 +202,9 @@ class PDA_Layout ui
 
 		Region(REG_SCREEN).Set(0, 0, W, H);
 
-		if (railEdge == RAIL_NONE) railW = 0;
-
-		// The rail sits outside the glass.
-		double railX = (railEdge == RAIL_RIGHT) ? W - railW : 0;
-		double glassX = (railEdge == RAIL_LEFT) ? railW : 0;
-
-		Region(REG_RAIL).Set(railX, 0, railW, H);
-		Region(REG_GLASS).Set(glassX, 0, W - railW, H);
+		// The rail sits on the left, outside the glass.
+		Region(REG_RAIL).Set(0, 0, railW, H);
+		Region(REG_GLASS).Set(railW, 0, W - railW, H);
 
 		let glass = Region(REG_GLASS);
 
@@ -272,14 +227,12 @@ class PDA_Layout ui
 
 		let content = Region(REG_CONTENT);
 
-		// Footer aligns to the content edge.
+		// Footer aligns to the content's right edge.
 		double fh = footH * unit;
 		double fy = H - footInset * unit - fh;
 
-		// Zero width here; PDA_Page.LayoutFooter sets it through SetFooterWidth.
-		double fx = (footCorner == FOOT_BOTTOMLEFT) ? content.x : content.Right();
-
-		Region(REG_FOOTER).Set(fx, fy, 0, fh);
+		// Zero width here; the page sets it through SetFooterWidth.
+		Region(REG_FOOTER).Set(content.Right(), fy, 0, fh);
 	}
 
 	// Footer width depends on its label, which only the component can measure.
@@ -291,16 +244,16 @@ class PDA_Layout ui
 		let content = Region(REG_CONTENT);
 
 		r.w = w;
-		r.x = (footCorner == FOOT_BOTTOMLEFT) ? content.x : content.Right() - w;
+		r.x = content.Right() - w;
 	}
 }
 
-// PDA_Clip: narrows the clip rectangle and restores the previous one.
-// Pop clears when the saved rect is empty; SetClipRect(0, 0, 0, 0) would admit no pixels.
+// PDA_Clip: narrows the clip rectangle, draws fills and lines inside it and restores the previous one.
+// Pop restores the saved rect; width -1 is the engine's no-clip (v_2ddrawer.h ClearClipRect).
 class PDA_Clip ui
 {
 	// Narrows the clip to a box. Returns the previous clip for Pop.
-	static int, int, int, int Push(double x, double y, double w, double h)
+	ui static int, int, int, int Push(double x, double y, double w, double h)
 	{
 		int ox, oy, ow, oh;
 		[ox, oy, ow, oh] = Save();
@@ -311,7 +264,7 @@ class PDA_Clip ui
 	}
 
 	// Returns the current clip, for callers that narrow conditionally.
-	static int, int, int, int Save()
+	ui static int, int, int, int Save()
 	{
 		int ox, oy, ow, oh;
 		[ox, oy, ow, oh] = Screen.GetClipRect();
@@ -320,44 +273,112 @@ class PDA_Clip ui
 	}
 
 	// Intersects with the current clip; SetClipRect alone would widen a nested clip.
-	// Minimum size 1px: Pop treats w <= 0 as no clip and would clear it.
-	static void Narrow(double x, double y, double w, double h)
+	// A disjoint box gives a 0-wide clip, which draws nothing (v_draw.cpp:1389-1400);
+	// the engine's "no clip" is width -1 (v_2ddrawer.h ClearClipRect).
+	ui static void Narrow(double x, double y, double w, double h)
 	{
 		int cx, cy, cw, ch;
 		[cx, cy, cw, ch] = Save();
 
-		double x2 = x + w;
-		double y2 = y + h;
+		int x1 = int(floor(x)), y1 = int(floor(y));
+		int x2 = int(floor(x + w)), y2 = int(floor(y + h));
+
+		if(cw >= 0 && ch >= 0)
+		{
+			x1 = max(x1, cx);
+			y1 = max(y1, cy);
+			x2 = min(x2, cx + cw);
+			y2 = min(y2, cy + ch);
+		}
+
+		// SetClipRect shortens a box that starts off-screen by the overhang (v_draw.cpp:396).
+		x1 = max(x1, 0);
+		y1 = max(y1, 0);
+
+		Screen.SetClipRect(x1, y1, max(0, x2 - x1), max(0, y2 - y1));
+	}
+
+	ui static void Pop(int x, int y, int w, int h)
+	{
+		if(w >= 0 && h >= 0) Screen.SetClipRect(x, y, w, h);
+		else                 Screen.ClearClipRect();
+	}
+
+	// Screen.Dim cut to the clip. The engine trims the left and top edges and only caps the
+	// size, so a bare Dim past the right or bottom edge draws outside (v_draw.cpp:1729-1755).
+	ui static void Fill(Color col, double alpha, int x, int y, int w, int h)
+	{
+		int cx, cy, cw, ch;
+		[cx, cy, cw, ch] = Save();
+
+		if(cw >= 0 && ch >= 0)
+		{
+			int x2 = min(x + w, cx + cw);
+			int y2 = min(y + h, cy + ch);
+
+			x = max(x, cx);
+			y = max(y, cy);
+			w = x2 - x;
+			h = y2 - y;
+		}
+
+		if(w > 0 && h > 0) Screen.Dim(col, alpha, x, y, w, h);
+	}
+
+	// Screen.DrawThickLine with its centreline cut to the clip (Liang-Barsky); AddThickLine
+	// sets no scissor (v_2ddrawer.cpp:1082-1116). `a` is 0-255 (base.zs:564).
+	ui static void Line(double x1, double y1, double x2, double y2,
+					 double t, Color col, int a)
+	{
+		int cx, cy, cw, ch;
+		[cx, cy, cw, ch] = Save();
+
+		if(cw == 0 || ch == 0) return;
 
 		if(cw > 0 && ch > 0)
 		{
-			x = max(x, double(cx));
-			y = max(y, double(cy));
-			x2 = min(x2, double(cx + cw));
-			y2 = min(y2, double(cy + ch));
+			double dx = x2 - x1;
+			double dy = y2 - y1;
+			double s0 = 0.0;
+			double s1 = 1.0;
+
+			// Each edge keeps the part of the segment where p * s <= q.
+			for(int e = 0; e < 4; e++)
+			{
+				double p, q;
+				switch(e)
+				{
+					case 0:  p = -dx; q = x1 - cx;      break;
+					case 1:  p = dx;  q = cx + cw - x1; break;
+					case 2:  p = -dy; q = y1 - cy;      break;
+					default: p = dy;  q = cy + ch - y1; break;
+				}
+
+				if(p == 0.0)
+				{
+					if(q < 0.0) return;
+					continue;
+				}
+
+				double r = q / p;
+
+				if(p < 0.0) s0 = max(s0, r);
+				else        s1 = min(s1, r);
+
+				if(s0 > s1) return;
+			}
+
+			double ex = x1 + s1 * dx;
+			double ey = y1 + s1 * dy;
+			x1 += s0 * dx;
+			y1 += s0 * dy;
+			x2 = ex;
+			y2 = ey;
 		}
 
-		Screen.SetClipRect(int(x), int(y),
-						   max(1, int(x2 - x)), max(1, int(y2 - y)));
-	}
+		// A zero delta leaves the perpendicular zero (vectors.h:266-273), an empty quad.
+		if(abs(x2 - x1) < 0.5 && abs(y2 - y1) < 0.5) return;
 
-	static void Pop(int x, int y, int w, int h)
-	{
-		if(w > 0 && h > 0) Screen.SetClipRect(x, y, w, h);
-		else               Screen.ClearClipRect();
-	}
-
-	// True when the box overlaps the clip. For thick lines, which ignore the clip rect
-	// (AddThickLine sets no scissor, v_2ddrawer.cpp:1047, :1082). Partial overlap counts.
-	static bool Visible(double x, double y, double w, double h)
-	{
-		int cx, cy, cw, ch;
-		[cx, cy, cw, ch] = Save();
-
-		// No clip set.
-		if(cw <= 0 || ch <= 0) return true;
-
-		return x + w > cx && x < cx + cw
-			&& y + h > cy && y < cy + ch;
+		Screen.DrawThickLine(x1, y1, x2, y2, t, col, a);
 	}
 }

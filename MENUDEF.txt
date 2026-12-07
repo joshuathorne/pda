@@ -1,5 +1,5 @@
 // Device settings. PDA_TabSettings shows any menu reachable from OptionsMenu.
-// pda_skin is console-only: OptionValues has no mutator (menu.zs:49-55), so
+// pda_skin is console-only: OptionValues has no mutator (VkDoom menu.zs:49-55), so
 // contributed skin names cannot populate a row.
 AddOptionMenu "OptionsMenu"
 {
@@ -13,6 +13,7 @@ OptionValue "PDA_MapView"
 	2, "$PDA_MAP_VIEW_LAST"
 }
 
+// Values are PDA_Skin.SKIN_*.
 OptionValue "PDA_Palette"
 {
 	0, "$PDA_PAL_CONSOLE"
@@ -34,6 +35,8 @@ OptionMenu "PDA_Options"
 	StaticText " "
 	Option     "$PDA_MAP_OVERLAY",		"pda_map_overlay",	"OnOff"
 	Option     "$PDA_MAP_OVERLAY_VIEW",	"pda_map_overlay_view",	"PDA_MapView"
+	PDAMarkScaleSlider "$PDA_MAP_MARKSCALE",	"pda_map_markscale"
+	StaticText "$PDA_MAP_MARKSCALE_NOTE", "gray"
 	Option     "$PDA_REVEAL",		"pda_reveal",		"OnOff"
 	StaticText " "
 	Option     "$PDA_CC_BRIDGE",	"pda_cc_bridge",	"OnOff"
@@ -41,9 +44,6 @@ OptionMenu "PDA_Options"
 	StaticText " "
 	Option     "$PDA_TITLE_QUIET",	"pda_title_quiet",	"OnOff"
 	StaticText "$PDA_TITLE_QUIET_NOTE", "gray"
-	StaticText " "
-	Option     "$PDA_DEV",			"pda_dev",			"OnOff"
-	StaticText "$PDA_DEV_NOTE", "gray"
 }
 
 // Training range menus, linked from OptionsMenu.
@@ -51,8 +51,6 @@ AddOptionMenu "OptionsMenu"
 {
 	Submenu "$RANGE_SETTINGS", "ParryRangeMenu"
 }
-
-// ParryRange_Menu builds the monster list at runtime from the loaded packs.
 
 OptionValue "ParryRangeMode"
 {
@@ -62,7 +60,6 @@ OptionValue "ParryRangeMode"
 
 OptionMenu "ParryRangeMenu"
 {
-	Class "ParryRange_Menu"
 	Title "$RANGE_TITLE"
 
 	StaticText "$RANGE_SPARRING", 1
@@ -71,34 +68,47 @@ OptionMenu "ParryRangeMenu"
 	StaticText  ""
 	StaticText "$RANGE_PARTNER_ATTACK", 1
 	Option      "$RANGE_AUTO_FIRE_AT_YOU",     "parryrange_drill",   "OnOff"
-	Slider      "$RANGE_SHOT_SPEED",           "parryrange_speed",       2, 80, 2, 0
-	Slider      "$RANGE_FIRING_DISTANCE",      "parryrange_distance",   64, 1024, 32, 0
-	Slider      "$RANGE_TICS_BETWEEN_SHOTS",   "parryrange_interval",   35, 280, 35, 0
+	ParryRangeSlider "$RANGE_SHOT_SPEED",         "parryrange_speed"
+	ParryRangeSlider "$RANGE_FIRING_DISTANCE",    "parryrange_distance"
+	ParryRangeSlider "$RANGE_TIME_BETWEEN_SHOTS", "parryrange_interval"
 	StaticText "$RANGE_FLOOR_BANDS", "gray"
 	StaticText "$RANGE_NO_DEATH_HERE", "gray"
 	StaticText  ""
-	SafeCommand "$RANGE_ENTER_SHORT",      "netevent parryrange_open"
+	// `map` starts a new game with no arrival autosave (VkDoom g_level.cpp:659) and refuses a netgame
+	// (:310-315); closemenu clears the stack (menu.cpp:973-976). PARRYRNG is ParryRange_Handler.RANGE_MAP.
+	SafeCommand "$RANGE_ENTER_SHORT",      "map PARRYRNG; closemenu", "$RANGE_ENTER_PROMPT"
+	StaticText "$RANGE_SINGLE_PLAYER", "gray"
 	Command     "$RANGE_RESPAWN_THE_PARTNER",  "netevent parryrange_respawn"
 	StaticText  ""
-	Submenu     "$RANGE_CHOOSE_PARTNER",    "ParryRangePicker"
-}
-
-// Sparring partner sprite grid, built at runtime by ParryRange_Picker.
-ListMenu "ParryRangePicker"
-{
-	Class "ParryRange_Picker"
+	StaticText "$RANGE_PEN", 1
+	TextField   "$RANGE_PEN_RANGED",           "parryrange_monsters"
+	TextField   "$RANGE_PEN_MELEE",            "parryrange_melee"
+	// PDA_MenuRows keeps one.
+	StaticText "$RANGE_PEN_SYNTAX", "gray"
+	StaticText "$RANGE_PEN_SYNTAX_PACK", "gray"
+	StaticText  ""
+	// Class name; see ParryRange_Picker.
+	Submenu     "$RANGE_CHOOSE_PARTNER",    "ParryRange_Picker"
 }
 
 // Main menu entry. The action is a class name: with no descriptor, M_SetMenu
-// instantiates a GenericMenu subclass directly (common/menu/menu.cpp:571-585).
-// An unknown `Class` is a fatal parse error (menudef.cpp:313-316); remove this
+// instantiates a GenericMenu subclass directly (VkDoom menu.cpp:572-585).
+// An unknown `Class` is a fatal parse error (VkDoom menudef.cpp:313-316); remove this
 // block if CSH_MainMenu is removed.
 AddListMenu "MainMenu"
 	{
 	TextItem "$CSH_PDA_ENTRY", "p", "CSH_ResultsPage"
 
 	// Class on an added block replaces the descriptor's class and keeps its
-	// items (menudef.cpp:843-853).
+	// items (VkDoom menudef.cpp:843-853).
+	Class "CSH_MainMenu"
+	}
+
+// The engine shows this list in place of MainMenu in another language or with text menus
+// (VkDoom doommenu.cpp:153-181, M_SetSpecialMenu).
+AddListMenu "MainMenuTextOnly"
+	{
+	TextItem "$CSH_PDA_ENTRY", "p", "CSH_ResultsPage"
 	Class "CSH_MainMenu"
 	}
 

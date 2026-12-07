@@ -1,31 +1,5 @@
 // PDA_Guide: entry list on the left, page of text, images and video on the right.
-//
-// Service protocol:
-//   GetStringUI("guide.for")              role; "" answers every role
-//   GetStringUI("guide.entries")          "TITLE;KEY|TITLE;KEY;PARENT|..."
-//   GetStringUI("guide.page", KEY)        the document for that entry
-// KEY is passed back to the module unchanged.
-//
-// One nesting level: PARENT is a KEY among the same module's entries, e.g.
-//   "PARRY;parry|PARRYING;p.window;parry|TOSS;p.toss;parry"
-// An unresolved parent leaves the entry at top level. Children must follow their parent: the list
-// draws in arrival order.
-// Activating a group toggles it; opening moves the cursor to the first child. A group may answer
-// guide.page with an overview; otherwise the pane prompts for an entry.
-// Each page names its own media; a page without media uses the full width for text.
-//
-// Document: blocks joined by "|", each "KIND;PAYLOAD":
-//
-//   HEAD;text        heading
-//   TEXT;text        paragraph, wrapped to the pane
-//   NOTE;text        secondary paragraph
-//   IMAGE;path       picture, full path with extension, fitted to the pane
-//   VIDEO;path       .ivf clip, letterboxed and looping
-//   KEYS;L=cmd,L=cmd console commands, drawn with the player's bound keys (PDA_Keycap)
-//   RULE;            divider
-//
-// Separators: "|" blocks, ";" fields, "," within a field, "=" within a KEYS row. A payload may
-// contain neither "|" nor ";".
+// The guide.* protocol and the page blocks are DEVELOPING.md "SKILLS pages". One nesting level.
 class PDA_Guide ui
 {
 	// Design units.
@@ -41,6 +15,7 @@ class PDA_Guide ui
 	const HEAD_PX  =  34.0;		// text sizes in design pixels
 	const TEXT_PX  =  24.0;
 	const NOTE_PX  =  21.0;
+	const NOTE_GAP =   4.0;		// above a line under the list
 
 	// Media height caps, sized for a half-width column.
 	const IMG_MAX  = 360.0;
@@ -49,7 +24,7 @@ class PDA_Guide ui
 	// Entry list
 	private Array<String> titles;
 	private Array<String> keys;
-	private Array<Service> owners;		// null = host entry
+	private Array<Service> owners;
 
 	// Tree, parallel to the arrays above.
 	private Array<int> parents;			// parent entry, -1 for top level
@@ -58,23 +33,15 @@ class PDA_Guide ui
 
 	// Visible row -> entry index; the list widget lays out over this.
 	private Array<int> vis;
-	private bool built;
 
 	private PDA_Grid list;
 	private PDA_Scroll body;
 
-	// Current page's blocks, re-split only on selection change.
+	// Current page's blocks, re-split only when the selected entry changes.
 	private Array<String> blocks;
 	private int blocksFor;
 
-	// Pane clip. MoviePlayer has no rewind: Frame() returns false at the end and the texture holds
-	// the last frame, so a loop is Destroy + Create.
-	private MoviePlayer clip;
-	private String clipName;
-	private int clipStart;
-	private bool clipMissing;
-
-	static PDA_Guide Create()
+	ui static PDA_Guide Create()
 	{
 		let g = new("PDA_Guide");
 
@@ -96,8 +63,8 @@ class PDA_Guide ui
 		kids.Clear();
 		opened.Clear();
 		vis.Clear();
-		built = false;
 
+		Done();
 		blocks.Clear();
 		blocksFor = -1;
 
@@ -105,22 +72,9 @@ class PDA_Guide ui
 		if(body) body.Reset();
 	}
 
-	// Host entry. Its page arrives through Draw's `hostPage`.
-	void Add(String title, String key)
-	{
-		if(title.Length() == 0) return;
-
-		titles.Push(title);
-		keys.Push(key);
-		owners.Push(null);
-		parents.Push(-1);
-		kids.Push(0);
-		opened.Push(0);
-		built = false;
-	}
-
-	// Adopts entries from every service whose guide.for is `host` or "", in iterator order.
-	// Find("") matches every service (IndexOf, service.zs:139-141).
+	// Adopts entries from every service whose guide.for is `host` or "", a module's entries
+	// together and modules by first title: ServiceIterator order is a hash of the loaded stack.
+	// Find("") matches every service (IndexOf, service.zs:147).
 	// `host` is a role string compared for equality; the only role in use is "skills".
 	void Discover(String host)
 	{
@@ -128,7 +82,8 @@ class PDA_Guide ui
 		if(!it) return;
 
 		Service s;
-		int offered, adopted;
+		Array<Service> from;		// parallel to `lists`
+		Array<String> lists;
 
 		while(s = it.Next())
 		{
@@ -149,8 +104,22 @@ class PDA_Guide ui
 			String packed = s.GetStringUI("guide.entries");
 			if(packed.Length() == 0) continue;
 
+			// A list begins with its first title.
+			int at = lists.Size();
+			while(at > 0 && packed < lists[at - 1]) at--;
+
+			lists.Insert(at, packed);
+			from.Insert(at, s);
+		}
+
+		int offered, adopted;
+
+		for(int m = 0; m < lists.Size(); m++)
+		{
+			s = from[m];
+
 			Array<String> recs;
-			packed.Split(recs, "|");
+			lists[m].Split(recs, "|");
 
 			// Rows offered; compared with `adopted` in the report below.
 			offered += recs.Size();
@@ -172,14 +141,33 @@ class PDA_Guide ui
 
 				adopted++;
 
+				// Parent resolves among this module's earlier rows, before this row is pushed,
+				// so a row naming its own KEY is unresolved. An unresolved or nested parent
+				// leaves the entry at top level.
+				int parent = -1;
+
+				if(p.Size() > 2 && p[2].Length() > 0)
+				{
+					parent = RowFor(s, p[2]);
+
+					if(parent < 0)
+						PDA_Report.Bad(s, "guide.entries", recs[i],
+									   String.Format("row %d names PARENT \"%s\", which no "
+													 "earlier row of this module has as its KEY. "
+													 "Shown at top level.", i, p[2]));
+					else if(parents[parent] >= 0)
+					{
+						PDA_Report.Bad(s, "guide.entries", recs[i],
+									   String.Format("row %d nests under \"%s\", which is "
+													 "itself a child. The guide has one nesting "
+													 "level. Shown at top level.", i, p[2]));
+						parent = -1;
+					}
+				}
+
 				titles.Push(p[0]);
 				keys.Push(p.Size() > 1 ? p[1] : p[0]);
 				owners.Push(s);
-
-				// Parent resolves within this module only; unresolved means top level.
-				int parent = (p.Size() > 2 && p[2].Length() > 0)
-					? RowFor(s, p[2]) : -1;
-
 				parents.Push(parent);
 				kids.Push(0);
 				opened.Push(0);
@@ -205,25 +193,25 @@ class PDA_Guide ui
 		return -1;
 	}
 
-	// Visible rows, rebuilt on every toggle.
+	// Visible rows, rebuilt on every toggle: each top-level entry, then an open one's children.
 	private void Rebuild()
 	{
 		vis.Clear();
 
 		for(int i = 0; i < titles.Size(); i++)
 		{
-			int up = parents[i];
+			if(parents[i] >= 0) continue;
 
-			if(up < 0 || (up < opened.Size() && opened[up] != 0))
-				vis.Push(i);
+			vis.Push(i);
+
+			for(int j = i + 1; opened[i] != 0 && j < titles.Size(); j++)
+				if(parents[j] == i) vis.Push(j);
 		}
 	}
 
 	// The first group starts open with the cursor on its first child.
 	private void Build()
 	{
-		built = true;
-
 		for(int i = 0; i < titles.Size(); i++)
 		{
 			if(kids[i] <= 0) continue;
@@ -265,49 +253,42 @@ class PDA_Guide ui
 
 	int Selected() const { return list ? list.cursor : 0; }
 
-	String KeyAt(int i) const
-	{
-		int e = EntryAt(i);
-		return e >= 0 ? keys[e] : "";
-	}
-
-	// Whether a visible row's entry came from a module.
-	bool IsModule(int i) const
-	{
-		int e = EntryAt(i);
-		return e >= 0 && owners[e] != null;
-	}
-
 	// Input
 
+	// Up/down move through the entries; left/right scroll the page by a row, PgUp/PgDn by a
+	// screenful.
 	bool Nav(int dx, int dy)
 	{
-		if(!list) return false;
+		if(!list || !body) return false;
 
-		// One column: left/right move like up/down.
-		return list.MoveCursor(0, dy != 0 ? dy : dx);
+		if(abs(dy) >= PDA_Page.PAGE_TRAVEL)
+			return body.WheelRows(dy > 0 ? 1 : -1, body.ViewHeight());
+
+		if(dy != 0) return list.MoveCursor(0, dy);
+
+		return body.WheelRows(dx, wheelRow);
 	}
 
 	// Scrolls the list when the pointer is over it, else the page.
-	bool Wheel(int step, double mx, double my)
+	bool Wheel(int step, double mx)
 	{
-		if(OverList(mx, my)) return list && list.ScrollView(step);
+		if(OverList(mx)) return list && list.ScrollView(step);
 
-		return body && body.Move(int(step * ROW_H));
+		return body && body.WheelRows(step, wheelRow);
 	}
 
 	void Hover(double mx, double my)
 	{
-		if(list) list.hover = OverList(mx, my) ? list.CellAt(mx, my) : -1;
+		if(list) list.hover = OverList(mx) ? list.CellAt(mx, my) : -1;
 	}
 
 	bool Activate()
 	{
 		if(!list) return false;
 
-		// Hovered row, else the cursor: Enter arrives via MKEY_Enter with nothing hovered
-		// (page.txt:838-845).
-		int row = list.hover >= 0 ? list.hover : list.cursor;
+		// The owning tab's page is the current menu: Enter arrives through M_Responder
+		// (menu.cpp:765), a click through PDA_Page.PerformClick.
+		int row = PDA_Tab.ActTargetOn(PDA_Page(Menu.GetCurrentMenu()), list.hover, list.cursor);
 		if(row < 0) return false;
 
 		int e = EntryAt(row);
@@ -347,56 +328,85 @@ class PDA_Guide ui
 		return body && body.Home();
 	}
 
-	private bool OverList(double mx, double my) const
+	private bool OverList(double mx) const
 	{
 		return listW > 0 && mx >= listX && mx <= listX + listW;
 	}
 
-	// Set by Draw, read by hit tests; zero before the first frame.
+	// Set by Draw, read by hit tests and the wheel; zero before the first frame.
 	private double listX, listW;
+	// The prose body's wheel step in screen pixels.
+	private double wheelRow;
 
-	// Releases the native decoder; called by the owner.
+	// Stops the clocks of the current page's clips. The owner calls it when the guide leaves the
+	// screen.
 	void Done()
 	{
-		if(clip)
+		let shelf = PDA_ClipShelf.Get();
+		if(!shelf) return;
+
+		for(int i = 0; i < blocks.Size(); i++)
 		{
-			clip.Destroy();
-			clip = null;
+			Array<String> p;
+			blocks[i].Split(p, ";");
+
+			if(p.Size() >= 2 && p[0] == "VIDEO") shelf.Park(p[1]);
 		}
 	}
 
 	// Draw
 
-	// Host entries show `hostPage`; module entries query their service. Returns the bottom drawn to.
+	// Each entry's page comes from its service's guide.page. Returns the bottom drawn to.
 	double Draw(Font f, PDA_Skin sk, double lx, double rx, double top,
-				double floorY, double u, String hostPage)
+				double floorY, double u)
 	{
 		if(!sk || !list || !body) return top;
 
 		listW = min(LIST_W * u, (rx - lx) * 0.38);
 		listX = lx;
+		wheelRow = PDA_Scroll.WHEEL_ROW * u;
 
 		double paneX = lx + listW + GUTTER * u;
 		double paneW = rx - paneX;
-
-		if(!built) Build();
 
 		// Empty state.
 		if(titles.Size() == 0)
 		{
 			PDA_Text.Draw(f, "NOTHING INSTALLED", (lx + rx) * 0.5,
 						  top + (floorY - top) * 0.4, Font.CR_DARKGRAY,
-						  S(f, HEAD_PX, u), true, 1.0);
+						  PDA_Text.Scale(f, HEAD_PX, u), true, 1.0);
 
 			return floorY;
 		}
 
-		list.Layout(lx, lx + listW, top, floorY, u, vis.Size());
+		// Two note lines stay free under the list: the position, then the page's keys.
+		double noteH = f.GetHeight() * PDA_Text.Scale(f, NOTE_PX, u) + NOTE_GAP * u;
+
+		list.Layout(lx, lx + listW, top, floorY - noteH * 2, u, vis.Size());
 
 		DrawList(f, sk, u);
-		DrawPane(f, sk, paneX, top, paneW, floorY - top, u, hostPage);
+
+		if(list.Scrollable())
+			Note(f, String.Format("%d / %d", list.cursor + 1, vis.Size()),
+				 floorY - noteH * 2 + NOTE_GAP * u, u);
+
+		DrawPane(f, sk, paneX, top, paneW, floorY - top, u);
+
+		if(body.Scrollable())
+			Note(f, "LEFT RIGHT - SCROLL", floorY - noteH + NOTE_GAP * u, u);
 
 		return floorY;
+	}
+
+	// A line under the list, shrunk to the column.
+	private void Note(Font f, String s, double y, double u)
+	{
+		double scl = PDA_Text.Scale(f, NOTE_PX, u);
+		double w = f.StringWidth(s) * scl;
+
+		if(w > listW) scl = PDA_Text.Resize(f, scl, listW / w);
+
+		PDA_Text.Draw(f, s, listX, y, Font.CR_DARKGRAY, scl, false, 0.8);
 	}
 
 	private void DrawList(Font f, PDA_Skin sk, double u)
@@ -404,7 +414,7 @@ class PDA_Guide ui
 		int first = list.FirstVisible();
 		int last = list.LastVisible();
 
-		double scl = S(f, TEXT_PX, u);
+		double scl = PDA_Text.Scale(f, TEXT_PX, u);
 
 		for(int i = first; i < last && i < vis.Size(); i++)
 		{
@@ -416,11 +426,11 @@ class PDA_Guide ui
 			bool on = (i == list.cursor);
 
 			if(on)
-				Screen.Dim(sk.select, 0.55, int(listX), int(cy),
-						   max(1, int(listW)), max(1, int(ch - 3 * u)));
+				PDA_Clip.Fill(sk.select, 0.55, int(listX), int(cy),
+						      max(1, int(listW)), max(1, int(ch - 3 * u)));
 			else if(i == list.hover)
-				Screen.Dim(sk.hover, 0.30, int(listX), int(cy),
-						   max(1, int(listW)), max(1, int(ch - 3 * u)));
+				PDA_Clip.Fill(sk.hover, 0.30, int(listX), int(cy),
+						      max(1, int(listW)), max(1, int(ch - 3 * u)));
 
 			// Group prefix "- " open, "+ " closed (ASCII, present in every font). Children indent.
 			String t = titles[e];
@@ -431,9 +441,6 @@ class PDA_Guide ui
 			else if(parents[e] >= 0)
 				lead = INDENT * u;
 
-			// Top-level module entries get a trailing "+".
-			if(owners[e] && parents[e] < 0) t = t .. "  +";
-
 			// Titles are unbounded: shrink to the column (floor 70%), then truncate.
 			double ts = scl;
 			double room = listW - PAD * u * 2 - lead;
@@ -441,15 +448,8 @@ class PDA_Guide ui
 
 			if(tw > room && tw > 0)
 			{
-				ts = max(scl * 0.7, ts * room / tw);
-				tw = f.StringWidth(t) * ts;
-
-				if(tw > room)
-				{
-					int keep = clamp(int(t.Length() * room / tw) - 2, 3,
-									 t.Length());
-					t = t.Mid(0, keep) .. "..";
-				}
+				ts = PDA_Text.Resize(f, scl, max(0.7, room / tw));
+				t = PDA_Text.Fit(f, t, room, ts);
 			}
 
 			PDA_Text.Draw(f, t, listX + PAD * u + lead,
@@ -457,34 +457,23 @@ class PDA_Guide ui
 						  on ? Font.CR_GOLD : Font.CR_GRAY, ts, false,
 						  on ? 1.0 : 0.85);
 		}
-
-		if(list.Scrollable())
-		{
-			String r = String.Format("%d / %d", list.cursor + 1,
-									 int(vis.Size()));
-
-			PDA_Text.Draw(f, r, listX, list.y + list.visRows * list.cellH
-						  + 4 * u, Font.CR_DARKGRAY, S(f, NOTE_PX, u), false,
-						  0.8);
-		}
 	}
 
-	// The selected page, parsed once per selection (blocksFor).
+	// The selected page, parsed once per entry (blocksFor). Keyed by entry: a group toggle
+	// renumbers the rows under an unchanged cursor.
 	private void DrawPane(Font f, PDA_Skin sk, double x, double y, double w,
-						  double h, double u, String hostPage)
+						  double h, double u)
 	{
-		int sel = list.cursor;
-		int e = EntryAt(sel);
+		int e = EntryAt(list.cursor);
 		if(e < 0) return;
 
-		if(blocksFor != sel)
+		if(blocksFor != e)
 		{
-			blocksFor = sel;
+			Done();
+			blocksFor = e;
 			blocks.Clear();
 
-			String doc = owners[e] ? owners[e].GetStringUI("guide.page",
-														   keys[e])
-								   : hostPage;
+			String doc = owners[e].GetStringUI("guide.page", keys[e]);
 
 			// Group without an overview: its name and a prompt.
 			if(doc.Length() == 0 && kids[e] > 0)
@@ -493,12 +482,9 @@ class PDA_Guide ui
 
 			if(doc.Length() > 0) doc.Split(blocks, "|");
 
-			if(body) body.Home();
+			DropBadKeyRows(owners[e], keys[e]);
 
-			// New page: drop the clip.
-			if(clip) { clip.Destroy(); clip = null; }
-			clipName = "";
-			clipMissing = false;
+			if(body) body.Home();
 		}
 
 		PDA_Chrome.Panel(x, y, w, h, u, sk, 0.9);
@@ -518,7 +504,7 @@ class PDA_Guide ui
 		double medY = innerY;
 
 		// Media is clipped to the pane: its height (VID_MAX, column width) ignores the panel
-		// height. The saved rect is restored afterwards, as in PDA_Scroll (scroll.txt:69).
+		// height. The saved rect is restored afterwards, as in PDA_Scroll.Begin/End.
 		int oldX, oldY, oldW, oldH;
 		[oldX, oldY, oldW, oldH] = PDA_Clip.Save();
 
@@ -563,7 +549,7 @@ class PDA_Guide ui
 			String kind = p[0];
 			String arg = p.Size() > 1 ? p[1] : "";
 
-			// HEAD uses the device face; TEXT, NOTE and KEYS use ReadFace().
+			// HEAD uses the device face; TEXT, NOTE and KEYS use PDA_Page.ReadFace().
 			if(kind == "HEAD")
 			{
 				if(textY > start) textY += SECTION * u;
@@ -572,17 +558,17 @@ class PDA_Guide ui
 							 Font.CR_GOLD, 1.0);
 			}
 			else if(kind == "TEXT")
-				textY = Para(ReadFace(f), arg, x + PAD * u, textY, proseW, u,
+				textY = Para(PDA_Page.ReadFace(f), arg, x + PAD * u, textY, proseW, u,
 							 TEXT_PX, Font.CR_WHITE, 1.0);
 			else if(kind == "NOTE")
-				textY = Para(ReadFace(f), arg, x + PAD * u, textY, proseW, u,
+				textY = Para(PDA_Page.ReadFace(f), arg, x + PAD * u, textY, proseW, u,
 							 NOTE_PX, Font.CR_DARKGRAY, 0.9);
 			else if(kind == "KEYS")
 				textY = KeyRows(f, sk, arg, x + PAD * u, textY, proseW, u);
 			else if(kind == "RULE")
 			{
-				Screen.Dim(sk.divider, 0.5, int(x + PAD * u), int(textY),
-						   max(1, int(proseW)), max(1, int(2 * u)));
+				PDA_Clip.Fill(sk.divider, 0.5, int(x + PAD * u), int(textY),
+						      max(1, int(proseW)), max(1, int(2 * u)));
 				textY += 14 * u;
 			}
 		}
@@ -606,11 +592,42 @@ class PDA_Guide ui
 		return false;
 	}
 
-	// Reading face for body prose (SmallFont is uppercase-only). Resolved by PDA_Page.ReadFace,
-	// which the save screen also uses.
-	private static Font ReadFace(Font f)
+	// Removes KEYS rows that are not "LABEL=command", reporting each, so KeyRows draws
+	// the rest without a gap. Parses the block as Draw does and rebuilds it from the
+	// payload Draw passes to KeyRows.
+	private void DropBadKeyRows(Service s, String key)
 	{
-		return PDA_Page.ReadFace(f);
+		for(int i = 0; i < blocks.Size(); i++)
+		{
+			Array<String> b;
+			blocks[i].Split(b, ";");
+
+			if(b.Size() < 1 || b[0] != "KEYS") continue;
+
+			Array<String> rows;
+			if(b.Size() > 1) b[1].Split(rows, ",");
+
+			String kept;
+			int n;
+
+			for(int r = 0; r < rows.Size(); r++)
+			{
+				Array<String> p;
+				rows[r].Split(p, "=");
+
+				if(p.Size() != 2 || p[0].Length() == 0 || p[1].Length() == 0)
+				{
+					PDA_Report.Bad(s, String.Format("guide.page %s", key), rows[r],
+								   "a KEYS row is \"LABEL=command\"; rows are joined "
+								   .. "by ','. Row skipped.");
+					continue;
+				}
+
+				kept = kept .. (n++ > 0 ? "," : "") .. rows[r];
+			}
+
+			blocks[i] = b[0] .. ";" .. kept;
+		}
 	}
 
 	// KEYS block: "LABEL=command,LABEL=command". One row per command with every bound key drawn;
@@ -623,8 +640,8 @@ class PDA_Guide ui
 		Array<String> rows;
 		spec.Split(rows, ",");
 
-		Font bf = ReadFace(f);
-		double scl = S(bf, TEXT_PX, u);
+		Font bf = PDA_Page.ReadFace(f);
+		double scl = PDA_Text.Scale(bf, TEXT_PX, u);
 		double capH = PDA_Keycap.CAP_H * u;
 		double rowH = max(capH, bf.GetHeight() * scl) + 9 * u;
 
@@ -636,8 +653,6 @@ class PDA_Guide ui
 			Array<String> p;
 			rows[i].Split(p, "=");
 
-			if(p.Size() < 2) continue;
-
 			capW = max(capW, PDA_Keycap.WidthForCommand(bf, p[1], u));
 			labW = max(labW, bf.StringWidth(p[0]) * scl);
 		}
@@ -648,8 +663,6 @@ class PDA_Guide ui
 		{
 			Array<String> p;
 			rows[i].Split(p, "=");
-
-			if(p.Size() < 2 || p[0].Length() == 0) continue;
 
 			double ry = y + i * rowH;
 
@@ -663,23 +676,11 @@ class PDA_Guide ui
 		return y + rows.Size() * rowH + 6 * u;
 	}
 
-	// One wrapped paragraph. BreakLines takes a width in font units, so the pane width is divided
-	// by the scale.
+	// One wrapped paragraph at `px` design units tall.
 	private double Para(Font f, String s, double x, double y, double w,
 						double u, double px, int col, double alpha)
 	{
-		if(s.Length() == 0) return y;
-
-		double scl = S(f, px, u);
-		let lines = f.BreakLines(s, int(w / scl));
-
-		for(int i = 0; i < lines.Count(); i++)
-		{
-			PDA_Text.Draw(f, lines.StringAt(i), x, y, col, scl, false, alpha);
-			y += f.GetHeight() * scl;
-		}
-
-		return y + 10 * u;
+		return PDA_Text.Para(f, s, x, y, w, col, PDA_Text.Scale(f, px, u), alpha, u);
 	}
 
 	private double Picture(Font f, String path, double x, double y, double w,
@@ -688,86 +689,39 @@ class PDA_Guide ui
 		if(path.Length() == 0) return y;
 
 		TextureID t = TexMan.CheckForTexture(path, TexMan.Type_Any);
-		if(!t.IsValid()) return Missing(f, path, x, y, w, u);
+		if(!t.IsValid()) return Warn(f, PDA_ClipShelf.Missing(path), x, y, w, u);
 
-		Vector2 sz = TexMan.GetScaledSize(t);
-		if(sz.x < 1 || sz.y < 1) return Missing(f, path, x, y, w, u);
+		vector2 d = PDA_Viewport.DrawFitted(PDA_Rect.Make(x, y, w, IMG_MAX * u), t, 1.0, true,
+											PDA_Viewport.FIT_TOP);
+		if(d.x <= 0) return Warn(f, PDA_ClipShelf.Missing(path), x, y, w, u);
 
-		double fit = min(w / sz.x, IMG_MAX * u / sz.y);
-		double dw = sz.x * fit, dh = sz.y * fit;
-
-		Screen.DrawTexture(t, false, x + (w - dw) * 0.5, y,
-						   DTA_DestWidthF, dw, DTA_DestHeightF, dh);
-
-		return y + dh + 12 * u;
+		return y + d.y + 12 * u;
 	}
 
-	// Letterboxed clip; looping is described at the clip fields.
+	// Letterboxed clip. Each path has its own player on the shelf, so a page may hold several.
 	private double Movie(Font f, String path, double x, double y, double w,
 						 double u)
 	{
 		if(path.Length() == 0) return y;
 
-		double h = VID_MAX * u;
+		let shelf = PDA_ClipShelf.Get();
 
-		if(clipName != path || (!clip && !clipMissing))
-		{
-			if(clip) { clip.Destroy(); clip = null; }
+		TextureID tex;
+		if(shelf) tex = shelf.Show(path);
 
-			clipName = path;
-			clipMissing = false;
-			clipStart = Menu.MenuTime();
+		if(!tex.IsValid())
+			return Warn(f, shelf ? shelf.Fault(path) : PDA_ClipShelf.Missing(path), x, y, w,
+						u);
 
-			Array<int> snd;
-			clip = MoviePlayer.Create(path, snd, 0, -1, -1, -1);
+		vector2 d = PDA_Viewport.DrawFitted(PDA_Rect.Make(x, y, w, VID_MAX * u), tex, 1.0, false,
+											PDA_Viewport.FIT_TOP);
 
-			if(!clip) clipMissing = true;
-			else clip.Start();
-		}
-
-		if(!clip || clipMissing) return Missing(f, path, x, y, w, u);
-
-		// Nanoseconds, the convention MoviePlayerJob uses (screenjob.zs:291).
-		double clock = double(Menu.MenuTime() - clipStart) * 1000000000.0
-					 / GameTicRate;
-
-		if(!clip.Frame(clock))
-		{
-			clipName = "";		// end of clip: recreated next frame
-			return y + h + 12 * u;
-		}
-
-		TextureID tex = clip.GetTexture();
-		if(!tex.IsValid()) return y + h + 12 * u;
-
-		Vector2 sz = TexMan.GetScaledSize(tex);
-		double fit = min(w / max(1.0, sz.x), h / max(1.0, sz.y));
-
-		Screen.DrawTexture(tex, false, x + (w - sz.x * fit) * 0.5, y,
-						   DTA_DestWidthF, sz.x * fit,
-						   DTA_DestHeightF, sz.y * fit,
-						   DTA_Masked, false);
-
-		return y + sz.y * fit + 12 * u;
+		return y + d.y + 12 * u;
 	}
 
-	// Draws "MISSING: <path>" in place of an absent asset.
-	private double Missing(Font f, String path, double x, double y,
-						   double w, double u)
+	// Draws `text` in place of an asset that cannot be shown.
+	private double Warn(Font f, String text, double x, double y, double w, double u)
 	{
-		double scl = S(f, NOTE_PX, u);
-
-		PDA_Text.Draw(f, "MISSING: " .. path, x, y,
-					  Font.CR_BRICK, scl, false, 0.9);
-
-		return y + f.GetHeight() * scl + 10 * u;
-	}
-
-	// Design-pixel height as a scale for font `f`. See PDA_Picker.NAME_PX.
-	private static double S(Font f, double px, double u)
-	{
-		if(!f) return px * u / 10.0;
-
-		return px * u / max(1.0, f.GetHeight());
+		return Para(f, text, x, y, w, u, NOTE_PX, Font.CR_BRICK, 0.9);
 	}
 }

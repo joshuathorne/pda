@@ -1,0 +1,713 @@
+// Episode list read from MAPINFO, in the engine's order and index for index with its own
+// (VkDoom g_mapinfo.cpp, G_ParseMapInfo). The grammar follows FMapInfoParser and
+// ParseUMapInfo; a lump it cannot follow empties the list. A subclass may take the skills.
+class PDA_MapinfoLists
+{
+	Array<String> epName, epMap;
+
+	// Maps with a warptrans number, and the number.
+	private Array<String> warpMap;
+	private Array<int> warpNum;
+
+	// Grammar of a lump. The first block of an undecided one settles it: braces for
+	// F_NEW, none for F_OLD (ParseOpenBrace).
+	enum EForm
+	{
+		F_UNKNOWN,
+		F_OLD,
+		F_NEW,
+		F_UMAP,
+	}
+
+	// Words that open a braceless statement (ParseMapInfo).
+	const OLD_HEADS = " include map clusterdef gamedefaults defaultmap adddefaultmap episode clearepisodes skill clearskills ";
+
+	// Braceless episode and skill properties by argument count (ParseEpisodeInfo, ParseSkill).
+	const OLD_FLAGS = " optional extended remove noskillmenu fastmonsters slowmonsters disablecheats easybossbrain"
+		" easykey autousehealth nomenu playerrespawn spawnmulti spawnmulticooponly instantreaction mustconfirm"
+		" nopain noinfighting totalinfighting defaultskill ";
+	const OLD_VALUES = " name picname key ammofactor doubleammofactor dropammofactor damagefactor kickbackfactor"
+		" respawntime respawnlimit aggressiveness spawnfilter acsreturn textcolor monsterhealth friendlyhealth"
+		" armorfactor healthfactor ";
+	const OLD_PAIRS = " replaceactor playerclassname ";
+
+	// Words whose next value, or next two, may spell one of OLD_HEADS (ParseMapDefinition,
+	// ParseCluster, CheckEndSequence, ParseEndGame, ParseCutscene).
+	const OLD_WORDS = " next secretnext secret endpic endsequence redirect cvar_redirect"
+		" name author label lookup entertext exittext flat pic hscroll vscroll video function sound"
+		" sky1 sky2 skybox fade outsidefog hazardcolor hazardflash fadetable colormap"
+		" titlepatch interpic exitpic enterpic exitanim enteranim bordertexture f1 mapbackground"
+		" music intermusic mapintermusic lightningsound sndseq sndinfo soundinfo translator cdid"
+		" cd_start_track cd_end1_track cd_end2_track cd_end3_track cd_intermission_track cd_title_track"
+		" specialaction precachesounds precachetextures precacheclasses eventhandlers , ";
+	const OLD_TWO_WORDS = " redirect cvar_redirect mapintermusic hscroll vscroll ";
+
+	const MAX_DEPTH = 16;		// nested includes
+
+	// The lump being read. A quoted token keeps its opening quote.
+	private Array<String> tok;
+	private int at;
+	protected int form;
+
+	private bool done, failed;
+	private bool iwadExtended, iwadShareware;
+
+	// Fills the lists on the first call.
+	void Read()
+	{
+		if(done) return;
+
+		done = true;
+
+		String iwad;
+		PDA_MapName.FindIWad(iwad);
+		ReadLump(BaseMapinfo(iwad), F_UNKNOWN, 0);
+
+		// A lump yields to an earlier name in its own file.
+		static const String NAMES[] = { "ZMAPINFO", "MAPINFO", "UMAPINFO" };
+		static const int FORMS[] = { F_NEW, F_UNKNOWN, F_UMAP };
+
+		Array<int> next;
+		for(int k = 0; k < 3; k++) next.Push(Wads.FindLump(NAMES[k]));
+
+		while(!failed)
+		{
+			int k = -1;
+
+			for(int i = 0; i < 3; i++)
+				if(next[i] >= 0 && (k < 0 || next[i] < next[k])) k = i;
+
+			if(k < 0) break;
+
+			int lump = next[k];
+			next[k] = Wads.FindLump(NAMES[k], lump + 1);
+
+			int c = PDA_EngineCaps.ContainerOf(lump);
+			if(c < 0) { failed = true; break; }
+
+			bool yields = false;
+
+			for(int i = 0; i < k; i++)
+				if(Wads.CheckNumForName(NAMES[i], Wads.ns_global, c, true) >= 0) yields = true;
+
+			if(!yields) ReadLump(lump, FORMS[k], 0);
+		}
+
+		if(failed)
+		{
+			ClearEpisodes();
+			ClearSkills();
+		}
+	}
+
+	// Lump of the base MAPINFO for an iwadinfo Name, or -1, and its iwadinfo.txt Compatibility flags.
+	private int BaseMapinfo(String iwad)
+	{
+		int lump = Wads.CheckNumForFullName("iwadinfo.txt");
+		if(lump < 0) return -1;
+
+		Array<String> rows;
+		Wads.ReadLump(lump).Split(rows, "\n", TOK_SKIPEMPTY);
+
+		String title = "", file = "", compat = "";
+
+		for(int i = 0; i < rows.Size(); i++)
+		{
+			String r = rows[i];
+			r.Replace("\r", "");
+			r.StripLeftRight();
+
+			if(r.Left(1) == "{") { title = ""; file = ""; compat = ""; continue; }
+
+			if(r.Left(1) == "}")
+			{
+				if(title != iwad || file.Length() == 0) continue;
+
+				iwadExtended = compat.IndexOf("extended") >= 0;
+				iwadShareware = compat.IndexOf("shareware") >= 0;
+
+				return Wads.CheckNumForFullName(file);
+			}
+
+			int eq = r.IndexOf("=");
+			if(eq < 0) continue;
+
+			String key = r.Left(eq);
+			key.StripLeftRight();
+
+			if(key ~== "Compatibility") { compat = r.Mid(eq).MakeLower(); continue; }
+
+			Array<String> q;
+			PDA_MapName.QuotedAll(r, q);
+			if(q.Size() == 0) continue;
+
+			if(key ~== "Name") title = q[0];
+			else if(key ~== "Mapinfo") file = q[0];
+		}
+
+		return -1;
+	}
+
+	private void ReadLump(int lump, int lumpForm, int depth)
+	{
+		if(lump < 0 || depth > MAX_DEPTH) { failed = true; return; }
+
+		Array<String> outerTok;
+		outerTok.Move(tok);
+		int outerAt = at, outerForm = form;
+
+		Tokenize(Wads.ReadLump(lump), lumpForm == F_UMAP);
+		at = 0;
+		form = lumpForm;
+
+		while(at < tok.Size() && !failed) Statement(depth);
+
+		tok.Move(outerTok);
+		at = outerAt;
+		form = outerForm;
+	}
+
+	private void Statement(int depth)
+	{
+		String w = Take();
+
+		if(form == F_UMAP) UMap();
+		else if(w ~== "include") ReadLump(IncludeLump(Take()), form, depth + 1);
+		else if(w ~== "clearepisodes") ClearEpisodes();
+		else if(w ~== "clearskills") ClearSkills();
+		else if(w ~== "episode") Episode();
+		else if(w ~== "skill") Skill();
+		else
+		{
+			int head = at;
+			Skip(w);
+			if(w ~== "map") NoteWarp(head);
+		}
+	}
+
+	// Records the warptrans of the map whose name is token `head`; its block ends at `at`.
+	private void NoteWarp(int head)
+	{
+		if(head >= tok.Size()) return;
+
+		// A numbered map (ParseMapHeader).
+		String m = Quoted(tok[head]) ? tok[head].Mid(1) : tok[head];
+		if(Numeric(m)) m = String.Format("MAP%02d", m.ToInt(10));
+
+		for(int k = head + 1; k + 1 < at; k++)
+		{
+			if(!(tok[k] ~== "warptrans")) continue;
+
+			warpMap.Push(m);
+			warpNum.Push(tok[tok[k + 1] == "=" ? k + 2 : k + 1].ToInt(10));
+			return;
+		}
+	}
+
+	// The map a "&wt@NN" name stands for, as CheckWarpTransMap (g_mapinfo.cpp) resolves it.
+	String WarpTarget(String code)
+	{
+		Read();
+
+		int n = code.Mid(4).ToInt(10);
+
+		for(int i = warpNum.Size() - 1; i >= 0; i--)
+			if(warpNum[i] == n) return warpMap[i];
+
+		return "MAP" .. code.Mid(4, 2);
+	}
+
+	private int IncludeLump(String file)
+	{
+		int lump = Wads.CheckNumForFullName(file);
+
+		return lump >= 0 ? lump : Wads.CheckNumForName(file, Wads.ns_global);
+	}
+
+	// Steps past a statement that holds no list data.
+	private void Skip(String w)
+	{
+		if(w ~== "map")
+		{
+			// Hexen numbers its maps (ParseMapHeader).
+			if(Numeric(Take()) && form == F_UNKNOWN) form = F_OLD;
+
+			if(Sees("lookup")) at++;
+			Take();
+		}
+		else if(w ~== "clusterdef" || w ~== "cluster") Take();
+
+		if(form == F_UNKNOWN) form = (Sees("{") || !Listed(OLD_HEADS, w)) ? F_NEW : F_OLD;
+
+		// Only a bare word opens a statement; a quoted one is a title or text.
+		if(form == F_OLD)
+		{
+			while(at < tok.Size() && !Listed(OLD_HEADS, tok[at])) at++;
+
+			// A value that spells a statement.
+			if(at < tok.Size() && (Listed(OLD_WORDS, tok[at - 1])
+				|| (at > 1 && Listed(OLD_TWO_WORDS, tok[at - 2])))) failed = true;
+
+			return;
+		}
+
+		while(at < tok.Size() && tok[at] != "{") at++;
+		SkipBraces();
+	}
+
+	// Steps past the braced block at the next token.
+	private void SkipBraces()
+	{
+		int depth = 0;
+
+		while(at < tok.Size())
+		{
+			String t = tok[at++];
+
+			if(t == "{") depth++;
+			else if(t == "}" && --depth == 0) return;
+		}
+
+		failed = true;
+	}
+
+	private void Open()
+	{
+		bool brace = Sees("{");
+
+		if(form == F_UNKNOWN) form = brace ? F_NEW : F_OLD;
+		if(form == F_OLD) return;
+
+		if(brace) at++;
+		else failed = true;
+	}
+
+	// The block's next property and its values; false past the last one. A braceless
+	// block ends at the first word that is no property.
+	private bool NextProperty(out String key, out Array<String> val)
+	{
+		val.Clear();
+
+		if(failed || (form == F_OLD && at >= tok.Size())) return false;
+
+		if(form == F_OLD)
+		{
+			int args = OldArgs(tok[at]);
+			if(args < 0) return false;
+
+			key = Take();
+
+			if(key ~== "mustconfirm" && at < tok.Size() && Quoted(tok[at])) args = 1;
+
+			for(; args > 0; args--) val.Push(Take());
+
+			return true;
+		}
+
+		bool last = Sees("}");
+		key = Take();
+
+		if(failed || last) return false;
+
+		if(Sees("="))
+		{
+			do
+			{
+				at++;
+				val.Push(Take());
+			}
+			while(Sees(","));
+		}
+		else if(Sees("{")) SkipBraces();
+
+		return true;
+	}
+
+	private void Episode()
+	{
+		String mapname = Take(), title = "";
+		bool optional = false, ext = false, remove = false;
+
+		if(Sees("teaser"))
+		{
+			at++;
+			String demo = Take();
+			if(iwadShareware) mapname = demo;
+		}
+
+		Open();
+
+		String key;
+		Array<String> val;
+
+		while(NextProperty(key, val))
+		{
+			if(key ~== "optional") optional = true;
+			else if(key ~== "extended") ext = true;
+			else if(key ~== "remove") remove = true;
+			else if(val.Size() == 0) continue;
+			else if(key ~== "name") title = Unescaped(val[0]);
+			else if(key ~== "picname" && title.Length() == 0) title = "$" .. val[0];
+		}
+
+		if(ext && !iwadExtended) return;
+		if(optional && !remove && PDA_MapName.MapLump(mapname) < 0) return;
+
+		int e = EpisodeIndex(mapname);
+
+		if(!remove) SetEpisode(e, mapname, title);
+		else if(e < epMap.Size())
+		{
+			epMap.Delete(e);
+			epName.Delete(e);
+		}
+	}
+
+	// Row of the episode that starts on a map; the list's size when none does.
+	private int EpisodeIndex(String mapname) const
+	{
+		for(int e = 0; e < epMap.Size(); e++)
+			if(epMap[e] ~== mapname) return e;
+
+		return epMap.Size();
+	}
+
+	private void SetEpisode(int e, String mapname, String title)
+	{
+		if(e >= epMap.Size())
+		{
+			epMap.Push("");
+			epName.Push("");
+		}
+
+		epMap[e] = mapname;
+		epName[e] = title;
+	}
+
+	private void Skill()
+	{
+		StartSkill(Take());
+		Open();
+
+		String key;
+		Array<String> val;
+
+		while(NextProperty(key, val)) SkillProperty(key, val);
+	}
+
+	protected virtual void StartSkill(String id) {}
+	protected virtual void SkillProperty(String key, Array<String> val) {}
+	protected virtual void ClearSkills() {}
+
+	// A UMAPINFO map block: `episode = clear` or `episode = "patch", "name", "key"`.
+	private void UMap()
+	{
+		String mapname = Take();
+		Open();
+
+		String key;
+		Array<String> val;
+
+		while(NextProperty(key, val))
+		{
+			if(!(key ~== "episode") || val.Size() == 0) continue;
+
+			if(val.Size() == 1 && (val[0] ~== "clear" || val[0] == "-"))
+			{
+				ClearEpisodes();
+				continue;
+			}
+
+			// The engine joins the strings with line ends and splits them again.
+			String joined = "";
+			for(int k = 0; k < val.Size(); k++) joined = joined .. Unescaped(val[k]) .. "\n";
+
+			Array<String> part;
+			joined.Split(part, "\n");
+
+			SetEpisode(EpisodeIndex(mapname), mapname, part.Size() > 1 ? Unescaped(part[1]) : "");
+		}
+	}
+
+	private void ClearEpisodes()
+	{
+		epName.Clear();
+		epMap.Clear();
+	}
+
+	private bool Sees(String word) const
+	{
+		return at < tok.Size() && tok[at] ~== word;
+	}
+
+	private String Take()
+	{
+		if(at >= tok.Size()) { failed = true; return ""; }
+
+		String t = tok[at++];
+
+		return Quoted(t) ? t.Mid(1) : t;
+	}
+
+	private int OldArgs(String word) const
+	{
+		if(Listed(OLD_FLAGS, word)) return 0;
+		if(Listed(OLD_VALUES, word)) return 1;
+		if(Listed(OLD_PAIRS, word)) return 2;
+
+		return -1;
+	}
+
+	private clearscope static bool Listed(String words, String word)
+	{
+		return words.IndexOf(" " .. word.MakeLower() .. " ") >= 0;
+	}
+
+	private clearscope static bool Quoted(String t)
+	{
+		return t.Left(1) == "\"";
+	}
+
+	private clearscope static bool Numeric(String t)
+	{
+		for(uint i = 0; i < t.Length(); i++)
+			if(t.ByteAt(i) < 48 || t.ByteAt(i) > 57) return false;
+
+		return t.Length() > 0;
+	}
+
+	// Character codes below: 10 LF, 13 CR, 34 quote, 35 #, 39 apostrophe, 42 *, 43 +, 45 -, 46 .,
+	// 47 /, 59 ;, 61 =, 69 E, 70 F, 92 backslash, 95 _, 123 {, 124 |, 125 }.
+
+	// sc_man_scanner.re without its token types. Outside C mode `;` starts a comment and
+	// other punctuation is part of a word. UMAPINFO is in C mode throughout, MAPINFO from its first
+	// ParseOpenBrace block and inside every block.
+	private void Tokenize(String s, bool cmode)
+	{
+		tok.Clear();
+
+		int n = s.Length();
+		int depth = 0;
+
+		// UTF-8 byte-order mark (FScanner::PrepareScript).
+		int i = (n > 3 && s.ByteAt(0) == 0xEF && s.ByteAt(1) == 0xBB && s.ByteAt(2) == 0xBF) ? 3 : 0;
+
+		while(i < n)
+		{
+			bool cm = cmode || depth > 0;
+			int c = s.ByteAt(i);
+			int d = (i + 1 < n) ? s.ByteAt(i + 1) : 0;
+
+			if(c <= 32 || (cm && c == 59)) { i++; continue; }
+
+			if(c == 47 && d == 42)
+			{
+				int e = s.IndexOf("*/", i + 2);
+				i = (e < 0) ? n : e + 2;
+				continue;
+			}
+
+			if((c == 47 && d == 47) || c == 59
+				|| (c == 35 && (s.Mid(i, 7) == "#region" || s.Mid(i, 10) == "#endregion")))
+			{
+				i = LineEnd(s, i);
+				continue;
+			}
+
+			if(c == 34)
+			{
+				i = PushQuoted(s, i + 1);
+				continue;
+			}
+
+			// A minus sign belongs to the number after it.
+			int from = (cm && c == 45 && DecimalEnd(s, i + 1) > i + 1) ? i + 1 : i;
+			int e = from;
+
+			for(; e < n; e++)
+			{
+				int b = s.ByteAt(e);
+
+				if(b <= 32 || b == 34 || b == 59 || Mark(b, cm)) break;
+				if(b == 47 && e + 1 < n && (s.ByteAt(e + 1) == 47 || s.ByteAt(e + 1) == 42)) break;
+			}
+
+			if(cm) e = max(e, DecimalEnd(s, from));
+			if(e == i) e += (cm && c == d && Listed(" : & = | < > ", s.Mid(i, 1))) ? 2 : 1;
+
+			String t = s.Mid(i, e - i);
+			i = e;
+
+			if(c == 123)
+			{
+				if(depth++ == 0 && !TokenBlock()) cmode = true;
+			}
+			else if(c == 125) depth = max(0, depth - 1);
+
+			tok.Push(t);
+		}
+	}
+
+	// True when the `{` after the last token is read by token and leaves C mode alone
+	// (ParseGameInfo, ParseAMColors, ParseIntermission).
+	private bool TokenBlock() const
+	{
+		int n = tok.Size();
+
+		return (n > 0 && Listed(" gameinfo automap automap_overlay ", tok[n - 1]))
+			|| (n > 1 && tok[n - 2] ~== "intermission");
+	}
+
+	// Characters that are tokens of their own: TOK1, and in C mode TOKC.
+	private clearscope static bool Mark(int c, bool cmode)
+	{
+		if(!cmode) return c == 61 || (c >= 123 && c <= 125);
+
+		return (c > 32 && c < 48 && c != 34 && c != 39) || (c > 57 && c < 65)
+			|| (c > 90 && c < 97 && c != 95) || (c > 122 && c < 127);
+	}
+
+	// Index past the decimal number at i; i when there is none.
+	private clearscope static int DecimalEnd(String s, int i)
+	{
+		int e = DigitsEnd(s, i);
+		bool real = s.ByteAt(e) == 46;
+
+		if(real)
+		{
+			int past = DigitsEnd(s, e + 1);
+			if(e == i && past == e + 1) return i;
+
+			e = past;
+		}
+		else if(e == i) return i;
+
+		if(s.ByteAt(e) == 69 || s.ByteAt(e) == 101)
+		{
+			int sign = s.ByteAt(e + 1);
+			int from = (sign == 43 || sign == 45) ? e + 2 : e + 1;
+			int past = DigitsEnd(s, from);
+
+			if(past > from) { e = past; real = true; }
+		}
+
+		return (real && (s.ByteAt(e) == 70 || s.ByteAt(e) == 102)) ? e + 1 : e;
+	}
+
+	private clearscope static int DigitsEnd(String s, int i)
+	{
+		while(s.ByteAt(i) >= 48 && s.ByteAt(i) <= 57) i++;
+
+		return i;
+	}
+
+	private clearscope static int LineEnd(String s, int i)
+	{
+		int e = s.IndexOf("\n", i);
+
+		return e < 0 ? s.Length() : e;
+	}
+
+	// Pushes the string whose text starts at i and returns the index past its closing
+	// quote. An escaped quote loses its backslash, as do a CRLF its CR and an escaped
+	// line end its backslash; other escapes stay.
+	private int PushQuoted(String s, int i)
+	{
+		int n = s.Length();
+		int from = i;
+		String t = "\"";
+
+		for(; i < n && s.ByteAt(i) != 34; i++)
+		{
+			int c = s.ByteAt(i);
+			int d = (i + 1 < n) ? s.ByteAt(i + 1) : 0;
+
+			bool drop = (c == 92 && (d == 34 || d == 10 || d == 13)) || (c == 13 && d == 10);
+			if(!drop) continue;
+
+			t = t .. s.Mid(from, i - from);
+			from = i + 1;
+
+			if(d == 34) i++;
+		}
+
+		tok.Push(t .. s.Mid(from, i - from));
+
+		return i + 1;
+	}
+
+	// Bytes 0x80-0xFF; AppendCharacter writes these as two-byte UTF-8.
+	const HIGH_BYTES = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8A\x8B\x8C\x8D\x8E\x8F"
+		"\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9A\x9B\x9C\x9D\x9E\x9F"
+		"\xA0\xA1\xA2\xA3\xA4\xA5\xA6\xA7\xA8\xA9\xAA\xAB\xAC\xAD\xAE\xAF"
+		"\xB0\xB1\xB2\xB3\xB4\xB5\xB6\xB7\xB8\xB9\xBA\xBB\xBC\xBD\xBE\xBF"
+		"\xC0\xC1\xC2\xC3\xC4\xC5\xC6\xC7\xC8\xC9\xCA\xCB\xCC\xCD\xCE\xCF"
+		"\xD0\xD1\xD2\xD3\xD4\xD5\xD6\xD7\xD8\xD9\xDA\xDB\xDC\xDD\xDE\xDF"
+		"\xE0\xE1\xE2\xE3\xE4\xE5\xE6\xE7\xE8\xE9\xEA\xEB\xEC\xED\xEE\xEF"
+		"\xF0\xF1\xF2\xF3\xF4\xF5\xF6\xF7\xF8\xF9\xFA\xFB\xFC\xFD\xFE\xFF";
+
+	// The engine's strbin1 (cmdlib.cpp); a NUL ends the text.
+	protected clearscope static String Unescaped(String s)
+	{
+		int n = s.Length();
+		int from = 0;
+		String t = "";
+		String high = HIGH_BYTES;		// a method call on a String constant fails the JIT (measured)
+
+		for(int i = 0; i < n; i++)
+		{
+			if(s.ByteAt(i) != 92) continue;
+
+			t = t .. s.Mid(from, i - from);
+			int c = s.ByteAt(++i);
+			from = i + 1;
+
+			switch(c)
+			{
+				case 97:  t.AppendCharacter(7);  break;		// a
+				case 98:  t.AppendCharacter(8);  break;		// b
+				case 99:  t.AppendCharacter(28); break;		// c, the colour escape
+				case 102: t.AppendCharacter(12); break;		// f
+				case 110: t.AppendCharacter(10); break;		// n
+				case 114: t.AppendCharacter(13); break;		// r
+				case 116: t.AppendCharacter(9);  break;		// t
+				case 118: t.AppendCharacter(11); break;		// v
+				case 10:  break;
+
+				case 88:
+				case 120:		// x and up to two hex digits
+				case 48: case 49: case 50: case 51:
+				case 52: case 53: case 54: case 55:		// up to three octal digits
+				{
+					int base = (c == 88 || c == 120) ? 16 : 8;
+					int v = (base == 8) ? c - 48 : 0;
+
+					for(int k = 0; k < 2 && from < n && Digit(s.ByteAt(from)) < base; k++)
+						v = v * base + Digit(s.ByteAt(from++));
+
+					v &= 255;
+					if(v == 0) return t;
+
+					if(v < 128) t.AppendCharacter(v);
+					else t = t .. high.Mid(v - 128, 1);
+					i = from - 1;
+					break;
+				}
+
+				default:
+					from = i;
+			}
+		}
+
+		return t .. s.Mid(from);
+	}
+
+	private clearscope static int Digit(int c)
+	{
+		if(c >= 48 && c <= 57) return c - 48;
+		if(c >= 65 && c <= 70) return c - 55;
+		if(c >= 97 && c <= 102) return c - 87;
+
+		return 99;
+	}
+}

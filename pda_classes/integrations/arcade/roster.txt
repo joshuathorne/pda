@@ -1,63 +1,42 @@
-// PDA_ArcRoster - every species in the loaded stack, fetched from the arcade's
-// CSH_RosterService by string name (wire format and columns documented there).
-// The arcade owns monster naming so the bestiary matches kill callouts.
-// Built once; the roster depends only on the loaded stack.
-class PDA_ArcRoster ui
+// PDA_ArcRoster: the BESTIARY's species as Arcade Doom names and ranks them, so the bestiary
+// matches its kill callouts. Without the arcade it is the game's own monsters.
+// Fetched from the arcade's CSH_RosterService by string name (wire format documented there).
+class PDA_ArcRoster : PDA_MonsterRoster
 {
-	private PDA_Table rows;
-
-	private int cSprite, cName, cClass, cHazard, cBand;
-
-	private bool built;
-
-	static PDA_ArcRoster Create()
+	ui static PDA_ArcRoster Create()
 	{
 		return new("PDA_ArcRoster");
 	}
 
-	void Build()
-	{
-		if(built) return;
-		built = true;
-
-		rows = PDA_Table.Parse(Ask(), "SPRITE;NAME;CLASS;HAZARD;BAND");
-
-		// Column indices cached; the shelf reads five per cell.
-		cSprite = rows.ColOf("SPRITE");
-		cName   = rows.ColOf("NAME");
-		cClass  = rows.ColOf("CLASS");
-		cHazard = rows.ColOf("HAZARD");
-		cBand   = rows.ColOf("BAND");
-	}
-
 	// First CSH_RosterService that answers; an empty name would match every service.
-	private static String Ask()
+	override String Source()
 	{
 		ServiceIterator it = ServiceIterator.Find("CSH_RosterService");
-		if(!it) return "";
 
 		Service s;
-		while(s = it.Next())
+		while(it && (s = it.Next()))
 		{
-			if(!s) continue;
-
 			String packed = s.GetStringUI("roster");
-			if(packed.Length() > 0) return packed;
+			if(packed.Length() > 0) return PDA_Presence.Brutality() ? packed : InGame(packed);
 		}
 
-		return "";
+		return Super.Source();
 	}
 
-	int Size() const { return rows ? rows.Rows() : 0; }
+	// The table without the species this game never places (PDA_Monsters.Stray).
+	private String InGame(String packed)
+	{
+		let t = PDA_Table.Parse(packed, HEADER);
+		int cls = t.ColOf("CLASS");
 
-	String NameAt(int i) const   { return rows ? rows.Get(i, cName) : ""; }
-	String SpriteAt(int i) const { return rows ? rows.Get(i, cSprite) : ""; }
-	String ClassAt(int i) const  { return rows ? rows.Get(i, cClass) : ""; }
-	String BandAt(int i) const   { return rows ? rows.Get(i, cBand) : ""; }
+		String kept = "1|" .. t.HeaderLine();
 
-	bool HazardAt(int i) const { return rows ? rows.GetInt(i, cHazard) != 0 : false; }
+		for(int i = 0; i < t.Rows(); i++)
+		{
+			class<Actor> c = t.Get(i, cls);
+			if(c && !PDA_Monsters.Stray(c)) kept = kept .. "|" .. t.PackRow(i);
+		}
 
-	// Index of a species, or -1. Parameter is `want`: an identifier named after a
-	// ZScript type compiles when read and fails on assignment.
-	int IndexOf(String want) const { return rows ? rows.Find(cName, want) : -1; }
+		return kept;
+	}
 }

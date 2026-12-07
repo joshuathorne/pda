@@ -1,12 +1,8 @@
 // PDA_TabCorruptionCards: Corruption Cards' state in the device. Listed only when
-// Corruption Cards declares `ccards_handsize` (an int); names no class of theirs.
+// Corruption Cards is loaded (PDA_Presence); names no class of theirs.
 //
-// Data sources:
-//   cvars      unlocked list (`ccards_log`, lowercase, '|'-separated,
-//              cardlog.zscript:3-9), run rules, records
-//   ACS        active deck, via PDA_CCBridge and acs_source/pda_ccb.acs
-//   deck order which cards are permanent; see PermAt()
-//
+// Sources: cvars (unlocked list, custom settings, records), every CCARDS lump
+// (catalogue), PDA_CCBridge (deck and run), CC's language (mode rules).
 // The compendium is their ZForms menu, opened by name. M_SetMenu keeps the PDA
 // as its parent (menu.cpp:532), so Esc returns here.
 class PDA_TabCorruptionCards : PDA_SharedTab
@@ -22,18 +18,36 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 	override bool Listed()
 	{
-		// ccards_log is a string, so an ini leftover cannot be told from it.
-		return PDA_Declared.Has('ccards_handsize');
+		return PDA_Presence.Cards();
 	}
 
 	// Strings because a const cannot hold a Name ("Bad type for constant
 	// definiton"); a class literal would bind their archive at compile time.
 	const COMPENDIUM = "CorruptionCardsCompendium";
 	const CARD_PREFIX = "CCard_";
+	const ITEM_PREFIX = "CCards_";
 
-	// Row metrics, design units.
+	// Corruption Cards' custom-game limits (rules.zscript SetTiers, GetCustomRules).
+	const CC_TIER_TOP = 5;
+	const CC_HAND_MAX = 8;
+	const CC_TOP_TIER_EVERY = 3;
+	const CC_LOW_TIER_EVERY = 10;
+
+	// Text heights, design units: card descriptions and prose (reading face),
+	// card names, the missing-art label, the tier pip digit.
+	const DESC_PX = 14.0;
+	const NAME_PX = 17.0;
+	const NO_ART_PX = 11.0;
+	const PIP_PX = 10.0;
+	// Tier pip box side, and its inset from the card's top-right corner, design
+	// units. The box grows to hold a floored digit.
+	const PIP_BOX = 17.0;
+	const PIP_INSET = 3.0;
+
+	// Row metrics, design units; row and heading text, PText raw scale per u.
 	const ROW_H  = 30.0;
 	const HEAD_H = 40.0;
+	const ROW_SCL = 0.28;
 
 	// Gap between sections, design units.
 	const SECTION = 22.0;
@@ -44,7 +58,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	// Max lines of description per cell; the deck sets the actual count.
 	const CARD_LINES = 6;
 
-	// Max lines per card name. See MeasureNames.
+	// Max lines per card name. See Wrap.
 	const NAME_LINES = 2;
 	const CARD_GAP = 18.0;			// between columns
 	const CARD_PAD = 10.0;			// between a card and its name
@@ -59,18 +73,17 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	const ART_H    = 0.7556;		// 102/135
 	const CARD_FRAME = "CARDBK1";
 
-	// Total card classes, counted once in OnAttach.
+	// Catalogue size, counted once in OnAttach; CC's compendium total.
 	private int total;
 
-	// Unlocked list from the cvar; refreshed in OnEnter.
-	private Array<String> unlocked;
+	// Unlocked cards CC counts; refreshed in OnEnter.
+	private int got;
 
-	// Active deck from pda_cc_deck: "tier;CCard_Name;background;image;sprite;
-	// description" per card. Refreshed in OnEnter.
-	private Array<String> deck;
+	// Active deck, parsed from pda_cc_deck in OnEnter.
+	private Array<PDA_CCCard> deck;
 
 	// pda_cc_state fields; indexed by EState.
-	private Array<String> state;
+	private Array<String> run;
 
 	private PDA_Scroll scroll;
 
@@ -81,140 +94,208 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	private bool doorHot;
 	private double doorY, doorH;
 
-	// Pointer is over the content. False on keyboard input, so Enter activates.
-	private bool ptrOn;
-
 	// Hovered card index, or -1.
 	private int cardHot;
 
-	// Cached description line count and the column width it was measured at.
-	private int lineCap;
-	private double lineAt;
-
-	// Cached name scale, line count and measured column width. See MeasureNames.
-	private double nameScl, nameAt;
-	private int nameCap;
+	// Text layout of the deck, and the inputs it was wrapped for. See Wrap.
+	private Font wrapFont;
+	private double wrapW, wrapU;
+	private double nameScl, descScl;
+	private int nameCap, descCap;
 
 	// Card grid geometry from DrawActive, for CardAt.
 	private double cardLeft, cardTop, cardColW, cardRowH;
 	private int cardCols;
 
+	// pda_cc_deck record fields, in pda_ccb.acs write order.
+	enum EField
+	{
+		CARD_TIER,
+		CARD_CLASS,
+		CARD_BACKGROUND,
+		CARD_IMAGE,
+		CARD_SPRITE,
+		CARD_DESC,
+	}
+
+	// pda_cc_state field positions, in pda_ccb.acs write order.
+	enum EState
+	{
+		STATE_SIZE,
+		STATE_MODE,
+		STATE_DECK,
+		STATE_COMPLETED,
+		STATE_PERMANENT,
+		STATE_SEED,
+		STATE_CONCEALED,
+	}
+
 	override void OnAttach()
 	{
 		scroll = PDA_Scroll.Create();
 
-		total = 0;
-
-		// String methods need a variable; a const does not qualify.
-		String pre = CARD_PREFIX;
-		int plen = pre.Length();
-
-		for(int i = 0; i < AllClasses.Size(); i++)
-		{
-			String n = AllClasses[i].GetClassName();
-
-			if(n.Left(plen) == pre) total++;
-		}
+		total = CountCatalogue();
 	}
 
 	override void OnEnter()
 	{
 		if(scroll) scroll.Reset();
 
-		ReadLog();
+		got = CountUnlocked();
 
-		Split('pda_cc_deck', deck);
-		Split('pda_cc_state', state);
+		deck.Clear();
+		run.Clear();
 
-		// Invalidate the name and line caches.
-		lineAt = 0;
-		nameAt = 0;
+		// The open device pauses the world, so the bridge clears these cvars only
+		// after it closes.
+		if(pda_cc_bridge && page.context != PDA_Page.CTX_TITLE)
+		{
+			ReadDeck();
+			PDA_CCBridge.Split(pda_cc_state, PDA_CCBridge.US, run);
+		}
+
+		wrapFont = null;
 
 		if(PDA_Report.On())
 			PDA_Report.Note(String.Format(
 				"CARDS: %d of %d unlocked, %d active, %d state fields",
-				unlocked.Size(), total, deck.Size(), state.Size()));
+				got, total, deck.Size(), run.Size()));
 	}
 
-	// Reimplements their static ParseLog to avoid binding their archive. The
-	// list has a trailing separator (cardlog.zscript:3-9); TOK_SKIPEMPTY drops it.
-	private void ReadLog()
+	private void ReadDeck()
 	{
-		unlocked.Clear();
+		Array<String> recs, f;
+		PDA_CCBridge.Split(pda_cc_deck, PDA_CCBridge.RS, recs);
 
+		for(int i = 0; i < recs.Size(); i++)
+		{
+			PDA_CCBridge.Split(recs[i], PDA_CCBridge.US, f);
+
+			if(f.Size() <= CARD_DESC) continue;
+
+			let c = new("PDA_CCCard");
+			c.tier = f[CARD_TIER];
+			c.background = f[CARD_BACKGROUND];
+			c.image = f[CARD_IMAGE];
+			c.sprite = SpriteOf(f[CARD_SPRITE]);
+			c.title = Pretty(f[CARD_CLASS]);
+			c.desc = PDA_Text.Plain(f[CARD_DESC]);
+
+			deck.Push(c);
+		}
+	}
+
+	// CC's compendium total: every distinct card class named by an `addcard`
+	// line in any CCARDS lump (setup.zscript, CCards_CardList.GetLumps and
+	// ReadLump; FindAllCard keeps one per class).
+	private clearscope static int CountCatalogue()
+	{
+		Array<class<Object> > seen;
+
+		for(int l = Wads.FindLump("CCARDS", 0, Wads.AnyNamespace); l >= 0;
+			l = Wads.FindLump("CCARDS", l + 1, Wads.AnyNamespace))
+		{
+			Array<String> lines;
+			Wads.ReadLump(l).Split(lines, "\n", TOK_SKIPEMPTY);
+
+			for(int i = 0; i < lines.Size(); i++)
+			{
+				String ln = lines[i];
+				ln.Replace("\r", "");
+				ln.Replace("\t", " ");
+
+				// CC splits at the first space and compares the command as a Name.
+				int sp = ln.IndexOf(" ");
+				if(sp < 0 || !(ln.Left(sp) ~== "addcard")) continue;
+
+				class<Object> c = ln.Mid(sp + 1);
+
+				if(IsCard(c) && seen.Find(c) == seen.Size()) seen.Push(c);
+			}
+		}
+
+		return seen.Size();
+	}
+
+	// As CCards_CardLog.CountCards (cardlog.zscript): log entries whose CCard_ class exists. The list has a
+	// trailing separator.
+	private clearscope static int CountUnlocked()
+	{
 		let c = CVar.FindCVar('ccards_log');
-		if(!c) return;
+		if(!c) return 0;
 
-		String raw = c.GetString();
-		if(raw.Length() == 0) return;
+		Array<String> names;
+		c.GetString().Split(names, "|", TOK_SKIPEMPTY);
 
-		raw.Split(unlocked, "|", TOK_SKIPEMPTY);
+		String pre = CARD_PREFIX;
+		int n = 0;
+
+		for(int i = 0; i < names.Size(); i++)
+		{
+			class<Object> k = pre .. names[i];
+			if(IsCard(k)) n++;
+		}
+
+		return n;
 	}
 
-	// Splits a '|'-separated cvar. Empty when the bridge has not run.
-	private static void Split(Name which, out Array<String> into)
+	// Their `Class<Card>` cast, by name so their archive is not bound.
+	private clearscope static bool IsCard(class<Object> c)
 	{
-		into.Clear();
+		for(; c; c = c.GetParentClass())
+			if(c.GetClassName() == 'Card') return true;
 
-		let c = CVar.FindCVar(which);
-		if(!c) return;
-
-		String raw = c.GetString();
-		if(raw.Length() == 0) return;
-
-		raw.Split(into, "|", TOK_SKIPEMPTY);
+		return false;
 	}
 
 	// State field by position (pda_ccb.acs order), or "".
 	private String Field(int at) const
 	{
-		return at >= 0 && at < state.Size() ? state[at] : "";
+		return at >= 0 && at < run.Size() ? run[at] : "";
 	}
 
 	// Input
 
 	override void Hover(double mx, double my, bool moved)
 	{
-		ptrOn = page && mx >= page.left && mx <= page.right
-			 && scroll && my >= scroll.ViewTop()
-			 && my < scroll.ViewTop() + scroll.ViewHeight();
+		// Rows scrolled out of view keep their geometry.
+		bool inView = scroll && scroll.Inside(mx, my);
 
-		doorHot = doorH > 0 && my >= doorY && my <= doorY + doorH
-			   && page && mx >= page.left && mx <= page.right;
+		doorHot = inView && doorH > 0 && my >= doorY && my <= doorY + doorH;
 
-		cardHot = CardAt(mx, my);
+		cardHot = inView ? CardAt(mx, my) : -1;
 	}
 
 	// Hovered card index, or -1, from DrawActive's layout.
 	private int CardAt(double mx, double my) const
 	{
 		if(cardRowH <= 0 || cardColW <= 0 || cardCols <= 0) return -1;
-		if(my < cardTop) return -1;
+		if(mx < cardLeft || my < cardTop) return -1;
 
 		int row = int((my - cardTop) / cardRowH);
 		int col = int((mx - cardLeft) / (cardColW + CARD_GAP * geoU));
 
-		if(col < 0 || col >= cardCols) return -1;
+		if(col >= cardCols) return -1;
 
 		int at = row * cardCols + col;
 
-		return (at >= 0 && at < deck.Size()) ? at : -1;
+		return at < deck.Size() ? at : -1;
 	}
 
 	override void Wheel(int step)
 	{
-		if(scroll) scroll.Move(step * 48);
+		if(scroll) scroll.WheelRows(step, PDA_Scroll.WHEEL_ROW * geoU);
 	}
 
 	override void Nav(int dx, int dy)
 	{
-		if(scroll && dy != 0) scroll.Move(dy * 48);
+		if(scroll) scroll.WheelRows(dy, PDA_Scroll.WHEEL_ROW * geoU);
 	}
 
 	override void Activate()
 	{
-		// Opens the compendium on a click on the door row, or on Enter.
-		if(!doorHot && ptrOn) return;
+		// Opens the compendium on Enter, or on a click on the door row.
+		if(ByPointer() && !doorHot) return;
 
 		Menu.MenuSound("menu/advance");
 
@@ -228,20 +309,18 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	{
 		if(!page || !scroll) return;
 
-		double H = Screen.GetHeight();
 		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
 
-		page.PText(f, Label(), left, top, Font.CR_GRAY, 0.44 * u, false, a);
-		top += f.GetHeight() * 0.44 * u + 14 * u;
+		page.PText(f, Label(), left, top, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, false, a);
+		top += page.PHeight(f, PDA_Page.TITLE_SCL * u) + 14 * u;
 
-		Screen.Dim(page.skin.divider, 0.5 * a,
-				   int(left), int(top), int(right - left), max(1, int(2 * u)));
+		PDA_Clip.Fill(page.skin.divider, 0.5 * a,
+				      int(left), int(top), int(right - left), max(1, int(2 * u)));
 		top += 18 * u;
 
 		geoU = u;
 
-		let content = page.lay.Region(PDA_Layout.REG_CONTENT);
-		double floorY = content ? content.Bottom() : H - 150 * u;
+		double floorY = page.bottom;
 
 		double vTop = scroll.Begin(left, top, right - left,
 								   max(60 * u, floorY - top));
@@ -263,12 +342,12 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	// 40-85 units when the font changes.
 	private double RowH(Font f, double u) const
 	{
-		return max(ROW_H * u, f.GetHeight() * 0.28 * u + 8 * u);
+		return max(ROW_H * u, page.PHeight(f, ROW_SCL * u) + 8 * u);
 	}
 
 	private double HeadH(Font f, double u) const
 	{
-		return max(HEAD_H * u, f.GetHeight() * 0.28 * u + 16 * u);
+		return max(HEAD_H * u, page.PHeight(f, ROW_SCL * u) + 16 * u);
 	}
 
 	// Right edge of the value column. PDA_Scroll draws its bar inside the
@@ -283,11 +362,11 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	{
 		double h = HeadH(f, u);
 
-		page.PText(f, s, left, y + 8 * u, Font.CR_GOLD, 0.28 * u, false, 0.9);
+		page.PText(f, s, left, y + 8 * u, Font.CR_GOLD, ROW_SCL * u, false, 0.9);
 
-		Screen.Dim(page.skin.divider, 0.30,
-				   int(left), int(y + h - 3 * u),
-				   int(ValueRight(right, u) - left), max(1, int(1 * u)));
+		PDA_Clip.Fill(page.skin.divider, 0.30,
+				      int(left), int(y + h - 3 * u),
+				      int(ValueRight(right, u) - left), max(1, int(1 * u)));
 
 		return y + h;
 	}
@@ -296,18 +375,28 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	private double Row(Font f, String label, String value, double left,
 					   double right, double y, double u, int col)
 	{
-		double scl = 0.28 * u;
+		double scl = ROW_SCL * u;
 		double h = RowH(f, u);
-		double ty = y + (h - f.GetHeight() * scl) * 0.5;
+		double ty = y + (h - page.PHeight(f, scl)) * 0.5;
 
 		page.PText(f, label, left + 10 * u, ty, Font.CR_GRAY, scl, false, 1.0);
 
 		double rx = ValueRight(right, u);
 
-		page.PText(f, value, rx - f.StringWidth(value) * scl, ty, col, scl,
+		page.PText(f, value, rx - page.PWidth(f, value, scl), ty, col, scl,
 				   false, 1.0);
 
 		return y + h;
+	}
+
+	// Dimmed one-line note under a heading.
+	private double Note(Font f, String s, double left, double y, double u)
+	{
+		double scl = 0.26 * u;
+
+		page.PText(f, s, left + 10 * u, y + 4 * u, Font.CR_DARKGRAY, scl, false, 0.8);
+
+		return y + 4 * u + page.PHeight(f, scl) + SECTION * u;
 	}
 
 	private double DrawCompendium(Font f, double left, double right, double y,
@@ -315,7 +404,6 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	{
 		y = Head(f, "COMPENDIUM", left, right, y, u);
 
-		int got = unlocked.Size();
 		double frac = total > 0 ? double(got) / total : 0.0;
 
 		y = Row(f, "UNLOCKED",
@@ -333,13 +421,13 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		doorH = ROW_H * u * 1.2;
 
 		if(doorHot)
-			Screen.Dim(page.skin.hover, 0.35, int(left), int(doorY),
-					   int(right - left), max(1, int(doorH)));
+			PDA_Clip.Fill(page.skin.hover, 0.35, int(left), int(doorY),
+					      int(right - left), max(1, int(doorH)));
 
 		double scl = 0.30 * u;
 
 		page.PText(f, "OPEN THE COMPENDIUM", left + 10 * u,
-				   doorY + (doorH - f.GetHeight() * scl) * 0.5,
+				   doorY + (doorH - page.PHeight(f, scl)) * 0.5,
 				   doorHot ? Font.CR_WHITE : Font.CR_GRAY, scl, false, 1.0);
 
 		PDA_Chrome.Chevron(ValueRight(right, u) - 12 * u,
@@ -350,82 +438,46 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return doorY + doorH + SECTION * u;
 	}
 
-	// Permanence from deck order, as their listing reads it:
-	//     if(i == publicdeck.Size()-1 && !permanentChoice)   // main.zscript:498
-	// `publicdeck` is the permanent collection plus this level's pick
-	// (main.zscript:839-840, :475): all but the last are permanent, and the last
-	// is permanent when IsPermanentChoice() is true (STATE_PERMA).
-	// Known gap: a revisited map skips GenerateCards (main.zscript:862-866), so
-	// its last entry reads as this level's pick.
-	private bool PermAt(int i) const
-	{
-		if(i < 0 || i >= deck.Size()) return false;
-
-		if(i < deck.Size() - 1) return true;
-
-		return Field(STATE_PERMA) == "1";
-	}
-
-	private int PermCount() const
-	{
-		int n = 0;
-
-		for(int i = 0; i < deck.Size(); i++)
-			if(PermAt(i)) n++;
-
-		return n;
-	}
-
 	// Active deck grid ("cards currently in effect", CC_SELECT.acs).
 	private double DrawActive(Font f, double left, double right, double y,
 							  double u)
 	{
-		// The deck is rebuilt each level from the permanent collection
-		// (main.zscript:839-840), one permanent card every
-		// `ccards_permaprogression + 1` levels; the heading shows the split.
 		String head = "ACTIVE CARDS";
 
 		if(deck.Size() > 0)
-		{
-			int perm = PermCount();
-
-			head = head .. String.Format("    %d PERMANENT  %d THIS LEVEL",
-										 perm, deck.Size() - perm);
-		}
+			head = head .. String.Format("    %d IN EFFECT", deck.Size());
 
 		y = Head(f, head, left, right, y, u);
 
-		if(deck.Size() == 0)
-		{
-			// Empty state field means no game; a size field means an empty deck.
-			String why = Field(STATE_SIZE).Length() > 0
-					   ? "NO CARDS IN EFFECT"
-					   : "NO RUN IN PROGRESS";
-
-			page.PText(f, why, left + 10 * u, y + 4 * u, Font.CR_DARKGRAY,
-					   0.26 * u, false, 0.8);
-
-			return y + SECTION * u;
-		}
+		if(deck.Size() == 0) return Note(f, NoDeck(), left, y, u);
 
 		double rx = ValueRight(right, u);
 		double gap = CARD_GAP * u;
 		double colW = (rx - left - gap * (CARD_COLS - 1)) / CARD_COLS;
 
+		Wrap(f, colW, u);
+
+		double ch = CardH(f, colW, u);
+
 		// Stored for CardAt.
 		cardLeft = left;
 		cardTop = y;
 		cardColW = colW;
-		cardRowH = CellH(f, colW, u);
+		cardRowH = ch + TextH(f, u) + gap;
 		cardCols = CARD_COLS;
+
+		double viewTop = scroll.ViewTop();
+		double viewEnd = viewTop + scroll.ViewHeight();
 
 		for(int i = 0; i < deck.Size(); i++)
 		{
-			int col = i % CARD_COLS;
-			int row = i / CARD_COLS;
+			double cy = y + (i / CARD_COLS) * cardRowH;
 
-			Card(f, deck[i], left + col * (colW + gap),
-				 y + row * cardRowH, colW, u, i == cardHot, PermAt(i));
+			if(cy + cardRowH <= viewTop) continue;
+			if(cy >= viewEnd) break;
+
+			Card(f, deck[i], left + (i % CARD_COLS) * (colW + gap), cy, colW, ch,
+				 u, i == cardHot);
 		}
 
 		int rows = (deck.Size() + CARD_COLS - 1) / CARD_COLS;
@@ -435,138 +487,111 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return y + SECTION * u;
 	}
 
-	// Cell height: card plus name and text. Shared by drawing and CardAt.
-	private double CellH(Font f, double colW, double u)
+	// The run's mode hides its cards from the player.
+	private bool Concealed() const
 	{
-		if(!page) return 0;
+		return Field(STATE_CONCEALED) == "1";
+	}
 
-		return CardH(f, colW, u) + TextH(f, colW, u) + CARD_GAP * u;
+	// Why there is no deck to draw.
+	private String NoDeck() const
+	{
+		// CC reads ccards_disable live (functions.zscript, GameDisabled).
+		bool off;
+		ReadFlag('ccards_disable', off);
+
+		if(off) return "CORRUPTION CARDS IS DISABLED";
+		if(page.context == PDA_Page.CTX_TITLE) return "NO RUN IN PROGRESS";
+
+		if(!pda_cc_bridge)
+			return String.Format("SWITCHED OFF IN SETTINGS: %s",
+								 StringTable.Localize("$PDA_CC_BRIDGE").MakeUpper());
+
+		let br = PDA_CCBridge.Get();
+		if(!br || !br.fresh) return "NOT READ YET: CLOSE THE PDA AND PLAY FOR A SECOND";
+
+		if(Concealed())
+		{
+			int n = Field(STATE_SIZE).ToInt();
+			return String.Format("%d %s IN EFFECT, HIDDEN IN %s MODE", n,
+								 n == 1 ? "CARD" : "CARDS", Field(STATE_MODE));
+		}
+
+		// An empty state field means no game; a size field means an empty deck.
+		return Field(STATE_SIZE).Length() > 0 ? "NO CARDS IN EFFECT"
+											  : "NO RUN IN PROGRESS";
 	}
 
 	// Height of the name and description block under a card.
-	private double TextH(Font f, double colW, double u)
+	private double TextH(Font f, double u) const
 	{
+		return CARD_PAD * u + nameCap * NameStep(f, u)
+			 + 6 * u + descCap * DescStep(PDA_Page.ReadFace(f), descScl, u);
+	}
+
+	private clearscope static double DescScale(Font bf, double u)
+	{
+		return PDA_Text.Scale(bf, DESC_PX, u);
+	}
+
+	// Advance per reading-face line at scale ds.
+	private clearscope static double DescStep(Font bf, double ds, double u)
+	{
+		return bf.GetHeight() * ds + 2 * u;
+	}
+
+	// Wraps every card's text to the column, once per font and size. Names share
+	// one scale and every cell one line count, so CardAt has uniform rows.
+	// PDA_Text.Draw does not wrap or clip, so names wrap to NAME_LINES first and
+	// shrink second: at 8 columns the longest needs 45% shrink for one line, 8%
+	// for two.
+	private void Wrap(Font f, double colW, double u)
+	{
+		if(wrapFont == f && wrapW == colW && wrapU == u) return;
+
+		wrapFont = f;
+		wrapW = colW;
+		wrapU = u;
+
 		Font bf = PDA_Page.ReadFace(f);
+		descScl = DescScale(bf, u);
+		descCap = 1;
 
-		double ds = PDA_Text.Scale(bf, 14.0, u);
-
-		return CARD_PAD * u + NameLines(f, colW, u) * NameStep(f, colW, u)
-			 + 6 * u + Lines(bf, colW, ds) * (bf.GetHeight() * ds + 2 * u);
-	}
-
-	// Description lines for every cell: the deck's longest, capped at
-	// CARD_LINES. Uniform because CardAt needs uniform rows.
-	private int Lines(Font bf, double colW, double ds)
-	{
-		if(lineAt == colW && lineCap > 0) return lineCap;
-		if(colW <= 0 || ds <= 0) return 1;
-
-		lineAt = colW;
-		lineCap = 1;
-
-		for(int i = 0; i < deck.Size(); i++)
-		{
-			let l = bf.BreakLines(DescOf(deck[i]), int(colW / ds));
-
-			if(l) lineCap = max(lineCap, min(CARD_LINES, l.Count()));
-		}
-
-		return lineCap;
-	}
-
-	// One name scale and line count for the whole deck, so descriptions start
-	// at the same height. PDA_Text.Draw does not wrap or clip, so names wrap to
-	// NAME_LINES first and shrink second.
-	// At 8 columns the longest name needs 45% shrink for one line, 8% for two.
-	private void MeasureNames(Font f, double colW, double u)
-	{
-		if(nameAt == colW && nameScl > 0) return;
-
-		nameScl = PDA_Text.Scale(f, 17.0, u);
+		nameScl = PDA_Text.Scale(f, NAME_PX, u);
 		nameCap = 1;
 
-		if(!f || colW <= 0) return;
-
-		double room = colW - 6 * u;
-		double floor = nameScl * 0.5;
+		double room = max(1.0, colW - 6 * u);
+		double least = PDA_Text.Resize(f, nameScl, 0.5);
 
 		for(int i = 0; i < deck.Size(); i++)
 		{
-			String name = NameOf(deck[i]);
-
-			if(name.Length() == 0) continue;
-
-			// Shrink 5% per step until it fits NAME_LINES, floored at half size.
-			while(nameScl > floor)
-			{
-				let l = f.BreakLines(name, int(room / nameScl));
-
-				if(l && l.Count() <= NAME_LINES) break;
-
-				nameScl *= 0.95;
-			}
+			while(nameScl > least
+				  && f.BreakLines(deck[i].title, int(room / nameScl)).Count() > NAME_LINES)
+				nameScl = max(least, nameScl * 0.95);
 		}
 
-		// Line count actually needed at the settled scale.
 		for(int i = 0; i < deck.Size(); i++)
 		{
-			String name = NameOf(deck[i]);
+			let c = deck[i];
 
-			if(name.Length() == 0) continue;
+			c.titleLines = f.BreakLines(c.title, int(room / nameScl));
+			c.descLines = bf.BreakLines(c.desc, int(max(1.0, colW) / descScl));
 
-			let l = f.BreakLines(name, int(room / nameScl));
-
-			if(l) nameCap = max(nameCap, min(NAME_LINES, l.Count()));
+			nameCap = max(nameCap, min(NAME_LINES, c.titleLines.Count()));
+			descCap = max(descCap, min(CARD_LINES, c.descLines.Count()));
 		}
-
-		nameAt = colW;
-	}
-
-	private double NameScale(Font f, double colW, double u)
-	{
-		MeasureNames(f, colW, u);
-		return nameScl;
-	}
-
-	private int NameLines(Font f, double colW, double u)
-	{
-		MeasureNames(f, colW, u);
-		return nameCap;
 	}
 
 	// Advance per name line.
-	private double NameStep(Font f, double colW, double u)
+	private double NameStep(Font f, double u) const
 	{
-		return f ? f.GetHeight() * NameScale(f, colW, u) + 2 * u : 0;
-	}
-
-	// Display name of a record, or "".
-	private static String NameOf(String rec)
-	{
-		Array<String> bits;
-		rec.Split(bits, ";");
-
-		return bits.Size() > 1 ? Pretty(bits[1]) : "";
-	}
-
-	// Description: fields 5+ rejoined, since their text may contain ';'.
-	private static String DescOf(String rec)
-	{
-		Array<String> bits;
-		rec.Split(bits, ";");
-
-		String desc = "";
-
-		for(int i = 5; i < bits.Size(); i++)
-			desc = desc .. (i > 5 ? ";" : "") .. bits[i];
-
-		return desc;
+		return f.GetHeight() * nameScl + 2 * u;
 	}
 
 	// Monster cards carry a sprite frame in place of an image
-	// (CC_SELECT.acs:147-160). TNT1 is a placeholder on cards whose art is
-	// already in `image` (cardtypes.zscript:85-90).
-	private static String SpriteOf(String s)
+	// (CC_SELECT.acs, SetCardGraphic). TNT1 is a placeholder on cards whose art is
+	// already in `image` (cardtypes.zscript, Card.GetValidSprite).
+	private clearscope static String SpriteOf(String s)
 	{
 		return s.Left(4) == "TNT1" ? "" : s;
 	}
@@ -574,39 +599,26 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	// Card height: column width at the frame's aspect, capped so one row plus
 	// its text fits the viewport. Width follows height to keep the aspect.
 	// Uncapped at 1600x900: card 644 px, cell 740, viewport 817.
-	private double CardH(Font f, double colW, double u)
+	private double CardH(Font f, double colW, double u) const
 	{
 		double fit = colW / CARD_AR;
-		double room = (scroll ? scroll.ViewHeight() : 0.0)
-					- HeadH(f, u) - TextH(f, colW, u) - CARD_GAP * u;
+		double room = scroll.ViewHeight()
+					- HeadH(f, u) - TextH(f, u) - CARD_GAP * u;
 
 		return room > 80 * u ? min(fit, room) : fit;
 	}
 
 	// One card: their composite face, then name and description.
-	private void Card(Font f, String rec, double x, double y, double colW,
-					  double u, bool hot, bool perm)
+	private void Card(Font f, PDA_CCCard c, double x, double y, double colW,
+					  double ch, double u, bool hot)
 	{
-		Array<String> bits;
-		rec.Split(bits, ";");
-
-		if(bits.Size() < 2) return;
-
-		String tier = bits[0];
-		String cls  = bits[1];
-		String bg   = bits.Size() > 2 ? bits[2] : "";
-		String img  = bits.Size() > 3 ? bits[3] : "";
-		String spr  = bits.Size() > 4 ? SpriteOf(bits[4]) : "";
-		String desc = DescOf(rec);
-
-		double ch = CardH(f, colW, u);
 		double cw = ch * CARD_AR;
 		double cx = x + (colW - cw) * 0.5;
 
 		if(hot)
-			Screen.Dim(page.skin.hover, 0.30, int(x - 4 * u), int(y - 4 * u),
-					   max(1, int(colW + 8 * u)),
-					   max(1, int(CellH(f, colW, u) - CARD_GAP * u + 8 * u)));
+			PDA_Clip.Fill(page.skin.hover, 0.30, int(x - 4 * u), int(y - 4 * u),
+					      max(1, int(colW + 8 * u)),
+					      max(1, int(cardRowH - CARD_GAP * u + 8 * u)));
 
 		// Layers back to front: background, icon, badge, frame. CC_SELECT.acs
 		// posts them in reverse and ACS draws the message list head-first.
@@ -615,72 +627,50 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		double aw = ART_W * cw;
 		double ah = ART_H * ch;
 
-		Screen.Dim(page.skin.well, 0.55, int(cx), int(y),
-				   max(1, int(cw)), max(1, int(ch)));
+		PDA_Clip.Fill(page.skin.well, 0.55, int(cx), int(y),
+				      max(1, int(cw)), max(1, int(ch)));
 
-		Face(bg, ax, ay, aw, ah, true);
+		Face(c.background, ax, ay, aw, ah, true);
 
 		// Icons are fitted; monster sprites distort when stretched.
-		if(!Face(img, ax, ay, aw, ah, false)
-		   && !Face(spr, ax, ay, aw, ah, false))
-			PDA_Text.Draw(f, "NO ART", ax + aw * 0.5, ay + ah * 0.5,
-						  Font.CR_DARKGRAY, PDA_Text.Scale(f, 11.0, u), true,
-						  0.7);
+		if(!Face(c.image, ax, ay, aw, ah, false)
+		   && !Face(c.sprite, ax, ay, aw, ah, false))
+			PDA_Text.Draw(f, "NO PICTURE", ax + aw * 0.5, ay + ah * 0.5,
+						  Font.CR_DARKGRAY,
+						  PDA_Text.Scale(f, NO_ART_PX, u), true, 0.7);
 
 		// Tier badge graphic, or a drawn pip when the stack lacks it.
-		String badge = String.Format("CSKL%sAX", tier);
+		String badge = String.Format("CSKL%sAX", c.tier);
 
 		if(!Face(badge, cx, y, cw, ch, true))
-			Pip(f, tier, cx + cw - 20 * u, y + 5 * u, 17 * u, u);
+			Pip(f, c.tier, cx + cw - PIP_INSET * u, y + PIP_INSET * u, u);
 
 		Face(CARD_FRAME, cx, y, cw, ch, true);
 
-		// Duration band across the bottom of the face.
-		double bh = max(9.0, 15.0 * u);
-		double by = y + ch - bh;
-		double bs = PDA_Text.Scale(f, 11.0, u);
-
-		Screen.Dim(perm ? page.skin.accent : page.skin.ground,
-				   perm ? 0.55 : 0.70,
-				   int(cx), int(by), max(1, int(cw)), max(1, int(bh)));
-
-		PDA_Text.Draw(f, perm ? "PERMANENT" : "THIS LEVEL",
-					  cx + cw * 0.5, by + (bh - f.GetHeight() * bs) * 0.5,
-					  perm ? Font.CR_GOLD : Font.CR_GRAY, bs, true, 1.0);
-
 		// Name, centred under the card.
-		double ns = NameScale(f, colW, u);
-		double step = NameStep(f, colW, u);
+		double step = NameStep(f, u);
 		double ty = y + ch + CARD_PAD * u;
 
-		int ncap = NameLines(f, colW, u);
-		let nlines = f.BreakLines(Pretty(cls), int((colW - 6 * u) / ns));
-
-		for(int i = 0; nlines && i < nlines.Count() && i < ncap; i++)
-			PDA_Text.Draw(f, nlines.StringAt(i), x + colW * 0.5, ty + i * step,
-						  Font.CR_WHITE, ns, true, 1.0);
+		for(int i = 0; i < c.titleLines.Count() && i < nameCap; i++)
+			PDA_Text.Draw(f, c.titleLines.StringAt(i), x + colW * 0.5, ty + i * step,
+						  Font.CR_WHITE, nameScl, true, 1.0);
 
 		// Description in the mixed-case reading face. See PDA_Page.ReadFace.
 		Font bf = PDA_Page.ReadFace(f);
-		double ds = PDA_Text.Scale(bf, 14.0, u);
+		double dy = ty + nameCap * step + 6 * u;
 
-		let lines = bf.BreakLines(desc, int(colW / ds));
-
-		int cap = Lines(bf, colW, ds);
-		double dy = ty + ncap * step + 6 * u;
-
-		for(int i = 0; lines && i < lines.Count() && i < cap; i++)
+		for(int i = 0; i < c.descLines.Count() && i < descCap; i++)
 		{
-			String ln = lines.StringAt(i);
+			String ln = c.descLines.StringAt(i);
 
 			// Ellipsis marks truncation at CARD_LINES.
-			if(i == cap - 1 && lines.Count() > cap)
+			if(i == descCap - 1 && c.descLines.Count() > descCap)
 				ln = ln .. "...";
 
-			PDA_Text.Draw(bf, ln, x + colW * 0.5, dy, Font.CR_GRAY, ds, true,
+			PDA_Text.Draw(bf, ln, x + colW * 0.5, dy, Font.CR_GRAY, descScl, true,
 						  0.9);
 
-			dy += bf.GetHeight() * ds + 2 * u;
+			dy += DescStep(bf, descScl, u);
 		}
 	}
 
@@ -716,17 +706,19 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return true;
 	}
 
-	// Tier pip: drawn box plus a digit, so any font can render it.
-	private void Pip(Font f, String tier, double x, double y, double d,
-					 double u)
+	// Tier pip: drawn box plus a digit, so any font can render it. `right` is
+	// the box's right edge.
+	private void Pip(Font f, String tier, double right, double y, double u)
 	{
-		Screen.Dim(page.skin.ground, 0.85, int(x), int(y),
-				   max(1, int(d)), max(1, int(d)));
+		double ts = PDA_Text.Scale(f, PIP_PX, u);
+		double d = max(PIP_BOX * u, f.GetHeight() * ts + 2 * u);
+		double x = right - d;
 
-		Screen.Dim(page.skin.accent, 0.9, int(x), int(y),
-				   max(1, int(d)), max(1, int(1.5 * u)));
+		PDA_Clip.Fill(page.skin.ground, 0.85, int(x), int(y),
+				      max(1, int(d)), max(1, int(d)));
 
-		double ts = PDA_Text.Scale(f, 10.0, u);
+		PDA_Clip.Fill(page.skin.accent, 0.9, int(x), int(y),
+				      max(1, int(d)), max(1, int(1.5 * u)));
 
 		PDA_Text.Draw(f, tier, x + d * 0.5,
 					  y + (d - f.GetHeight() * ts) * 0.5,
@@ -734,11 +726,11 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	}
 
 	// Card class name for display: prefix removed, words split at capitals.
-	private static String Pretty(String cls)
+	private clearscope static String Pretty(String cls)
 	{
+		String pre = CARD_PREFIX;
 		String bare = cls;
-		bare.Replace("CCard_", "");
-		bare.Replace("CCards_", "");
+		bare.Replace(pre, "");
 
 		String nice;
 
@@ -760,85 +752,142 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return nice.MakeUpper();
 	}
 
-	// pda_cc_state field positions, in pda_ccb.acs write order.
-	enum EState
-	{
-		STATE_SIZE,
-		STATE_MODE,
-		STATE_DECK,
-		STATE_PROGRESS,
-		STATE_PERMA,
-		STATE_LOADED,
-	}
-
+	// The run as CC's accessors report it; absent until the deck has a card,
+	// which is when pda_ccb.acs can ask for it.
 	private double DrawRun(Font f, double left, double right, double y,
 						   double u)
 	{
+		String mode = Field(STATE_MODE);
+		if(mode.Length() == 0) return y;
+
 		y = Head(f, "THIS RUN", left, right, y, u);
 
-		int lo = Num('ccards_mintier', 1);
-		int hi = Num('ccards_maxtier', 2);
-		int forced = Num('ccards_forcemaxtier', 0);
-
-		y = Row(f, "TIER RANGE",
-				forced > 0 ? String.Format("%d (FORCED)", forced)
-						   : String.Format("%d - %d", lo, hi),
+		y = Row(f, "GAME MODE", mode, left, right, y, u, Font.CR_GOLD);
+		y = Row(f, "DECK", Field(STATE_DECK).MakeUpper(),
 				left, right, y, u, Font.CR_GOLD);
-
-		y = Row(f, "HAND SIZE", String.Format("%d", Num('ccards_handsize', 3)),
+		y = Row(f, "LEVELS COMPLETED", Field(STATE_COMPLETED),
 				left, right, y, u, Font.CR_GOLD);
+		y = Row(f, "SEED", Field(STATE_SEED), left, right, y, u, Font.CR_GOLD);
 
-		y = Row(f, "CARDS PER LEVEL",
-				String.Format("%d", Num('ccards_cardamount', 1)),
-				left, right, y, u, Font.CR_GOLD);
-
-		// Permanent-card period is the cvar + 1; 0 means every level
-		// (functions.zscript:409, main.zscript:869-878). The cvar applies to
-		// custom games; named modes set their own in rules.zscript (standard 2,
-		// the others 0).
-		int perma = Num('ccards_permaprogression', 2) + 1;
-
-		y = Row(f, "PERMANENT CARD",
-				(Flag('ccards_alwaysperma') || perma <= 1)
-					? "EVERY LEVEL"
-					: String.Format("EVERY %d LEVELS", perma),
-				left, right, y, u, Font.CR_GOLD);
-
-		y = Row(f, "WILDCARDS", Flag('ccards_nowildcards') ? "OFF" : "ON",
-				left, right, y, u, Font.CR_GOLD);
-
-		y = Row(f, "MYSTERY CARDS", Flag('ccards_nomystery') ? "OFF" : "ON",
-				left, right, y, u, Font.CR_GOLD);
-
-		int seed = Num('ccards_seed', 0);
-
-		y = Row(f, "SEED", seed != 0 ? String.Format("%d", seed) : "RANDOM",
-				left, right, y, u, Font.CR_GOLD);
-
-		if(Flag('ccards_customgame'))
-			y = Row(f, "CUSTOM GAME", "YES", left, right, y, u,
-					Font.CR_ORANGE);
-
-		if(Flag('ccards_disable'))
-			y = Row(f, "CARDS", "DISABLED", left, right, y, u, Font.CR_BRICK);
-
-		if(Field(STATE_MODE).Length() > 0)
-			y = Row(f, "GAME MODE", Field(STATE_MODE).MakeUpper(),
+		// Reset by CC at each new game (main.zscript, CCards_StatsTracker).
+		int deaths;
+		if(ReadInt('ccards_deathcounter', deaths))
+			y = Row(f, "DEATHS", String.Format("%d", deaths),
 					left, right, y, u, Font.CR_GOLD);
 
-		if(Field(STATE_DECK).Length() > 0)
-			y = Row(f, "DECK", Field(STATE_DECK).MakeUpper(),
-					left, right, y, u, Font.CR_GOLD);
-
-		if(Field(STATE_PROGRESS).Length() > 0)
-			y = Row(f, "LEVELS COMPLETED", Field(STATE_PROGRESS),
-					left, right, y, u, Font.CR_GOLD);
-
-		if(Field(STATE_PERMA) == "1")
-			y = Row(f, "NEXT CHOICE", "PERMANENT",
+		if(Field(STATE_PERMANENT) == "1")
+			y = Row(f, "THIS LEVEL'S PICK", "PERMANENT",
 					left, right, y, u, Font.CR_ORANGE);
 
-		return y + 14 * u;
+		y += 14 * u;
+
+		// Named modes hardcode their rules (rules.zscript, CCards_Rules) and state them in
+		// CC_<MODE>MODE_DESCRIPTION; keys are case-insensitive (stringtable.h:61).
+		if(mode == "CUSTOM") return DrawCustom(f, left, right, y, u);
+
+		String key = String.Format("CC_%sMODE_DESCRIPTION", mode);
+		String text = StringTable.Localize("$" .. key);
+
+		if(text == key) return y;
+
+		return DrawProse(f, text, left, right, y, u) + SECTION * u;
+	}
+
+	// Wrapped prose in the reading face; runs of blank lines collapse to one gap.
+	private double DrawProse(Font f, String text, double left, double right,
+							 double y, double u)
+	{
+		Font bf = PDA_Page.ReadFace(f);
+		double ds = DescScale(bf, u);
+		double x = left + 10 * u;
+
+		let lines = bf.BreakLines(PDA_Text.Plain(text),
+								  int((ValueRight(right, u) - x) / ds));
+		if(!lines) return y;
+
+		bool gap = false;
+
+		for(int i = 0; i < lines.Count(); i++)
+		{
+			String ln = lines.StringAt(i);
+
+			if(bf.StringWidth(ln) == 0)
+			{
+				gap = true;
+				continue;
+			}
+
+			if(gap) y += 8 * u;
+			gap = false;
+
+			PDA_Text.Draw(bf, ln, x, y, Font.CR_GRAY, ds, false, 0.9);
+
+			y += DescStep(bf, ds, u);
+		}
+
+		return y;
+	}
+
+	// The ccards_* cvars a custom game copies when it starts (rules.zscript GetCustomRules).
+	private double DrawCustom(Font f, double left, double right, double y,
+							  double u)
+	{
+		y = Head(f, "CUSTOM GAME SETTINGS", left, right, y, u);
+
+		bool flat;
+		bool known = ReadFlag('ccards_nodifficultyincrease', flat);
+
+		// Unconditional: the run keeps its own copy of the flag (main.zscript, CCards_Game.Start).
+		String note = String.Format(
+			"A run keeps the settings it started with; changes in Corruption"
+			" Cards' Custom Game Settings apply to the next custom game. With"
+			" difficulty progression on, the top card tier rises every %d levels"
+			" and the bottom tier every %d.", CC_TOP_TIER_EVERY, CC_LOW_TIER_EVERY);
+
+		y = DrawProse(f, note, left, right, y, u) + 8 * u;
+
+		int lo, hi;
+		if(ReadInt('ccards_mintier', lo) && ReadInt('ccards_maxtier', hi))
+		{
+			hi = clamp(hi, 1, CC_TIER_TOP);
+			lo = min(clamp(lo, 1, CC_TIER_TOP), hi);
+
+			y = Row(f, "STARTING CARD TIERS", String.Format("%d - %d", lo, hi),
+					left, right, y, u, Font.CR_GOLD);
+		}
+
+		if(known)
+			y = Row(f, "DIFFICULTY PROGRESSION", flat ? "OFF" : "ON",
+					left, right, y, u, Font.CR_GOLD);
+
+		int n;
+		if(ReadInt('ccards_handsize', n))
+			y = Row(f, "CARDS OFFERED", String.Format("%d", clamp(n, 1, CC_HAND_MAX)),
+					left, right, y, u, Font.CR_GOLD);
+
+		if(ReadInt('ccards_cardamount', n))
+			y = Row(f, "CARDS CHOSEN", String.Format("%d", clamp(n, 1, CC_HAND_MAX)),
+					left, right, y, u, Font.CR_GOLD);
+
+		// A permanent pick every setting + 1 levels; below zero, never
+		// (main.zscript, CCards_Game.GenerateCards).
+		if(ReadInt('ccards_permaprogression', n))
+			y = Row(f, "PERMANENT CARDS",
+					n < 0 ? "NEVER"
+						  : n == 0 ? "EVERY LEVEL"
+								   : String.Format("EVERY %d LEVELS", n + 1),
+					left, right, y, u, Font.CR_GOLD);
+
+		bool off;
+		if(ReadFlag('ccards_nowildcards', off))
+			y = Row(f, "WILD CARDS", off ? "OFF" : "ON",
+					left, right, y, u, Font.CR_GOLD);
+
+		if(ReadFlag('ccards_nopermawildcards', off))
+			y = Row(f, "PERMANENT WILD CARDS", off ? "OFF" : "ON",
+					left, right, y, u, Font.CR_GOLD);
+
+		return y + SECTION * u;
 	}
 
 	private double DrawRecords(Font f, double left, double right, double y,
@@ -852,82 +901,91 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		y = Best(f, "MASTER",    'ccards_masterbest',   left, right, y, u);
 		y = Best(f, "CUSTOM",    'ccards_custombest',   left, right, y, u);
 
-		y = Row(f, "LONGEST WIN STREAK",
-				String.Format("%d", Num('ccards_longestwinstreak', 0)),
-				left, right, y, u, Font.CR_GOLD);
-
-		y = Row(f, "DEATHS", String.Format("%d", Num('ccards_deathcounter', 0)),
-				left, right, y, u, Font.CR_GOLD);
-
 		return y + SECTION * u;
 	}
 
-	// A record of 0 means never finished; drawn as "-".
+	// Most levels completed in one run (main.zscript, CCards_Game.WorldLoaded); 0 is drawn as "-".
 	private double Best(Font f, String label, Name cv, double left,
 						double right, double y, double u)
 	{
-		int n = Num(cv, 0);
+		int n;
+		if(!ReadInt(cv, n)) return y;
 
 		return Row(f, label, n > 0 ? String.Format("%d", n) : "-",
 				   left, right, y, u,
 				   n > 0 ? Font.CR_GOLD : Font.CR_DARKGRAY);
 	}
 
-	// CCards_* inventory items on the player.
+	// CCards_* inventory items on the player that carry a Tag; untagged ones are counters and buff managers.
+	// Tag "" stores none (p_mobj.cpp:7912).
+	// Left out until the run's state says its cards may be shown: the items name them.
 	private double DrawCarried(Font f, double left, double right, double y,
 							   double u)
 	{
-		y = Head(f, "ON YOU NOW", left, right, y, u);
-
 		let pm = players[consoleplayer].mo;
 
-		if(!pm)
-		{
-			page.PText(f, "NO PLAYER", left + 10 * u, y + 4 * u,
-					   Font.CR_DARKGRAY, 0.26 * u, false, 0.8);
+		if(!pm || run.Size() == 0 || Concealed()) return y;
 
-			return y + SECTION * u;
-		}
+		y = Head(f, "ON YOU NOW", left, right, y, u);
 
 		int shown = 0;
 
 		for(let it = pm.Inv; it != null; it = it.Inv)
 		{
 			String n = it.GetClassName();
+			String pre = ITEM_PREFIX;
 
-			if(n.Left(7) != "CCards_") continue;
+			if(n.Left(pre.Length()) != pre) continue;
 
-			String label = n.Mid(7);
-			label.Replace("Actor_", "");
-			label.Replace("Token_", "");
+			// GetTag returns its argument only when no Tag is declared, and localizes a $ tag
+			// (p_mobj.cpp:7886-7906).
+			String label = it.GetTag(" ");
+			if(label == " ") continue;
 
-			y = Row(f, Pretty(label),
-					it.Amount > 1 ? String.Format("x%d", it.Amount) : "YES",
-					left, right, y, u, Font.CR_GOLD);
+			y = Row(f, label.MakeUpper(), CarriedValue(it), left, right, y, u,
+					Font.CR_GOLD);
 
 			shown++;
 		}
 
-		if(shown == 0)
-			page.PText(f, "NOTHING FROM THE CARDS", left + 10 * u, y + 4 * u,
-					   Font.CR_DARKGRAY, 0.26 * u, false, 0.8);
+		if(shown == 0) return Note(f, "NOTHING FROM THE CARDS", left, y, u);
 
 		return y + SECTION * u;
 	}
 
-	// Cvars, read by name with a fallback: they belong to another mod.
-
-	private static int Num(Name which, int fallback)
+	// What an effect has left, or the count held.
+	private clearscope static String CarriedValue(Inventory it)
 	{
-		let c = CVar.FindCVar(which);
+		let pw = Powerup(it);
 
-		return c ? c.GetInt() : fallback;
+		if(pw) return CSH_Kit.TimeLeft(pw);
+
+		return it.Amount > 1 ? String.Format("%d", it.Amount) : "ONE";
 	}
 
-	private static bool Flag(Name which)
+	// Another mod's cvar by name; false when it is not declared.
+	private clearscope static bool ReadInt(Name which, out int v)
 	{
 		let c = CVar.FindCVar(which);
+		v = c ? c.GetInt() : 0;
 
-		return c && c.GetBool();
+		return c != null;
 	}
+
+	private clearscope static bool ReadFlag(Name which, out bool v)
+	{
+		let c = CVar.FindCVar(which);
+		v = c && c.GetBool();
+
+		return c != null;
+	}
+}
+
+// One active card, ready to draw.
+class PDA_CCCard ui
+{
+	String tier, background, image, sprite, title, desc;
+
+	// Wrapped by PDA_TabCorruptionCards.Wrap.
+	BrokenLines titleLines, descLines;
 }

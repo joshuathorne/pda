@@ -1,27 +1,59 @@
 # PDA
 
-`pda.pk3` is a tabbed in-game device for Doom. It holds new game, loadout, map, settings, save, load and autosave screens, Arcade Doom's score screens, a training range, and tabs contributed by other mods.
+`pda.pk3` is a UZDoom UI replacement that brings many quality of life additions.
+- Map launch screen with Episode selection, modes, loadouts etc.
+- Custom Loadouts
+- Detailed mapset stats and history
+- Enhanced intermission screen with more level data and monster information
+- Bestiary
+- Armory
+- Equipment screen
+- 3D Map
+- Settings with real-time search
+- Load/Save/Exit
+- Enhanced save data with suggested WAD/Map save names, and record of mod stack used.
+- Autosave with configurable criteria
+
+# For Developers
+PDA runs services that allow any mod to hook in and define a 
+- Custom theme
+- custom tab/tabs
+- Entries in the skills (tutorials) tab that includes video clip support.
+See more on this below.
 
 ## Requirements
 
-- Requires UZDoom 5.0.3. On any other port the archive fails to load.
+- Requires GZDoom 4.12.2 or newer, UZDoom or VKDoom.
+- UZDoom 5.0.3 has every feature. Other engines differ in these:
+
+| Feature | Below UZDoom 5.0.3 and on VKDoom |
+|---|---|
+| NEW GAME episodes and difficulties | Read from the mapset's MAPINFO. When that cannot be read, LAUNCH opens the game's own new game menu. |
+| Title of a mapset that no catalogue lists | The game's name alone, such as DOOM 2 |
+| SETTINGS | DEL resets no setting |
+| ARMORY | No EXPLOSIVE mark |
+| Fonts | Some custom fonts give way to the standard one in running text |
+
 - Other mods are optional. Each adds tabs and features:
 
 | Mod | Adds |
 |---|---|
-| Project Brutality | The rotating UAC badge in the header, PB weapon upgrades in NEW GAME and LOADOUT, the training range's monster roster |
-| Josh's Arcade Doom | THIS MAP, PROGRESS, BESTIARY, ARMORY, EQUIPMENT, the device as the end-of-level screen, the range's Cancel mode |
+| Project Brutality | The rotating UAC badge in the header, PB weapon upgrades in NEW GAME and LOADOUT, its monsters in the training range |
+| Josh's Arcade Doom | THIS MAP, PROGRESS, the device as the end-of-level screen, the range's Cancel mode. In BESTIARY and ARMORY: kills, and monsters and weapons locked until you kill or hold them |
+| Project Brutality and Josh's Arcade Doom | PB's fire modes and upgrades in ARMORY, and its grenades and launchers in EQUIPMENT |
 | Corruption Cards | CARDS |
 | Satan's Recall | SATAN'S RECALL |
+| HUD Arranger | HUD MAP |
 | Parry, Thermal, Arcade Doom | Pages in SKILLS |
+| Parry | The training range's auto-fire and the mode tabs in its partner picker |
 
 ## Load order
 
 1. Load `joshs_arcade_doom.pk3` before `pda.pk3`. Both set the end-of-level screen, and the last one loaded wins. In the reverse order, the end of a level shows Arcade Doom's results card.
-2. Load `pda.pk3` before any mod that builds on its classes.
+2. Load `pda.pk3` before any mod that builds on its classes. Load `hud_arranger.pk3` directly after it.
 3. Never load `temporal_teleportation.pk3` with `pda.pk3`. The autosave is part of `pda.pk3`, and loading both stops the game from starting.
 
-Reference order: `satans_recall`, `joshs_arcade_doom`, `pda`, `parry`, `thermal`.
+Reference order: `satans_recall`, `joshs_arcade_doom`, `pda`, `hud_arranger`, `parry`, `thermal`.
 
 ## Access
 
@@ -33,22 +65,23 @@ Reference order: `satans_recall`, `joshs_arcade_doom`, `pda`, `parry`, `thermal`
 | Automap | Press the automap key; with PDA Map Replaces Automap on, the device's map draws over it |
 
 - Escape reopens the tab you last closed it from. When you are dead it opens LOAD.
+- At the title, Escape closes a device opened from the main menu. With PDA Replaces Main Menu on, the device is the main menu and stays open.
 - The button in the bottom corner reads CONTINUE in a level or at the end of one, and NEW GAME at the title. At the title the button is hidden while NEW GAME is the open tab.
 - The left rail shows only the tabs for the current context: in a level, at the end of a level, or at the title.
 
 ### Map keys
 
-These controls ship unbound. Bind them in the controls menu.
+Each default key applies when nothing else is bound to it. Rebind them in the controls menu.
 
-| Control | Command |
-|---|---|
-| Map: Toggle Keys | `pda_mapkeys` |
-| Map: Toggle Monsters | `pda_mapmonsters` |
-| Map: Toggle Items | `pda_mapitems` |
-| Map: Flat / 3D | `pda_mapview` |
-| Map: Zoom In | `pda_mapzoomin` |
-| Map: Zoom Out | `pda_mapzoomout` |
-| Map: Fit | `pda_mapfit` |
+| Control | Command | Default key |
+|---|---|---|
+| Map: Toggle Keys | `pda_mapkeys` | K |
+| Map: Toggle Monsters | `pda_mapmonsters` | J |
+| Map: Toggle Items | `pda_mapitems` | H |
+| Map: Flat / 3D | `pda_mapview` | Y |
+| Map: Zoom In | `pda_mapzoomin` | Keypad * |
+| Map: Zoom Out | `pda_mapzoomout` | Keypad / |
+| Map: Fit | `pda_mapfit` | Keypad 5 |
 
 The automap overlay takes keyboard input; mouse input goes to the game.
 
@@ -58,26 +91,27 @@ Listed in rail order.
 
 | Tab | Shows | You can |
 |---|---|---|
-| NEW GAME | Episode (when the stack has more than one), map, skill, loadout and start options | Pick each, then LAUNCH |
+| NEW GAME | Player class and episode (when the stack has more than one), map, skill, loadout and start options | Pick each, then LAUNCH |
 | LOADOUT | Your named weapon sets and every weapon the stack loads, with PB upgrades under their gun | Build and name sets; set each set's rules (below) |
 | THIS MAP | The level just finished (end of level only; Arcade Doom) | |
 | PROGRESS | Records for the current mapset (Arcade Doom; appears once a record exists) | |
-| BESTIARY | The monsters of the stack (Arcade Doom) | |
-| ARMORY | The stack's weapons and upgrades (Arcade Doom) | |
-| EQUIPMENT | PB's equipment (Arcade Doom) | |
-| SKILLS | Guide pages from every loaded mod that offers them, including the autosave's RECALL page | Read text, key binds, pictures and video |
+| BESTIARY | The monsters of the stack | |
+| ARMORY | The stack's weapons and upgrades | |
+| EQUIPMENT | PB's equipment, or without it your items, ammo, armor and keys; and the powerups running now with their time left | |
+| SKILLS | Guide pages from every loaded mod that offers them, including the autosave's AUTOSAVE page | Read text, key binds, pictures and video |
 | MAP | The automap, flat or 3D (in a level and at the end of one) | Drag to orbit (3D) or pan (flat); turn the orbit with the corner dial; pan with WASD; toggle layers with the chips under the map |
 | SATAN'S RECALL | Satan's Recall's replay settings (Satan's Recall) | Press Enter on a row to step its value |
-| SETTINGS | The whole Options menu, drawn by the device | Search by typing; change any setting; type a number into a slider with Enter |
-| HUD MAP | Boxes for other mods' HUD elements (in a level or at the title) | Drag or nudge a box to move that element |
+| SETTINGS | The whole Options menu, drawn by the device | Search by typing; change any setting; type a number into a slider with Enter; watch a setting change over the game with Shift+Enter or pad Y |
+| HUD MAP | Boxes for other mods' HUD elements (HUD Arranger; in a level or at the title) | Drag or nudge a box to move that element; PLACE lines a box up with the real one when they differ; Del undoes it |
 | CARDS | Corruption Cards progress, run rules, records and the active deck | Read them; open the Corruption Cards compendium |
 | AUTOSAVE | The autosave's settings | See [Autosave](#autosave) |
 | SAVE | Your saves (in a level only) | Save to a new slot or over an old one |
 | LOAD | Your saves | Load or delete a save |
 | REPLACE UI | Whether Escape opens the device | Turn it on or off |
-| QUIT | | Opens the engine's quit prompt |
+| QUIT | | Leave the game, after a yes/no |
 
-In a grid or list, the first click selects an item and a second click acts on it.
+- Enter acts on the highlighted item; a click acts on what is under the pointer.
+- On a save, a loadout set or a roster entry, the first click selects it and a second click acts on it.
 
 Rows marked ENGINE SCREEN open the engine's own screen; Esc returns to the device. Pressing a grayed setting shows THAT SETTING IS NOT AVAILABLE RIGHT NOW.
 
@@ -95,28 +129,32 @@ In a destination another mod contributes with animated rows:
 | Option | Effect |
 |---|---|
 | GOD MODE | Start invulnerable |
-| ALL WEAPONS | Start with every weapon; overrides the loadout |
-| PB WEAPON UPGRADES | Start with every PB weapon upgrade |
-| BACKPACK | Start with a backpack |
-| INFINITE AMMO | Sets the engine's infinite ammo rule as soon as you toggle it |
+| ALL WEAPONS | Start with every weapon and full ammo, on top of the loadout; upgraded guns come with PB WEAPON UPGRADES |
+| PB WEAPON UPGRADES | (Project Brutality) Start with every PB weapon upgrade and the gun it belongs to; with ONLY THESE WEAPONS, upgrades only the set's guns |
+| BACKPACK | (Every game except Hexen) Start with a backpack |
+| INFINITE AMMO | Firing costs no ammo, from the moment you toggle it until you turn it off or quit; a save keeps the setting it was made with |
 
-Start options and the loadout are given again after a death.
+- The other options and the loadout last for the run LAUNCH starts. A game started any other way gets none of them.
+- They are given again after a death, unless a save is loaded.
+- In a multiplayer game they are unavailable and LAUNCH refuses.
 
 ### Loadout rules
 
 | Rule | When on |
 |---|---|
 | ONLY THESE WEAPONS | You start with only the set's weapons; the class's start weapons are removed |
-| NO NEW WEAPONS | Weapons you do not hold never appear; a gun you carry still gives ammo; ammo, armour, health and upgrades appear as usual |
+| NO NEW WEAPONS | Weapons you do not hold, and the pieces that build them, never appear; a gun you carry still gives ammo; ammo, armour, health and upgrades for guns you hold appear as usual; a removed gun that triggers something in the map leaves a pickup that gives no weapon |
 
-With no set armed, NEW GAME selects RIFLE, the last built-in set, which matches PB's start items.
+NEW GAME lists the sets with a weapon this stack has, for the class chosen there. LOADOUT keeps every set, and marks the weapons that are NOT LOADED.
+
+NEW GAME opens on the DEFAULT row, the weapons and ammo the game normally starts you with.
 
 ### Saves and loads
 
 - New save titles start with the mapset name, so a mapset's saves sort together.
 - SAVE and LOAD state why an action is refused (dead, a demo playing, another save in progress, a save from another engine version, missing files) before you choose it.
-- The load list marks each save made with a different set of mods, and asks before loading one. Loading such a save can drop the game to the console.
-- An autosave slot can be renamed by saving over it. It keeps its file and is reused after the number of autosaves set by Autosave slots.
+- The load list marks each save the device recorded with a different set of mods, and asks before loading one. Loading such a save can drop the game to the console. It records saves made on the SAVE tab and its own autosaves; every other save is unmarked.
+- An autosave can be renamed by saving over it. It keeps its slot, and the list shows how many autosaves are left before that slot is overwritten.
 - If the engine fails to write a save, the screen shows SAVE FAILED and the save's title, and the console names the save and suggests `opensaves`.
 
 ## Settings
@@ -131,10 +169,10 @@ Options > PDA Settings.
 | PDA Replaces Main Menu | Off | Escape opens the device in place of the main menu |
 | PDA Map Replaces Automap | On | The device's map draws over the automap |
 | Automap Opens In | 3D | The automap overlay's first view: Flat, 3D or Last Used |
+| Map Marker Size | 1.0 | Size of the map's markers and your arrow, 0.4 to 3.0 |
 | Count Up On Open | On | Numbers count up when the device opens at the end of a level |
-| Corruption Cards Bridge | On | Reads the active Corruption Cards deck. Turn off if a Corruption Cards update breaks the CARDS tab |
-| Quiet Other HUDs Off-Map | On | Hides the minimap and GloryKill's HUD while no map is being played, and restores them in a level |
-| Developer Diagnostics | Off | Prints to the console what each mod offered the device and what it took |
+| Read The Corruption Cards Deck | On | Shown with Corruption Cards. Reads the active Corruption Cards deck. Turn off if a Corruption Cards update breaks the CARDS tab |
+| Quiet Other HUDs Off-Map | On | Shown with the minimap or GloryKills. Hides the minimap and GloryKill's HUD while no map is being played, and restores them in a level |
 
 Console-only settings:
 
@@ -145,18 +183,18 @@ Console-only settings:
 | `pda_reveal_speed` | 1.0 | Speed of the count-up |
 | `pda_reveal_hold` | 25 | How long a finished page ignores input, in tics; 25 is 0.7 seconds (35 tics = 1 second) |
 | `pda_map_3d` | 1 | The MAP tab opens in the 3D view; switching views updates it |
-| `pda_map_markscale` | 1.0 | Size of monster, item and key marks on the map, 0.4 to 3.0 |
 | `pda_station_dim_gain` | 1.32 | Extra backdrop darkening for the UAC Station skin; 1.0 turns it off |
-| `pda_map_debug` | 0 | Prints what the MAP tab reads: fitted extent, camera and live actor count |
+| `pda_dev` | 0 | 1 prints to the console what each mod offered the device and what it took; returns to 0 when the game closes |
 | `temporal_dev` | 0 | Autosave gate readout: 0 off, 1 state and reason, 2 adds threat terms, 3 also prints to the console each second |
 
 ## Autosave
 
 The autosave saves after you make progress, at a moment when it is safe.
 
-- Progress: secrets, new weapons, bosses, new areas, and time alive each add points.
-- Safe: no awake monster within range targets you, no sleeping monster within range can see you, health is at or above Lowest health, you are on the ground, you have not just been hurt, you are not firing, you are not morphed, you are not on a damaging floor, Calm first has elapsed, and Wait after keys, switches has elapsed since the last key, switch or line use.
+- Progress: secrets, weapons new to you, bosses (Cyberdemon and Spider Mastermind tier), new areas, and time alive each add points. A weapon counts once per level.
+- Safe: no awake monster within range targets you, no sleeping monster within range can see you, health is at or above Lowest health, you are on the ground, you have not just been hurt, you are not firing, you are not morphed, you are not on a damaging floor, Calm first has elapsed, and Wait after keys, switches has elapsed since you took a key, used a switch or crossed a trigger line, or a shot by you or at you set one off.
 - A save also lands one second into a new game.
+- It never saves in a multiplayer game or on the training range.
 - AUTOSAVING shows at the bottom centre of the screen while it saves.
 - The load list marks each autosave with a note.
 
@@ -184,18 +222,20 @@ Other settings on the tab:
 
 A practice map with one monster that attacks you at a set speed, distance and interval. You take damage but cannot die on the range.
 
-Enter from Options > Training Range Settings > Enter The Range.
+Enter from Options > Training Range Settings > Enter The Range. It asks first: entering starts a new game and loses anything unsaved. The range is single-player only.
 
 | Setting | Default | Effect |
 |---|---|---|
-| Mode | Parry | Parry: the partner fires from range. Cancel: the partner fights in melee (needs Arcade Doom) |
+| Mode | Parry | Parry: the partner fires from range. Cancel: the partner fights in melee. Shown with Arcade Doom |
 | One On One | On | Only the chosen partner |
-| Auto-fire At You | On | The partner fires on a timer |
-| Shot Speed | 12 | Map units per tic, 2 to 80; 12 is 420 units per second |
+| Auto-fire At You | On | The partner fires on a timer. Shown with Parry, as are the three settings below |
+| Shot Speed | 12 | Map units per tic, 2 to 80; an imp fireball is 10, a rocket 20 |
 | Firing Distance | 384 | Map units, 64 to 1024 |
-| Tics Between Shots | 70 | 2 seconds; range 1 to 8 seconds (35 tics = 1 second) |
+| Time Between Shots | 2 s | 1 to 8 seconds |
+| Ranged Pen | empty | Extra monsters to place as you enter, with One On One off: class names separated by commas, `*N` for several (`PB_KnightGK*20`) |
+| Melee Pen | empty | The same, for melee monsters |
 
-- Choose Partner opens a picker of the stack's monsters.
+- Choose Partner opens a picker of the stack's monsters: Project Brutality's, or the game's own without it.
 - Press Use on the pedestal to reopen the picker.
 - The floor is banded at 128, 256 and 384 units.
 - Respawn The Partner restores it. The commands `parryrange_next`, `parryrange_prev` and `parryrange_respawn` are bindable.

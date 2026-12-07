@@ -1,47 +1,165 @@
 // PDA_Text: outlined text for every PDA surface. The black ring keeps text
-// readable over the intermission art and the level behind a menu. See UI.md.
+// readable over the intermission art and the level behind a menu.
 class PDA_Text ui
 {
 
 	// Strips colour escapes (\c<letter> and \c[Name]). OptionValues entries
 	// carry them, so compare strings only after stripping.
-	static String Plain(String s)
+	clearscope static String Plain(String s)
 	{
 		// `out` is a reserved parameter qualifier and cannot name a local.
 		String plain;
+		int len = s.Length();
 
-		for(int i = 0; i < int(s.Length()); i++)
+		for(int i = 0; i < len;)
 		{
-			int c = s.ByteAt(i);
+			int c;
+			[c, i] = s.GetNextCodePoint(i);
 
 			if(c != 28)			// TEXTCOLOR_ESCAPE
 			{
-				plain = plain .. String.Format("%c", c);
+				plain.AppendCharacter(c);
 				continue;
 			}
 
-			// Skip the escape and its argument: one letter, or [...].
-			i++;
+			// Skip the escape's argument: one letter, or [...].
+			if(i < len && s.ByteAt(i) == 91)	// '['
+			{
+				while(i < len && s.ByteAt(i) != 93) i++;
+			}
 
-			if(i < int(s.Length()) && s.ByteAt(i) == 91)	// '['
-				while(i < int(s.Length()) && s.ByteAt(i) != 93) i++;
+			i++;
 		}
 
 		return plain;
 	}
-	// Converts a text height in design units to a draw scale for `f`. Measured
-	// GetHeight(): display face 65, NewConsoleFont 16, BigFont 16, ConFont 8.
-	static double Scale(Font f, double px, double u)
-	{
-		if(!f) return px * u / 10.0;
 
-		return px * u / max(1.0, f.GetHeight());
+	// The first `n` code points of `s`. String.Left counts bytes and can split a
+	// UTF-8 sequence.
+	clearscope static String Head(String s, int n)
+	{
+		String h;
+		int len = s.Length();
+
+		for(int i = 0, k = 0; i < len && k < n; k++)
+		{
+			int c;
+			[c, i] = s.GetNextCodePoint(i);
+			h.AppendCharacter(c);
+		}
+
+		return h;
 	}
 
-	// Ring thickness in virtual units: 2.5 design units, minimum 2, capped at
-	// RING_MAX_FRAC of glyph height. Uncapped, a 12px label's ring is 20% of its
-	// height.
-	static int Ring(double scl, double glyphH = 0)
+	// Digits with an optional leading sign; `whole` refuses a decimal point, otherwise
+	// one is allowed.
+	clearscope static bool IsNumber(String t, bool whole = false)
+	{
+		int n = t.Length();
+		int digits, dots;
+
+		for(int i = 0; i < n; i++)
+		{
+			int c = t.ByteAt(i);
+
+			if(c >= 48 && c <= 57) { digits++; continue; }
+
+			// Sign only at index 0.
+			if((c == 45 || c == 43) && i == 0) continue;
+
+			if(c == 46 && !whole && dots == 0) { dots++; continue; }
+
+			return false;
+		}
+
+		return digits > 0;
+	}
+
+	// Truncates `s` with ".." to fit `room` pixels at `scl`. A proportional first cut,
+	// then one character at a time, so a fitting string costs one measurement.
+	clearscope static String Fit(Font f, String s, double room, double scl)
+	{
+		if(!f || s.Length() == 0 || room <= 0) return s;
+
+		double w = f.StringWidth(s) * scl;
+		if(w <= room) return s;
+
+		int count = s.CodePointCount();
+		int keep = clamp(int(count * room / w), 0, count - 1);
+		String head = Head(s, keep);
+		String cut = head .. "..";
+
+		while(keep > 0 && f.StringWidth(cut) * scl > room)
+		{
+			keep--;
+			head.DeleteLastCharacter();
+			cut = head .. "..";
+		}
+
+		return cut;
+	}
+
+	// Gap under a paragraph, design units.
+	const PARA_GAP = 10.0;
+
+	// Draws `s` wrapped to `w` pixels and returns the next paragraph's top. BreakLines
+	// measures in font units, so the draw scale is divided out.
+	ui static double Para(Font f, String s, double x, double y, double w, int col,
+					   double scl, double alpha, double u)
+	{
+		if(!f || s.Length() == 0) return y;
+
+		let lines = f.BreakLines(s, int(w / scl));
+
+		for(int i = 0; i < lines.Count(); i++)
+		{
+			Draw(f, lines.StringAt(i), x, y, col, scl, false, alpha);
+			y += f.GetHeight() * scl;
+		}
+
+		return y + PARA_GAP * u;
+	}
+
+	// Text caret, design units: the gap after the text and the bar's width.
+	const CARET_GAP = 3.0;
+	const CARET_W = 2.0;
+
+	// A bar after text ending at `x`: the device face has no underscore glyph.
+	ui static void Caret(double x, double y, double h, double u, Color col, double alpha)
+	{
+		PDA_Clip.Fill(col, alpha, int(x + CARET_GAP * u), int(y),
+					  max(1, int(CARET_W * u)), max(1, int(h)));
+	}
+
+	// Width a caret takes after its text, in pixels.
+	clearscope static double CaretRoom(double u) { return (CARET_GAP + CARET_W) * u + 1; }
+
+	// Converts a text height in design units to a draw scale for `f`, never below
+	// MIN_TEXT_PX on screen.
+	clearscope static double Scale(Font f, double px, double u)
+	{
+		return max(px * u, MIN_TEXT_PX) / FontH(f);
+	}
+
+	// `scl` multiplied by `k`, never below MIN_TEXT_PX on screen. Every derived
+	// scale (shrink-to-fit, a face factor) goes through here.
+	clearscope static double Resize(Font f, double scl, double k)
+	{
+		return max(scl * k, MIN_TEXT_PX / FontH(f));
+	}
+
+	private clearscope static double FontH(Font f)
+	{
+		return f ? max(1.0, f.GetHeight()) : 10.0;
+	}
+
+	// Smallest glyph height in screen pixels: an 8-unit font (ConFont, SmallFont)
+	// at the engine's minimum UI scale of 1 (v_draw.cpp:138-156, GetUIScale).
+	const MIN_TEXT_PX = 8.0;
+
+	// Ring thickness in virtual units: 2.5 screen pixels capped at RING_MAX_FRAC of
+	// glyph height, minimum 2 units.
+	clearscope static int Ring(double scl, double glyphH = 0)
 	{
 		int wide = int(2.5 / max(0.05, scl));
 
@@ -54,21 +172,46 @@ class PDA_Text ui
 	const RING_MAX_FRAC = 0.10;
 
 	// `tint` overlays a skin Color on the glyphs; 0 means none. A tint needs
-	// non-zero alpha: three-argument Color() leaves alpha 0 (base.zs:344) and
+	// non-zero alpha: three-argument Color() leaves alpha 0 (base.zs:343) and
 	// the overlay then has no effect.
+	// The ring is eight CR_BLACK copies, so colour translation leaves it black.
 	// `ringScl` scales the ring; 0 removes it, for text on an opaque plate.
-	static void Draw(Font f, String s, double x, double y, int col,
+	ui static void Draw(Font f, String s, double x, double y, int col,
 					 double scl, bool center, double alpha, Color tint = 0,
 					 double ringScl = 1.0)
 	{
-		if(!f || s.Length() == 0 || alpha <= 0.01) return;
+		if(!f || s.Length() == 0 || alpha <= 0.01 || scl <= 0) return;
 
 		int ring = (ringScl <= 0.0) ? 0
 								   : int(Ring(scl, f.GetHeight()) * ringScl);
 
-		PDA_TextDraw.Outlined(f, s, (x, y),
-							  (Screen.GetWidth(), Screen.GetHeight()),
-							  col, clamp(alpha, 0.0, 1.0), scl, ring,
-							  center, tint);
+		alpha = min(alpha, 1.0);
+
+		double vw = Screen.GetWidth() / scl;
+		double vh = Screen.GetHeight() / scl;
+
+		x = x / scl - (center ? f.StringWidth(s) * 0.5 : 0);
+		y /= scl;
+
+		for(int i = 0; i < (ring > 0 ? 8 : 0); i++)
+		{
+			double ox = (i == 0 || i == 4 || i == 5) ? -ring
+					  : (i == 1 || i == 2 || i == 6) ?  ring : 0;
+			double oy = (i == 2 || i == 3 || i == 4) ? -ring
+					  : (i == 0 || i == 6 || i == 7) ?  ring : 0;
+
+			Screen.DrawText(f, Font.CR_BLACK, x + ox, y + oy, s,
+							DTA_VirtualWidthF, vw,
+							DTA_VirtualHeightF, vh,
+							DTA_KeepRatio, true,
+							DTA_Alpha, alpha);
+		}
+
+		Screen.DrawText(f, col, x, y, s,
+						DTA_VirtualWidthF, vw,
+						DTA_VirtualHeightF, vh,
+						DTA_KeepRatio, true,
+						DTA_Alpha, alpha,
+						DTA_ColorOverlay, tint);
 	}
 }

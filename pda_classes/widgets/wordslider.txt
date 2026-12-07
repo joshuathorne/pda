@@ -1,0 +1,63 @@
+// Slider whose value reads as words ("3 MIN") beside the bar, in engine menus and on the
+// settings tab. Subclasses named OptionMenuItem<X> are MENUDEF items.
+// Bar length matches the engine's (optionmenuitems.zs:747); the words replace the bar
+// when both do not fit.
+class PDA_WordSlider : OptionMenuItemSlider abstract
+{
+	private bool barHidden;		// set by Draw
+
+	// The value in player terms, or "" for the number.
+	virtual String Words() { return ""; }
+
+	// UZDoom 5's Enter opens typed entry, which shows and stores the raw number (optionmenuitems.zs:1167);
+	// a worded row refuses it, as PDA_TabSettings.ValueText rows do.
+	override bool MenuEvent(int mkey, bool fromcontroller)
+	{
+		if(mkey == Menu.MKEY_Enter && Words().Length() > 0)
+			return OptionMenuItem.MenuEvent(mkey, fromcontroller);
+
+		return Super.MenuEvent(mkey, fromcontroller);
+	}
+
+	// The engine maps a click's x to a value (UZDoom 5.0.3 optionmenuitems.zs:1208-1244).
+	// Words can lengthen mid-drag and hide the bar; the release must still drop focus.
+	override bool MouseEvent(int type, int x, int y)
+	{
+		if(!barHidden) return Super.MouseEvent(type, x, y);
+
+		let lm = OptionMenu(Menu.GetCurrentMenu());
+		if(type == Menu.MOUSE_Release && lm && lm.CheckFocus(self)) lm.ReleaseFocus();
+
+		return false;
+	}
+
+	override int Draw(OptionMenuDescriptor desc, int y, int indent,
+					  bool selected)
+	{
+		String shown = Words();
+		barHidden = false;
+		if(shown.Length() == 0) return Super.Draw(desc, y, indent, selected);
+
+		bool grey = IsGrayed();
+		drawLabel(indent, y, selected ? OptionMenuSettings.mFontColorSelection
+									  : OptionMenuSettings.mFontColor, grey);
+		mDrawX = indent + CursorSpace();
+
+		int bar = (12 * 16 + 4) * CleanXfac_1;
+		int wide = Menu.OptionWidth(shown) * CleanXfac_1;
+
+		if(mDrawX + bar + wide <= screen.GetWidth())
+		{
+			DrawSlider(mDrawX, y, mMin, mMax, GetSliderValue(), -1, indent,
+					   grey);
+			drawText(mDrawX + bar, y, Font.CR_DARKGRAY, shown, grey);
+		}
+		else
+		{
+			barHidden = true;
+			drawText(mDrawX, y, Font.CR_DARKGRAY, shown, grey);
+		}
+
+		return indent;
+	}
+}

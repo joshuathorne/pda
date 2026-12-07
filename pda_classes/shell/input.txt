@@ -1,17 +1,5 @@
-// PDA_Input: cursor, travel and clock for a PDA page. The page (a Menu) writes
-// these from its event overrides and polls them from its Drawer.
-//
-// The page is a Menu because a StatusScreen receives only raw InputEvents with
-// no cursor position (screenjob.zs:2). An IsUiProcessor handler fails: outside
-// GS_LEVEL a left click opens the main menu (menu.cpp:784-790), M_Responder
-// runs before G_Responder (d_event.cpp:96-101), and m_use_mouse,
-// M_EnableMenu (menu.h:305), ConsoleState and gamestate are unreachable from
-// ZScript. A Menu takes M_Responder's first branch (menu.cpp:619), gets
-// absolute mouse coordinates (menu.zs:226-259) and EV_GUI wheel events
-// (win32/i_input.cpp:292-306).
-//
-// Separate from the page because it outlives it: pages are rebuilt per open,
-// and the counters must persist. Registered in the framework's MAPINFO.
+// PDA_Input: cursor and travel counters for a PDA page, kept across pages. The page (a Menu) writes
+// them from its event overrides and polls them from its Drawer.
 class PDA_Input : StaticEventHandler
 {
 	// Real screen pixels, same space as Screen.GetWidth/GetHeight.
@@ -24,19 +12,8 @@ class PDA_Input : StaticEventHandler
 	ui int wheelNet;		// signed: down positive, matching ScrollView
 	ui int navX, navY;
 
-	// Rail tab clicked, or -1. The page clears it. Cycle keys use viewSeq.
-	ui int wantTab;
-
 	// Set once written, so a stale coordinate from a previous map is ignored.
 	ui bool live;
-
-	// Button-held state comes from the page's mMouseCapture (reset in
-	// Menu.Init, menu.zs:159). A flag here would stick: the release reaches
-	// only the menu holding capture (menu.zs:252-260).
-
-	// Menu tick count. An open menu pauses the screen job's ticker
-	// (screenjob.zs:478); Menu.Ticker runs regardless.
-	ui int tics;
 
 	// Bumped on "next destination".
 	ui int viewSeq;
@@ -54,8 +31,6 @@ class PDA_Input : StaticEventHandler
 		live = false;
 		navX = 0;
 		navY = 0;
-		tics = 0;
 		viewSeq = 0;
-		wantTab = -1;
 	}
 }

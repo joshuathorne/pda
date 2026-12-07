@@ -5,19 +5,22 @@ GameInfo
 					   "ParryRange_Handler", "PDA_CCBridge",
 					   "PDA_MapIdent", "PDA_MapOverlay",
 					   "PDA_NewGameGrants", "PDA_TitleQuiet",
-					   "Temporal_Handler"
+					   "Temporal_Handler", "PDA_ClipShelf",
+					   "PDA_MenuRows"
 
 	// Arcade Doom's end-of-level screen (pda_classes/integrations/arcade/).
-	// The last MAPINFO to set this key wins (g_mapinfo.cpp:2778); load this mod
+	// The last MAPINFO to set this key wins (VkDoom gi.cpp:477); load this mod
 	// after joshs_arcade_doom. An unknown class reverts to stock (wi_stuff.cpp:1168-1181).
 	statscreen_single = "CSH_StatusScreen"
 }
 
 // Training range map.
-map PARRYRNG "Training Range"
+map PARRYRNG lookup "RANGE_NAME"
 {
 	sky1 = "PRGSKY"
-	music = "D_RUNNIN"
+	// "$" looks the name up in LANGUAGE and prefixes D_ (VkDoom s_doomsound.cpp:152-161); Doom 1
+	// IWADs have no D_RUNNIN, so filter/<iwad>/language.txt overrides RANGE_MUSIC there.
+	music = "$RANGE_MUSIC"
 	cluster = 1
 	next = "PARRYRNG"
 	secretnext = "PARRYRNG"

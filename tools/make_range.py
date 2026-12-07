@@ -1,13 +1,40 @@
-"""Build maps/PARRYRNG.wad (the Parry Range) and verify it against zscript/range/range.zs.
+"""Build maps/PARRYRNG.wad (the Parry Range) and verify it against pda_classes/range/range.zs.
 
-Run: python tools/make_range.py. Exit 1 when a range.zs coordinate lands off the deck.
+Run: python tools/make_range.py. The plinth, pens, partner spots and switch texture come from
+range.zs; exit 1 when one of them breaks the room, or LANGUAGE.txt RANGE_FLOOR_BANDS disagrees
+with BAND_AT.
 """
+import math
 import os
+import re
 import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(os.path.dirname(HERE), "maps", "PARRYRNG.wad")
+ROOT = os.path.dirname(HERE)
+OUT = os.path.join(ROOT, "maps", "PARRYRNG.wad")
+RANGE_ZS = os.path.join(ROOT, "pda_classes", "range", "range.zs")
+LANGUAGE = os.path.join(ROOT, "LANGUAGE.txt")
+
+
+def read_zs_consts(path):
+    """`const NAME = value;` declarations of range.zs by name: numbers as float, strings unquoted."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+
+    pat = r'^\s*const\s+(\w+)\s*=\s*(-?\d+(?:\.\d+)?|"[^"]*")\s*;'
+    return {m.group(1): m.group(2)[1:-1] if m.group(2).startswith('"') else float(m.group(2))
+            for m in re.finditer(pat, text, re.M)}
+
+
+ZS = read_zs_consts(RANGE_ZS)
+ZS_NAMES = ("LANE_HALF", "PEN_X0", "PEN_DX", "PEN_DY", "PEN_COLS", "PEN_SLOTS",
+            "MELEE_X0", "MELEE_DX", "MELEE_DY", "MELEE_ROWS", "MELEE_SLOTS",
+            "NEAR_X", "FAR_X", "PLINTH_X", "PLINTH_Y", "PLINTH_TOP", "PED_X", "PED_Y",
+            "PED_RADIUS", "SW_OFF", "SW_ON")
+ZS_MISSING = [n for n in ZS_NAMES if n not in ZS]
+if ZS_MISSING:
+    sys.exit("range.zs lacks const %s" % ", ".join(ZS_MISSING))
 
 # Lane
 PLAYER_X = -512
@@ -27,9 +54,9 @@ VOID = 512
 BAY_W, BAY_E = -672, -456
 BAY_CEIL = 160
 
-# Plinth that opens the sparring picker: 56x56, raised to 40.
-PLINTH_X, PLINTH_Y, PLINTH_HALF = -384.0, 72.0, 28.0
-PLINTH_TOP = 40
+# Plinth that opens the sparring picker: 56x56, centre and top from range.zs.
+PLINTH_X, PLINTH_Y, PLINTH_TOP = ZS["PLINTH_X"], ZS["PLINTH_Y"], ZS["PLINTH_TOP"]
+PLINTH_HALF = 28.0
 
 DECK_Z, SKY_Z = 0, 512
 VOID_Z = -512
@@ -37,7 +64,8 @@ VOID_Z = -512
 LIGHT_DECK, LIGHT_BAND, LIGHT_BAY, LIGHT_VOID = 192, 255, 144, 80
 
 T_DECK, T_BAND, T_WALL = "PRGDECK", "PRGBAND", "PRGWALL"
-T_TRIM, T_VOID, T_SWCH = "PRGTRIM", "PRGVOID", "PRGSWCH"
+T_TRIM, T_VOID = "PRGTRIM", "PRGVOID"
+T_SWCH = ZS["SW_OFF"]
 T_SKY = "F_SKY1"                # present in every Doom IWAD
 
 # Risers up to this height get T_TRIM; taller ones get T_WALL.
@@ -72,6 +100,12 @@ XS, YS = boundaries()
 NX, NY = len(XS) - 1, len(YS) - 1       # cells across and up
 
 BANDS = {PLAYER_X + d for d in BAND_AT}
+
+# Spawn clearance: two monsters this wide (Mancubus, radius 48) side by side do not overlap.
+MONSTER_RADIUS = 48.0
+
+# Start view half-angle at the default 90-degree FOV.
+HALF_FOV = 45.0
 
 
 def mid(lo, hi):
@@ -216,7 +250,7 @@ def build_textmap():
             rim = on_plate(*west) != on_plate(*east)
 
             # Switch texture on the plinth's west face only; the pedestal hook
-            # stands 24 units west of it (range.zs PED_X = -436).
+            # (range.zs PED_X) stands west of it.
             face = T_SWCH if (is_plinth(*east) and not is_plinth(*west)) else ""
 
             two_sided(vid(i, j + 1), vid(i, j), west, east, block, rim, face)
@@ -264,23 +298,47 @@ def write_wad(path, lumps):
             f.write(name.encode("ascii").ljust(8, b"\0"))
 
 
-# Literal copies of zscript/range/range.zs coordinates; check() fails when they drift off the deck.
-ZS_PEN = dict(X0=96, Y0=-192, DX=96, DY=64, COLS=5, SLOTS=35)
-ZS_PED = (-436.0, 72.0)
-ZS_PLINTH = (-384.0, 72.0)
+def row_y(row, dy):
+    """range.zs RowY: rows alternate south and north of the firing line."""
+    off = ZS["LANE_HALF"] + (row // 2) * dy
+    return -off if row % 2 == 0 else off
+
+
+def pen_slots():
+    """Ranged pen spawn points, as range.zs SpawnList lays them out."""
+    cols = int(ZS["PEN_COLS"])
+    return [(ZS["PEN_X0"] + (s % cols) * ZS["PEN_DX"], row_y(s // cols, ZS["PEN_DY"]))
+            for s in range(int(ZS["PEN_SLOTS"]))]
+
+
+def melee_slots():
+    """Melee pen spawn points, as range.zs SpawnList lays them out."""
+    rows = int(ZS["MELEE_ROWS"])
+    return [(ZS["MELEE_X0"] + (s // rows) * ZS["MELEE_DX"], row_y(s % rows, ZS["MELEE_DY"]))
+            for s in range(int(ZS["MELEE_SLOTS"]))]
+
+
+def cell_at(x, y):
+    """(i, j) of the grid cell holding (x, y), or None off the grid."""
+    for i in range(NX):
+        if XS[i] <= x < XS[i + 1]:
+            for j in range(NY):
+                if YS[j] <= y < YS[j + 1]:
+                    return i, j
+    return None
+
+
+def language_bands():
+    """The distances LANGUAGE.txt RANGE_FLOOR_BANDS tells the player, or None when it is absent."""
+    with open(LANGUAGE, encoding="utf-8") as f:
+        m = re.search(r'^\s*RANGE_FLOOR_BANDS\s*=\s*"([^"]*)"', f.read(), re.M)
+    return [int(n) for n in re.findall(r"\d+", m.group(1))] if m else None
 
 
 def walkable(x, y):
     """Return True when (x, y) is on the deck and off the plinth."""
-    for i in range(NX):
-        if not (XS[i] <= x < XS[i + 1]):
-            continue
-        for j in range(NY):
-            if not (YS[j] <= y < YS[j + 1]):
-                continue
-            return on_plate(i, j) and not is_plinth(i, j)
-
-    return False
+    c = cell_at(x, y)
+    return c is not None and on_plate(*c) and not is_plinth(*c)
 
 
 def check():
@@ -295,30 +353,61 @@ def check():
     for _, x, y, note in SUPPLIES:
         want(x, y, note)
 
-    want(ZS_PED[0], ZS_PED[1], "pedestal hook")
+    ped_x, ped_y, ped_r = ZS["PED_X"], ZS["PED_Y"], ZS["PED_RADIUS"]
+    want(ped_x, ped_y, "pedestal hook")
 
-    for s in range(ZS_PEN["SLOTS"]):
-        x = ZS_PEN["X0"] + (s % ZS_PEN["COLS"]) * ZS_PEN["DX"]
-        y = ZS_PEN["Y0"] + (s // ZS_PEN["COLS"]) * ZS_PEN["DY"]
+    # The plinth's lines stop the use trace, so the hook's box must reach and span the switch face.
+    face = PLINTH_X - PLINTH_HALF
+    if ped_x + ped_r < face or abs(ped_y - PLINTH_Y) + PLINTH_HALF > ped_r:
+        bad.append("pedestal hook box (%.0f, %.0f) radius %.0f does not cover the switch face"
+                   % (ped_x, ped_y, ped_r))
 
+    if face - PLAYER_X <= 0 or math.degrees(math.atan2(abs(PLINTH_Y), face - PLAYER_X)) >= HALF_FOV:
+        bad.append("the plinth at (%.0f, %.0f) is outside the start view" % (PLINTH_X, PLINTH_Y))
+    if abs(PLINTH_Y) <= PLINTH_HALF:
+        bad.append("the plinth at (%.0f, %.0f) sits on the firing line" % (PLINTH_X, PLINTH_Y))
+
+    for s, (x, y) in enumerate(pen_slots()):
         want(x, y, "pen slot %d" % s)
-
         if x <= PEN_EDGE:
-            bad.append("pen slot %d at x=%d is west of the barrier" % (s, x))
+            bad.append("pen slot %d at x=%.0f is west of the barrier" % (s, x))
 
-    px, py = ZS_PLINTH
-    if walkable(px, py):
-        bad.append("the plinth at (%.0f, %.0f) is not raised" % (px, py))
+    for s, (x, y) in enumerate(melee_slots()):
+        want(x, y, "melee slot %d" % s)
+        if x >= PEN_EDGE:
+            bad.append("melee slot %d at x=%.0f is east of the barrier" % (s, x))
+
+    slots = pen_slots() + melee_slots()
+    for n in ("NEAR_X", "FAR_X"):
+        want(ZS[n], 0, "partner spot %s" % n)
+        for x, y in slots:
+            if math.hypot(ZS[n] - x, y) < 2 * MONSTER_RADIUS:
+                bad.append("partner spot %s overlaps the pen slot at (%.0f, %.0f)" % (n, x, y))
+
+    if walkable(PLINTH_X, PLINTH_Y):
+        bad.append("the plinth at (%.0f, %.0f) is not raised" % (PLINTH_X, PLINTH_Y))
 
     for d in BAND_AT:
-        x = PLAYER_X + d
-        if not any(abs(x - b) < 0.01 for b in BANDS):
-            bad.append("band at %d units has no strip" % d)
+        c = cell_at(PLAYER_X + d, 0)
+        if c is None or cell(*c)[2] != T_BAND:
+            bad.append("no band strip on the firing line at %d units" % d)
+
+    told = language_bands()
+    if told != BAND_AT:
+        bad.append("LANGUAGE.txt RANGE_FLOOR_BANDS says %s, BAND_AT is %s" % (told, BAND_AT))
 
     return bad
 
 
 def main():
+    bad = check()
+
+    if bad:
+        print("FAILED - the room does not hold what range.zs puts in it; %s left unwritten:" % OUT)
+        for b in bad:
+            print("    %s" % b)
+        return 1
+
     textmap = build_textmap()
     write_wad(OUT, [("PARRYRNG", b""), ("TEXTMAP", textmap), ("ENDMAP", b"")])
 
@@ -328,16 +417,9 @@ def main():
     print("  start x=%d, bands at %s units downrange"
           % (PLAYER_X, ", ".join(str(d) for d in BAND_AT)))
 
-    bad = check()
-
-    if bad:
-        print("  FAILED - the room does not hold what range.zs puts in it:")
-        for b in bad:
-            print("    %s" % b)
-        return 1
-
-    print("  contract ok: start, %d supplies, %d pen slots, plinth, %d bands"
-          % (len(SUPPLIES), ZS_PEN["SLOTS"], len(BAND_AT)))
+    print("  contract ok: start, %d supplies, %d pen slots, %d melee slots, 2 partner spots "
+          "clear of the pens, pedestal box, plinth view, %d band strips matching LANGUAGE.txt"
+          % (len(SUPPLIES), len(pen_slots()), len(melee_slots()), len(BAND_AT)))
     return 0
 
 

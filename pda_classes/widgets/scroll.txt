@@ -4,9 +4,9 @@
 //   Draw       double top = scroll.Begin(left, y, right - left, h);
 //              ... draw the whole body from `top` ...
 //              scroll.End(bodyBottom - top);
-//              scroll.Draw(f, Sk(), alpha);
-//   Wheel      scroll.Move(step * 3);
-//   Nav        scroll.Move(dy * 2);
+//              scroll.Draw(f, Sk(), u, alpha);
+//   Wheel      scroll.WheelRows(step, ROW_H * u);	// row height in screen pixels
+//   Nav        scroll.Reveal(rowTop, rowTop + rowH);
 //
 // End() takes the measured body height; a height change shows one frame late.
 // A PDA_Grid hosted here must draw at full height with no internal scroll.
@@ -23,7 +23,7 @@ class PDA_Scroll ui
 	private int oldX, oldY, oldW, oldH;
 	private bool clipped;
 
-	static PDA_Scroll Create()
+	ui static PDA_Scroll Create()
 	{
 		let s = new("PDA_Scroll");
 		s.Reset();
@@ -47,7 +47,7 @@ class PDA_Scroll ui
 	bool Scrollable() const { return MaxScroll() > 0; }
 
 	// Returns true if the offset changed.
-	bool Move(int px)
+	private bool Move(int px)
 	{
 		if(px == 0) return false;
 
@@ -57,18 +57,22 @@ class PDA_Scroll ui
 		return scroll != was;
 	}
 
+	// Wheel and arrow travel: one row of `rowPx` screen pixels per notch, so a
+	// notch covers the same share of the body at every resolution.
+	bool WheelRows(int notches, double rowPx)
+	{
+		return Move(int(round(notches * rowPx)));
+	}
+
+	// Row a body without uniform rows steps by, design units.
+	const WHEEL_ROW = 48.0;
+
 	bool Home()
 	{
 		if(scroll == 0) return false;
 
 		scroll = 0;
 		return true;
-	}
-
-	// Clamped because a saved offset may exceed shorter content.
-	void Restore(int at)
-	{
-		scroll = clamp(at, 0, MaxScroll());
 	}
 
 	// Scrolls so content band [y0, y1] is visible. Coordinates are distances
@@ -129,6 +133,9 @@ class PDA_Scroll ui
 
 	const BAR_W = 8.0;
 
+	// Position readout height, design units.
+	const READ_PX = 13.0;
+
 	void Draw(Font f, PDA_Skin skin, double u, double alpha = 1.0)
 	{
 		if(!skin || !Scrollable() || alpha <= 0.01) return;
@@ -137,36 +144,37 @@ class PDA_Scroll ui
 		double edge = max(1.0, 1.5 * u);
 
 		if(scroll > 0)
-			Screen.Dim(skin.rule, 0.45 * alpha,
-					   int(vx), int(vy), int(vw), max(1, int(edge)));
+			PDA_Clip.Fill(skin.rule, 0.45 * alpha,
+					      int(vx), int(vy), int(vw), max(1, int(edge)));
 
 		if(scroll < MaxScroll())
-			Screen.Dim(skin.rule, 0.45 * alpha,
-					   int(vx), int(vy + vh - edge), int(vw),
-					   max(1, int(edge)));
+			PDA_Clip.Fill(skin.rule, 0.45 * alpha,
+					      int(vx), int(vy + vh - edge), int(vw),
+					      max(1, int(edge)));
 
 		double w = max(2.0, BAR_W * u);
 		double x = vx + vw - w;
 
-		Screen.Dim(skin.inkDim, 0.20 * alpha,
-				   int(x), int(vy), max(1, int(w)), max(1, int(vh)));
+		PDA_Clip.Fill(skin.inkDim, 0.20 * alpha,
+				      int(x), int(vy), max(1, int(w)), max(1, int(vh)));
 
-		// Thumb length is the visible fraction, floored at 16 units.
+		// Thumb length is the visible fraction.
 		double frac = clamp(vh / max(1.0, extent), 0.0, 1.0);
-		double th = max(16 * u, vh * frac);
+		double th = max(PDA_Grid.THUMB_MIN * u, vh * frac);
 		double t = double(scroll) / max(1, MaxScroll());
 
-		Screen.Dim(skin.ink, 0.80 * alpha,
-				   int(x), int(vy + (vh - th) * t), max(1, int(w)),
-				   max(1, int(th)));
+		PDA_Clip.Fill(skin.ink, 0.80 * alpha,
+				      int(x), int(vy + (vh - th) * t), max(1, int(w)),
+				      max(1, int(th)));
 
 		if(!f) return;
 
 		String pct = String.Format("%d%%", int(t * 100));
+		double ps = PDA_Text.Scale(f, READ_PX, u);
 
-		PDA_Text.Draw(f, pct, x - 6 * u - f.StringWidth(pct) * 0.20 * u,
-					  vy + vh - f.GetHeight() * 0.20 * u, Font.CR_DARKGRAY,
-					  0.20 * u, false, 0.7 * alpha);
+		PDA_Text.Draw(f, pct, x - 6 * u - f.StringWidth(pct) * ps,
+					  vy + vh - f.GetHeight() * ps, Font.CR_DARKGRAY,
+					  ps, false, 0.7 * alpha);
 	}
 
 	double ViewTop() const    { return vy; }

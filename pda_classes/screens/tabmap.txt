@@ -5,13 +5,11 @@
 // uses currentVMLevel, which is always &level (vmiterators.cpp:52-57,
 // g_level.cpp:199).
 //
-// Draws ML_MAPPED lines and skips ML_DONTDRAW, like the engine automap.
-// Missed secrets show only at the intermission; actor layers start off in play.
-// The cache holds map-space coordinates, so pan and zoom reuse it.
+// Draws ML_MAPPED lines and skips ML_DONTDRAW, like the engine automap; the
+// computer map also skips lines the renderer never maps (Mappable).
 //
-// Screen.SetClipRect has no effect on DrawThickLine (v_draw.cpp:1600-1606,
-// v_2ddrawer.cpp:1082-1115); it clips textures and Dim only (v_draw.cpp:1384-1394,
-// 1645-1666). ClipSeg clips every segment here.
+// DrawThickLine ignores Screen.SetClipRect (v_2ddrawer.cpp:1082-1115), so
+// ClipSeg clips every segment.
 class PDA_TabMap : PDA_SharedTab
 {
 	override String Label() { return "MAP"; }
@@ -76,20 +74,41 @@ class PDA_TabMap : PDA_SharedTab
 	const GIZ_PAD  = 16.0;		// the cluster's inset from the viewport
 	const VIEW_CELL = 30.0;		// one view cell, square
 
-	// Actor re-read interval, page tics. The page clock runs while paused.
-	const THING_TICS = 7;
+	// Legend strip and map labels, design units: text heights (PDA_Text.Scale), the chip cell's pad around its text, the gap between the
+	// rows, and the gap above the strip. The overlay draws the same strip.
+	const CHIP_PX   = 15.6;
+	const NOTE_PX   = 13.0;
+	const LABEL_PX  = 11.0;		// VIEW, ORBIT and N
+	const READOUT_PX = 14.3;	// zoom and heading
+	const EMPTY_PX  = 22.0;		// NOTHING MAPPED YET
+	const DEGREE_K  =  0.5;		// the degree sign's scale against its number
+	const CHIP_PAD  =  4.0;
+	const HIT_PAD   =  4.0;		// clickable and lit margin around a control
+	const DIAL_PAD  =  8.0;		// and around the orbit dial
+	const STRIP_ROW_GAP = 6.0;
+	const STRIP_GAP =  8.0;
 
-	// Actor overlay cap (nuts.wad has ~10,000 monsters); the legend shows when it applies.
+	// Mapped-line, height and actor re-read interval, world tics (Tic).
+	const SAMPLE_TICS = 7;
+
+	// Monster and item mark cap (nuts.wad has ~10,000 monsters); the legend shows
+	// when it applies. Keys are exempt.
 	const THING_MAX = 1200;
 
-	// Cached map-space projection. Rebuilt on map change, mapped-count change,
-	// misses becoming visible, or level.allmap. See DrawBody.
+	// pda_map_markscale slider (OptionMenuItemPDAMarkScaleSlider) and read clamp.
+	const MARKSCALE_MIN  = 0.4;
+	const MARKSCALE_MAX  = 3.0;
+	const MARKSCALE_STEP = 0.1;
+
+	// Cached map-space projection; Survey holds the rebuild test.
 	private Array<double> ax, ay, bx, by;
+	private Array<int> lineAt;		// level.Lines index
 	private Array<int> kind;		// EMapLine
 
-	// Floor/ceiling z per endpoint for the 3D view; cached because ZatPoint is a
-	// native call. Two-sided lines use the higher floor and the lower ceiling.
+	// Floor/ceiling z per endpoint, read only while the 3D view is up (SyncLines); cached
+	// because ZatPoint is a native call. Two-sided lines use the higher floor and the lower ceiling.
 	private Array<double> fz1, fz2, cz1, cz2;
+	private int zDone;		// cached lines whose heights are read
 
 	enum EMapLine
 	{
@@ -101,22 +120,39 @@ class PDA_TabMap : PDA_SharedTab
 
 	// Cache key; any difference rebuilds.
 	private String builtMap;
-	private int builtLines;		// mapped line count
 	private bool builtMissed;	// whether misses were included
 	private bool builtAll;		// level.allmap
+	private int builtSecrets;	// level.found_secrets
+
+	// Tic() of the last re-read of cached lines (SyncLines).
+	private int lineTic;
 
 	// Extent of the cached lines, map units.
 	private double minX, minY, maxX, maxY;
 	private double minZ, maxZ;
 
+	// Per line: the renderer never maps it (BuildBlind). Built per map.
+	private Array<bool> blindLine;
+	private String blindMap;
+	private int blindN;
+
+	// Mapped lines, and lines the renderer can map. surveyTic is the last survey's
+	// Tic(); -1 never built.
+	private int mappedN, mappableN;
+	private int surveyTic;
+
+	// Per line: in the cache. `waiting` holds the lines the player has yet to map.
+	private Array<bool> shownLine;
+	private Array<int> waiting;
+
 	// Actor overlay
 	private Array<double> thX, thY, thZ;
 	private Array<int> thKind;		// EMapThing
 
-	// Key colour from Key.GetMapColorForKey (inv_misc.zs:43), the stock automap's
-	// answer including LOCKDEFS.
+	// Monsters and items take LayerColor; keys take Key.GetMapColorForKey
+	// (inv_misc.zs:43), the stock automap's answer including LOCKDEFS.
 	private Array<int> thCol;
-	private int thTic;				// page tic of the last sample; -1 never
+	private int thTic;				// Tic() of the last sample; -1 never
 	private bool thCapped;			// THING_MAX reached
 
 	enum EMapThing
@@ -131,6 +167,7 @@ class PDA_TabMap : PDA_SharedTab
 	private double camX, camY;
 	private double zoomMul;
 	private bool camSet;			// false: next Draw fits
+	private bool follow;			// FollowTo sets the camera each frame
 
 	// Resolved each frame; input handlers read the previous frame's values.
 	private double vx, vy, vw, vh;	// the viewport, in real pixels
@@ -167,13 +204,10 @@ class PDA_TabMap : PDA_SharedTab
 		LAY_KEY     = 64,
 
 		LAY_ALL     = 127,
-
-		// Default: geometry and secrets, no actor overlays.
-		LAY_PLAIN   = LAY_WALL | LAY_EDGE | LAY_FOUND | LAY_MISSED,
 	}
 
 	// Headless use: PDA_MapOverlay calls DrawBody with no page while the engine
-	// automap is open. skinOwn/ticOwn stand in for page.skin and page.pageTic.
+	// automap is open. skinOwn stands in for page.skin; ticOwn is its clock.
 	private PDA_Skin skinOwn;
 	private int ticOwn;
 
@@ -188,73 +222,72 @@ class PDA_TabMap : PDA_SharedTab
 		return page ? page.skin : null;
 	}
 
+	// The world clock, which a paused world stops (p_tick.cpp:96, :183).
 	private int Tic() const
 	{
-		return page ? page.pageTic : ticOwn;
+		return page ? level.maptime : ticOwn;
 	}
 
-	// PDA_Text.Draw directly, so DrawBody needs no page.
-	private void Txt(Font f, String str, double x, double y, int col,
-					 double scl, bool center, double alpha) const
-	{
-		PDA_Text.Draw(f, str, x, y, col, scl, center, alpha);
-	}
-
-	// Chip layout, resolved at draw time and read by the hit tests.
+	// Chip hit boxes, HIT_PAD included, resolved at draw time.
 	private Array<int> chipBit;
 	private Array<double> chipX, chipW;
 	private double chipY, chipH;
 	private int chipHover;
 
-	// View picker rectangle; viewSplit divides its two cells.
+	// View picker hit box, HIT_PAD included; viewSplit divides its two cells.
 	private double viewX, viewW, viewY, viewH, viewSplit;
 	private bool viewHover;
 
-	// Orbit dial, set by DrawTools. gizR 0 means hidden.
-	private double gizX, gizY, gizR;
+	// Orbit dial, set by DrawTools. gizR 0 means hidden; gizReach is its clickable radius.
+	private double gizX, gizY, gizR, gizReach;
 	private bool gizHover;
 
 	// Pointer position this frame; Activate() receives no coordinates.
 	private double ptrX, ptrY;
 	private bool ptrLive;
 
+	// What the press in progress drags, and the button last frame.
+	enum EDragOwner
+	{
+		DRAG_NONE,
+		DRAG_DIAL,
+		DRAG_MAP,
+	}
+
+	private int dragOwner;
+	private bool wasDown;
+
 	override void OnAttach()
 	{
 		Super.OnAttach();
 
-		builtMap = "";
-		builtLines = -1;
+		surveyTic = -1;
 		thTic = -1;
 		chipHover = -1;
 		zoomMul = ZOOM_MIN;
 		camSet = false;
 
-		// Separate layer masks for intermission and play (see LayerCvar). Set by the
-		// chips; masked because the console can set any int.
-		let lc = CVar.FindCVar(LayerCvar());
-
-		layers = (lc ? lc.GetInt() : 0) & LAY_ALL;
-
-		let v3 = CVar.FindCVar('pda_map_3d');
-		view3d = v3 ? v3.GetBool() : false;
-
-		// Zero is treated as unset.
-		if(layers == 0)
-			layers = MissedVisible() ? LAY_ALL : LAY_PLAIN;
+		view3d = pda_map_3d;
 	}
 
-	// A new level resets the cache and the camera.
+	// A new level resets the camera; Survey rebuilds the cache.
 	override void OnEnter()
 	{
 		Super.OnEnter();
 
 		if(builtMap != PDA_MapName.Lump())
 		{
-			builtLines = -1;
 			camSet = false;
 			zoomMul = ZOOM_MIN;
 			thTic = -1;
 		}
+	}
+
+	override void OnLeave()
+	{
+		Super.OnLeave();
+
+		dragOwner = DRAG_NONE;
 	}
 
 	// Called by the overlay before drawing: skin, clock and controls hint.
@@ -265,36 +298,129 @@ class PDA_TabMap : PDA_SharedTab
 		hintOwn = hint;
 	}
 
-	// Centres the view on a point (overlay follow mode).
+	// Centres the view on a point each frame (overlay). The flat view at ZOOM_MIN shows the
+	// whole explored extent instead. DrawBody frames the orbit.
 	void FollowTo(double wx, double wy)
 	{
+		follow = true;
+
 		camX = wx;
 		camY = wy;
 		camZ = (minZ + maxZ) * 0.5;
 
 		camSet = true;
-		orbitSet = true;
-
-		// No ClampCam: the player may stand at the level's edge.
 	}
 
-	// Read by the overlay footer.
-	bool Is3D() const { return view3d; }
-
-	// Sets the view without writing pda_map_3d; the overlay keeps its own setting.
+	// Sets the view without writing pda_map_3d.
 	void SetView(bool on) { view3d = on; }
 
 	// Build
 
-	// Lines the player has mapped; part of the cache key.
-	private int MappedCount() const
+	// Marks lines the renderer never maps, the three the engine's automap census
+	// skips (am_map.cpp:3391-3402). GetAttachedCount is a 3D floor's control sector
+	// (p_3dfloors.cpp:115); heightsec names a deep-water control (specials.cpp:725).
+	// An intra-sector line maps only through a mid texture (hw_bsp.cpp:367-377).
+	private void BuildBlind()
 	{
-		int n = 0;
+		int ns = level.Sectors.Size();
+
+		Array<bool> ctl;
+		for(int i = 0; i < ns; i++)
+			ctl.Push(level.Sectors[i].GetAttachedCount() > 0);
+
+		for(int i = 0; i < ns; i++)
+		{
+			let hs = level.Sectors[i].heightsec;
+			if(hs) ctl[hs.Index()] = true;
+		}
+
+		blindLine.Clear();
+		blindN = 0;
 
 		for(int i = 0; i < level.Lines.Size(); i++)
-			if(level.Lines[i].flags & Line.ML_MAPPED) n++;
+		{
+			let l = level.Lines[i];
 
-		return n;
+			bool front = !l.frontsector || ctl[l.frontsector.Index()];
+			bool back = !l.backsector || ctl[l.backsector.Index()];
+			bool blind = (front && back) || IntraBare(l);
+
+			blindLine.Push(blind);
+			if(blind) blindN++;
+		}
+
+		blindMap = PDA_MapName.Lump();
+	}
+
+	// Both sides in one sector and no mid texture on either side.
+	private clearscope static bool IntraBare(Line l)
+	{
+		if(!l.frontsector || l.frontsector != l.backsector) return false;
+		if(l.isVisualPortal()) return false;
+
+		for(int s = 0; s < 2; s++)
+		{
+			let sd = l.sidedef[s];
+			if(sd && sd.GetTexture(Side.mid).IsValid()) return false;
+		}
+
+		return true;
+	}
+
+	// A line the renderer can map: drawable, and bordering playable space or
+	// already mapped.
+	private bool Mappable(int i) const
+	{
+		int fl = level.Lines[i].flags;
+
+		if(fl & Line.ML_DONTDRAW) return false;
+
+		return (fl & Line.ML_MAPPED) || !blindLine[i];
+	}
+
+	// Drawable and mapped by the player.
+	private clearscope static bool Mapped(Line l)
+	{
+		return (l.flags & (Line.ML_MAPPED | Line.ML_DONTDRAW)) == Line.ML_MAPPED;
+	}
+
+	// Rebuilds the cache when the rules for what it includes change, else adds the lines
+	// mapped since the last survey. Returns whether the cache changed.
+	private bool Survey()
+	{
+		if(surveyTic < 0 || builtMap != PDA_MapName.Lump()
+		   || builtMissed != MissedVisible() || builtAll != level.allmap
+		   || builtSecrets != level.found_secrets)
+		{
+			Build();
+			return true;
+		}
+
+		if(Tic() - surveyTic < SAMPLE_TICS) return false;
+
+		surveyTic = Tic();
+
+		int was = kind.Size();
+		int kept = 0;
+
+		for(int w = 0; w < waiting.Size(); w++)
+		{
+			int i = waiting[w];
+
+			if(!Mapped(level.Lines[i]))
+			{
+				waiting[kept++] = i;
+				continue;
+			}
+
+			mappedN++;
+			if(blindLine[i]) mappableN++;
+			if(!shownLine[i]) AddLine(i);
+		}
+
+		waiting.Resize(kept);
+
+		return kind.Size() != was;
 	}
 
 	// Missed secrets and their counts show only at the intermission.
@@ -303,15 +429,14 @@ class PDA_TabMap : PDA_SharedTab
 		return page && page.context == PDA_Page.CTX_INTERMISSION;
 	}
 
-	// Inclusion rule shared by the extent and draw passes. At the intermission
-	// missed secrets are included even when unmapped. Layer toggles apply at draw time.
+	// Whether a Mappable line is shown. At the intermission missed secrets are
+	// included even when unmapped. Layer toggles apply at draw time.
 	private bool Include(Line l) const
 	{
-		if(l.flags & Line.ML_DONTDRAW) return false;
 		if(l.flags & Line.ML_MAPPED) return true;
 
 		// level.allmap is LEVEL2_ALLMAP (vmthunks.cpp:2868), set by MapRevealer and the
-		// automap cheat (m_cheat.cpp:296); the engine automap tests it (am_map.cpp:2692).
+		// automap cheat (m_cheat.cpp:296); the engine automap tests it (am_map.cpp:2693).
 		// ML_REVEALED is missing from ZScript's Line flags (mapdata.zs:175-215), so
 		// UDMF-revealed lines stay hidden.
 		if(level.allmap) return true;
@@ -324,74 +449,123 @@ class PDA_TabMap : PDA_SharedTab
 		ax.Clear(); ay.Clear(); bx.Clear(); by.Clear();
 		fz1.Clear(); fz2.Clear(); cz1.Clear(); cz2.Clear();
 		kind.Clear();
+		lineAt.Clear();
+		shownLine.Clear();
+		waiting.Clear();
+
+		mappedN = 0;
+		mappableN = 0;
+		zDone = 0;
 
 		minX = 0; minY = 0; maxX = 0; maxY = 0;
 		minZ = 0; maxZ = 0;
 
 		int n = level.Lines.Size();
-		if(n == 0) return;
 
-		// Extent covers included lines only, so the view frames explored space.
-		bool any = false;
-		bool zany = false;
+		if(blindMap != PDA_MapName.Lump() || blindLine.Size() != n) BuildBlind();
 
 		for(int i = 0; i < n; i++)
 		{
 			let l = level.Lines[i];
 
-			if(!Include(l)) continue;
+			shownLine.Push(false);
 
-			double x1 = l.v1.p.x, y1 = l.v1.p.y;
-			double x2 = l.v2.p.x, y2 = l.v2.p.y;
+			if(Mapped(l)) mappedN++;
+			else waiting.Push(i);
 
-			if(!any)
-			{
-				minX = min(x1, x2); maxX = max(x1, x2);
-				minY = min(y1, y2); maxY = max(y1, y2);
-				any = true;
-			}
-			else
-			{
-				minX = min(minX, min(x1, x2));
-				maxX = max(maxX, max(x1, x2));
-				minY = min(minY, min(y1, y2));
-				maxY = max(maxY, max(y1, y2));
-			}
+			if(!Mappable(i)) continue;
 
-			ax.Push(x1); ay.Push(y1);
-			bx.Push(x2); by.Push(y2);
+			mappableN++;
 
-			// Per endpoint: a sloped sector differs at each end.
-			double f1 = FloorAt(l, (x1, y1));
-			double f2 = FloorAt(l, (x2, y2));
-			double k1 = CeilAt(l, (x1, y1));
-			double k2 = CeilAt(l, (x2, y2));
-
-			fz1.Push(f1); fz2.Push(f2);
-			cz1.Push(k1); cz2.Push(k2);
-
-			if(!zany)
-			{
-				minZ = min(f1, f2); maxZ = max(k1, k2);
-				zany = true;
-			}
-			else
-			{
-				minZ = min(minZ, min(f1, f2));
-				maxZ = max(maxZ, max(k1, k2));
-			}
-
-			kind.Push(KindOf(l));
+			if(Include(l)) AddLine(i);
 		}
 
 		builtMap = PDA_MapName.Lump();
 		builtMissed = MissedVisible();
 		builtAll = level.allmap;
+		builtSecrets = level.found_secrets;
+		surveyTic = Tic();
+		lineTic = Tic();
 
-		Report(String.Format(
-			"BUILD %s lines %d of %d  extent %.0f %.0f .. %.0f %.0f  misses %d",
-			builtMap, kind.Size(), level.Lines.Size(),
+		if(PDA_Report.On()) Report(String.Format(
+			"BUILD %s lines %d of %d  explored %d of %d mappable  blind %d  "
+			.. "extent %.0f %.0f .. %.0f %.0f  misses %d",
+			builtMap, kind.Size(), level.Lines.Size(), mappedN, mappableN, blindN,
 			minX, minY, maxX, maxY, builtMissed ? 1 : 0));
+	}
+
+	// Caches line i and grows the extent over it, so the view frames explored space.
+	private void AddLine(int i)
+	{
+		let l = level.Lines[i];
+
+		double x1 = l.v1.p.x, y1 = l.v1.p.y;
+		double x2 = l.v2.p.x, y2 = l.v2.p.y;
+
+		bool first = kind.Size() == 0;
+
+		minX = min(first ? x1 : minX, min(x1, x2));
+		maxX = max(first ? x1 : maxX, max(x1, x2));
+		minY = min(first ? y1 : minY, min(y1, y2));
+		maxY = max(first ? y1 : maxY, max(y1, y2));
+
+		ax.Push(0); ay.Push(0);
+		bx.Push(0); by.Push(0);
+
+		fz1.Push(0); fz2.Push(0);
+		cz1.Push(0); cz2.Push(0);
+
+		lineAt.Push(i);
+		ReadEnds(lineAt.Size() - 1);
+		kind.Push(KindOf(l));
+		shownLine[i] = true;
+	}
+
+	// Re-reads cached lines: polyobjects move their vertices (VkDoom po_man.cpp:899-955), doors and
+	// lifts their heights. Only a height's first read grows minZ..maxZ, which frame the camera.
+	private void SyncLines()
+	{
+		if(Tic() - lineTic >= SAMPLE_TICS)
+		{
+			lineTic = Tic();
+
+			for(int i = 0; i < lineAt.Size(); i++) ReadEnds(i);
+
+			for(int i = 0; view3d && i < zDone; i++) ReadHeights(i);
+		}
+
+		if(!view3d) return;
+
+		for(; zDone < lineAt.Size(); zDone++)
+		{
+			ReadHeights(zDone);
+
+			double lo = min(fz1[zDone], fz2[zDone]);
+			double hi = max(cz1[zDone], cz2[zDone]);
+
+			minZ = zDone == 0 ? lo : min(minZ, lo);
+			maxZ = zDone == 0 ? hi : max(maxZ, hi);
+		}
+	}
+
+	// Endpoints of cached line `at`.
+	private void ReadEnds(int at)
+	{
+		let l = level.Lines[lineAt[at]];
+
+		ax[at] = l.v1.p.x; ay[at] = l.v1.p.y;
+		bx[at] = l.v2.p.x; by[at] = l.v2.p.y;
+	}
+
+	// Floor and ceiling z of cached line `at`, per endpoint: a sloped sector differs at each end.
+	private void ReadHeights(int at)
+	{
+		let l = level.Lines[lineAt[at]];
+
+		fz1[at] = FloorAt(l, l.v1.p);
+		fz2[at] = FloorAt(l, l.v2.p);
+		cz1[at] = CeilAt(l, l.v1.p);
+		cz2[at] = CeilAt(l, l.v2.p);
 	}
 
 	// Higher floor and lower ceiling of the two sides. SecPlane.ZatPoint is
@@ -448,79 +622,94 @@ class PDA_TabMap : PDA_SharedTab
 		return LN_TWOSIDED;
 	}
 
-	// 1 found, -1 missed, 0 not a secret.
+	// 1 found, -1 missed, 0 not a secret. An unfound side counts only at the intermission,
+	// where it outranks a found one.
 	private int SecretState(Line l) const
 	{
+		bool found, missed;
+
 		for(int s = 0; s < 2; s++)
 		{
 			let side = l.sidedef[s];
 			if(!side || !side.sector) continue;
 
-			// isSecret(): still unfound. Reported only at the intermission.
-			if(side.sector.isSecret())
-				return MissedVisible() ? -1 : 0;
-
-			if(side.sector.wasSecret()) return 1;
+			// wasSecret() is also true of an unfound secret.
+			if(side.sector.isSecret())       missed = true;
+			else if(side.sector.wasSecret()) found = true;
 		}
 
-		return 0;
+		if(missed && MissedVisible()) return -1;
+
+		return found ? 1 : 0;
 	}
 
 	// Actor overlay
 
-	// Live monsters and unowned pickups. Monsters are tested by flag: PB and the
-	// GloryKills packs use their own base classes.
+	// Live monsters and unowned pickups of the layers that are on. Monsters are
+	// tested by flag: PB and the GloryKills packs use their own base classes.
+	// Ground pickups and monsters are STAT_DEFAULT; a held item is STAT_INVENTORY
+	// (inventory.zs:374, :403).
 	private void BuildThings()
 	{
 		thX.Clear(); thY.Clear(); thZ.Clear(); thKind.Clear(); thCol.Clear();
 		thCapped = false;
 
-		let it = ThinkerIterator.Create("Actor");
-		Actor a;
+		bool wantMon = (layers & LAY_MONSTER) != 0;
+		bool wantItem = (layers & LAY_ITEM) != 0;
 
-		while(a = Actor(it.Next()))
+		if(wantMon || wantItem)
 		{
-			if(int(thX.Size()) >= THING_MAX) { thCapped = true; break; }
+			let it = ThinkerIterator.Create("Actor", Thinker.STAT_DEFAULT);
+			Actor a;
 
-			if(a.bIsMonster || a.bCountkill)
+			while(a = Actor(it.Next()))
 			{
-				// Skip corpses; PB gibs and dying monsters keep the monster flags.
-				if(a.health <= 0 || a.bCorpse) continue;
+				int k;
 
-				thX.Push(a.pos.x);
-				thY.Push(a.pos.y);
-				thZ.Push(a.pos.z);
-				thKind.Push(TH_MONSTER);
+				if(a.bIsMonster || a.bCountkill)
+				{
+					// Skip corpses; PB gibs and dying monsters keep the monster flags.
+					if(!wantMon || a.health <= 0 || a.bCorpse) continue;
 
-				// Amber, distinct from the secrets' red and green.
-				thCol.Push(int(Color(255, 170, 60)));
-				continue;
+					k = TH_MONSTER;
+				}
+				else
+				{
+					// Unowned Inventory is a pickup on the ground; keys come below.
+					let inv = Inventory(a);
+
+					if(!wantItem || !inv || inv.owner || inv is "Key") continue;
+
+					k = TH_ITEM;
+				}
+
+				if(thKind.Size() >= THING_MAX) { thCapped = true; break; }
+
+				AddThing(a, k, int(LayerColor(LayerOfThing(k))));
 			}
+		}
 
-			// Unowned Inventory is a pickup on the ground.
-			let inv = Inventory(a);
+		// Keys bypass THING_MAX and draw last, over the other marks.
+		if(layers & LAY_KEY)
+		{
+			let ki = ThinkerIterator.Create("Key", Thinker.STAT_DEFAULT);
+			Key kp;
 
-			if(!inv || inv.owner) continue;
-
-			let k = Key(a);
-
-			thX.Push(a.pos.x);
-			thY.Push(a.pos.y);
-			thZ.Push(a.pos.z);
-
-			if(k)
+			while(kp = Key(ki.Next()))
 			{
-				thKind.Push(TH_KEY);
-				thCol.Push(int(Key.GetMapColorForKey(k)));
-			}
-			else
-			{
-				thKind.Push(TH_ITEM);
-				thCol.Push(int(Color(110, 180, 255)));
+				if(kp.owner) continue;
+
+				// 0 when no lock gives the key a colour (a_keys.cpp:549-564).
+				int col = int(Key.GetMapColorForKey(kp));
+				if((col & 0xffffff) == 0) col = int(LayerColor(LAY_KEY));
+
+				AddThing(kp, TH_KEY, col);
 			}
 		}
 
 		thTic = Tic();
+
+		if(!PDA_Report.On()) return;
 
 		int mon = 0, item = 0, keys = 0;
 
@@ -531,29 +720,44 @@ class PDA_TabMap : PDA_SharedTab
 			else item++;
 		}
 
-		Report(String.Format(
+		String now = String.Format(
 			"THINGS alive %d  pickups %d  keys %d  capped %d  layers %d  "
-			.. "zoom %.2f  cam %.0f %.0f  fit %.4f",
-			mon, item, keys, thCapped ? 1 : 0, layers, zoomMul, camX, camY,
-			fitS));
-
-		Report(String.Format(
-			"VIEW %s  yaw %.1f  pitch %.1f  dist %.0f  camZ %.0f  "
+			.. "zoom %.2f  cam %.0f %.0f  fit %.4f\n       "
+			.. "VIEW %s  yaw %.1f  pitch %.1f  dist %.0f  camZ %.0f  "
 			.. "z %.0f..%.0f  diag %.0f",
-			view3d ? "3D" : "2D", yaw, pitch, dist, camZ, minZ, maxZ,
-			Diagonal()));
+			mon, item, keys, thCapped ? 1 : 0, layers, zoomMul, camX, camY,
+			fitS, view3d ? "3D" : "2D", yaw, pitch, dist, camZ, minZ, maxZ,
+			Diagonal());
+
+		// Samples run every SAMPLE_TICS, so only a changed readout prints.
+		if(now == thingsSaid) return;
+
+		thingsSaid = now;
+		Report(now);
 	}
 
-	// Logs camera changes when pda_map_debug is set; independent of BuildThings.
+	// Last BuildThings readout, to suppress repeats.
+	private String thingsSaid;
+
+	private void AddThing(Actor a, int k, int col)
+	{
+		thX.Push(a.pos.x);
+		thY.Push(a.pos.y);
+		thZ.Push(a.pos.z);
+		thKind.Push(k);
+		thCol.Push(col);
+	}
+
+	// pda_dev: logs camera changes; independent of BuildThings.
 	private void ReportCam()
 	{
-		if(!pda_map_debug) return;
+		if(!PDA_Report.On()) return;
 
 		String now = String.Format(
 			"CAM %s  focus %.0f %.0f  extent %.0f..%.0f %.0f..%.0f  "
-			.. "yaw %.0f  dist %.0f",
+			.. "yaw %.0f  pitch %.0f  dist %.0f  layers %d",
 			view3d ? "3D" : "2D", camX, camY, minX, maxX, minY, maxY,
-			yaw, dist);
+			yaw, pitch, dist, layers);
 
 		if(now == camSaid) return;
 
@@ -564,16 +768,13 @@ class PDA_TabMap : PDA_SharedTab
 	// Last ReportCam line, to suppress repeats.
 	private String camSaid;
 
-	// Debug log, pda_map_debug 1. Runs in ui so it reports what the menu's
-	// iterator returns.
-	private static void Report(String line)
+	// pda_dev readout. Runs in ui so it reports what the menu's iterator returns.
+	private ui static void Report(String line)
 	{
-		if(!pda_map_debug) return;
-
-		Console.Printf("\cdcsh map\c-: " .. line);
+		PDA_Report.Note("MAP tab: " .. line);
 	}
 
-	// Actor layers start off in play (see OnAttach).
+	// True when any actor layer is on.
 	private bool WantThings() const
 	{
 		return (layers & (LAY_MONSTER | LAY_ITEM | LAY_KEY)) != 0;
@@ -689,17 +890,16 @@ class PDA_TabMap : PDA_SharedTab
 		// No viewport exists before the first frame.
 		if(!camSet || drawS <= 0 || fitS <= 0) return;
 
-		bool overMap = InViewport(ptrX, ptrY) && ptrLive;
-
-		double holdX = overMap ? MapAtX(ptrX) : camX;
-		double holdY = overMap ? MapAtY(ptrY) : camY;
-
 		double newS = fitS * zoomMul;
 
-		camX = holdX - (ptrX - (vx + vw * 0.5)) / newS;
-		camY = holdY + (ptrY - (vy + vh * 0.5)) / newS;
+		if(ptrLive && InViewport(ptrX, ptrY))
+		{
+			double holdX = MapAtX(ptrX);
+			double holdY = MapAtY(ptrY);
 
-		if(!overMap) { camX = holdX; camY = holdY; }
+			camX = holdX - (ptrX - (vx + vw * 0.5)) / newS;
+			camY = holdY + (ptrY - (vy + vh * 0.5)) / newS;
+		}
 
 		drawS = newS;
 		ClampCam();
@@ -826,10 +1026,12 @@ class PDA_TabMap : PDA_SharedTab
 		dist = clamp(dist, d * ORBIT_NEAR, d * ORBIT_FAR);
 	}
 
-	private bool InViewport(double x, double y) const
+	// `margin` admits a mark centred just outside whose body reaches in.
+	private bool InViewport(double x, double y, double margin = 0) const
 	{
 		return vw > 0 && vh > 0
-			&& x >= vx && x <= vx + vw && y >= vy && y <= vy + vh;
+			&& x >= vx - margin && x <= vx + vw + margin
+			&& y >= vy - margin && y <= vy + vh + margin;
 	}
 
 	// Input
@@ -913,16 +1115,28 @@ class PDA_TabMap : PDA_SharedTab
 		Zoom(-step);
 	}
 
-	// Drag pans in 2D and orbits in 3D; ignored while the pointer is off the map.
+	// Runs every frame with the button state, after Hover (PDA_Page.DrainInput). The press
+	// edge decides what the whole drag moves.
+	override void Press(bool down)
+	{
+		bool began = down && !wasDown;
+		wasDown = down;
+
+		if(!down) dragOwner = DRAG_NONE;
+		if(!began) return;
+
+		if(gizHover) dragOwner = DRAG_DIAL;
+		else if(InViewport(ptrX, ptrY) && !viewHover && chipHover < 0) dragOwner = DRAG_MAP;
+	}
+
+	// On the dial the knob follows the pointer; on the map a drag pans in 2D and orbits in 3D.
 	override void Drag(double dx, double dy)
 	{
-		if(!InViewport(ptrX, ptrY)) return;
+		if(dragOwner == DRAG_DIAL) { GizmoTo(ptrX, ptrY); return; }
+		if(dragOwner != DRAG_MAP) return;
 
 		if(view3d)
 		{
-			// On the dial the knob follows the pointer, tested per frame.
-			if(InGizmo(ptrX, ptrY)) { GizmoTo(ptrX, ptrY); return; }
-
 			yaw -= dx * DRAG_YAW;
 			pitch += dy * DRAG_PITCH;
 			viewMoved = true;
@@ -941,9 +1155,12 @@ class PDA_TabMap : PDA_SharedTab
 		ClampCam();
 	}
 
-	// Click: orbit dial, view picker, or layer chip.
+	// Click: orbit dial, view picker, or layer chip. Enter has no target here;
+	// digit keys toggle the chips (TypedChar).
 	override void Activate()
 	{
+		if(!ByPointer()) return;
+
 		if(InGizmo(ptrX, ptrY))
 		{
 			GizmoTo(ptrX, ptrY);
@@ -965,19 +1182,18 @@ class PDA_TabMap : PDA_SharedTab
 	}
 
 	// Switching views keeps the focus.
-	void ToggleView() { ChooseView(!view3d); }
+	void ToggleView(bool keep = true) { ChooseView(!view3d, keep); }
 
-	// Player choice; persists to pda_map_3d. SetView leaves the cvar alone.
-	void ChooseView(bool on)
+	// Player choice; `keep` remembers it in pda_map_3d.
+	void ChooseView(bool on, bool keep = true)
 	{
 		if(view3d == on) return;
 
-		view3d = on;
+		SetView(on);
 
 		Menu.MenuSound("intermission/tick");
 
-		let c = CVar.FindCVar('pda_map_3d');
-		if(c) c.SetBool(view3d);
+		if(keep) CVar.FindCVar('pda_map_3d').SetBool(view3d);
 	}
 
 	override bool TypedChar(int ch)
@@ -1018,24 +1234,44 @@ class PDA_TabMap : PDA_SharedTab
 		return false;
 	}
 
-	// Layer mask cvar for this context; see OnAttach.
-	private Name LayerCvar() const
+	// Layer mask cvar: intermission and play keep separate masks.
+	private CVar LayerSetting() const
 	{
-		return MissedVisible() ? 'pda_map_layers' : 'pda_map_layers_play';
+		return CVar.FindCVar(MissedVisible() ? 'pda_map_layers' : 'pda_map_layers_play');
+	}
+
+	// Layers this context has a chip for.
+	private int Offered() const
+	{
+		return MissedVisible() ? LAY_ALL : (LAY_ALL & ~LAY_MISSED);
+	}
+
+	// Reads the mask, which the device and the overlay share. Masked because the console can
+	// set any int. BuildThings collects only the layers that are on.
+	private void SyncLayers()
+	{
+		int now = LayerSetting().GetInt() & LAY_ALL;
+		if(now == layers) return;
+
+		layers = now;
+		thTic = -1;
+		thCapped = false;
 	}
 
 	void ToggleLayer(int bit)
 	{
-		layers ^= bit;
+		SyncLayers();
 
-		// All layers off falls back to the toggled one.
-		if((layers & LAY_ALL) == 0) layers = bit;
+		int now = layers ^ bit;
+
+		// The last offered layer stays on.
+		if((now & Offered()) == 0) now = layers;
 
 		Menu.MenuSound("intermission/tick");
 
-		// Persist. CVAR_MOD cvars are writable from ui (vmnatives.cpp:906-917).
-		let c = CVar.FindCVar(LayerCvar());
-		if(c) c.SetInt(layers);
+		// CVAR_MOD cvars are writable from ui (vmnatives.cpp:906-917).
+		LayerSetting().SetInt(now);
+		SyncLayers();
 	}
 
 	// Draw
@@ -1044,61 +1280,47 @@ class PDA_TabMap : PDA_SharedTab
 	{
 		if(!page) return;
 
-		double cx = page.cx;
-		double y = top;
+		double capScl = 0.34 * u;
+		double y = top + page.PHeight(f, capScl) + 8 * u;
 
-		// Caption: map name, explored percentage and secrets on one row; three draws
-		// so the percentage keeps its colour.
+		double chipScl = PDA_Text.Scale(f, CHIP_PX, u);
+		double noteScl = PDA_Text.Scale(f, NOTE_PX, u);
+
+		double panelH = max(120 * u, page.bottom - y - StripHeight(u) - STRIP_GAP * u);
+
+		// Full content width; the fit centres a level of any aspect. DrawBody counts
+		// the lines the caption reads.
+		DrawBody(f, left, y, right - left, panelH, u);
+
+		DrawCaption(f, top, capScl);
+
+		DrawStrip(f, left, right, y + panelH + STRIP_GAP * u, u, chipScl, noteScl);
+	}
+
+	// Map name, explored percentage and secrets on one row; three draws so the
+	// percentage keeps its colour.
+	private void DrawCaption(Font f, double y, double capScl)
+	{
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 
 		String head = PDA_MapName.Lump();
 		if(head.Length() == 0) head = "MAP";
 
-		int mapped = MappedCount();
-		int total = max(1, int(level.Lines.Size()));
-
 		String capA = head .. "   ";
-		String capB = page.Count(mapped * 100 / total, p) .. "%";
+		String capB = page.Count(mappedN * 100 / max(1, mappableN), p) .. "%";
 		String capC = " EXPLORED    " .. SecretsText(p);
 
-		double capScl = 0.34 * u;
-		double wA = f.StringWidth(capA) * capScl;
-		double wB = f.StringWidth(capB) * capScl;
-		double wC = f.StringWidth(capC) * capScl;
+		double wA = page.PWidth(f, capA, capScl);
+		double wB = page.PWidth(f, capB, capScl);
+		double wC = page.PWidth(f, capC, capScl);
 
-		double capX = cx - (wA + wB + wC) * 0.5;
-		double capA_ = page.LabelAlpha(p);
+		double capX = page.cx - (wA + wB + wC) * 0.5;
+		double alpha = page.LabelAlpha(p);
 
-		page.PText(f, capA, capX, y, Font.CR_GRAY, capScl, false, capA_);
-		page.PText(f, capB, capX + wA, y, Font.CR_GOLD, capScl, false, capA_);
+		page.PText(f, capA, capX, y, Font.CR_GRAY, capScl, false, alpha);
+		page.PText(f, capB, capX + wA, y, Font.CR_GOLD, capScl, false, alpha);
 		page.PText(f, capC, capX + wA + wB, y, Font.CR_WHITE, capScl, false,
-				   capA_);
-
-		y += f.GetHeight() * capScl + 8 * u;
-
-		double chipScl = 0.24 * u;
-		double noteScl = 0.20 * u;
-		double stripH = f.GetHeight() * chipScl + f.GetHeight() * noteScl
-					  + 14 * u;
-
-		double panelH = max(120 * u, FloorY(u) - y - stripH - 8 * u);
-
-		// Full content width; the fit centres a level of any aspect.
-		DrawBody(f, left, y, right - left, panelH, u);
-
-		y += panelH + 6 * u;
-
-		DrawStrip(f, left, right, y, u, chipScl, noteScl);
-	}
-
-	// Bottom of REG_CONTENT; the chassis rule is drawn there, so nothing goes below it.
-	// The fallback serves callers without a page layout.
-	private double FloorY(double u) const
-	{
-		let r = (page && page.lay)
-			  ? page.lay.Region(PDA_Layout.REG_CONTENT) : null;
-
-		return r ? r.Bottom() : Screen.GetHeight() - 150 * u;
+				   alpha);
 	}
 
 	// Map body. Needs no page; PDA_MapOverlay draws it while the engine automap
@@ -1108,21 +1330,23 @@ class PDA_TabMap : PDA_SharedTab
 	{
 		PDA_Chrome.Panel(px0, y, panelW, panelH, u, Sk(), 0.9);
 
-		// Rebuild when the set of included lines changes.
-		int mapped = MappedCount();
+		SyncLayers();
 
-		if(builtLines != mapped || builtMap != PDA_MapName.Lump()
-		   || builtMissed != MissedVisible() || builtAll != level.allmap)
-		{
-			builtLines = mapped;
-			Build();
-		}
+		// A changed cache reframes an unmoved view.
+		if(Survey() && !viewMoved) orbitSet = false;
+
+		SyncLines();
+
+		// Cleared each frame so undrawn controls take no clicks.
+		gizR = 0;
+		viewW = 0;
 
 		// Empty cache. Tests the cache, since allmap draws unmapped lines.
 		if(kind.Size() == 0)
 		{
-			Txt(f, "NOTHING MAPPED YET", px0 + panelW * 0.5,
-				y + panelH * 0.5, Font.CR_DARKGRAY, 0.34 * u, true, 1.0);
+			PDA_Text.Draw(f, "NOTHING MAPPED YET", px0 + panelW * 0.5,
+				y + panelH * 0.5, Font.CR_DARKGRAY, PDA_Text.Scale(f, EMPTY_PX, u),
+				true, 1.0);
 			return;
 		}
 
@@ -1147,22 +1371,26 @@ class PDA_TabMap : PDA_SharedTab
 		}
 
 		// ClampCam re-centres at zoom 1 and would undo a 3D pan; 3D uses ClampFocus.
-		if(view3d) ClampFocus();
-		else ClampCam();
-
-		// Orbit framing needs the built extent.
-		if(!orbitSet)
+		// Either would pull a followed player off centre at the explored edge.
+		if(view3d)
 		{
-			yaw = 45;
-			pitch = -34;
-			dist = Diagonal() * ORBIT_FIT;
-			camZ = (minZ + maxZ) * 0.5;
-			orbitSet = true;
+			if(!follow) ClampFocus();
+
+			// Orbit framing needs the built extent and its heights.
+			if(!orbitSet)
+			{
+				yaw = 45;
+				pitch = -34;
+				dist = Diagonal() * ORBIT_FIT;
+				camZ = (minZ + maxZ) * 0.5;
+				orbitSet = true;
+			}
+
+			ClampOrbit();
 		}
+		else if(!follow || zoomMul <= ZOOM_MIN) ClampCam();
 
-		ClampOrbit();
-
-		if(WantThings() && (thTic < 0 || Tic() - thTic >= THING_TICS))
+		if(WantThings() && (thTic < 0 || Tic() - thTic >= SAMPLE_TICS))
 			BuildThings();
 
 		ReportCam();
@@ -1170,13 +1398,16 @@ class PDA_TabMap : PDA_SharedTab
 		if(view3d) DrawLines3D(u);
 		else DrawLines(u);
 
+		// Marks and the arrow are screen-sized and overhang the viewport edge;
+		// PDA_Clip.Fill trims their fills, ClipSeg their strokes.
+		int ox, oy, ow, oh;
+		[ox, oy, ow, oh] = PDA_Clip.Push(vx, vy, vw, vh);
+
 		if(WantThings()) DrawThings(u);
 
 		DrawPlayer(u);
 
-		// Cleared each frame so undrawn controls take no clicks.
-		gizR = 0;
-		viewW = 0;
+		PDA_Clip.Pop(ox, oy, ow, oh);
 
 		if(page) DrawTools(f, u);
 
@@ -1249,100 +1480,96 @@ class PDA_TabMap : PDA_SharedTab
 		return true;
 	}
 
+	// Line weights, design units: plain lines and secrets.
+	const LINE_THIN  = 1.4;
+	const LINE_THICK = 2.2;
+
+	private clearscope static double Weight(double w, double u) { return max(1.0, w * u); }
+
 	// 2D line pass.
 	private void DrawLines(double u)
 	{
-		double thin = max(1.0, 1.4 * u);
-		double thick = max(1.0, 2.2 * u);
-
-		// Passes: inner edges, walls, then secrets on top.
-		for(int pass = 0; pass < 3; pass++)
+		for(int pass = 0; pass < LINE_PASSES; pass++)
 		{
 			for(int i = 0; i < kind.Size(); i++)
 			{
 				int k = kind[i];
 
-				int want = (pass == 0) ? LN_TWOSIDED
-						 : (pass == 1) ? LN_SOLID
-						 :               -1;
-
-				if(pass < 2) { if(k != want) continue; }
-				else if(k != LN_SECRET_OK && k != LN_SECRET_MISS) continue;
-
-				if(!(layers & LayerOf(k))) continue;
+				if(!InPass(pass, k)) continue;
 
 				Color col;
 				double a;
 				double t;
 
-				LineLook(k, thin, thick, col, a, t);
+				LineLook(k, u, col, a, t);
 
-				double x1 = ScrX(ax[i]), y1 = ScrY(ay[i]);
-				double x2 = ScrX(bx[i]), y2 = ScrY(by[i]);
-
-				if(!ClipSeg(x1, y1, x2, y2)) continue;
-
-				// Skip near-zero segments: AddThickLine normalises the perpendicular
-				// (v_2ddrawer.cpp:1086-1088), so a zero delta yields NaN corners.
-				// 39 of 143,109 clipped segments (E:/tmp/mapcam_sim.py).
-				if(abs(x2 - x1) < 0.5 && abs(y2 - y1) < 0.5) continue;
-
-				Screen.DrawThickLine(int(x1), int(y1), int(x2), int(y2),
-									 t, col, int(a * 255));
+				Stroke2D(ScrX(ax[i]), ScrY(ay[i]), ScrX(bx[i]), ScrY(by[i]),
+						 t, col, a);
 			}
 		}
 	}
 
-	// Colour, alpha and thickness per line kind; shared by 2D and 3D.
-	private void LineLook(int k, double thin, double thick,
-						  out Color col, out double a, out double t)
+	// Passes: inner edges, walls, then secrets on top. Shared by 2D and 3D.
+	const LINE_PASSES = 3;
+
+	// True when a line of kind k draws in this pass with its layer on.
+	private bool InPass(int pass, int k) const
 	{
-		if(k == LN_TWOSIDED)
+		if(!(layers & LayerOf(k))) return false;
+
+		switch(pass)
 		{
-			col = Sk().inkDim; a = 0.30; t = thin;
+			case 0:  return k == LN_TWOSIDED;
+			case 1:  return k == LN_SOLID;
 		}
-		else if(k == LN_SOLID)
-		{
-			col = Sk().rule; a = 0.80; t = thin;
-		}
-		else
-		{
-			// Literal colours: found green, missed red, independent of the skin.
-			col = (k == LN_SECRET_OK) ? Color(110, 225, 130)
-									  : Color(255, 110, 110);
-			a = 0.95; t = thick;
-		}
+
+		return k == LN_SECRET_OK || k == LN_SECRET_MISS;
+	}
+
+	// Clips a screen segment to the viewport and draws it.
+	private void Stroke2D(double x1, double y1, double x2, double y2, double t,
+						  Color col, double a)
+	{
+		if(!ClipSeg(x1, y1, x2, y2)) return;
+
+		// A zero delta leaves the perpendicular zero (vectors.h:266-273), an empty quad.
+		if(abs(x2 - x1) < 0.5 && abs(y2 - y1) < 0.5) return;
+
+		Screen.DrawThickLine(int(x1), int(y1), int(x2), int(y2), t, col,
+							 int(a * 255));
+	}
+
+	// Colour, alpha and thickness per line kind; shared by 2D and 3D.
+	private void LineLook(int k, double u, out Color col, out double a, out double t)
+	{
+		col = LayerColor(LayerOf(k));
+
+		bool secret = k == LN_SECRET_OK || k == LN_SECRET_MISS;
+
+		a = secret ? 0.95 : k == LN_SOLID ? 0.80 : 0.30;
+		t = Weight(secret ? LINE_THICK : LINE_THIN, u);
 	}
 
 	// 3D line pass. Walls draw foot, head and two uprights; inner edges draw the
 	// foot only.
 	private void DrawLines3D(double u)
 	{
-		double thin = max(1.0, 1.4 * u);
-		double thick = max(1.0, 2.2 * u);
+		double thin = Weight(LINE_THIN, u);
 
 		SetupCamera();
 
-		// Same pass order as DrawLines.
-		for(int pass = 0; pass < 3; pass++)
+		for(int pass = 0; pass < LINE_PASSES; pass++)
 		{
 			for(int i = 0; i < kind.Size(); i++)
 			{
 				int k = kind[i];
 
-				int want = (pass == 0) ? LN_TWOSIDED
-						 : (pass == 1) ? LN_SOLID
-						 :               -1;
-
-				if(pass < 2) { if(k != want) continue; }
-				else if(k != LN_SECRET_OK && k != LN_SECRET_MISS) continue;
-
-				if(!(layers & LayerOf(k))) continue;
+				if(!InPass(pass, k)) continue;
 
 				Color col;
 				double a, t;
 
-				LineLook(k, thin, thick, col, a, t);
+				LineLook(k, u, col, a, t);
 
 				// Foot.
 				Stroke3D(ax[i], ay[i], fz1[i], bx[i], by[i], fz2[i],
@@ -1375,7 +1602,7 @@ class PDA_TabMap : PDA_SharedTab
 		if(!Seg3D(x1, y1, z1, x2, y2, z2, sx1, sy1, sx2, sy2, depth)) return;
 		if(!ClipSeg(sx1, sy1, sx2, sy2)) return;
 
-		// Degenerate guard, as in DrawLines; an edge-on wall projects to a point.
+		// Degenerate guard, as in Stroke2D; an edge-on wall projects to a point.
 		if(abs(sx2 - sx1) < 0.5 && abs(sy2 - sy1) < 0.5) return;
 
 		double fade = a * DepthFade(depth);
@@ -1387,7 +1614,7 @@ class PDA_TabMap : PDA_SharedTab
 
 	// switch instead of a static const array: a static function cannot read one
 	// (Unknown identifier).
-	private static int LayerOfThing(int k)
+	private clearscope static int LayerOfThing(int k)
 	{
 		switch(k)
 		{
@@ -1399,7 +1626,7 @@ class PDA_TabMap : PDA_SharedTab
 	}
 
 	// Layer to thing kind, for the legend; -1 for line layers (TH_MONSTER is 0).
-	private static int ThingOfLayer(int bit)
+	private clearscope static int ThingOfLayer(int bit)
 	{
 		switch(bit)
 		{
@@ -1411,7 +1638,7 @@ class PDA_TabMap : PDA_SharedTab
 		return -1;
 	}
 
-	private static int LayerOf(int k)
+	private clearscope static int LayerOf(int k)
 	{
 		switch(k)
 		{
@@ -1424,23 +1651,29 @@ class PDA_TabMap : PDA_SharedTab
 		return LAY_WALL;
 	}
 
-	// Mark width, real pixels; pda_map_markscale clamped to 0.4-3.0.
+	// pda_map_markscale, clamped on read: the console can set any value.
+	private double MarkScale() const
+	{
+		return clamp(pda_map_markscale, MARKSCALE_MIN, MARKSCALE_MAX);
+	}
+
+	// Mark width, real pixels.
 	private double MarkSize(double u) const
 	{
-		return max(MARK_MIN, MARK_BASE * u * clamp(pda_map_markscale, 0.4, 3.0));
+		return max(MARK_MIN, MARK_BASE * u * MarkScale());
 	}
 
 	// Thing mark in screen space, also drawn by the legend. Shapes identify kinds:
-	// a key colour can match the monster amber. Screen.Dim is the only fill primitive.
+	// a key colour can match the monster amber.
 	private void Mark(int k, double sx, double sy, Color col, double m,
 					  double alpha) const
 	{
 		double h = m * 0.5;
 
 		// Clears the wireframe under the mark with the skin's ground colour.
-		Screen.Dim(Sk().ground, alpha * 0.75,
-				   int(sx - h - 1), int(sy - h - 1),
-				   max(1, int(m + 2)), max(1, int(m + 2)));
+		PDA_Clip.Fill(Sk().ground, alpha * 0.75,
+				      int(sx - h - 1), int(sy - h - 1),
+				      max(1, int(m + 2)), max(1, int(m + 2)));
 
 		if(k == TH_MONSTER)
 		{
@@ -1450,9 +1683,9 @@ class PDA_TabMap : PDA_SharedTab
 				double w = m * (r + 1) / 3.0;
 				double rh = max(1.0, m / 3.0);
 
-				Screen.Dim(col, alpha, int(sx - w * 0.5),
-						   int(sy - h + m * r / 3.0),
-						   max(1, int(w)), max(1, int(rh)));
+				PDA_Clip.Fill(col, alpha, int(sx - w * 0.5),
+						      int(sy - h + m * r / 3.0),
+						      max(1, int(w)), max(1, int(rh)));
 			}
 
 			return;
@@ -1463,10 +1696,10 @@ class PDA_TabMap : PDA_SharedTab
 			// Key: cross.
 			double t = max(1.0, m * 0.32);
 
-			Screen.Dim(col, alpha, int(sx - h), int(sy - t * 0.5),
-					   max(1, int(m)), max(1, int(t)));
-			Screen.Dim(col, alpha, int(sx - t * 0.5), int(sy - h),
-					   max(1, int(t)), max(1, int(m)));
+			PDA_Clip.Fill(col, alpha, int(sx - h), int(sy - t * 0.5),
+					      max(1, int(m)), max(1, int(t)));
+			PDA_Clip.Fill(col, alpha, int(sx - t * 0.5), int(sy - h),
+					      max(1, int(t)), max(1, int(m)));
 
 			return;
 		}
@@ -1474,8 +1707,8 @@ class PDA_TabMap : PDA_SharedTab
 		// Item: square.
 		double s = m * 0.75;
 
-		Screen.Dim(col, alpha, int(sx - s * 0.5), int(sy - s * 0.5),
-				   max(1, int(s)), max(1, int(s)));
+		PDA_Clip.Fill(col, alpha, int(sx - s * 0.5), int(sy - s * 0.5),
+				      max(1, int(s)), max(1, int(s)));
 	}
 
 	// Actor marks.
@@ -1485,10 +1718,7 @@ class PDA_TabMap : PDA_SharedTab
 
 		for(int i = 0; i < thKind.Size(); i++)
 		{
-			int bit = LayerOfThing(thKind[i]);
-			if(!(layers & bit)) continue;
-
-			Color col = Color(i < thCol.Size() ? thCol[i] : 0xffffffff);
+			Color col = Color(thCol[i]);
 			double mm = (thKind[i] == TH_KEY) ? m * MARK_KEY : m;
 
 			if(view3d)
@@ -1513,7 +1743,7 @@ class PDA_TabMap : PDA_SharedTab
 
 				// Head stays screen-sized; alpha floor 0.6 keeps far marks readable
 				// (DepthFade bottoms out at 0.22).
-				if(InViewport(hx, hy))
+				if(InViewport(hx, hy, mm * 0.5))
 					Mark(thKind[i], hx, hy, col, mm,
 						 max(0.6, 0.95 * fade));
 
@@ -1523,7 +1753,7 @@ class PDA_TabMap : PDA_SharedTab
 			double sx = ScrX(thX[i]);
 			double sy = ScrY(thY[i]);
 
-			if(!InViewport(sx, sy)) continue;
+			if(!InViewport(sx, sy, mm * 0.5)) continue;
 
 			Mark(thKind[i], sx, sy, col, mm, 0.95);
 		}
@@ -1533,6 +1763,23 @@ class PDA_TabMap : PDA_SharedTab
 	// Drawn in literal white over a ground patch with a dark outline.
 	const YOU_ARM = 12.0;		// design units, tip to centre
 	const YOU_MIN =  8.0;
+	const YOU_RAD = 28.0;		// 3D arm, map units, ~ the player's radius
+	const YOU_T   =  2.6;		// stroke, design units
+	const YOU_T_MIN = 1.5;		// pixels
+
+	// Outline width over the stroke's: the 3D one fades with depth.
+	const YOU_RIM   = 2.2;
+	const YOU_RIM3D = 2.6;
+
+	// Wings: degrees off the heading, and length over the arm's.
+	const WING_ANG = 140.0;
+	const WING_LEN =   0.8;
+
+	// The point `reach` from a centre along `ang`.
+	private clearscope static double, double Polar(double ox, double oy, double ang, double reach)
+	{
+		return ox + cos(ang) * reach, oy + sin(ang) * reach;
+	}
 
 	private void DrawPlayer(double u)
 	{
@@ -1544,24 +1791,19 @@ class PDA_TabMap : PDA_SharedTab
 
 		Color pc = Color(255, 255, 255);
 
-		double scl = clamp(pda_map_markscale, 0.4, 3.0);
+		double scl = MarkScale();
+		double t = max(YOU_T_MIN, YOU_T * u);
 
 		if(view3d)
 		{
-			// 3D: arrow built in world space on the player's floor; 28 map units ~ player radius.
-			double pa = pm.angle;
-			double rad = 28.0 * scl;
+			// 3D: arrow built in world space on the player's floor.
+			double rad = YOU_RAD * scl;
 			double pz = pm.pos.z + 2.0;
 
-			double tx = pm.pos.x + cos(pa) * rad;
-			double ty = pm.pos.y + sin(pa) * rad;
-
-			double lx3 = pm.pos.x + cos(pa + 140) * rad * 0.8;
-			double ly3 = pm.pos.y + sin(pa + 140) * rad * 0.8;
-			double rx3 = pm.pos.x + cos(pa - 140) * rad * 0.8;
-			double ry3 = pm.pos.y + sin(pa - 140) * rad * 0.8;
-
-			double pt = max(1.5, 2.6 * u);
+			double tx, ty, lx3, ly3, rx3, ry3;
+			[tx, ty] = Polar(pm.pos.x, pm.pos.y, pm.angle, rad);
+			[lx3, ly3] = Polar(pm.pos.x, pm.pos.y, pm.angle + WING_ANG, rad * WING_LEN);
+			[rx3, ry3] = Polar(pm.pos.x, pm.pos.y, pm.angle - WING_ANG, rad * WING_LEN);
 
 			// Filled pip at the feet, in screen space, to set the player apart from the
 			// wireframe. The foot comes from the unclipped stalk projection.
@@ -1571,66 +1813,60 @@ class PDA_TabMap : PDA_SharedTab
 							 pm.pos.x, pm.pos.y, pz + MARK_STALK,
 							 fx, fy, hx, hy, depth);
 
-			if(got && InViewport(fx, fy))
-			{
-				double ps = max(5.0, 7.0 * u * scl);
+			double ps = max(5.0, 7.0 * u * scl);
 
-				Screen.Dim(Sk().ground, 0.8, int(fx - ps), int(fy - ps),
-						   max(1, int(ps * 2)), max(1, int(ps * 2)));
-				Screen.Dim(pc, 0.95, int(fx - ps * 0.6), int(fy - ps * 0.6),
-						   max(1, int(ps * 1.2)), max(1, int(ps * 1.2)));
+			if(got && InViewport(fx, fy, ps))
+			{
+				PDA_Clip.Fill(Sk().ground, 0.8, int(fx - ps), int(fy - ps),
+						      max(1, int(ps * 2)), max(1, int(ps * 2)));
+				PDA_Clip.Fill(pc, 0.95, int(fx - ps * 0.6), int(fy - ps * 0.6),
+						      max(1, int(ps * 1.2)), max(1, int(ps * 1.2)));
 			}
 
 			// Stalk, as for thing marks.
 			Stroke3D(pm.pos.x, pm.pos.y, pz,
-					 pm.pos.x, pm.pos.y, pz + MARK_STALK, pc, 0.55, pt);
+					 pm.pos.x, pm.pos.y, pz + MARK_STALK, pc, 0.55, t);
 
 			// Dark outline pass.
-			Stroke3D(tx, ty, pz, lx3, ly3, pz, Sk().ground, 0.8, pt * 2.6);
-			Stroke3D(tx, ty, pz, rx3, ry3, pz, Sk().ground, 0.8, pt * 2.6);
-			Stroke3D(lx3, ly3, pz, rx3, ry3, pz, Sk().ground, 0.8, pt * 2.6);
+			double rim = t * YOU_RIM3D;
 
-			Stroke3D(tx, ty, pz, lx3, ly3, pz, pc, 1.0, pt);
-			Stroke3D(tx, ty, pz, rx3, ry3, pz, pc, 1.0, pt);
-			Stroke3D(lx3, ly3, pz, rx3, ry3, pz, pc, 0.75, pt);
+			Stroke3D(tx, ty, pz, lx3, ly3, pz, Sk().ground, 0.8, rim);
+			Stroke3D(tx, ty, pz, rx3, ry3, pz, Sk().ground, 0.8, rim);
+			Stroke3D(lx3, ly3, pz, rx3, ry3, pz, Sk().ground, 0.8, rim);
+
+			Stroke3D(tx, ty, pz, lx3, ly3, pz, pc, 1.0, t);
+			Stroke3D(tx, ty, pz, rx3, ry3, pz, pc, 1.0, t);
+			Stroke3D(lx3, ly3, pz, rx3, ry3, pz, pc, 0.75, t);
 			return;
 		}
 
 		double sx = ScrX(pm.pos.x);
 		double sy = ScrY(pm.pos.y);
 
-		if(!InViewport(sx, sy)) return;
-
 		double arm = max(YOU_MIN, YOU_ARM * u * scl);
+		double outline = t * YOU_RIM;
+		double reach = arm + outline * 0.5;
+
+		if(!InViewport(sx, sy, reach)) return;
+
 		double ang = -pm.angle;
 
-		// ZScript trig takes degrees.
-		double tipX = sx + cos(ang) * arm;
-		double tipY = sy + sin(ang) * arm;
-
-		double lx = sx + cos(ang + 140) * arm * 0.8;
-		double ly = sy + sin(ang + 140) * arm * 0.8;
-		double rx = sx + cos(ang - 140) * arm * 0.8;
-		double ry = sy + sin(ang - 140) * arm * 0.8;
-
-		double t = max(1.5, 2.6 * u);
+		double tipX, tipY, lx, ly, rx, ry;
+		[tipX, tipY] = Polar(sx, sy, ang, arm);
+		[lx, ly] = Polar(sx, sy, ang + WING_ANG, arm * WING_LEN);
+		[rx, ry] = Polar(sx, sy, ang - WING_ANG, arm * WING_LEN);
 
 		// Ground patch; square because the arrow rotates.
-		double h = arm * 1.05;
+		PDA_Clip.Fill(Sk().ground, 0.72, int(sx - reach), int(sy - reach),
+				      max(1, int(reach * 2)), max(1, int(reach * 2)));
 
-		Screen.Dim(Sk().ground, 0.72, int(sx - h), int(sy - h),
-				   max(1, int(h * 2)), max(1, int(h * 2)));
+		Stroke2D(tipX, tipY, lx, ly, outline, Sk().ground, 0.9);
+		Stroke2D(tipX, tipY, rx, ry, outline, Sk().ground, 0.9);
+		Stroke2D(lx, ly, rx, ry, outline, Sk().ground, 0.9);
 
-		Screen.DrawThickLine(int(tipX), int(tipY), int(lx), int(ly),
-							 t * 2.2, Sk().ground, 230);
-		Screen.DrawThickLine(int(tipX), int(tipY), int(rx), int(ry),
-							 t * 2.2, Sk().ground, 230);
-		Screen.DrawThickLine(int(lx), int(ly), int(rx), int(ry),
-							 t * 2.2, Sk().ground, 230);
-
-		Screen.DrawThickLine(int(tipX), int(tipY), int(lx), int(ly), t, pc, 255);
-		Screen.DrawThickLine(int(tipX), int(tipY), int(rx), int(ry), t, pc, 255);
-		Screen.DrawThickLine(int(lx), int(ly), int(rx), int(ry), t, pc, 190);
+		Stroke2D(tipX, tipY, lx, ly, t, pc, 1.0);
+		Stroke2D(tipX, tipY, rx, ry, t, pc, 1.0);
+		Stroke2D(lx, ly, rx, ry, t, pc, 0.75);
 	}
 
 	// View tools at the map's bottom-left: view picker and, in 3D, the orbit dial.
@@ -1641,7 +1877,7 @@ class PDA_TabMap : PDA_SharedTab
 		double pad  = GIZ_PAD * u;
 		double cell = VIEW_CELL * u;
 		double r    = GIZ_R * u;
-		double labScl = 0.17 * u;
+		double labScl = PDA_Text.Scale(f, LABEL_PX, u);
 		double labH = f.GetHeight() * labScl;
 
 		// Hidden on panels too small to hold it beside the level.
@@ -1655,6 +1891,7 @@ class PDA_TabMap : PDA_SharedTab
 		if(!view3d) return;
 
 		gizR = r;
+		gizReach = r + DIAL_PAD * u;
 		gizX = vx + pad + cell * 2 + 5 * u + 14 * u + r;
 		gizY = cy;
 
@@ -1673,7 +1910,7 @@ class PDA_TabMap : PDA_SharedTab
 		Screen.Dim(ring, 0.55, int(gizX), int(gizY - r - 5 * u),
 				   max(1, int(t)), max(1, int(5 * u)));
 
-		Txt(f, "N", gizX, gizY - r - 16 * u, Font.CR_DARKGRAY, 0.17 * u,
+		PDA_Text.Draw(f, "N", gizX, gizY - r - 5 * u - labH, Font.CR_DARKGRAY, labScl,
 			true, 0.7);
 
 		// Knob radius is the tilt fraction of its range; GizmoTo inverts it.
@@ -1698,7 +1935,7 @@ class PDA_TabMap : PDA_SharedTab
 		Screen.Dim(acc, 0.95, int(hx - kr), int(hy - kr),
 				   max(1, int(kr * 2)), max(1, int(kr * 2)));
 
-		Txt(f, "ORBIT", gizX, gizY + r + 4 * u, Font.CR_DARKGRAY, labScl,
+		PDA_Text.Draw(f, "ORBIT", gizX, gizY + r + 4 * u, Font.CR_DARKGRAY, labScl,
 			true, 0.6);
 	}
 
@@ -1708,18 +1945,19 @@ class PDA_TabMap : PDA_SharedTab
 	{
 		double gap = 5 * u;
 
-		viewX = x;
-		viewW = cell * 2 + gap;
-		viewY = cy - cell * 0.5;
-		viewH = cell;
+		double wide = cell * 2 + gap;
+		double top = cy - cell * 0.5;
+		double pad = HIT_PAD * u;
+
+		viewX = x - pad;
+		viewW = wide + pad * 2;
+		viewY = top - pad;
+		viewH = cell + pad * 2;
 		viewSplit = x + cell + gap * 0.5;
 
 		if(viewHover)
-			Screen.Dim(Sk().hover, 0.30, int(viewX - 4 * u),
-					   int(viewY - 4 * u), max(1, int(viewW + 8 * u)),
-					   max(1, int(cell + 8 * u)));
-
-		int bt = max(1, int(1.6 * u));
+			Screen.Dim(Sk().hover, 0.30, int(viewX), int(viewY),
+					   max(1, int(viewW)), max(1, int(viewH)));
 
 		for(int s = 0; s < 2; s++)
 		{
@@ -1731,26 +1969,21 @@ class PDA_TabMap : PDA_SharedTab
 
 			// Filled when selected.
 			if(on)
-				Screen.Dim(bc, 0.22, int(bx), int(viewY), max(1, int(cell)),
+				Screen.Dim(bc, 0.22, int(bx), int(top), max(1, int(cell)),
 						   max(1, int(cell)));
 			else
-				Screen.Dim(Sk().ground, 0.55, int(bx), int(viewY),
+				Screen.Dim(Sk().ground, 0.55, int(bx), int(top),
 						   max(1, int(cell)), max(1, int(cell)));
 
-			Screen.Dim(bc, ba, int(bx), int(viewY), max(1, int(cell)), bt);
-			Screen.Dim(bc, ba, int(bx), int(viewY + cell - bt),
-					   max(1, int(cell)), bt);
-			Screen.Dim(bc, ba, int(bx), int(viewY), bt, max(1, int(cell)));
-			Screen.Dim(bc, ba, int(bx + cell - bt), int(viewY), bt,
-					   max(1, int(cell)));
+			PDA_Chrome.Edges(bx, top, cell, cell, 1.6 * u, bc, ba, ba);
 
-			ViewIcon(s == 1, bx + cell * 0.5, viewY + cell * 0.5,
+			ViewIcon(s == 1, bx + cell * 0.5, top + cell * 0.5,
 					 cell * 0.58, max(1.0, 1.4 * u),
 					 on ? bc : Sk().inkDim, on ? 1.0 : 0.55);
 		}
 
 		// Label only; the V key is listed on the controls line.
-		Txt(f, "VIEW", x + viewW * 0.5, cy + cell * 0.5 + 6 * u,
+		PDA_Text.Draw(f, "VIEW", x + wide * 0.5, cy + cell * 0.5 + 6 * u,
 			Font.CR_DARKGRAY, labScl, true, 0.6);
 	}
 
@@ -1796,9 +2029,8 @@ class PDA_TabMap : PDA_SharedTab
 		if(!view3d || gizR <= 0) return false;
 
 		double dx = mx - gizX, dy = my - gizY;
-		double reach = gizR + 8;
 
-		return dx * dx + dy * dy <= reach * reach;
+		return dx * dx + dy * dy <= gizReach * gizReach;
 	}
 
 	// Zoom factor in 2D (hidden at the fit); heading and tilt in 3D.
@@ -1806,27 +2038,30 @@ class PDA_TabMap : PDA_SharedTab
 	{
 		String s = "";
 
+		// Compass letter and tilt in degrees.
 		if(view3d)
-		{
-			// Compass letter and tilt.
-			s = "3D   " .. Heading() .. String.Format("   %d", int(-pitch))
-			  .. "%";
-		}
+			s = "3D   " .. Heading() .. String.Format("   %d", int(-pitch));
 		else if(zoomMul > ZOOM_MIN)
-		{
 			s = String.Format("X%.1f", zoomMul);
-		}
 
 		if(s.Length() == 0) return;
 
-		double scl = 0.22 * u;
+		double scl = PDA_Text.Scale(f, READOUT_PX, u);
 
-		Txt(f, s, vx + vw - f.StringWidth(s) * scl, vy, Font.CR_GOLD, scl,
-			false, 0.75);
+		// Degree sign: a raised O at DEGREE_K of the text scale. PDAFACE has no degree glyph
+		// (tools/make_font.py, SUFFIX).
+		double ds = PDA_Text.Resize(f, scl, DEGREE_K);
+		double dw = view3d ? f.StringWidth("O") * ds : 0;
+		double x = vx + vw - dw - f.StringWidth(s) * scl;
+
+		PDA_Text.Draw(f, s, x, vy, Font.CR_GOLD, scl, false, 0.75);
+
+		if(view3d)
+			PDA_Text.Draw(f, "O", x + f.StringWidth(s) * scl, vy, Font.CR_GOLD, ds,
+				false, 0.75);
 	}
 
-	// Eye bearing as a compass letter. The font has no degree sign
-	// (tools/make_font.py), so the tilt prints with %.
+	// Eye bearing as a compass letter.
 	private String Heading() const
 	{
 		// The eye looks opposite the yaw.
@@ -1843,6 +2078,12 @@ class PDA_TabMap : PDA_SharedTab
 		return "SE";
 	}
 
+	// The strip's height at its natural scale: chip row, gap, controls row.
+	clearscope static double StripHeight(double u)
+	{
+		return (CHIP_PX + CHIP_PAD + STRIP_ROW_GAP + NOTE_PX) * u;
+	}
+
 	// Legend and controls strip. Chips are both legend and layer toggles.
 	void DrawStrip(Font f, double left, double right, double y,
 						   double u, double chipScl, double noteScl)
@@ -1851,7 +2092,7 @@ class PDA_TabMap : PDA_SharedTab
 
 		double span = right - left;
 		// Square sample cell sized off the row, matching the view picker.
-		double cell = f.GetHeight() * chipScl + 4 * u;
+		double cell = f.GetHeight() * chipScl + CHIP_PAD * u;
 		double gap = 8 * u;
 		double tail = 22 * u;
 
@@ -1859,9 +2100,7 @@ class PDA_TabMap : PDA_SharedTab
 		double natural = 0;
 
 		for(int i = 0; i < chipBit.Size(); i++)
-			natural += cell + gap + f.StringWidth(ChipLabel(chipBit[i]))
-								* chipScl + tail;
-
+			natural += cell + gap + f.StringWidth(ChipText(i)) * chipScl + tail;
 
 		if(natural > span && natural > 0)
 		{
@@ -1873,8 +2112,11 @@ class PDA_TabMap : PDA_SharedTab
 			tail *= k;
 		}
 
-		chipY = y;
-		chipH = max(f.GetHeight() * chipScl, cell);
+		double pad = HIT_PAD * u;
+		double rowH = max(f.GetHeight() * chipScl, cell);
+
+		chipY = y - pad;
+		chipH = rowH + pad * 2;
 
 		chipX.Clear();
 		chipW.Clear();
@@ -1886,59 +2128,51 @@ class PDA_TabMap : PDA_SharedTab
 			int bit = chipBit[i];
 			bool on = (layers & bit) != 0;
 
-			String label = ChipLabel(bit);
+			String label = ChipText(i);
 			double w = cell + gap + f.StringWidth(label) * chipScl;
 
-			chipX.Push(x);
-			chipW.Push(w);
+			chipX.Push(x - pad);
+			chipW.Push(w + pad * 2);
 
 			if(i == chipHover)
-				Screen.Dim(Sk().hover, 0.35, int(x - 4 * u), int(y - 3 * u),
-						   max(1, int(w + 8 * u)), max(1, int(chipH + 6 * u)));
+				Screen.Dim(Sk().hover, 0.35, int(chipX[i]), int(chipY),
+						   max(1, int(chipW[i])), max(1, int(chipH)));
 
 			double a = on ? 1.0 : 0.30;
 
 			// Bordered cell, accent when on.
 			double box = cell;
-			double by = y + chipH * 0.5 - box * 0.5;
-			int bt = max(1, int(1.4 * u));
+			double by = y + rowH * 0.5 - box * 0.5;
 
 			Color bc = on ? Sk().accent : Sk().inkDim;
 			double ba = on ? 0.90 : 0.40;
 
-			Screen.Dim(on ? Color(ChipColor(bit)) : Sk().ground,
+			Screen.Dim(on ? LayerColor(bit) : Sk().ground,
 					   on ? 0.22 : 0.55,
 					   int(x), int(by), max(1, int(box)), max(1, int(box)));
 
-			Screen.Dim(bc, ba, int(x), int(by), max(1, int(box)), bt);
-			Screen.Dim(bc, ba, int(x), int(by + box - bt),
-					   max(1, int(box)), bt);
-			Screen.Dim(bc, ba, int(x), int(by), bt, max(1, int(box)));
-			Screen.Dim(bc, ba, int(x + box - bt), int(by), bt,
-					   max(1, int(box)));
+			PDA_Chrome.Edges(x, by, box, box, 1.4 * u, bc, ba, ba);
 
 			int tk = ThingOfLayer(bit);
 
 			// Overlay layers show their map mark, line layers a bar. Sized off the row so
 			// pda_map_markscale leaves the legend readable.
 			if(tk >= 0)
-				Mark(tk, x + box * 0.5, y + chipH * 0.5, ChipColor(bit),
-					 min(box - 6 * u, max(MarkSize(u), chipH * 0.85)),
+				Mark(tk, x + box * 0.5, y + rowH * 0.5, LayerColor(bit),
+					 min(box - 6 * u, max(MarkSize(u), rowH * 0.85)),
 					 on ? 0.95 : 0.35);
 			else
-				Screen.Dim(ChipColor(bit), (on ? 0.95 : 0.35),
-						   int(x + 4 * u), int(y + chipH * 0.5 - 1.25 * u),
+				Screen.Dim(LayerColor(bit), (on ? 0.95 : 0.35),
+						   int(x + 4 * u), int(y + rowH * 0.5 - 1.25 * u),
 						   max(1, int(box - 8 * u)), max(1, int(2.5 * u)));
 
-			// Digit and label drawn as one string.
-			Txt(f, String.Format("%d ", i + 1) .. label,
-				x + box + gap, y, Font.CR_GRAY, chipScl, false, a);
+			PDA_Text.Draw(f, label, x + box + gap, y, Font.CR_GRAY, chipScl, false, a);
 
 			x += w + tail;
 		}
 
 		// Controls
-		double ny = y + chipH + 6 * u;
+		double ny = y + rowH + STRIP_ROW_GAP * u;
 
 		// Note describes what the view shows in this context.
 		String note = MissedVisible()
@@ -1949,22 +2183,22 @@ class PDA_TabMap : PDA_SharedTab
 		if(level.allmap) note = "COMPUTER MAP - THE WHOLE FLOORPLAN";
 
 		if(thCapped)
-			note = note .. "   OVERLAY CAPPED AT "
-				 .. String.Format("%d", THING_MAX);
+			note = note .. String.Format("   SHOWING THE FIRST %d MONSTERS AND ITEMS", THING_MAX);
 
 		String keys = hintOwn.Length() > 0 ? hintOwn
 					: view3d
 					? "V - FLAT   WASD - PAN   "
-					  .. "DRAG ARROWS OR THE DIAL - ORBIT   "
+					  .. "DRAG, ARROWS OR THE DIAL - ORBIT   "
 					  .. "WHEEL - PUSH IN   0 - FIT"
-					: "V - 3D   DRAG ARROWS OR WASD - PAN   "
+					: "V - 3D   DRAG, ARROWS OR WASD - PAN   "
 					  .. "WHEEL OR MINUS PLUS - ZOOM   0 - FIT";
 
 		double nw = f.StringWidth(note) * noteScl;
 		double kw = f.StringWidth(keys) * noteScl;
 
-		// When both do not fit, the controls shorten; the short form keeps V.
-		if(kw + nw + 20 * u > right - left)
+		// When both do not fit, the device's controls shorten (the short form keeps V); the overlay's bound
+		// keys stay whole and the note drops.
+		if(hintOwn.Length() == 0 && kw + nw + 20 * u > right - left)
 		{
 			keys = view3d
 				 ? "V - FLAT   WASD - PAN   DRAG - ORBIT   0 - FIT"
@@ -1973,25 +2207,11 @@ class PDA_TabMap : PDA_SharedTab
 			kw = f.StringWidth(keys) * noteScl;
 		}
 
-		Txt(f, keys, left, ny, Font.CR_DARKGRAY, noteScl, false, 0.8);
+		PDA_Text.Draw(f, keys, left, ny, Font.CR_DARKGRAY, noteScl, false, 0.8);
 
 		if(kw + nw + 20 * u <= right - left)
-			Txt(f, note, right - nw, ny, Font.CR_DARKGRAY, noteScl, false,
+			PDA_Text.Draw(f, note, right - nw, ny, Font.CR_DARKGRAY, noteScl, false,
 				0.7);
-	}
-
-	// Chip count and layer by index. The overlay binds its digits to the same list.
-	int ChipCount()
-	{
-		BuildChips();
-		return chipBit.Size();
-	}
-
-	int ChipBitAt(int i)
-	{
-		BuildChips();
-
-		return (i >= 0 && i < chipBit.Size()) ? chipBit[i] : 0;
 	}
 
 	private void BuildChips()
@@ -2008,6 +2228,12 @@ class PDA_TabMap : PDA_SharedTab
 		chipBit.Push(LAY_KEY);
 		chipBit.Push(LAY_MONSTER);
 		chipBit.Push(LAY_ITEM);
+	}
+
+	// Chip i as drawn: its digit key and label.
+	private String ChipText(int i) const
+	{
+		return String.Format("%d ", i + 1) .. ChipLabel(chipBit[i]);
 	}
 
 	private String ChipLabel(int bit) const
@@ -2028,7 +2254,10 @@ class PDA_TabMap : PDA_SharedTab
 		return "";
 	}
 
-	private Color ChipColor(int bit)
+	// Legend colour per layer: lines, chips and marks all read it. Secrets and
+	// actors keep literal colours, independent of the skin; amber stays distinct
+	// from the secrets' red and green.
+	private Color LayerColor(int bit)
 	{
 		switch(bit)
 		{
@@ -2097,19 +2326,30 @@ class PDA_TabMap : PDA_SharedTab
 	{
 		if(viewW <= 0 || viewH <= 0) return false;
 
-		return mx >= viewX - 4 && mx <= viewX + viewW + 4
-			&& my >= viewY - 4 && my <= viewY + viewH + 4;
+		return mx >= viewX && mx <= viewX + viewW
+			&& my >= viewY && my <= viewY + viewH;
 	}
 
 	private int ChipAt(double mx, double my) const
 	{
 		if(chipH <= 0) return -1;
-		if(my < chipY - 3 || my > chipY + chipH + 3) return -1;
+		if(my < chipY || my > chipY + chipH) return -1;
 
 		for(int i = 0; i < chipX.Size() && i < chipW.Size(); i++)
-			if(mx >= chipX[i] - 4 && mx <= chipX[i] + chipW[i] + 4)
+			if(mx >= chipX[i] && mx <= chipX[i] + chipW[i])
 				return i;
 
 		return -1;
+	}
+}
+
+// MENUDEF `PDAMarkScaleSlider`, args label and cvar; bounds and step are PDA_TabMap's.
+class OptionMenuItemPDAMarkScaleSlider : OptionMenuItemSlider
+{
+	OptionMenuItemPDAMarkScaleSlider Init(String label, Name command)
+	{
+		Super.Init(label, command, PDA_TabMap.MARKSCALE_MIN, PDA_TabMap.MARKSCALE_MAX,
+				   PDA_TabMap.MARKSCALE_STEP, 1);
+		return self;
 	}
 }

@@ -5,16 +5,17 @@
 //   progress  `debt` reaches temporal_threshold (secrets, first weapons, bosses, new sectors, time alive)
 //   safety    no threat for temporal_dwell tics, player steady, no arming event within temporal_lockout tics
 //
-// Non-static: the save file archives this handler (p_saveg.cpp:1030), so the ledger survives a load.
-// WorldLoaded is skipped for a non-static handler on a savegame restore (events.cpp:662), so the
-// per-level reset runs on fresh levels only.
+// Non-static: savegames and hub snapshots archive this handler (VkDoom p_saveg.cpp:1030), so the ledger
+// survives a load and a hub return. WorldLoaded is skipped on a savegame restore (VkDoom events.cpp:662)
+// and runs with IsReopen on a hub return, after the snapshot is restored (VkDoom g_level.cpp:1474, :1522).
 
 class Temporal_Handler : EventHandler
 {
 	// Ledger
 	private int debt;
 	private int seenSecrets;
-	private int seenWeapons;
+	private Array<Name> heldWeapons;	// weapon classes held at any point this level
+	private bool weaponsKnown;		// false until the first poll records the held weapons
 	private int seenKeys;
 	private Array<int> visited;
 
@@ -22,41 +23,40 @@ class Temporal_Handler : EventHandler
 	private int quietSince;
 	private int lockUntil;
 
-	// maptime of the last save request, -1 for none. Drives the on-screen notice only.
-	private int noticeTic;
+	// maptime of the last save request, -1 for none; drives the notice. Transient: maptime is
+	// restored on load (VkDoom p_saveg.cpp:976), so a saved stamp would redraw the notice.
+	private transient int noticeTic;
 
-	// Saver. A pending request is retried: G_MakeAutoSave and Autosave both no-op silently while
-	// a gameaction is pending, and WorldUnloaded's ga_completed overwrites it (g_level.cpp:804 vs :846).
 	private int lastSaveTic;
-	private bool pending;
-	private bool startDone;
 	private bool ready;
 
-	// Debug readout. Transient: WriteFields skips only transient/meta/static fields (symbols.cpp:398).
+	// Debug readout. Transient: WriteFields skips only transient/meta/static fields (VkDoom symbols.cpp:398).
 	transient int dbgActive, dbgLatent, dbgLooks;
 	transient String dbgWhy;
 
-	// Per-level reset
+	// Runs on every new level (VkDoom p_setup.cpp:466, events.cpp:281) and for a handler read from a save
+	// or hub snapshot (VkDoom p_saveg.cpp:1032).
+	override void OnRegister()
+	{
+		noticeTic = -1;
+	}
+
+	// Level entry
 
 	override void WorldLoaded(WorldEvent e)
 	{
-		debt = 0;
-		seenSecrets = level.found_secrets;
-		seenWeapons = -1;
+		// Inventory carried in from another level sets the baseline.
+		weaponsKnown = false;
 		seenKeys = -1;
-		visited.Clear();
-		ClearTally();
-		noteWait = 0;
-		quietSince = -1;
-		lockUntil = 0;
-		lastSaveTic = -100000;
-		noticeTic = -1;
-		pending = false;
-		ready = true;
+		if(e.IsReopen) return;
 
-		// totaltime is 0 on a new game's first map: G_InitNew zeroes it (g_level.cpp:621) and only
-		// P_Ticker advances it (p_tick.cpp:184). The engine never autosaves a new game.
-		startDone = level.totaltime > 0 || gamestate == GS_TITLELEVEL;
+		// A new level constructs a fresh handler (VkDoom events.cpp:589-621), so every other field starts zeroed.
+		seenSecrets = level.found_secrets;
+		quietSince = -1;
+		lastSaveTic = -100000;
+
+		// G_InitNew sets GS_TITLELEVEL before the load and leaves GS_STARTUP alone (VkDoom g_level.cpp:648-655).
+		ready = gamestate != GS_TITLELEVEL && !ParryRange_Handler.OnRangeMap();
 	}
 
 	// Progress
@@ -68,44 +68,59 @@ class Temporal_Handler : EventHandler
 		let a = e.Thing;
 		if(!a.bIsMonster && !a.bCountKill) return;
 
-		// Boss: engine flag or SpawnHealth >= 1000, so monster packs need no class list.
-		if(a.bBoss || a.SpawnHealth() >= 1000)
+		// BOSS: Cyberdemon and Spider Mastermind tier (wadsrc cyberdemon.zs, spidermaster.zs; PB CyberDemon.zc).
+		if(a.bBoss)
 		{
 			Credit(temporal_w_boss);
 			Tally(0, 0, 1, 0);
 		}
 	}
 
-	// Fires only when the special succeeded (p_spec.cpp:183) and before it is cleared (:185-189).
-	// Switches, crossings and impacts start ambushes, so they arm the lockout and earn no credit.
+	// Fires only when the special succeeded (VkDoom p_spec.cpp:183) and before it is cleared (:185-189).
+	// A player's switches, crossings and shots, and shots aimed at a player, start ambushes, so they
+	// arm the lockout and earn no credit.
 	override void WorldLineActivated(WorldEvent e)
 	{
-		if(!ready || !e || !e.ActivatedLine) return;
+		if(!ready || !e || !e.ActivatedLine || !e.Thing) return;
 
-		if(e.ActivationType == SPAC_Use || e.ActivationType == SPAC_Cross
-		   || e.ActivationType == SPAC_Impact)
-			Arm();
+		int how = e.ActivationType;
+
+		// The activator's own body: use from either side (VkDoom p_map.cpp:5840), a bump under
+		// +CANPUSHWALLS (p_map.cpp:2330; player.zs:114), a crossing (p_map.cpp:2759-2761).
+		if(how == SPAC_Use || how == SPAC_UseBack || how == SPAC_Push || how == SPAC_Cross)
+		{
+			if(e.Thing.player) Arm();
+			return;
+		}
+
+		// Shots pass the hitscan's shooter (VkDoom p_trace.cpp:574, :579) or the missile's target
+		// (p_map.cpp:2342); the missile itself under LEVEL2_MISSILESACTIVATEIMPACT (:2334-2338) and
+		// for a +PCROSS missile (:2769).
+		if(how == SPAC_Impact || how == SPAC_PCross)
+		{
+			Actor shooter = (e.Thing.bMissile && e.Thing.target) ? e.Thing.target : e.Thing;
+			if(shooter.player || (shooter.target && shooter.target.player)) Arm();
+		}
 	}
 
 	// Tick
 
 	override void WorldTick()
 	{
-		if(!ready) return;
+		if(!ready) { dbgWhy = "OFF ON THIS MAP"; return; }
 
 		let p = players[consoleplayer];
 		if(!p || !p.mo) return;
 
 		Poll(p);
 		Measure(p);
-		Attempt(p);
-		SettleNote();
+		Attempt();
 		Trace();
 	}
 
 	private void Poll(PlayerInfo p)
 	{
-		// No secret event exists; the counter increments at p_spec.cpp:643.
+		// No secret event exists; the counter increments at VkDoom p_spec.cpp:643.
 		int sec = level.found_secrets;
 		if(sec > seenSecrets)
 		{
@@ -115,35 +130,51 @@ class Temporal_Handler : EventHandler
 		seenSecrets = sec;
 
 		// Weapons and keys are polled: in single player a map pickup becomes the inventory item
-		// (Inventory.CreateCopy returns self, inventory.zs:449-458), so WorldThingDestroyed never fires.
-		int wep = 0, key = 0;
+		// (Inventory.CreateCopy returns self, VkDoom inventory.zs:417-436), so WorldThingDestroyed never fires.
+		// A weapon earns credit once per class per level, so a drop and re-pickup earns nothing.
+		// Only slotted weapons count: PB's taunt and ledge-grab items are slotless Weapons (VkDoom a_weapons.cpp:261).
+		bool slots = HasSlots(p);
+		int fresh = 0, key = 0;
 		for(Inventory i = p.mo.Inv; i; i = i.Inv)
 		{
-			if(i is "Weapon") wep++;
+			if(i is "Weapon")
+			{
+				if(!slots || !p.weapons.LocateWeapon(Weapon(i).GetClass())) continue;
+
+				Name cls = i.GetClassName();
+				if(heldWeapons.Find(cls) == heldWeapons.Size())
+				{
+					heldWeapons.Push(cls);
+					if(weaponsKnown) fresh++;
+				}
+			}
 			else if(i is "Key") key++;
 		}
+		if(slots) weaponsKnown = true;
 
-		if(seenWeapons >= 0 && wep > seenWeapons)
+		if(fresh > 0)
 		{
-			Credit(temporal_w_weapon * (wep - seenWeapons));
-			Tally(0, wep - seenWeapons, 0, 0);
+			Credit(temporal_w_weapon * fresh);
+			Tally(0, fresh, 0, 0);
 		}
-		seenWeapons = wep;
 
 		// A key pickup arms the lockout: it often triggers an ambush whose monsters have no target yet.
 		if(seenKeys >= 0 && key > seenKeys) Arm();
 		seenKeys = key;
 
-		// New sectors, per level, low weight.
+		// New sectors, per level, low weight. The level's first sector is the baseline.
 		let sec2 = p.mo.CurSector;
 		if(sec2)
 		{
 			int idx = sec2.Index();
 			if(visited.Find(idx) == visited.Size())
 			{
+				if(visited.Size() > 0)
+				{
+					Credit(temporal_w_area);
+					Tally(0, 0, 0, 1);
+				}
 				visited.Push(idx);
-				Credit(temporal_w_area);
-				Tally(0, 0, 0, 1);
 			}
 		}
 
@@ -152,12 +183,22 @@ class Temporal_Handler : EventHandler
 			Credit(temporal_w_clock);
 	}
 
+	// A new pawn's slot table stays empty until its PostBeginPlay (VkDoom player.zs:202), which runs after
+	// the first WorldTick (VkDoom p_tick.cpp:171-173).
+	private bool HasSlots(PlayerInfo p)
+	{
+		for(int s = 0; s < PlayerPawn.NUM_WEAPON_SLOTS; s++)
+			if(p.weapons.SlotSize(s) > 0) return true;
+		return false;
+	}
+
 	private void Credit(int points)
 	{
 		if(points > 0) debt += points;
 	}
 
-	// Progress counts for the save note shown in the load list.
+	// Progress counts since the last autosave, for its note in the load list. Saved with `debt`,
+	// which they explain.
 	private int tSecret, tWeapon, tBoss, tArea;
 
 	private void Tally(int secret, int weapon, int boss, int area)
@@ -168,7 +209,7 @@ class Temporal_Handler : EventHandler
 		tArea   += area;
 	}
 
-	// Save note text. Must not contain "|" or ">", the index separators.
+	// Save note text; PDA_SaveStamp.Annotate strips the index separators.
 	private String Reason() const
 	{
 		String s = "";
@@ -198,6 +239,31 @@ class Temporal_Handler : EventHandler
 		return a.Length() == 0 ? b : a .. ", " .. b;
 	}
 
+	// Progress points per save; the console can set temporal_threshold below the menu's floor.
+	clearscope static int Threshold()
+	{
+		return max(1, temporal_threshold);
+	}
+
+	// Seconds between saves inside a map, under the same console floor.
+	clearscope static int Cooldown()
+	{
+		return max(1, temporal_cooldown);
+	}
+
+	// autosavecount is an engine cvar clamped to 0 and up (VkDoom g_game.cpp:2230-2234).
+	clearscope static bool NoSlots()
+	{
+		return autosavecount == 0;
+	}
+
+	// True while the engine writes no autosave at all: DEM_CHECKAUTOSAVE's refusals that outlast a
+	// moment (VkDoom d_net.cpp:2492-2503).
+	clearscope static bool EngineRefuses()
+	{
+		return multiplayer || disableautosave >= 2 || NoSlots();
+	}
+
 	private void Arm()
 	{
 		lockUntil = level.maptime + max(0, temporal_lockout);
@@ -225,7 +291,7 @@ class Temporal_Handler : EventHandler
 
 			double d = a.Distance3D(p.mo);
 
-			// Active: targeting the player, or `threshold` > 0 (set on damage, p_interaction.cpp:906,
+			// Active: targeting the player, or `threshold` > 0 (set on damage, VkDoom p_interaction.cpp:906,
 			// decays per A_Chase). bInCombat stays set for the whole level once seen; do not use it.
 			if(a.target == p.mo || a.threshold > 0)
 			{
@@ -280,46 +346,38 @@ class Temporal_Handler : EventHandler
 
 	// Save
 
-	private void Attempt(PlayerInfo p)
+	private void Attempt()
 	{
-		if(pending)
-		{
-			if(Fire()) pending = false;
-			return;
-		}
-
 		if(!temporal_enabled) { dbgWhy = "OFF"; return; }
 
 		// disableautosave: 2 forbids all autosaves; 1 ("scripts only") permits this one.
-		let dis = CVar.FindCVar("disableautosave");
-		if(dis && dis.GetInt() >= 2) { dbgWhy = "DISABLED"; return; }
-
-		let cnt = CVar.FindCVar("autosavecount");
-		if(cnt && cnt.GetInt() == 0) { dbgWhy = "NO SLOTS"; return; }
+		// Both are engine cvars (VkDoom g_game.cpp:2228-2230).
+		if(disableautosave >= 2) { dbgWhy = "DISABLED"; return; }
+		if(NoSlots()) { dbgWhy = "NO SLOTS"; return; }
 
 		if(multiplayer) { dbgWhy = "MULTIPLAYER"; return; }
 
-		// New-game checkpoint, one second into the first map.
-		if(!startDone && temporal_at_start && level.maptime > TICRATE)
+		// New-game checkpoint, one second into the first map. The two clocks agree only there:
+		// G_InitNew zeroes both (VkDoom g_level.cpp:620-621), a level change only maptime (:1443).
+		if(temporal_at_start && level.maptime == TICRATE && level.totaltime == TICRATE)
 		{
-			startDone = true;
-			Want();
+			Fire("game start");
 			return;
 		}
 
-		if(level.maptime - lastSaveTic < max(1, temporal_cooldown) * TICRATE)
+		if(level.maptime - lastSaveTic < Cooldown() * TICRATE)
 		{
 			dbgWhy = "COOLDOWN";
 			return;
 		}
 
-		if(debt < max(1, temporal_threshold)) { dbgWhy = "NO PROGRESS"; return; }
+		if(debt < Threshold()) { dbgWhy = "NO PROGRESS"; return; }
 
 		if(level.maptime < lockUntil) { dbgWhy = "ARMED"; return; }
 
 		if(quietSince < 0)
 		{
-			dbgWhy = (dbgActive > 0) ? "THREAT" : "UNSTEADY";
+			dbgWhy = (dbgActive > 0 || dbgLatent > 0) ? "THREAT" : "UNSTEADY";
 			return;
 		}
 
@@ -329,95 +387,54 @@ class Temporal_Handler : EventHandler
 			return;
 		}
 
-		dbgWhy = "SAVING";
-		Want();
+		Fire(Reason());
 	}
 
-	private void Want()
+	// G_DoAutoSave sets autosavenum to the slot it writes (VkDoom g_game.cpp:2261-2262); PDA_SaveStamp.Resolve
+	// drops the note when no save was written. Settled from UiTick, which runs under a menu (VkDoom g_game.cpp:1320).
+	private transient String noteText;
+	private transient int noteSeq;
+	private transient ui int noteSeqSeen;
+	private transient ui int noteWait;
+	private transient ui int notePass;	// gametic of the last UiTick pass
+
+	private void ArmNote(String note)
 	{
-		debt = 0;
-		lastSaveTic = level.maptime;
-		ArmNote();
-		if(!Fire()) pending = true;
+		noteText = note;
+		noteSeq++;
+		ClearTally();
 	}
 
-	// Save note, published on the `pda_save_notes` cvar for the load list.
-	// G_DoAutoSave sets `autosavenum` to the slot it writes (g_game.cpp:2262-2265). The save
-	// completes before WorldTick runs (g_game.cpp:1167 vs :1323), so a change in autosavenum
-	// is the only signal. With one slot it never moves and slot 0 is correct.
-	private int noteSlotWas;
-	private int noteWait;
-
-	private void ArmNote()
+	override void UiTick()
 	{
-		let n = CVar.FindCVar("autosavenum");
-		noteSlotWas = n ? n.GetInt() : -1;
+		// A pass per game tic; see PDA_SaveStampHandler.UiTick.
+		if(gametic == notePass) return;
+		notePass = gametic;
 
-		// Tics before reading autosavenum back. Measured: 3 read the old slot.
-		noteWait = 12;
-	}
-
-	private void SettleNote()
-	{
-		if(noteWait <= 0) return;
-		if(--noteWait > 0) return;
-
-		let n = CVar.FindCVar("autosavenum");
-		let c = CVar.FindCVar("autosavecount");
-		if(!n)
+		if(noteSeq != noteSeqSeen)
 		{
-			if(temporal_dev >= 3)
-				Console.Printf("TTNOTE autosavenum unreadable");
+			noteSeqSeen = noteSeq;
+			noteWait = PDA_SaveStampHandler.SETTLE_TICS;
 			return;
 		}
 
-		int slot = n.GetInt();
-		int count = c ? c.GetInt() : 4;
+		if(noteWait > 0 && --noteWait == 0) SettleNote();
+	}
+
+	// autosavenum is an engine cvar (VkDoom g_game.cpp:2226).
+	private ui void SettleNote()
+	{
+		String file = PDA_SavePanel.AutoName(autosavenum);
+
+		PDA_SaveStamp.Annotate(file, noteText);
 
 		if(temporal_dev >= 3)
-			Console.Printf("TTNOTE settle slot=%d was=%d count=%d",
-						   slot, noteSlotWas, count);
-
-		// Slot unchanged with more than one slot: the engine refused the save.
-		if(slot == noteSlotWas && count > 1) { ClearTally(); return; }
-
-		Record(String.Format("auto%02d.zds", slot), Reason());
-		ClearTally();
+			Console.Printf("TTNOTE %s -> %s", file, noteText);
 	}
 
 	private void ClearTally()
 	{
 		tSecret = 0; tWeapon = 0; tBoss = 0; tArea = 0;
-	}
-
-	// Writes one record, replacing that slot's previous one. Capped at 24 records.
-	private void Record(String key, String note)
-	{
-		let c = CVar.FindCVar("pda_save_notes");
-		if(!c || key.Length() == 0 || note.Length() == 0) return;
-
-		Array<String> recs;
-		String raw = c.GetString();
-		raw.Split(recs, "|", TOK_SKIPEMPTY);
-
-		String s = key .. ">" .. note;
-		int kept = 0;
-
-		for(int i = 0; i < recs.Size() && kept < 23; i++)
-		{
-			Array<String> kv;
-			recs[i].Split(kv, ">");
-
-			if(kv.Size() < 2 || kv[0] == key) continue;
-
-			s = s .. "|" .. recs[i];
-			kept++;
-		}
-
-		c.SetString(s);
-
-		if(temporal_dev >= 3)
-			Console.Printf("TTNOTE %s -> %s", key, note);
 	}
 
 	// temporal_dev 3: prints the gate state to stdout once a second, for headless verification.
@@ -429,35 +446,40 @@ class Temporal_Handler : EventHandler
 		Console.Printf(
 			"TT t=%d %s prog=%d/%d act=%d lat=%d/%d quiet=%d/%d lock=%d cool=%d",
 			level.maptime, dbgWhy.Length() > 0 ? dbgWhy : "-",
-			debt, max(1, temporal_threshold), dbgActive, dbgLatent, dbgLooks,
+			debt, Threshold(), dbgActive, dbgLatent, dbgLooks,
 			Quiet(), max(0, temporal_dwell), Locked(), Cooling());
 	}
 
-	// Autosave() (special 15, actionspecials.h:16) goes through DEM_CHECKAUTOSAVE (d_net.cpp:2492),
+	// Autosave() (special 15, VkDoom actionspecials.h:16) goes through DEM_CHECKAUTOSAVE (VkDoom d_net.cpp:2492),
 	// which refuses a dead player, multiplayer, demos, disableautosave >= 2 and autosavecount 0.
 	// It also clears LEVEL2_NOAUTOSAVEHINT, which ZScript cannot write (Level.info.flags2 is readonly).
-	// Level.MakeAutoSave() (g_game.cpp:3157) skips those checks and saves a dead player, which the
-	// engine reloads on every death while cl_restartondeath is false, the default (g_game.cpp:1773-1776;
+	// Level.MakeAutoSave() (VkDoom g_game.cpp:3157) skips those checks and saves a dead player, which the
+	// engine reloads on every death while cl_restartondeath is false, the default (VkDoom g_game.cpp:1773-1776;
 	// measured 13 reloads). Do not use it.
-	private bool Fire()
+	// A refusal spends no progress, so the gate asks again next tic.
+	// `note` is the save's text in the load list.
+	private void Fire(String note)
 	{
-		if(gamestate != GS_LEVEL) return false;
-		if(gameaction != ga_nothing) return false;
-		if(players[consoleplayer].playerstate != PST_LIVE) return false;
+		if(gamestate != GS_LEVEL || gameaction != ga_nothing
+		   || players[consoleplayer].playerstate != PST_LIVE)
+		{
+			dbgWhy = "BUSY";
+			return;
+		}
 
+		dbgWhy = "SAVING";
 		Autosave();
+		debt = 0;
+		lastSaveTic = level.maptime;
+		ArmNote(note);
 
-		// Stamped at the request; the write lands about 12 tics later.
+		// Stamped at the request; the write lands about PDA_SaveStampHandler.SETTLE_TICS later.
 		noticeTic = level.maptime;
-		return true;
 	}
 
 	// Gate state accessors
 
-	clearscope int Active() const { return dbgActive; }
-	clearscope int Latent() const { return dbgLatent; }
 	clearscope int Progress() const { return debt; }
-	clearscope String Why() const { return dbgWhy; }
 
 	// Tics of quiet so far, -1 while something threatens.
 	clearscope int Quiet() const
@@ -472,7 +494,7 @@ class Temporal_Handler : EventHandler
 
 	clearscope int Cooling() const
 	{
-		int c = max(1, temporal_cooldown) * TICRATE - (level.maptime - lastSaveTic);
+		int c = Cooldown() * TICRATE - (level.maptime - lastSaveTic);
 		return max(0, c);
 	}
 
@@ -495,7 +517,7 @@ class Temporal_Handler : EventHandler
 	// Distance from the bottom edge, canvas units.
 	const NOTE_UP   = 130.0;
 
-	// Text scale multiplies the font's glyph height (NewSmallFont, ~13 px).
+	// Text scale multiplies NewSmallFont's glyph height.
 	// NOTE_ICON_H, NOTE_TEXT and NOTE_GAP are tuned together; resize by scaling all three.
 	const NOTE_TEXT = 1.68;
 	const NOTE_GAP  = 14.0;		// icon to text, canvas units
@@ -572,22 +594,22 @@ class Temporal_Handler : EventHandler
 
 	override void RenderOverlay(RenderEvent e)
 	{
-		// A menu pauses the playsim (p_tick.cpp:56-72); the notice and readout would freeze.
-		if(!Menu.GetCurrentMenu()) DrawNotice();
+		// A menu pauses the playsim (VkDoom p_tick.cpp:56-72); the notice and readout would freeze.
+		if(Menu.GetCurrentMenu()) return;
+
+		DrawNotice();
 
 		if(temporal_dev <= 0) return;
-
-		if(Menu.GetCurrentMenu()) return;
 
 		int y = 4;
 		Row(4, y, Font.CR_WHITE, String.Format(
 			"TEMPORAL  %s", dbgWhy.Length() > 0 ? dbgWhy : "-"));
 
 		y += 10;
-		Row(4, y, Progress() >= max(1, temporal_threshold)
+		Row(4, y, Progress() >= Threshold()
 				   ? Font.CR_GREEN : Font.CR_DARKGRAY,
 			String.Format("  progress %d / %d", Progress(),
-						  max(1, temporal_threshold)));
+						  Threshold()));
 
 		y += 10;
 		Row(4, y, (dbgActive > 0 || dbgLatent > 0)

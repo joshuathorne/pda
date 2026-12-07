@@ -1,9 +1,9 @@
-// Training range controls, unbound by default.
-alias parryrange_next     "netevent parryrange_next"
-alias parryrange_prev     "netevent parryrange_prev"
-alias parryrange_respawn  "netevent parryrange_respawn"
+// Automap overlay controls, sent as local events to PDA_MapOverlay.ConsoleProcess. The fullscreen
+// automap takes a key's automap bind first (VkDoom g_game.cpp:1043-1044), so no default here is
+// a mapbind in uzdoom.pk3 engine/commonbinds.txt.
 
-// Map tab controls. Each forwards a netevent that PDA_MapOverlay passes to ui.
+// addmenukey joins the section opened last by any KEYCONF (VkDoom keysections.cpp:90, :123-136).
+addkeysection "$PDA_TITLE" pda_map
 addmenukey "$PDA_KEY_MAP_KEYS"      pda_mapkeys
 addmenukey "$PDA_KEY_MAP_MONSTERS"  pda_mapmonsters
 addmenukey "$PDA_KEY_MAP_ITEMS"     pda_mapitems
@@ -11,10 +11,28 @@ addmenukey "$PDA_KEY_MAP_VIEW"      pda_mapview
 addmenukey "$PDA_KEY_MAP_ZOOMIN"    pda_mapzoomin
 addmenukey "$PDA_KEY_MAP_ZOOMOUT"   pda_mapzoomout
 addmenukey "$PDA_KEY_MAP_FIT"       pda_mapfit
-alias pda_mapkeys     "netevent pda_map_keys"
-alias pda_mapmonsters "netevent pda_map_monsters"
-alias pda_mapitems    "netevent pda_map_items"
-alias pda_mapview     "netevent pda_map_view"
-alias pda_mapzoomin   "netevent pda_map_zoomin"
-alias pda_mapzoomout  "netevent pda_map_zoomout"
-alias pda_mapfit      "netevent pda_map_fit"
+alias pda_mapkeys     "event pda_map_keys"
+alias pda_mapmonsters "event pda_map_monsters"
+alias pda_mapitems    "event pda_map_items"
+alias pda_mapview     "event pda_map_view"
+alias pda_mapzoomin   "event pda_map_zoomin"
+alias pda_mapzoomout  "event pda_map_zoomout"
+alias pda_mapfit      "event pda_map_fit"
+
+// KEYCONF runs after the config's key setup (VkDoom d_main.cpp:3300, :3421); defaultbind skips a
+// bound key and a command that already has one (c_bind.cpp:534-545).
+defaultbind k    pda_mapkeys
+defaultbind j    pda_mapmonsters
+defaultbind h    pda_mapitems
+defaultbind y    pda_mapview
+defaultbind "kp*"  pda_mapzoomin
+defaultbind "kp/"  pda_mapzoomout
+defaultbind kp5  pda_mapfit
+
+// Training range controls, unbound by default; listed in the same section.
+addmenukey "$RANGE_KEY_NEXT"     parryrange_next
+addmenukey "$RANGE_KEY_PREV"     parryrange_prev
+addmenukey "$RANGE_KEY_RESPAWN"  parryrange_respawn
+alias parryrange_next     "netevent parryrange_next"
+alias parryrange_prev     "netevent parryrange_prev"
+alias parryrange_respawn  "netevent parryrange_respawn"

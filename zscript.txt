@@ -1,6 +1,6 @@
 version "4.12"
 
-// PDA: a tabbed console UI for Doom mods. See README.md and UI.md.
+// PDA: a tabbed console UI for Doom mods. See README.md, DEVELOPING.md and CLAUDE.md.
 // Load before any mod that subclasses it; an unloaded base class fails with
 // "Class X has unknown base class Y".
 
@@ -12,9 +12,15 @@ version "4.12"
 
 // Contribution failure reports; every protocol below uses it.
 #include "pda_classes/shell/declared.txt"
+#include "pda_classes/shell/presence.txt"
 #include "pda_classes/shell/report.txt"
 
 #include "pda_classes/widgets/board.txt"
+
+// Engine differences, GZDoom 4.12 to UZDoom 5.
+#include "pda_classes/engine/mapinfolists.txt"
+#include "pda_classes/engine/skills.txt"
+#include "pda_classes/engine/caps.txt"
 
 // Loaded map, its mapset, and its display name.
 #include "pda_classes/shell/mapname.txt"
@@ -39,7 +45,6 @@ version "4.12"
 #include "pda_classes/shell/skinservice.txt"
 #include "pda_classes/widgets/layout.txt"
 
-#include "pda_classes/widgets/textdraw.txt"
 #include "pda_classes/widgets/text.txt"
 
 // Key glyphs drawn from the player's current binds.
@@ -53,6 +58,7 @@ version "4.12"
 
 // Texture lookup for an actor, state or sprite base.
 #include "pda_classes/widgets/spriteframe.txt"
+#include "pda_classes/shell/monsters.txt"
 #include "pda_classes/widgets/tabs.txt"
 
 // Bounded horizontal icon-and-label row, e.g. fire modes.
@@ -65,9 +71,9 @@ version "4.12"
 // Cropped single-frame view for first-person weapon art.
 #include "pda_classes/widgets/viewport.txt"
 
-// Hides other mods' HUDs outside gameplay, including the title map. Writes
-// play state; see its header.
+// Hides other mods' HUDs on the title map. Writes play state; see its header.
 #include "pda_classes/shell/titlequiet.txt"
+#include "pda_classes/shell/menurows.txt"
 
 // Input mailbox and play-to-ui mailbox.
 #include "pda_classes/shell/input.txt"
@@ -85,6 +91,9 @@ version "4.12"
 // Extends PDA_SharedTab from tab.txt.
 #include "pda_classes/screens/module.txt"
 
+// Session-long video players for the picker and guide panes.
+#include "pda_classes/screens/clipshelf.txt"
+
 // Modal picker contributed over Service; returns a result.
 #include "pda_classes/screens/picker.txt"
 
@@ -94,17 +103,17 @@ version "4.12"
 // Save and load tabs.
 #include "pda_classes/screens/tabsave.txt"
 
-// HUD element placement. Extends PDA_SharedTab from tab.txt.
-#include "pda_classes/screens/hudmap.txt"
 #include "pda_classes/screens/tabreplaceui.txt"
 
 // Settings tab: engine option rows borrowed from MENUDEF, with search.
 // borrowedmenus.txt holds the engine menus used to finish key binds and
 // command rows.
+#include "pda_classes/widgets/wordslider.txt"
 #include "pda_classes/screens/borrowedmenus.txt"
 #include "pda_classes/screens/tabsettings.txt"
 
-// Autosave settings. Extends PDA_TabSettings.
+// Autosave settings. Extends PDA_TabSettings; temporal_words.zs holds its value text.
+#include "pda_classes/temporal/temporal_words.zs"
 #include "pda_classes/screens/tabautosave.txt"
 
 // End-of-level screen base.
@@ -129,7 +138,6 @@ version "4.12"
 
 // Arcade tabs. base.txt owns the sprite-grid renderer.
 #include "pda_classes/integrations/arcade/tabs/base.txt"
-#include "pda_classes/integrations/arcade/tabs/panel.txt"
 #include "pda_classes/integrations/arcade/tabs/results.txt"
 #include "pda_classes/integrations/arcade/tabs/progress.txt"
 #include "pda_classes/integrations/arcade/tabs/armory.txt"
@@ -157,4 +165,3 @@ version "4.12"
 // Autosave: play-side handler (registered in mapinfo.txt) and its SKILLS page.
 #include "pda_classes/temporal/temporal.zs"
 #include "pda_classes/temporal/temporal_guide.zs"
-#include "pda_classes/temporal/temporal_words.zs"

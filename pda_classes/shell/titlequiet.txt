@@ -1,185 +1,134 @@
-// PDA_TitleQuiet: hides other mods' HUDs on the title map, where RenderOverlay
-// and ENTER scripts also run (shared_sbar.cpp:1312, d_main.cpp:1000). Missing
-// cvars are skipped; `pda_dev` logs each. Toggle: pda_title_quiet.
+// PDA_TitleQuiet: hides other mods' HUDs on the title map, where RenderOverlay and ENTER
+// scripts also run (VkDoom shared_sbar.cpp:1226, p_mobj.cpp:5787). Toggle: pda_title_quiet.
 class PDA_TitleQuiet : StaticEventHandler
 {
-	// Cvar name and the value that hides it. clearscope: called from ui.
-	private clearscope static void Targets(out Array<String> names,
-										   out Array<int> quiet)
-	{
-		names.Clear(); quiet.Clear();
+	// Minimap switch; a `user` cvar, so SetInt lands at once (c_cvars.cpp:295).
+	const MAP_CVAR  = "ucm_hide";
+	const MAP_QUIET = 1;
 
-		// GK glory HUD (ACS; the cvar is its only control).
-		names.Push("be_fuelhud");   quiet.Push(0);
+	// GK's glory HUD is an ENTER script drawing ACS HUD messages 1120-1124 (GloryHUD.acs
+	// "GloryHud"). It is stopped for the title level alone, so no GK setting is written.
+	const GLORY_CVAR   = "be_fuelhud";
+	const GLORY_SCRIPT = "GloryHud";
+	const GLORY_MSG0   = 1120;
+	const GLORY_MSGS   = 5;
+	const ACS_MSG      = 0xFF << 24;	// ACS message id tag (p_acs.cpp:8858)
 
-		// Minimap. Shrinks over a few tics.
-		names.Push("ucm_hide");     quiet.Push(1);
-	}
+	const SHOW_EVENT = "pda_titlequiet_show";
 
-	// Writes go through the master copy: ForceSet queues DEM_UINFCHANGED to every
-	// player's userinfo copy (c_cvars.cpp:253-258). Named Handle: Find collides with events.zs:243.
-	private clearscope CVar Handle(String name) const
-	{
-		return PDA_Declared.Find(name);
-	}
+	private bool atTitle;
+	private bool quietOn;	// pda_title_quiet as last applied at the title
+	private bool parked;
+	private bool gkStopped;	// GK is loaded and its script was stopped
+	private int  mapWas;	// MAP_CVAR before parking
 
-	// Restores before the config is saved: OnUnregister (p_setup.cpp:706-714)
-	// runs before M_SaveDefaults (d_main.cpp:4087-4112).
-	override void OnUnregister()
-	{
-		Unpark();
-	}
-
-	// Restores every parked value immediately; used by the HUD map editor.
-	// clearscope static: the caller is a menu, and this touches only cvars.
+	// Shows the parked HUDs again for the rest of this title visit. Play-side work,
+	// so ui asks through a network event; the title never pauses (p_tick.cpp:60).
 	clearscope static void ShowAll()
 	{
-		Array<String> names; Array<int> quiet;
-		Targets(names, quiet);
-
-		Array<String> stash;
-		pda_title_quiet_stash.Split(stash, ";");
-
-		while(stash.Size() < names.Size()) stash.Push("");
-
-		String packed = "";
-		bool any = false;
-
-		for(int i = 0; i < names.Size(); i++)
-		{
-			let cv = PDA_Declared.Find(names[i]);
-
-			if(cv && stash[i].Length() > 0)
-			{
-				int want = stash[i].ToInt();
-
-				if(cv.GetInt() == quiet[i]) cv.SetInt(want);
-
-				if(cv.GetInt() == want) { stash[i] = ""; any = true; }
-			}
-
-			packed = packed .. (i > 0 ? ";" : "") .. stash[i];
-		}
-
-		if(!any) return;
-
-		let keep = CVar.FindCVar("pda_title_quiet_stash");
-		if(keep) keep.SetString(packed);
+		if(gamestate == GS_TITLELEVEL) EventHandler.SendNetworkEvent(SHOW_EVENT);
 	}
 
-	// Restores parked values and clears their stash slots. Shared by map load and shutdown.
-	private void Unpark()
+	// A HUD this can park is loaded.
+	clearscope static bool AnyHud()
 	{
-		Array<String> names; Array<int> quiet;
-		Targets(names, quiet);
-
-		Array<String> stash;
-		pda_title_quiet_stash.Split(stash, ";");
-
-		while(stash.Size() < names.Size()) stash.Push("");
-
-		bool any = false;
-
-		for(int i = 0; i < names.Size(); i++)
-		{
-			if(stash[i].Length() == 0) continue;
-
-			let cv = Handle(names[i]);
-			if(!cv) continue;
-
-			int was = cv.GetInt();
-			int want = stash[i].ToInt();
-
-			// Restore only if the cvar still holds the hidden value; otherwise the player changed it.
-			bool ours = (was == quiet[i]);
-			if(ours) cv.SetInt(want);
-
-			// A `server` cvar write is queued (c_cvars.cpp:291-293) and never applies at
-			// shutdown (measured on be_fuelhud); keep the slot for the next map load.
-			bool landed = (!ours || cv.GetInt() == want);
-
-			if(pda_dev)
-				Console.Printf("PDA titlequiet:   restore %-12s was %d "
-							   "want %d now %d%s",
-							   names[i], was, want, cv.GetInt(),
-							   landed ? "" : " (held)");
-
-			if(!landed) continue;
-
-			stash[i] = "";
-			any = true;
-		}
-
-		if(!any) return;
-
-		// Repacked so held slots survive.
-		String packed = "";
-		for(int i = 0; i < stash.Size(); i++)
-			packed = packed .. (i > 0 ? ";" : "") .. stash[i];
-
-		let keep = CVar.FindCVar("pda_title_quiet_stash");
-		if(keep) keep.SetString(packed);
+		return PDA_Declared.Has(MAP_CVAR) || PDA_Declared.Has(GLORY_CVAR);
 	}
 
-	// Title map: park each archived value in pda_title_quiet_stash, then hide.
-	// Any other map: restore.
+	private Actor Pawn()
+	{
+		for(int i = 0; i < MAXPLAYERS; i++)
+			if(playeringame[i] && players[i].mo) return players[i].mo;
+
+		return null;
+	}
+
+	private void Park()
+	{
+		if(parked) return;
+		parked = true;
+
+		let cv = PDA_Declared.Find(MAP_CVAR);
+		if(cv)
+		{
+			mapWas = cv.GetInt();
+			cv.SetInt(MAP_QUIET);
+		}
+
+		let mo = Pawn();
+		gkStopped = mo && PDA_Declared.Has(GLORY_CVAR);
+		if(gkStopped) mo.ACS_NamedTerminate(GLORY_SCRIPT);
+
+		if(PDA_Report.On())
+			PDA_Report.Note(String.Format("titlequiet: park    %s %s, glory %s", MAP_CVAR,
+						   cv ? String.Format("keep %d", mapWas) : "ABSENT",
+						   gkStopped ? "stopped" : "ABSENT"));
+	}
+
+	// restart: run GK's script again, for a title visit that continues. Leaving the
+	// title needs none: the next map's ENTER starts it afresh.
+	private void Unpark(bool restart)
+	{
+		if(!parked) return;
+		parked = false;
+
+		// Restores only while the parked value holds; any other value is the player's.
+		let cv = PDA_Declared.Find(MAP_CVAR);
+		if(cv && cv.GetInt() == MAP_QUIET) cv.SetInt(mapWas);
+
+		let mo = Pawn();
+		if(restart && gkStopped && mo) mo.ACS_NamedExecute(GLORY_SCRIPT);
+
+		if(PDA_Report.On())
+			PDA_Report.Note(String.Format("titlequiet: unpark  %s %d, glory %s",
+						   MAP_CVAR, cv ? cv.GetInt() : -1,
+						   restart && gkStopped ? "restarted" : "left to ENTER"));
+	}
+
 	override void WorldLoaded(WorldEvent e)
 	{
-		if(!pda_title_quiet) return;
+		atTitle = (gamestate == GS_TITLELEVEL);
+		quietOn = atTitle && pda_title_quiet;
+		if(quietOn) Park();
+	}
 
-		if(gamestate != GS_TITLELEVEL)
+	override void WorldTick()
+	{
+		if(!atTitle || pda_title_quiet == quietOn) return;
+
+		quietOn = pda_title_quiet;
+		if(quietOn) Park();
+		else        Unpark(true);
+	}
+
+	// Every exit from the title level, new game and savegame load included (g_level.cpp:563, :807).
+	override void WorldUnloaded(WorldEvent e)
+	{
+		Unpark(false);
+		atTitle = false;
+	}
+
+	override void NetworkProcess(ConsoleEvent e)
+	{
+		if(e.Name == SHOW_EVENT && atTitle) Unpark(true);
+	}
+
+	// Clears the glory HUD's last frame when parking starts after GK already drew it.
+	override void UiTick()
+	{
+		if(!parked || !gkStopped || !StatusBar) return;
+
+		for(int i = 0; i < GLORY_MSGS; i++)
 		{
-			Unpark();
-			return;
+			let m = StatusBar.DetachMessageID(ACS_MSG | (GLORY_MSG0 + i));
+			if(m) m.Destroy();
 		}
+	}
 
-		Array<String> names; Array<int> quiet;
-		Targets(names, quiet);
-
-		Array<String> stash;
-		pda_title_quiet_stash.Split(stash, ";");
-
-		// Pad to one slot per target; older stashes may have fewer.
-		while(stash.Size() < names.Size()) stash.Push("");
-
-		for(int i = 0; i < names.Size(); i++)
-		{
-			let cv = Handle(names[i]);
-			if(!cv) continue;
-
-			// Keep a filled slot: the title map can load twice with no real map between.
-			if(stash[i].Length() == 0)
-				stash[i] = String.Format("%d", cv.GetInt());
-
-			int had = cv.GetInt();
-			cv.SetInt(quiet[i]);
-
-			if(pda_dev)
-				Console.Printf("PDA titlequiet:   park    %-12s was %d "
-							   "want %d now %d",
-							   names[i], had, quiet[i], cv.GetInt());
-		}
-
-		String packed = "";
-		for(int i = 0; i < stash.Size(); i++)
-			packed = packed .. (i > 0 ? ";" : "") .. stash[i];
-
-		// A cvar identifier is read-only; write through the handle.
-		let keep = CVar.FindCVar("pda_title_quiet_stash");
-		if(keep) keep.SetString(packed);
-
-		if(!pda_dev) return;
-
-		Console.Printf("PDA titlequiet: gamestate %d, title %d, stash \"%s\"",
-					   gamestate, 1, packed);
-
-		// Per-cvar dump; ABSENT marks a missing mod. A `server` cvar reads stale until
-		// the next tic (c_cvars.cpp:291-293, d_netinfo.cpp:654-656), so `park` may log `now 1`.
-		for(int i = 0; i < names.Size(); i++)
-		{
-			let cv = Handle(names[i]);
-			Console.Printf("PDA titlequiet:   %-14s %s", names[i],
-						   cv ? String.Format("%d", cv.GetInt()) : "ABSENT");
-		}
+	// Runs from P_Shutdown (p_setup.cpp:650, via d_main.cpp:3929), before the config
+	// is saved (d_main.cpp:3939); MAP_CVAR lands at once, so quitting at the title keeps it.
+	override void OnUnregister()
+	{
+		Unpark(false);
 	}
 }

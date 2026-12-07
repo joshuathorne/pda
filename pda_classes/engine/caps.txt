@@ -1,0 +1,447 @@
+// Engine differences: GZDoom 4.12 through UZDoom 5. The rest of the PDA calls PDA_EngineCaps.
+
+// Gate name. UZDoom 5 resolves it to Object.GetPhysicsTimeStep; older engines to this
+// constant, whose cast to Function<void> fails without a message (VkDoom codegen.cpp:12545-12549)
+// and drops the whole function. A constant is private to its archive (zcc_parser.cpp:538).
+const GetPhysicsTimeStep = 0;
+
+// UZDoom 5 calls. Every function opens with the gate line and is called only behind
+// PDA_EngineCaps.HasLists(); tools/audit_enginetier.py checks both.
+class PDA_CapsNative
+{
+	clearscope static int EpisodeCount()
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return AllEpisodes.Size();
+		}
+
+		return 0;
+	}
+
+	clearscope static String EpisodeName(int i)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return AllEpisodes[i].mEpisodeName;
+		}
+
+		return "";
+	}
+
+	clearscope static String EpisodeMap(int i)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return AllEpisodes[i].mEpisodeMap;
+		}
+
+		return "";
+	}
+
+	clearscope static int SkillCount()
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return AllSkills.Size();
+		}
+
+		return 0;
+	}
+
+	clearscope static String SkillMenuName(int i)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return AllSkills[i].MenuName;
+		}
+
+		return "";
+	}
+
+	clearscope static String SkillName(int i)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return String.Format("%s", AllSkills[i].SkillName);
+		}
+
+		return "";
+	}
+
+	clearscope static String SkillConfirmText(int i)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return AllSkills[i].MustConfirmText;
+		}
+
+		return "";
+	}
+
+	clearscope static double SkillDamage(int i)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return AllSkills[i].DamageFactor;
+		}
+
+		return 1.0;
+	}
+
+	clearscope static double SkillMonsterHealth(int i)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return AllSkills[i].MonsterHealth;
+		}
+
+		return 1.0;
+	}
+
+	clearscope static double SkillAmmo(int i)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return AllSkills[i].AmmoFactor;
+		}
+
+		return 1.0;
+	}
+
+	clearscope static int SkillFlags(int i)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			int f = 0;
+
+			if(AllSkills[i].FastMonsters)  f |= PDA_SF_FAST;
+			if(AllSkills[i].SlowMonsters)  f |= PDA_SF_SLOW;
+			if(AllSkills[i].PlayerRespawn) f |= PDA_SF_RESPAWN;
+			if(AllSkills[i].EasyKey)       f |= PDA_SF_EASYKEY;
+			if(AllSkills[i].DisableCheats) f |= PDA_SF_NOCHEAT;
+			if(AllSkills[i].NoMenu)        f |= PDA_SF_NOMENU;
+
+			return f;
+		}
+
+		return 0;
+	}
+
+	clearscope static int ContainerOf(int lump)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return Wads.GetLumpContainer(lump);
+		}
+
+		return -1;
+	}
+
+	clearscope static String ContainerName(int c)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return Wads.GetContainerName(c);
+		}
+
+		return "";
+	}
+
+	// A case-folding font returns the same glyph for 'a' and 'A'
+	// (font.cpp:747-790). Font.CanPrint upper-cases its input for allcaps fonts
+	// (font.cpp:908) and MixedCase is unexported.
+	clearscope static bool HasLowercase(Font f)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			TextureID lo, up;
+			int unused;
+
+			[lo, unused] = f.GetChar(0x61);		// a
+			[up, unused] = f.GetChar(0x41);		// A
+
+			return lo != up;
+		}
+
+		return false;
+	}
+
+	ui static bool RowVisible(OptionMenuItem item)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return item.Visible();
+		}
+
+		return true;
+	}
+
+	ui static bool RowResets(OptionMenuItem item)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			let sl = OptionMenuSliderBase(item);
+			if(sl) return sl.mCVar != null;
+
+			let op = OptionMenuItemOption(item);
+			if(op) return op.mCVar != null;
+
+			let cp = OptionMenuItemColorPicker(item);
+			return cp && cp.mCVar;
+		}
+
+		return false;
+	}
+
+	ui static double SliderScale(OptionMenuSliderBase sl)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return sl.mDisplayScale;
+		}
+
+		return 1.0;
+	}
+
+	ui static String SliderUnit(OptionMenuSliderBase sl)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return sl.mValueFormat;
+		}
+
+		return "";
+	}
+
+	clearscope static bool Explosive(class<Weapon> w)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return GetDefaultByType(w).bExplosive;
+		}
+
+		return false;
+	}
+}
+
+// The same calls from the GZDoom 4.12 API.
+class PDA_CapsPortable
+{
+	private clearscope static PDA_SkillLists Lists()
+	{
+		let d = PDA_MapData.Get();
+
+		return d ? d.Lists() : null;
+	}
+
+	clearscope static int EpisodeCount()
+	{
+		let l = Lists();
+
+		return l ? l.epMap.Size() : 0;
+	}
+
+	clearscope static int SkillCount()
+	{
+		let l = Lists();
+
+		return l ? l.skName.Size() : 0;
+	}
+
+	clearscope static String EpisodeName(int i)		{ return Lists().epName[i]; }
+	clearscope static String EpisodeMap(int i)		{ return Lists().epMap[i]; }
+
+	clearscope static String SkillMenuName(int i)	{ return Lists().skMenu[i]; }
+	clearscope static String SkillName(int i)		{ return Lists().skName[i]; }
+	clearscope static String SkillConfirmText(int i) { return Lists().skConfirm[i]; }
+	clearscope static double SkillDamage(int i)		{ return Lists().skDamage[i]; }
+	clearscope static double SkillMonsterHealth(int i) { return Lists().skHealth[i]; }
+	clearscope static double SkillAmmo(int i)		{ return Lists().skAmmo[i]; }
+	clearscope static int SkillFlags(int i)			{ return Lists().skFlags[i]; }
+
+	// The smallest file number whose lookup reaches `lump`, or -1. CheckNumForName with a
+	// file number and exact = false returns the newest same-named lump at or before that
+	// file (filesystem.cpp:545-570), and lump order follows file order. A nameless lump
+	// takes the container of the named one before it.
+	clearscope static int ContainerOf(int lump)
+	{
+		int total = Wads.GetNumLumps();
+
+		if(lump < 0 || lump >= total) return -1;
+
+		while(lump > 0 && Wads.GetLumpName(lump).Length() == 0) lump--;
+
+		String nm = Wads.GetLumpName(lump);
+		int ns = Wads.GetLumpNamespace(lump);
+
+		// A lookup that never reaches the lump stops at one file per lump.
+		int hi = 1;
+
+		while(Wads.CheckNumForName(nm, ns, hi, false) < lump)
+		{
+			if(hi > total) return -1;
+
+			hi *= 2;
+		}
+
+		int lo = 0;
+
+		while(lo < hi)
+		{
+			int mid = (lo + hi) / 2;
+
+			if(Wads.CheckNumForName(nm, ns, mid, false) >= lump) hi = mid;
+			else lo = mid + 1;
+		}
+
+		return lo;
+	}
+
+	// 4.12 has no call that names a container.
+	clearscope static String ContainerName(int c) { return ""; }
+
+	// Two glyphs show as a difference in width, height or offset; a case-folding font has
+	// none (font.cpp:785-790). These three faces draw both cases in equal cells.
+	clearscope static bool HasLowercase(Font f)
+	{
+		if(f == NewSmallFont || f == NewConsoleFont || f == Font.FindFont("PDAMONO")) return true;
+
+		return f.GetCharWidth(0x61) != f.GetCharWidth(0x41)
+			|| f.GetGlyphHeight(0x61) != f.GetGlyphHeight(0x41)
+			|| f.GetBottomAlignOffset(0x61) != f.GetBottomAlignOffset(0x41);
+	}
+
+	// Below UZDoom 5 no option row hides, resets, scales or carries a unit, and weapons have
+	// no Explosive flag.
+	ui static bool RowVisible(OptionMenuItem item)	{ return true; }
+	ui static bool RowResets(OptionMenuItem item)	{ return false; }
+	ui static double SliderScale(OptionMenuSliderBase sl) { return 1.0; }
+	ui static String SliderUnit(OptionMenuSliderBase sl) { return ""; }
+	clearscope static bool Explosive(class<Weapon> w) { return false; }
+}
+
+// Indexed calls take 0 to their count - 1. Both counts are 0 when the portable reader
+// could not follow a MAPINFO lump.
+class PDA_EngineCaps
+{
+	// True when PDA_CapsNative compiled; tests the gate's own function.
+	clearscope static bool HasLists()
+	{
+		return Object.FindFunction("Object", 'GetPhysicsTimeStep') != null;
+	}
+
+	// True where a menu's Drawer may run commands, start games and write engine cvars.
+	// GZDoom through 4.14.2 and UZDoom 4.14.3 set DMenu::InMenu for events alone (measured).
+	clearscope static bool DrawerActs()
+	{
+		return HasLists();
+	}
+
+	clearscope static int EpisodeCount()
+	{
+		return HasLists() ? PDA_CapsNative.EpisodeCount() : PDA_CapsPortable.EpisodeCount();
+	}
+
+	clearscope static String EpisodeName(int i)
+	{
+		return HasLists() ? PDA_CapsNative.EpisodeName(i) : PDA_CapsPortable.EpisodeName(i);
+	}
+
+	// The map an episode starts on as MAPINFO names it (PDA_MapName.EpisodeStart).
+	clearscope static String EpisodeMap(int i)
+	{
+		return HasLists() ? PDA_CapsNative.EpisodeMap(i) : PDA_CapsPortable.EpisodeMap(i);
+	}
+
+	clearscope static int SkillCount()
+	{
+		return HasLists() ? PDA_CapsNative.SkillCount() : PDA_CapsPortable.SkillCount();
+	}
+
+	clearscope static String SkillMenuName(int i)
+	{
+		return HasLists() ? PDA_CapsNative.SkillMenuName(i) : PDA_CapsPortable.SkillMenuName(i);
+	}
+
+	clearscope static String SkillName(int i)
+	{
+		return HasLists() ? PDA_CapsNative.SkillName(i) : PDA_CapsPortable.SkillName(i);
+	}
+
+	clearscope static String SkillConfirmText(int i)
+	{
+		return HasLists() ? PDA_CapsNative.SkillConfirmText(i) : PDA_CapsPortable.SkillConfirmText(i);
+	}
+
+	clearscope static double SkillDamage(int i)
+	{
+		return HasLists() ? PDA_CapsNative.SkillDamage(i) : PDA_CapsPortable.SkillDamage(i);
+	}
+
+	clearscope static double SkillMonsterHealth(int i)
+	{
+		return HasLists() ? PDA_CapsNative.SkillMonsterHealth(i) : PDA_CapsPortable.SkillMonsterHealth(i);
+	}
+
+	clearscope static double SkillAmmo(int i)
+	{
+		return HasLists() ? PDA_CapsNative.SkillAmmo(i) : PDA_CapsPortable.SkillAmmo(i);
+	}
+
+	// PDA_SF_* bits.
+	clearscope static int SkillFlags(int i)
+	{
+		return HasLists() ? PDA_CapsNative.SkillFlags(i) : PDA_CapsPortable.SkillFlags(i);
+	}
+
+	// Index of the archive that holds a lump, or -1.
+	clearscope static int ContainerOf(int lump)
+	{
+		return HasLists() ? PDA_CapsNative.ContainerOf(lump) : PDA_CapsPortable.ContainerOf(lump);
+	}
+
+	// File name of an archive; "" on the portable path.
+	clearscope static String ContainerName(int c)
+	{
+		return HasLists() ? PDA_CapsNative.ContainerName(c) : PDA_CapsPortable.ContainerName(c);
+	}
+
+	// True when the font draws 'a' and 'A' as two glyphs.
+	clearscope static bool HasLowercase(Font f)
+	{
+		if(!f) return false;
+
+		return HasLists() ? PDA_CapsNative.HasLowercase(f) : PDA_CapsPortable.HasLowercase(f);
+	}
+
+	// False for an option row its MENUDEF cvar hides.
+	ui static bool RowVisible(OptionMenuItem item)
+	{
+		return HasLists() ? PDA_CapsNative.RowVisible(item) : PDA_CapsPortable.RowVisible(item);
+	}
+
+	// True for an option row whose MKEY_Clear restores a cvar's default.
+	ui static bool RowResets(OptionMenuItem item)
+	{
+		return HasLists() ? PDA_CapsNative.RowResets(item) : PDA_CapsPortable.RowResets(item);
+	}
+
+	// Multiplier from a slider's value to the number its row shows.
+	ui static double SliderScale(OptionMenuSliderBase sl)
+	{
+		return HasLists() ? PDA_CapsNative.SliderScale(sl) : PDA_CapsPortable.SliderScale(sl);
+	}
+
+	// A slider's MENUDEF unit string such as "%s fps", or "".
+	ui static String SliderUnit(OptionMenuSliderBase sl)
+	{
+		return HasLists() ? PDA_CapsNative.SliderUnit(sl) : PDA_CapsPortable.SliderUnit(sl);
+	}
+
+	// The WEAPON.EXPLOSIVE flag.
+	clearscope static bool Explosive(class<Weapon> w)
+	{
+		return HasLists() ? PDA_CapsNative.Explosive(w) : PDA_CapsPortable.Explosive(w);
+	}
+}

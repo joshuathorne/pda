@@ -1,6 +1,6 @@
 """Generate the UAC Station nine-slice art (graphics/pdaui/pda_panel9.png, pda_plate9.png).
 
-Run: python tools/make_ui_slices.py; paste the printed insets into CSH_ResultsPage.SkinFor. Exit 1 if an edge smears.
+Run: python tools/make_ui_slices.py; paste the printed insets into PDA_Skin.Station. Exit 1 if an edge smears.
 """
 import os
 import sys
@@ -159,9 +159,8 @@ def main():
           % (q.width, q.height, PLATE_LEFT, ph, PLATE_RIGHT, PLATE_H - ph,
              "stretch-safe" if ok2 else "SMEARS"))
 
-    # CSH_ResultsPage.SkinFor repeats these insets; paste this output there.
     print()
-    print("  ZScript, for CSH_ResultsPage.SkinFor:")
+    print("  ZScript, for PDA_Skin.Station:")
     print('    s.SetPanelArt("Graphics/pdaui/pda_panel9.png", %d, %d, %d, %d);'
           % (PANEL_INSET, PANEL_INSET, PANEL_INSET, PANEL_INSET))
     print('    s.SetPlateArt("Graphics/pdaui/pda_plate9.png", %d, %d, %d, %d);'

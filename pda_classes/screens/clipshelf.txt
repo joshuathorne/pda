@@ -1,0 +1,135 @@
+// One MoviePlayer per .ivf path for the session. Destroy stops every sound channel whatever the
+// flags: OpenMovie hands them to VpxPlayer's frame-delay parameter (movieplayer.cpp:908 vs :351).
+class PDA_ClipShelf : StaticEventHandler
+{
+	private ui Array<PDA_ShelfClip> clips;
+
+	// StaticEventHandler.Find: EventHandler.Find searches the level list (events.cpp:1638).
+	clearscope static PDA_ClipShelf Get()
+	{
+		return PDA_ClipShelf(StaticEventHandler.Find("PDA_ClipShelf"));
+	}
+
+	// The clip's current frame; invalid when `path` is not a playable clip.
+	ui TextureID Show(String path)
+	{
+		let c = Entry(path);
+
+		TextureID none;
+		if(!c.mp) return none;
+
+		int now = Menu.MenuTime();
+		if(c.since < 0) c.since = now;
+
+		// Nanoseconds, as MoviePlayerJob (screenjob.zs:291). Past the last frame the texture keeps
+		// it, so a clip plays once and holds (movieplayer.cpp:575-585).
+		if(!c.ended)
+			c.ended = !c.mp.Frame(double(c.played + now - c.since)
+								  * 1000000000.0 / GameTicRate);
+
+		return c.mp.GetTexture();
+	}
+
+	// Stops the clip's clock while it is off screen.
+	ui void Park(String path)
+	{
+		let c = Held(path);
+		if(!c || c.since < 0) return;
+
+		c.played += Menu.MenuTime() - c.since;
+		c.since = -1;
+	}
+
+	// Why Show drew nothing for `path`: the soundtrack that refused it, else the path is missing.
+	ui String Fault(String path)
+	{
+		let c = Held(path);
+		if(c && c.track.Length() > 0)
+			return String.Format("Not played: %s would replace the music", c.track);
+
+		return Missing(path);
+	}
+
+	// The text for any media path that does not resolve.
+	clearscope static String Missing(String path)
+	{
+		return "Missing: " .. path;
+	}
+
+	private ui PDA_ShelfClip Held(String path)
+	{
+		for(int i = 0; i < clips.Size(); i++)
+			if(clips[i].path == path) return clips[i];
+
+		return null;
+	}
+
+	private ui PDA_ShelfClip Entry(String path)
+	{
+		let c = Held(path);
+		if(c) return c;
+
+		c = new("PDA_ShelfClip");
+		c.path = path;
+		c.since = -1;
+		clips.Push(c);
+
+		// A same-named audio file becomes the clip's soundtrack, and its first frame stops the
+		// game music (movieplayer.cpp:915-917, :531-535).
+		c.track = Soundtrack(path);
+		if(c.track.Length() > 0) return c;
+
+		// No sound cues: Frame then never touches a sound channel (:587-606).
+		Array<int> cues;
+		c.mp = MoviePlayer.Create(path, cues, 0, -1, -1, -1);
+
+		if(c.mp) c.mp.Start();
+		return c;
+	}
+
+	// The audio file OpenMovie would attach to `path`, or "". Extensions as knownSoundExts
+	// (movieplayer.cpp:915).
+	private clearscope static String Soundtrack(String path)
+	{
+		int cut = path.RightIndexOf(".");
+		String stem = cut > 0 ? path.Left(cut) : path;
+
+		for(int i = 0; ; i++)
+		{
+			String ext = SoundExt(i);
+			if(ext.Length() == 0) break;
+
+			String f = stem .. ext;
+			if(Wads.CheckNumForFullName(f) >= 0) return f;
+		}
+
+		return "";
+	}
+
+	private clearscope static String SoundExt(int i)
+	{
+		switch(i)
+		{
+			case 0: return ".ogg";
+			case 1: return ".flac";
+			case 2: return ".mp3";
+			case 3: return ".opus";
+			case 4: return ".wav";
+		}
+
+		return "";
+	}
+}
+
+// One shelf entry. `mp` is null when the path failed to open or `track` refused it.
+class PDA_ShelfClip ui
+{
+	String path;
+	String track;
+	MoviePlayer mp;
+	bool ended;
+
+	// Menu tics played before the current showing, and the MenuTime it began (-1 while parked).
+	int played;
+	int since;
+}

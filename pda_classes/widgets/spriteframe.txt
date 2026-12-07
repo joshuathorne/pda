@@ -16,12 +16,17 @@ class PDA_SpriteFrame
 		if(!s || !s.ValidateSpriteFrame()) return "";
 
 		TextureID tex = s.GetSpriteTexture(0);
-		if(!tex.IsValid()) return "";
 
-		String n = TexMan.GetName(tex);
-		if(n.Length() == 0 || n.MakeUpper() == "TNT1A0") return "";
+		return Paints(tex) ? TexMan.GetName(tex) : "";
+	}
 
-		return n;
+	// A valid texture can paint nothing (TNT1A0, NULLA); require 2x2.
+	clearscope static bool Paints(TextureID tex)
+	{
+		if(!tex.IsValid() || TexMan.GetName(tex) ~== "TNT1A0") return false;
+
+		vector2 sz = TexMan.GetScaledSize(tex);
+		return sz.x >= 2 && sz.y >= 2;
 	}
 
 	// First existing frame (A-H, rotation 0) of a four-character sprite base, or "".
@@ -45,23 +50,29 @@ class PDA_SpriteFrame
 		return "";
 	}
 
-	// First drawable frame along a chain, at most `limit` states.
+	// States a chain walk visits at most.
+	const CHAIN_DEPTH = 24;
+
+	// First drawable frame along a chain, at most CHAIN_DEPTH states.
 	// ownBlock stops at the end of the label's own block: InStateSequence is
 	// true only while states are memory-contiguous (p_mobj.cpp:458-471), so a
 	// label that is a bare `goto` into a base class fails on the first step.
-	clearscope static String FromChain(State s, int limit, bool ownBlock = false)
+	clearscope static String FromChain(State s, bool ownBlock = false)
+	{
+		return FromState(ChainState(s, ownBlock));
+	}
+
+	private clearscope static State ChainState(State s, bool ownBlock = false)
 	{
 		State base = s;
 
-		for(int i = 0; i < limit && s; i++, s = s.NextState)
+		for(int i = 0; i < CHAIN_DEPTH && s; i++, s = s.NextState)
 		{
-			if(ownBlock && !s.InStateSequence(base)) return "";
-
-			String n = FromState(s);
-			if(n.Length() > 0) return n;
+			if(ownBlock && !s.InStateSequence(base)) return null;
+			if(FromState(s).Length() > 0) return s;
 		}
 
-		return "";
+		return null;
 	}
 
 	// Pickup picture, or "". Order: pda_weapon_art.txt override, AltHUDIcon,
@@ -79,16 +90,7 @@ class PDA_SpriteFrame
 		if(inv)
 		{
 			TextureID t = GetDefaultByType(inv).AltHUDIcon;
-
-			if(t.IsValid())
-			{
-				vector2 sz = TexMan.GetScaledSize(t);
-				String n = TexMan.GetName(t);
-
-				if(sz.x >= 2 && sz.y >= 2 && n.Length() > 0
-				   && n.MakeUpper() != "TNT1A0")
-					return n;
-			}
+			if(Paints(t)) return TexMan.GetName(t);
 		}
 
 		let def = GetDefaultByType(cls);
@@ -97,7 +99,7 @@ class PDA_SpriteFrame
 		State s = def.FindState('Spawn');
 		State base = s;
 
-		for(int i = 0; i < 24 && s; i++, s = s.NextState)
+		for(int i = 0; i < CHAIN_DEPTH && s; i++, s = s.NextState)
 		{
 			if(!s.InStateSequence(base)) break;
 			if(s.Tics == 0) continue;
@@ -153,29 +155,38 @@ class PDA_SpriteFrame
 	// Each label is walked separately so a Stop or loop does not end the search.
 	clearscope static String FromClass(class<Actor> cls, int stage = 4)
 	{
+		return FromState(DrawableState(cls, stage));
+	}
+
+	// The state FromClass draws, or null.
+	clearscope static State DrawableState(class<Actor> cls, int stage = 4)
+	{
+		if(!cls) return null;
+
 		let def = GetDefaultByType(cls);
-		if(!def) return "";
 
-		if(stage < 1) return FromState(def.FindState('Spawn'));
+		State s = def.FindState('Spawn');
 
-		String n = FromChain(def.FindState('Spawn'), 24);
-		if(n.Length() > 0 || stage < 2) return n;
+		if(stage < 1) return FromState(s).Length() > 0 ? s : null;
 
-		n = FromChain(def.FindState('See'), 24);
-		if(n.Length() > 0 || stage < 3) return n;
+		s = ChainState(s);
+		if(s || stage < 2) return s;
 
-		n = FromChain(def.FindState('Missile'), 24);
-		if(n.Length() > 0) return n;
+		s = ChainState(def.FindState('See'));
+		if(s || stage < 3) return s;
 
-		n = FromChain(def.FindState('Melee'), 24);
-		if(n.Length() > 0) return n;
+		s = ChainState(def.FindState('Missile'));
+		if(s) return s;
 
-		n = FromChain(def.FindState('Pain'), 24);
-		if(n.Length() > 0 || stage < 4) return n;
+		s = ChainState(def.FindState('Melee'));
+		if(s) return s;
 
-		n = FromChain(def.FindState('Raise'), 24);
-		if(n.Length() > 0) return n;
+		s = ChainState(def.FindState('Pain'));
+		if(s || stage < 4) return s;
 
-		return FromChain(def.FindState('Death'), 24);
+		s = ChainState(def.FindState('Raise'));
+		if(s) return s;
+
+		return ChainState(def.FindState('Death'));
 	}
 }

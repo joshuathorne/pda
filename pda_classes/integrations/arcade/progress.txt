@@ -1,44 +1,37 @@
 // CSH_SetRecords: the recorded maps of the current mapset, parsed from
 // csh_score_table, filtered, sorted by map name. Data only; the screen is
-// csh_classes/tabs/progress.txt.
+// integrations/arcade/tabs/progress.txt.
 //
-// csh_score_table is `nosave`: that sets CVAR_CONFIG_ONLY and strips
-// CVAR_SERVERINFO (d_main.cpp:1677-1702), and a savegame serialises only the
-// CVAR_SERVERINFO set (g_game.cpp:2144). Records live in the config, per
-// profile, shared by every save, and loading a save does not rewind them.
-//   - Global: two playthroughs of one megawad share a board; a higher replay
-//     score overwrites.
-//   - Written to disk only when the engine writes its config (clean exit);
-//     csh_record_autosave throttles the cvar write only. A crash loses the session.
-//   - Capped by csh_records_max (default 200), lowest scores dropped first. A
-//     dropped map reads the same as an unplayed one.
-//
-// Only recorded maps get a page: CSH_MapIdent counts the set's maps but cannot
-// name them, so the set size is shown as "9 of 32".
+// csh_score_table is `nosave` (d_main.cpp:1677-1702; g_game.cpp:2144): every save shares it, loading
+// one does not rewind it, and it reaches disk with the config on a clean exit.
+// csh_records_max caps it, lowest scores dropped first. Only recorded maps get a page.
 class CSH_SetRecords ui
 {
 	// Parallel arrays: ZScript cannot sort an array of structs in place.
 	private Array<String> names;	// "MAP01", fingerprint stripped
-	private Array<String> keys;		// "MAP01#1A2B", the key the other tables use
+	private Array<String> keys;		// "MAP01#1A2B", upper case: the csh_map_tally key
 	private Array<String> titles;
 	private Array<String> ranks;
 	private Array<int> scores;
 
 	// Engine figures for the record run, banked by CSH_Records.RecordHighScore
-	// from `level`. The `map` prefix avoids a case-insensitive clash with the
-	// accessors (kills vs Kills()).
+	// from `level`; -1 where the row carries none (see Build). The `map` prefix
+	// avoids a case-insensitive clash with the accessors (kills vs Kills()).
 	private Array<int> mapKills, mapMaxKills;
 	private Array<int> mapItems, mapMaxItems;
 	private Array<int> mapSecrets, mapMaxSecrets;
 	private Array<int> mapTimes, mapPars;
 
-	// Set key the rows were built for; a change triggers a rebuild.
-	private String builtFor;
-	private bool built;
+	// Per-map detail from csh_map_tally, joined with csh_bestiary; SyncDetail only.
+	private Array<String> summaries, zones, elements, species;
+
+	// Set key and cvar text the arrays were built from; a change rebuilds.
+	private String builtFor, scoresSrc, tallySrc, beastSrc;
+	private bool built, haveDetail;
 
 	private int setTotal, setDone, setBest, setSum, setCount;
 
-	static CSH_SetRecords Create()
+	ui static CSH_SetRecords Create()
 	{
 		return new("CSH_SetRecords");
 	}
@@ -56,97 +49,23 @@ class CSH_SetRecords ui
 	String Rank(int i) const    { return Rows() == 0 ? "" : ranks[Safe(i)]; }
 	int Score(int i) const      { return Rows() == 0 ? 0 : scores[Safe(i)]; }
 
-	int Kills(int i) const      { return Rows() == 0 ? 0 : mapKills[Safe(i)]; }
-	int MaxKills(int i) const   { return Rows() == 0 ? 0 : mapMaxKills[Safe(i)]; }
-	int Items(int i) const      { return Rows() == 0 ? 0 : mapItems[Safe(i)]; }
-	int MaxItems(int i) const   { return Rows() == 0 ? 0 : mapMaxItems[Safe(i)]; }
-	int Secrets(int i) const    { return Rows() == 0 ? 0 : mapSecrets[Safe(i)]; }
-	int MaxSecrets(int i) const { return Rows() == 0 ? 0 : mapMaxSecrets[Safe(i)]; }
+	int Kills(int i) const      { return Rows() == 0 ? -1 : mapKills[Safe(i)]; }
+	int MaxKills(int i) const   { return Rows() == 0 ? -1 : mapMaxKills[Safe(i)]; }
+	int Items(int i) const      { return Rows() == 0 ? -1 : mapItems[Safe(i)]; }
+	int MaxItems(int i) const   { return Rows() == 0 ? -1 : mapMaxItems[Safe(i)]; }
+	int Secrets(int i) const    { return Rows() == 0 ? -1 : mapSecrets[Safe(i)]; }
+	int MaxSecrets(int i) const { return Rows() == 0 ? -1 : mapMaxSecrets[Safe(i)]; }
 	int Time(int i) const       { return Rows() == 0 ? 0 : mapTimes[Safe(i)]; }
 	int Par(int i) const        { return Rows() == 0 ? 0 : mapPars[Safe(i)]; }
 
-	// Per-map detail columns, delimiters restored. Empty for records written
-	// before the columns existed; callers must handle that.
-	String SummaryFor(int i) const  { return Field(i, "SUMMARY"); }
-	String ZonesFor(int i) const    { return Field(i, "ZONES"); }
-	String ElementsFor(int i) const { return Field(i, "ELEMENTS"); }
-	String SourcesFor(int i) const  { return Field(i, "SOURCES"); }
+	private bool Detailed() const { return haveDetail && Rows() > 0; }
 
-	private String Field(int i, String col) const
-	{
-		String key = keys[Safe(i)];
-		if(Rows() == 0 || key.Length() == 0) return "";
+	String SummaryFor(int i) const  { return Detailed() ? summaries[Safe(i)] : ""; }
+	String ZonesFor(int i) const    { return Detailed() ? zones[Safe(i)] : ""; }
+	String ElementsFor(int i) const { return Detailed() ? elements[Safe(i)] : ""; }
 
-		let t = PDA_Table.Open('csh_map_tally',
-							   "MAP;SPECIES;SUMMARY;ZONES;ELEMENTS;SOURCES");
-
-		int r = t.Find(t.ColOf("MAP"), key.MakeUpper());
-		if(r < 0) return "";
-
-		// Inverse of score.txt's Depipe; keep the two in sync. Both delimiters
-		// return: a source list is "NAME;COUNT|NAME;COUNT".
-		String v = t.Get(r, t.ColOf(col));
-		v.Replace("~", "|");
-		v.Replace("^", ";");
-
-		return v;
-	}
-
-	// One map's kills in the shared cell-renderer row format: csh_map_tally
-	// gives species and counts, csh_bestiary gives art and stats, joined by name.
-	// A species missing from the bestiary is drawn with name and count only.
-	String SpeciesRows(int i) const
-	{
-		String key = keys[Safe(i)];
-		if(Rows() == 0 || key.Length() == 0) return "";
-
-		let mt = PDA_Table.Open('csh_map_tally',
-								"MAP;SPECIES;SUMMARY;ZONES;ELEMENTS;SOURCES");
-
-		int r = mt.Find(mt.ColOf("MAP"), key.MakeUpper());
-		if(r < 0) return "";
-
-		Array<String> ents;
-		mt.Get(r, mt.ColOf("SPECIES")).Split(ents, ":");
-
-		let bt = PDA_Table.Open('csh_bestiary',
-								"SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS");
-
-		int bName = bt.ColOf("NAME");
-
-		String packed = "";
-
-		for(int e = 0; e < ents.Size(); e++)
-		{
-			Array<String> kv;
-			ents[e].Split(kv, "=");
-			if(kv.Size() != 2) continue;
-
-			int n = kv[1].ToInt();
-			if(n <= 0) continue;
-
-			if(packed.Length() > 0) packed = packed .. "|";
-
-			int b = bt.Find(bName, kv[0]);
-
-			if(b < 0)
-			{
-				packed = packed .. ";" .. kv[0] .. ";" .. kv[1];
-				continue;
-			}
-
-			// Bestiary row with this map's count in place of the lifetime count.
-			packed = packed .. bt.Get(b, bt.ColOf("SPRITE"))
-					 .. ";" .. kv[0]
-					 .. ";" .. kv[1]
-					 .. ";" .. bt.Get(b, bt.ColOf("HP"))
-					 .. ";" .. bt.Get(b, bt.ColOf("TOOK"))
-					 .. ";" .. bt.Get(b, bt.ColOf("RESIST"))
-					 .. ";" .. bt.Get(b, bt.ColOf("CLASS"));
-		}
-
-		return packed;
-	}
+	// One map's kills in the shared cell-renderer row format.
+	String SpeciesRows(int i) const { return Detailed() ? species[Safe(i)] : ""; }
 
 	// Page index of the given map, or -1.
 	int IndexOf(String mapName) const
@@ -169,19 +88,43 @@ class CSH_SetRecords ui
 		return setDone > 0 ? setSum / setDone : 0;
 	}
 
-	// Rebuilds only when the mapset changes. Returns true on a rebuild, so
-	// callers holding an index re-resolve it.
+	// Rows and set figures from csh_score_table, rebuilt when the mapset or the
+	// table changes: a netgame or demo ticks under an open device (p_tick.cpp:56-66).
+	// Returns true on a rebuild, so callers holding an index re-resolve it.
 	bool Sync()
 	{
 		String key = PDA_ArcData.SetKeyNow();
+		String table = PDA_ArcData.Str('csh_score_table');
 
-		if(built && builtFor == key) return false;
+		if(built && builtFor == key && scoresSrc == table) return false;
 
 		builtFor = key;
+		scoresSrc = table;
 		built = true;
+		haveDetail = false;
 
 		Build(key);
 		return true;
+	}
+
+	// Sync plus the per-map detail, rebuilt when csh_map_tally or csh_bestiary
+	// changes; for the page that draws it.
+	bool SyncDetail()
+	{
+		bool rebuilt = Sync();
+
+		String tally = PDA_ArcData.Str('csh_map_tally');
+		String beasts = PDA_ArcData.Str('csh_bestiary');
+
+		if(!haveDetail || tallySrc != tally || beastSrc != beasts)
+		{
+			tallySrc = tally;
+			beastSrc = beasts;
+
+			BuildDetail(tally, beasts);
+		}
+
+		return rebuilt;
 	}
 
 	private void Build(String want)
@@ -202,8 +145,7 @@ class CSH_SetRecords ui
 		setSum = 0;
 		setCount = PDA_ArcData.SetMapCountNow();
 
-		// OpenScores owns the cvar name and schema, so reader and writer share
-		// one header.
+		// The schema mirrors the arcade's CSH_Records.OpenScores.
 		let t = PDA_ArcData.OpenScores();
 
 		int cKey = t.ColOf("KEY");
@@ -232,18 +174,28 @@ class CSH_SetRecords ui
 			int rank = PDA_ArcData.RankIndex(t.Get(i, cRank).MakeUpper());
 
 			int at = Insert(kt.Size() > 0 ? kt[0] : t.Get(i, cKey),
-							t.Get(i, cTitle), t.Get(i, cRank), sc);
+							t.Get(i, cKey).MakeUpper(), t.Get(i, cTitle),
+							t.Get(i, cRank), sc);
 
-			// Full key, used to look up csh_map_tally.
-			keys.Insert(at, t.Get(i, cKey));
+			int k  = Recorded(t, i, cKills), mk = Recorded(t, i, cMaxK);
+			int it = Recorded(t, i, cItems), mi = Recorded(t, i, cMaxI);
+			int se = Recorded(t, i, cSecr),  ms = Recorded(t, i, cMaxS);
+
+			// Six zeros: a stored row that lost its counts to a level teardown.
+			if(k == 0 && mk == 0 && it == 0 && mi == 0 && se == 0 && ms == 0)
+			{
+				k = -1;  mk = -1;
+				it = -1; mi = -1;
+				se = -1; ms = -1;
+			}
 
 			// Same index as Insert() so the parallel arrays stay aligned.
-			mapKills.Insert(at, t.GetInt(i, cKills));
-			mapMaxKills.Insert(at, t.GetInt(i, cMaxK));
-			mapItems.Insert(at, t.GetInt(i, cItems));
-			mapMaxItems.Insert(at, t.GetInt(i, cMaxI));
-			mapSecrets.Insert(at, t.GetInt(i, cSecr));
-			mapMaxSecrets.Insert(at, t.GetInt(i, cMaxS));
+			mapKills.Insert(at, k);
+			mapMaxKills.Insert(at, mk);
+			mapItems.Insert(at, it);
+			mapMaxItems.Insert(at, mi);
+			mapSecrets.Insert(at, se);
+			mapMaxSecrets.Insert(at, ms);
 			mapTimes.Insert(at, t.GetInt(i, cTime));
 			mapPars.Insert(at, t.GetInt(i, cPar));
 
@@ -255,9 +207,112 @@ class CSH_SetRecords ui
 		}
 	}
 
+	// Detail for every row, in row order. Each table is parsed once and
+	// indexed by key.
+	private void BuildDetail(String tally, String beasts)
+	{
+		haveDetail = true;
+
+		summaries.Clear();   zones.Clear();
+		elements.Clear();    species.Clear();
+
+		let mt = PDA_Table.Parse(tally, "MAP;SPECIES;SUMMARY;ZONES;ELEMENTS;SOURCES");
+		let bt = PDA_Table.Parse(beasts, "SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS");
+
+		Map<String, int> tallyOf, beastOf;
+		IndexRows(mt, mt.ColOf("MAP"), tallyOf);
+		IndexRows(bt, bt.ColOf("NAME"), beastOf);
+
+		int cSpecies = mt.ColOf("SPECIES"), cSummary = mt.ColOf("SUMMARY");
+		int cZones = mt.ColOf("ZONES"),     cElements = mt.ColOf("ELEMENTS");
+
+		for(int i = 0; i < keys.Size(); i++)
+		{
+			// Row -1 reads as empty cells: a record with no tally row.
+			int r;
+			bool tallied;
+			[r, tallied] = tallyOf.CheckValue(keys[i]);
+			if(!tallied) r = -1;
+
+			summaries.Push(Repipe(mt.Get(r, cSummary)));
+			zones.Push(Repipe(mt.Get(r, cZones)));
+			elements.Push(Repipe(mt.Get(r, cElements)));
+			species.Push(SpeciesOf(mt.Get(r, cSpecies), bt, beastOf));
+		}
+	}
+
+	// A cell from a record older than its column reads -1; a written 0 stays 0.
+	private clearscope static int Recorded(PDA_Table t, int row, int col)
+	{
+		String v = t.Get(row, col);
+
+		return v.Length() > 0 ? v.ToInt() : -1;
+	}
+
+	// Row index by upper-cased cell, matching PDA_Table.Find.
+	clearscope static void IndexRows(PDA_Table t, int col, out Map<String, int> at)
+	{
+		for(int r = t.Rows() - 1; r >= 0; r--)
+			at.Insert(t.Get(r, col).MakeUpper(), r);
+	}
+
+	// Inverse of score.txt's Depipe; keep the two in sync. Both delimiters
+	// return: a source list is "NAME;COUNT|NAME;COUNT".
+	private clearscope static String Repipe(String v)
+	{
+		v.Replace("~", "|");
+		v.Replace("^", ";");
+
+		return v;
+	}
+
+	// csh_map_tally's "NAME=COUNT:..." joined with csh_bestiary by name: the
+	// bestiary row with this map's count in place of the lifetime count. A
+	// species missing from the bestiary is drawn with name and count only.
+	private clearscope static String SpeciesOf(String tally, PDA_Table bt,
+									Map<String, int> beastOf)
+	{
+		Array<String> ents;
+		tally.Split(ents, ":");
+
+		int cSprite = bt.ColOf("SPRITE"), cHp = bt.ColOf("HP");
+		int cTook = bt.ColOf("TOOK"),     cResist = bt.ColOf("RESIST");
+		int cClass = bt.ColOf("CLASS");
+
+		String packed = "";
+
+		for(int e = 0; e < ents.Size(); e++)
+		{
+			Array<String> kv;
+			ents[e].Split(kv, "=");
+			if(kv.Size() != 2) continue;
+
+			if(kv[1].ToInt() <= 0) continue;
+
+			if(packed.Length() > 0) packed.AppendFormat("|");
+
+			int b;
+			bool known;
+			[b, known] = beastOf.CheckValue(kv[0].MakeUpper());
+
+			if(!known)
+			{
+				packed.AppendFormat(";%s;%s", kv[0], kv[1]);
+				continue;
+			}
+
+			packed.AppendFormat("%s;%s;%s;%s;%s;%s;%s", bt.Get(b, cSprite),
+								kv[0], kv[1], bt.Get(b, cHp), bt.Get(b, cTook),
+								bt.Get(b, cResist), bt.Get(b, cClass));
+		}
+
+		return packed;
+	}
+
 	// Insertion sort by map name (MAPxx and ExMy sort as plain strings).
 	// Returns the insert index for the other parallel arrays.
-	private int Insert(String name, String title, String rank, int score)
+	private int Insert(String name, String key, String title, String rank,
+					   int score)
 	{
 		int at = names.Size();
 
@@ -267,6 +322,7 @@ class CSH_SetRecords ui
 		}
 
 		names.Insert(at, name);
+		keys.Insert(at, key);
 		titles.Insert(at, title);
 		ranks.Insert(at, rank);
 		scores.Insert(at, score);

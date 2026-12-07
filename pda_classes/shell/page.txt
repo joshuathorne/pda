@@ -2,15 +2,21 @@
 // chrome/header/rail/footer, input dispatch to the active tab, and the
 // PDA_Bridge handshake. Never names a destination class.
 //
-// A GenericMenu because only a Menu receives pointer input (see PDA_Input)
-// and Menu.Init is non-virtual (menu.zs:152); GenericMenu adds a virtual one
-// (menu.zs:376).
+// A Menu receives UIEvents with MouseX/MouseY (menu.zs:226-259); a ScreenJob gets only
+// InputEvents (screenjob.zs:49). Menu.Init is non-virtual (menu.zs:156); GenericMenu
+// adds a virtual one (menu.zs:381-386).
 class PDA_Page : GenericMenu
 {
 	// Reveal pacing in tics: one row per ROW_STEP, each figure counts over
 	// COUNT_TICS. Canvas and widths live in PDA_Layout.
 	const ROW_STEP   =  6;
 	const COUNT_TICS = 18;
+
+	// PgUp/PgDn travel, in rows. PDA_Grid.MoveCursor limits it to one page.
+	const PAGE_STEP = 99;
+
+	// Nav travel that marks a page key; the arrow presses of one frame stay below it.
+	const PAGE_TRAVEL = 50;
 
 	// Context bitfield; tabs declare the set they belong in.
 	enum EPDAContext
@@ -23,6 +29,12 @@ class PDA_Page : GenericMenu
 
 	int context;
 
+	// Opened by PDA_StatusScreen, which owns this page's exit (PDA_Bridge.pageOwned).
+	bool ownedByScreen;
+
+	// Opened in place of the main menu (PDA_Bridge.mainMenuTakeover).
+	bool standIn;
+
 	// Rail
 	PDA_Tabs rail;
 	Array<PDA_Tab> tabs;
@@ -31,18 +43,18 @@ class PDA_Page : GenericMenu
 	// Tab this open landed on. Back returns here before leaving.
 	int homeTab;
 
-	// Page tics. Menu.Ticker runs while paused; the screen job ticker does not
-	// (screenjob.zs:478).
+	// Page tics. Menu.Ticker runs while a menu pauses the playsim (menu.cpp:801-806).
 	int pageTic;
-		int pageSpan;		// reveal length, measured while drawing
-		int revealAt;		// reveal cursor, rebuilt every frame
+	int pageSpan;		// reveal length, measured while drawing
+	int revealAt;		// reveal cursor, rebuilt every frame
 	bool pageFull;
 	int fullTic;
 
 	// Page tic of the last destination change; -1 = never.
 	int viewFlareTic;
 
-	// Seeded from PDA_Input at Init: its counters outlive the page.
+	// PDA_Input's counters outlive the page, so Init seeds these; Rearm zeroes viewSeq,
+	// which seenView follows from 0.
 	int seenMove, seenClick, seenWheel, seenView;
 
 	// Last pointer position while the button was down. The drag delta is a
@@ -50,19 +62,27 @@ class PDA_Page : GenericMenu
 	int dragX, dragY;
 	bool dragging;
 
-	// Resolved by the shell each frame; tabs read them through `page`.
-	double u, left, right, cx, top, glassX;
+	// Resolved by the shell each frame; tabs read them through `page`. `bottom` is
+	// REG_CONTENT's bottom edge, the floor every tab body stops at.
+	double u, left, right, cx, top, bottom, glassX;
+
+	// Footer label height, design units (FootScale).
+	const FOOT_PX = 19.5;
+	// Footer button width beyond its label, design units.
+	const FOOT_PAD = 56.0;
+	// A tab's title heading, PText raw scale per u.
+	const TITLE_SCL = 0.44;
+	// Confirmation box (DrawAsk): text as a PText raw scale per u; padding and
+	// minimum width in design units.
+	const ASK_SCL = 0.30;
+	const ASK_PAD = 44.0;
+	const ASK_MIN_W = 260.0;
 
 	// Palette roles, built at Init by BuildSkin. Tabs read `page.skin`.
 	PDA_Skin skin;
 
-	// SkinKey() at build time. Named skinStamp: identifiers are
-	// case-insensitive, so `skinKey` would collide with SkinKey().
-	private int skinStamp;
-
-	// PDA_SkinService.Chosen() at build time; a contributed theme is selected
-	// by name, which SkinKey cannot see.
-	private String chosen;
+	// PDA_SkinService.Stamp() at build time.
+	private String resolveStamp;
 
 	// Region positions. Tabs read `page.lay`.
 	PDA_Layout lay;
@@ -76,13 +96,16 @@ class PDA_Page : GenericMenu
 	// Device-drawn text entry; see OpenEntry.
 	private String entryBuf;
 	private bool entryOn;
+	private int entryLimit;
 
+	// Longest entry in code points: the default, and the value for no limit.
 	const ENTRY_MAX = 64;
+	const ENTRY_FREE = 0;
 
 	// Device-drawn yes/no prompt; see Confirm.
 	private String askBuf;
 	private bool askOn;
-		private bool askNo;			// marked row; false = YES
+	private bool askNo;			// marked row; false = YES
 
 	// Set by DrawAsk, read by pointer tests.
 	private double askX, askW, askYesY, askNoY, askRowH;
@@ -99,28 +122,15 @@ class PDA_Page : GenericMenu
 	virtual bool Chrome() { return pda_chrome_on; }
 	virtual bool Animate() { return pda_reveal; }
 
-	// Palette for every screen on the device. PDA_Skin.Plain() is greyscale.
+	// The page's base palette, under pda_skin and pda_skin_roles (PDA_SkinService.Resolve).
+	// The automap overlay and the range picker resolve without a page and never see it.
 	virtual PDA_Skin MakeSkin() { return PDA_Skin.ByIndex(pda_palette); }
-
-	// Changes whenever MakeSkin would answer differently; the page rebuilds the
-	// skin live when it changes. 0 never changes.
-	virtual int SkinKey() { return pda_palette; }
 
 	// Single skin build path for Init and the live rebuild.
 	private void BuildSkin()
 	{
-		// A contributed skin chosen by the player overrides MakeSkin. Empty cvar
-		// means none.
-		chosen = PDA_SkinService.Chosen();
-		skin = PDA_SkinService.Named(chosen);
-
-		if(!skin) skin = MakeSkin();
-		if(!skin) skin = PDA_Skin.Default();
-
-		skinStamp = SkinKey();
-
-		// Console tuning applies last, contributed skins included.
-		PDA_SkinService.ApplyConsole(skin);
+		skin = PDA_SkinService.Resolve(MakeSkin());
+		resolveStamp = PDA_SkinService.Stamp();
 	}
 
 	// Icon for a framework tab (SAVE, LOAD, SETTINGS), which ship no art and
@@ -133,17 +143,19 @@ class PDA_Page : GenericMenu
 	// Override to replace the rail with a PDA_Tabs subclass.
 	virtual PDA_Tabs MakeRail() { return PDA_Tabs.Create(); }
 
-	// Background dim, from the skin.
-	double Dim() const { return skin ? skin.dim : 0.72; }
-
-	// PDAFACE is 65 units tall (fontdefs.txt); every raw text scale is tuned to
-	// it. BigFont if the lump is missing.
-	virtual Font PageFont()
+	// The face a surface draws in: the skin's own, else PDAFACE, else BigFont.
+	// PDAFACE is 65 units tall (fontdefs.txt); every raw text scale is tuned to it.
+	ui static Font DeviceFace(PDA_Skin sk)
 	{
+		if(sk && sk.face) return sk.face;
+
 		let f = Font.FindFont("PDAFACE");
 
 		return f ? f : BigFont;
 	}
+
+	// The face under every skin that brings none.
+	Font PageFont() const { return DeviceFace(null); }
 
 	// Right-hand header text.
 	virtual String HeaderText() { return ""; }
@@ -151,18 +163,18 @@ class PDA_Page : GenericMenu
 	// False opens with the reveal already finished.
 	virtual bool Reveals() { return context == CTX_INTERMISSION; }
 
-	// Resolved once at Init into `context`. The intermission is read from
-	// PDA_Bridge.atIntermission because gamestate reads GS_CUTSCENE (9) there.
-	// GS_LEVEL, GS_FINALE and GS_INTERMISSION have a map loaded: CTX_LEVEL;
-	// anything else is CTX_TITLE. `Context()` would collide with the `context`
-	// field (case-insensitive identifiers).
+	// Resolved once at Init into `context`. Every screen job between maps runs as
+	// GS_CUTSCENE (g_game.cpp:1231-1233): the intermission comes from the
+	// status-screen heartbeat, and the rest of a run from PDA_Bridge.runLive.
+	// `Context()` would collide with the `context` field.
 	virtual int ResolveContext()
 	{
 		let br = PDA_Bridge.Get();
-		if(br && br.atIntermission) return CTX_INTERMISSION;
+		if(!br) return CTX_TITLE;
 
-		return (gamestate == GS_LEVEL || gamestate == GS_FINALE
-				|| gamestate == GS_INTERMISSION) ? CTX_LEVEL : CTX_TITLE;
+		if(br.AtIntermission()) return CTX_INTERMISSION;
+
+		return br.runLive ? CTX_LEVEL : CTX_TITLE;
 	}
 
 	// Discovery
@@ -186,13 +198,7 @@ class PDA_Page : GenericMenu
 			if(!t) continue;
 
 			// Empty label: an intermediate base.
-			if(t.Label().Length() == 0) continue;
-
-			if((t.Contexts() & context) == 0) continue;
-
-			if(!t.Listed()) continue;
-
-			if(!Accepts(t)) continue;
+			if(t.Label().Length() == 0 || !Admits(t)) continue;
 
 			t.page = self;
 			tabs.Push(t);
@@ -202,22 +208,22 @@ class PDA_Page : GenericMenu
 		// this framework at compile time. Added before SortTabs so Order() applies.
 		PDA_ModuleTab.Discover(self, tabs);
 
-		// Apply the same context/Listed/Accepts filter to module tabs.
 		for(int i = int(tabs.Size()) - 1; i >= 0; i--)
-		{
-			let m = PDA_ModuleTab(tabs[i]);
-			if(!m) continue;
-			if((m.Contexts() & context) != 0 && m.Listed() && Accepts(m))
-				continue;
-			tabs.Delete(i);
-		}
+			if(tabs[i] is "PDA_ModuleTab" && !Admits(tabs[i])) tabs.Delete(i);
 
 		SortTabs();
 
 		for(int i = 0; i < tabs.Size(); i++) tabs[i].OnAttach();
 	}
 
-	// Ascending Order(), ties on class name. Selection sort; runs once per open.
+	// The one discovery filter, for class tabs and module tabs alike.
+	private bool Admits(PDA_Tab t)
+	{
+		return (t.Contexts() & context) != 0 && t.Listed() && Accepts(t);
+	}
+
+	// Ascending Order(), ties on Label, then class name. Selection sort; runs
+	// once per open.
 	private void SortTabs()
 	{
 		for(int a = 0; a < int(tabs.Size()) - 1; a++)
@@ -229,14 +235,7 @@ class PDA_Page : GenericMenu
 				int ob = tabs[b].Order(), obest = tabs[best].Order();
 
 				if(ob < obest) best = b;
-				else if(ob == obest)
-				{
-					// Name has no ordering; compare as Strings.
-					String nb = String.Format("%s", tabs[b].GetClassName());
-					String nbest = String.Format("%s", tabs[best].GetClassName());
-
-					if(nb < nbest) best = b;
-				}
+				else if(ob == obest && TieBefore(tabs[b], tabs[best])) best = b;
 			}
 
 			if(best == a) continue;
@@ -245,6 +244,24 @@ class PDA_Page : GenericMenu
 			tabs[a] = tabs[best];
 			tabs[best] = tmp;
 		}
+	}
+
+	// Every Service destination is a PDA_ModuleTab, so Label decides first.
+	private bool TieBefore(PDA_Tab a, PDA_Tab b)
+	{
+		String la = a.Label(), lb = b.Label();
+		if(la != lb) return la < lb;
+
+		// Name has no ordering; compare as Strings.
+		return String.Format("%s", a.GetClassName())
+			   < String.Format("%s", b.GetClassName());
+	}
+
+	// Remembered-tab identity, `Class|Label`: the class alone is shared by
+	// every Service destination.
+	private Name TabKey(PDA_Tab t)
+	{
+		return String.Format("%s|%s", t.GetClassName(), t.Label());
 	}
 
 	// Lifecycle
@@ -258,6 +275,10 @@ class PDA_Page : GenericMenu
 		DontBlur = true;
 
 		context = ResolveContext();
+
+		let br = PDA_Bridge.Get();
+		ownedByScreen = br && br.pageOwned;
+		standIn = br && br.mainMenuTakeover;
 
 		BuildSkin();
 
@@ -293,11 +314,10 @@ class PDA_Page : GenericMenu
 		seenMove  = inp ? inp.moveSeq  : 0;
 		seenClick = inp ? inp.clickSeq : 0;
 		seenWheel = inp ? inp.wheelNet : 0;
-		seenView  = inp ? inp.viewSeq  : 0;
 		if(inp) inp.Rearm();
 
-		// A dead player opens on LOAD, matching the stock menu's SAVEDEAD handling
-		// (doommenu.cpp:247).
+		// A dead player opens on a LandsWhenDead tab, matching the stock menu's
+		// SAVEDEAD handling (doommenu.cpp:247).
 		int dead = DeadTab();
 
 		active = (dead >= 0) ? dead : RestoreTab();
@@ -307,10 +327,10 @@ class PDA_Page : GenericMenu
 		if(tabs.Size() > 0) tabs[active].OnEnter();
 	}
 
-	// LOAD's index when the console player is dead, else -1. G_SaveGame refuses
-	// silently for a dead player (g_game.cpp:2193-2217). The title screen has no
-	// pawn, so it returns -1 before the health test.
-	protected int DeadTab() const
+	// The first LandsWhenDead tab when the console player is dead, else -1.
+	// G_SaveGame refuses silently for a dead player (g_game.cpp:2193-2217). A
+	// title map's pawn is not a run.
+	protected int DeadTab()
 	{
 		if(context == CTX_TITLE) return -1;
 
@@ -319,12 +339,12 @@ class PDA_Page : GenericMenu
 		if(players[consoleplayer].health > 0) return -1;
 
 		for(int i = 0; i < tabs.Size(); i++)
-			if(tabs[i] is "PDA_TabLoad") return i;
+			if(tabs[i].LandsWhenDead()) return i;
 
 		return -1;
 	}
 
-	// Landing tab: the remembered class name matched against this rail, or 0.
+	// Landing tab: the remembered TabKey matched against this rail, or 0.
 	// Virtual so a page opened for a specific purpose can override.
 	protected virtual int RestoreTab()
 	{
@@ -340,7 +360,7 @@ class PDA_Page : GenericMenu
 		if(want == 'None') return 0;
 
 		for(int i = 0; i < tabs.Size(); i++)
-			if(tabs[i].GetClassName() == want) return i;
+			if(TabKey(tabs[i]) == want) return i;
 
 		return 0;
 	}
@@ -348,7 +368,7 @@ class PDA_Page : GenericMenu
 	override void OnDestroy()
 	{
 		let br = PDA_Bridge.Get();
-		if(br) br.menuGone = true;
+		if(br && ownedByScreen) br.menuGone = true;
 
 		// Every tab, so any tab holding engine state releases it.
 		for(int i = 0; i < tabs.Size(); i++)
@@ -363,16 +383,15 @@ class PDA_Page : GenericMenu
 
 		pageTic++;
 
-		if(SkinKey() != skinStamp || PDA_SkinService.Chosen() != chosen)
-			BuildSkin();
+		if(PDA_SkinService.Stamp() != resolveStamp) BuildSkin();
 
 		let br = PDA_Bridge.Get();
 
-		if(br && br.skip) MarkFull();
+		if(br && ownedByScreen && br.skip) MarkFull();
 
 		if(!pageFull)
 		{
-			if(pageSpan > 0 && pageTic >= pageSpan + COUNT_TICS)
+			if(pageSpan > 0 && pageTic >= pageSpan + CountTics())
 			{
 				MarkFull();
 				RevealDone();
@@ -387,7 +406,7 @@ class PDA_Page : GenericMenu
 			if(tabs[i]) tabs[i].Tick();
 
 		// Published every tic because MarkFull has several callers.
-		if(br) br.revealDone = pageFull;
+		if(br && ownedByScreen) br.revealDone = pageFull;
 	}
 
 	void MarkFull()
@@ -405,26 +424,26 @@ class PDA_Page : GenericMenu
 
 	// Reveal primitives, called by tabs through `page`.
 
-	// Reveal speed multiplier; 2.0 halves the duration. Reveal() clamps it to
-	// 0.25-4.0.
+	// Reveal speed multiplier; 2.0 halves the duration. Read through RevealRate().
 	virtual double RevealSpeed() { return pda_reveal_speed; }
+
+	private double RevealRate() { return clamp(RevealSpeed(), 0.25, 4.0); }
+
+	// Tics one figure counts over, at the reveal speed.
+	private double CountTics() { return max(1.0, COUNT_TICS / RevealRate()); }
 
 	// Claims the next reveal slot and returns its progress, 0 to 1. Call once
 	// per element per frame in draw order; absent rows shift later ones earlier.
 	double Reveal(int step)
 	{
-		// Speed scales both the gap between elements and the count duration.
-		double sp = clamp(RevealSpeed(), 0.25, 4.0);
-
 		int at = revealAt;
-		revealAt += max(1, int(round(step / sp)));
+		revealAt += max(1, int(round(step / RevealRate())));
 
 		if(pageFull) return 1.0;
 
 		if(pageTic < at) return 0.0;
 
-		return clamp(double(pageTic - at) / max(1.0, COUNT_TICS / sp),
-					 0.0, 1.0);
+		return clamp(double(pageTic - at) / CountTics(), 0.0, 1.0);
 	}
 
 	// Content opacity during a destination-change transition. Applied through
@@ -464,7 +483,7 @@ class PDA_Page : GenericMenu
 	}
 
 	// m:ss, or h:mm:ss from one hour.
-	static String Clock(int secs)
+	clearscope static String Clock(int secs)
 	{
 		if(secs < 0) secs = 0;
 
@@ -484,43 +503,49 @@ class PDA_Page : GenericMenu
 		return Clock(int(round(secs * clamp(p, 0.0, 1.0))));
 	}
 
-	// Outlined text for every PDA surface. `tint` overlays a colour (from
-	// PDA_Grid.InkFor); 0 = none. FaceK() rescales raw scales tuned to the
+	// Outlined text for every PDA surface. `tint` overlays a colour;
+	// 0 = none. FaceK() rescales raw scales tuned to the
 	// 65-unit face when a skin swaps the face. Sites sized in design units call PDA_Text.Draw
 	// directly; routing them here scales them twice. See PDA_Text.Scale.
 	void PText(Font f, String s, double x, double y, int col, double scl,
 			   bool center, double alpha, Color tint = 0)
 	{
-		PDA_Text.Draw(f, s, x, y, col, scl * FaceK(), center, alpha, tint,
+		PDA_Text.Draw(f, s, x, y, col, PScale(f, scl), center, alpha, tint,
 					  skin ? skin.ringScale : 1.0);
+	}
+
+	// The draw scale PText uses for a raw scale, floored like PDA_Text.Scale;
+	// PWidth and PHeight measure with it.
+	double PScale(Font f, double scl) const { return PDA_Text.Resize(f, scl, FaceK()); }
+
+	// Width of `s` as PText draws it at raw scale `scl`.
+	double PWidth(Font f, String s, double scl) const
+	{
+		return f ? f.StringWidth(s) * PScale(f, scl) : 0;
+	}
+
+	// Line height as PText draws it at raw scale `scl`.
+	double PHeight(Font f, double scl) const
+	{
+		return f ? f.GetHeight() * PScale(f, scl) : 0;
+	}
+
+	// `scl`, reduced where PText would draw `s` wider than `room` pixels.
+	double PShrink(Font f, String s, double scl, double room) const
+	{
+		double w = PWidth(f, s, scl);
+
+		return (room > 0 && w > room) ? scl * room / w : scl;
 	}
 
 	// Face for text that may contain lowercase: `f` if it has real lowercase,
 	// else NewSmallFont, which the engine always builds (v_font.cpp:876-879).
 	// Static so callers without a page instance can use it.
-	static Font ReadFace(Font f)
+	clearscope static Font ReadFace(Font f)
 	{
-		if(HasLowercase(f)) return f;
+		if(PDA_EngineCaps.HasLowercase(f)) return f;
 
 		return NewSmallFont ? NewSmallFont : f;
-	}
-
-	// A case-folding font returns the same glyph for 'a' and 'A'
-	// (font.cpp:747-790). Font.CanPrint upper-cases its input for allcaps fonts
-	// (font.cpp:907) and MixedCase is unexported, so neither works. Measured on
-	// five faces: SmallFont, BigFont and a 65-unit display face fold;
-	// NewSmallFont and NewConsoleFont do not.
-	clearscope static bool HasLowercase(Font f)
-	{
-		if(!f) return false;
-
-		TextureID lo, up;
-		int unused;
-
-		[lo, unused] = f.GetChar(0x61);		// a
-		[up, unused] = f.GetChar(0x41);		// A
-
-		return lo != up;
 	}
 
 	// Multiplier for raw scales when the skin swaps the face; 1.0 otherwise.
@@ -541,12 +566,12 @@ class PDA_Page : GenericMenu
 
 	// Menu services
 
-	// Device-drawn text entry. TextEnterMenu draws nothing, takes all input and
-	// leaves MouseEventBack live behind it (menu.zs:191-213). The tab draws the
-	// row; MenuEvent and OnUIEvent take the keys.
-	void OpenEntry(String seed)
+	// Modal text entry drawn by the active tab: OnUIEvent takes typed characters,
+	// MenuKey takes Enter, Back and Backspace, and a click or Focus aborts it.
+	void OpenEntry(String seed, int limit = ENTRY_MAX)
 	{
 		entryBuf = seed;
+		entryLimit = limit;
 		entryOn = true;
 	}
 
@@ -569,9 +594,8 @@ class PDA_Page : GenericMenu
 		else          t.TextAborted();
 	}
 
-	// Device-drawn yes/no prompt. StartMessage leaves the engine's back hotspot
-	// live. Keys match the engine message box (messagebox.zs:200-276), since
-	// prompts end in "$PRESSYN".
+	// Device-drawn yes/no prompt. Keys match the engine message box
+	// (messagebox.zs:200-276), since prompts end in "$PRESSYN".
 	void Confirm(String question)
 	{
 		askBuf = question;
@@ -581,16 +605,30 @@ class PDA_Page : GenericMenu
 
 	bool Asking() const { return askOn; }
 
-	// Only YES reaches the tab, matching StartMessage's MKEY_MBYes.
+	// Only YES reaches the tab.
 	private void CloseAsk(bool yes)
 	{
 		askOn = false;
 		askBuf = "";
 
+		Menu.MenuSound(yes ? "menu/choose" : "menu/backup");
+
+		// After the answer's sound, so a tab's own sound replaces it.
 		let t = ActiveTab();
 		if(t && yes) t.Confirmed();
+	}
 
-		Menu.MenuSound(yes ? "menu/choose" : "menu/backup");
+	// Why a netgame cannot start a map: $NEWGAME without its "Press a key." paragraph. CCMD map
+	// itself refuses with only a console line (VkDoom g_level.cpp:308-315).
+	clearscope static String NetRefusal()
+	{
+		String s = StringTable.Localize("$NEWGAME");
+
+		int cut = s.IndexOf("\n\n");
+		if(cut > 0) s = s.Left(cut);
+
+		s.Replace("\n", " ");
+		return s.MakeUpper();
 	}
 
 	// 0 YES, 1 NO, -1 neither.
@@ -608,6 +646,10 @@ class PDA_Page : GenericMenu
 	{
 		if(i < 0 || i >= tabs.Size() || i == active) return;
 
+		// An open entry or prompt belongs to the tab being left.
+		if(entryOn) CloseEntry(false);
+		if(askOn) CloseAsk(false);
+
 		let was = ActiveTab();
 		if(was) was.OnLeave();
 
@@ -622,8 +664,8 @@ class PDA_Page : GenericMenu
 		let br = PDA_Bridge.Get();
 		if(br && now && !now.IsAction())
 		{
-			if(context == CTX_LEVEL)      br.lastTabLevel = now.GetClassName();
-			else if(context == CTX_TITLE) br.lastTabTitle = now.GetClassName();
+			if(context == CTX_LEVEL)      br.lastTabLevel = TabKey(now);
+			else if(context == CTX_TITLE) br.lastTabTitle = TabKey(now);
 		}
 
 		FocusChanged();
@@ -637,60 +679,25 @@ class PDA_Page : GenericMenu
 	// own exits bypass this.
 	protected virtual bool CanLeave() { return true; }
 
-	// At the intermission the status screen owns the exit, so this sets the
-	// dismiss handshake; elsewhere the menu closes.
+	// Closes the page. A page the status screen opened has no parent, so Close
+	// destroys it at once (menu.cpp:354-368) and OnDestroy signals the screen.
 	protected virtual bool Leave()
 	{
 		if(!CanLeave()) return true;
 
-		let br = PDA_Bridge.Get();
+		// Opened as the main menu: closing one level returns to the main menu,
+		// which reopens this page.
+		if(standIn) ClearMenus();
+		else        Close();
 
-		if(context == CTX_INTERMISSION)
-		{
-			if(br) br.dismiss = true;
-
-			Close();
-			return true;
-		}
-
-		// Opened as the main menu: clear the whole stack. Closing one level returns
-		// to the main menu, which reopens this page.
-		if(br && br.mainMenuTakeover)
-		{
-			br.mainMenuTakeover = false;
-
-			// M_ClearMenus is C++ only (menu.cpp:879); this reproduces it. Close() pops
-			// to the parent (menu.cpp:352) and asserts CurrentMenu == this
-			// (menu.cpp:351), so re-read the top each pass. SetMenu('CloseMenu') also
-			// clears but prints an unknown-menu error (menu.cpp:588-590).
-			// Close() pops before any deferred Destroy and clears once the chain
-			// empties (menu.cpp:369-372), so the loop ends.
-			let m = Menu.GetCurrentMenu();
-
-			while(m)
-			{
-				m.Close();
-				m = Menu.GetCurrentMenu();
-			}
-
-			return true;
-		}
-
-		Close();
 		return true;
 	}
 
-	// Return to the engine's main menu. As the main-menu stand-in, close one
-	// level; over a level, clear the stack and open Mainmenu.
-	void HandBack()
+	// M_ClearMenus is C++ only (menu.cpp:879). Close() pops to the parent and
+	// asserts CurrentMenu == this (menu.cpp:351-352), so re-read the top each pass;
+	// the chain empties, so the loop ends (menu.cpp:369-372).
+	private void ClearMenus()
 	{
-		let br = PDA_Bridge.Get();
-		bool stoodIn = br && br.mainMenuTakeover;
-
-		if(br) br.mainMenuTakeover = false;
-
-		if(stoodIn) { Close(); return; }
-
 		let m = Menu.GetCurrentMenu();
 
 		while(m)
@@ -698,8 +705,14 @@ class PDA_Page : GenericMenu
 			m.Close();
 			m = Menu.GetCurrentMenu();
 		}
+	}
 
-		Menu.SetMenu('Mainmenu');
+	// A child menu opened by a click takes the button's release, so the press ends here.
+	override void OnReturn()
+	{
+		Super.OnReturn();
+
+		SetCapture(false);
 	}
 
 	// Input: event overrides write PDA_Input; drained once per frame into
@@ -720,8 +733,105 @@ class PDA_Page : GenericMenu
 		return true;
 	}
 
+	// Untranslated keys keep IsShift, which M_Responder's table drops (menu.cpp:657-672);
+	// OnUIEvent applies that table itself through MenuKeyFor.
+	override bool TranslateKeyboardEvents() { return false; }
+
+	// M_Responder's keyboard table (menu.cpp:661-672); -1 for any other key.
+	private int MenuKeyFor(int ch) const
+	{
+		switch(ch)
+		{
+			case UIEvent.Key_Back:
+			case UIEvent.Key_Escape:    return MKEY_Back;
+			case UIEvent.Key_Return:    return MKEY_Enter;
+			case UIEvent.Key_Up:        return MKEY_Up;
+			case UIEvent.Key_Down:      return MKEY_Down;
+			case UIEvent.Key_Left:      return MKEY_Left;
+			case UIEvent.Key_Right:     return MKEY_Right;
+			case UIEvent.Key_Backspace: return MKEY_Clear;
+			case UIEvent.Key_PgUp:      return MKEY_PageUp;
+			case UIEvent.Key_PgDn:      return MKEY_PageDown;
+		}
+
+		return -1;
+	}
+
+	// Shift+Enter or pad Y: the active tab's secondary action. False while a prompt or
+	// entry is open: Shift+Enter then acts as Enter, and pad Y does nothing.
+	private bool Secondary(String how)
+	{
+		if(askOn || entryOn) return false;
+
+		if(!pageFull) { MarkFull(); return true; }
+
+		let t = ActiveTab();
+		if(t) t.Toggled();
+
+		if(PDA_Report.On())
+			PDA_Report.Note(String.Format("%s -> Toggled() on %s", how,
+										  t ? t.Label() : "no tab"));
+
+		return true;
+	}
+
+	// Pad Y is a face button M_Responder leaves untranslated (menu.cpp:690-747),
+	// so it arrives here as a raw key.
+	override bool OnInputEvent(InputEvent ev)
+	{
+		bool took = TakeInput(ev);
+		ActInEvent();
+		return took;
+	}
+
+	private bool TakeInput(InputEvent ev)
+	{
+		if(ev.Type == InputEvent.Type_KeyDown
+		   && ev.KeyScan == InputEvent.Key_Pad_Y)
+			return Secondary("pad Y");
+
+		return Super.OnInputEvent(ev);
+	}
+
 	override bool OnUIEvent(UIEvent ev)
 	{
+		bool took = TakeUI(ev);
+		ActInEvent();
+		return took;
+	}
+
+	private bool TakeUI(UIEvent ev)
+	{
+		if(ev.Type == UIEvent.Type_KeyDown || ev.Type == UIEvent.Type_KeyRepeat)
+		{
+			bool rep = ev.Type == UIEvent.Type_KeyRepeat;
+			int mkey = MenuKeyFor(ev.KeyChar);
+
+			if(mkey >= 0)
+			{
+				// Repeats: the travel keys M_Responder arms (menu.cpp:761-764), and Backspace,
+				// as in the engine's text entry (textentermenu.zs:132).
+				if(rep && mkey > MKEY_PageDown && mkey != MKEY_Clear) return true;
+
+				if(!rep && mkey == MKEY_Enter && ev.IsShift
+				   && Secondary("Shift+Enter"))
+					return true;
+
+				MenuKey(mkey, false);
+				return true;
+			}
+
+			// A translating menu eats every repeat (menu.cpp:637-638).
+			if(rep) return true;
+		}
+
+		// A press that opened a prompt or an entry still owes its release.
+		if((askOn || entryOn) && ev.Type == UIEvent.Type_LButtonUp)
+		{
+			if(mMouseCapture) SetCapture(false);
+			return true;
+		}
+
 		// The yes/no prompt is modal: it consumes every event.
 		if(askOn)
 		{
@@ -755,20 +865,24 @@ class PDA_Page : GenericMenu
 			return true;
 		}
 
-		// An open entry takes typed characters before the tab.
+		// An open entry is modal: it takes typed characters, a click aborts it,
+		// and every other event stops here.
 		if(entryOn)
 		{
 			if(ev.Type == UIEvent.Type_Char)
 			{
-				// Printable only; control codes break save titles.
+				// Printable only; control codes break save titles. KeyChar is a code
+				// point; AppendCharacter encodes it as UTF-8 (zstring.cpp:485-488).
 				if(ev.KeyChar >= 32 && ev.KeyChar != 127
-				   && entryBuf.Length() < ENTRY_MAX)
-					entryBuf = entryBuf .. String.Format("%c", ev.KeyChar);
+				   && (entryLimit == ENTRY_FREE || entryBuf.CodePointCount() < entryLimit))
+					entryBuf.AppendCharacter(ev.KeyChar);
 
 				return true;
 			}
 
-			if(ev.Type == UIEvent.Type_KeyDown) return true;
+			if(ev.Type == UIEvent.Type_LButtonDown) CloseEntry(false);
+
+			return true;
 		}
 
 		// The active tab may consume typing before page key bindings (Tab, Del).
@@ -792,7 +906,7 @@ class PDA_Page : GenericMenu
 			if(ev.Type == UIEvent.Type_WheelDown) p.wheelNet++;
 
 			// At m_use_mouse 2 (Windows default) a bare move reaches MouseEvent only
-			// with a button held (menu.zs:241), so track it here.
+			// with a button held (menu.zs:245), so track it here.
 			if(ev.Type == UIEvent.Type_MouseMove && !mMouseCapture
 			   && m_use_mouse != 1)
 			{
@@ -809,58 +923,65 @@ class PDA_Page : GenericMenu
 				return true;
 			}
 
-			// DEL, as in the stock load menu (loadsavemenu.zs:456-459).
+			// DEL, as in the stock load menu (loadsavemenu.zs:446).
 			if(ev.Type == UIEvent.Type_KeyDown && ev.KeyChar == UIEvent.Key_DEL)
 			{
 				let t = ActiveTab();
 				if(t) t.Remove();
 				return true;
 			}
-
-			// SHIFT+ENTER: the tab's secondary action. The GUI key set has no Insert
-			// (inputevents.zs:59-94). Plain Enter falls through to Super.
-			if(ev.Type == UIEvent.Type_KeyDown
-			   && ev.KeyChar == UIEvent.Key_Return && ev.IsShift)
-			{
-				let t = ActiveTab();
-				if(t) t.Toggled();
-				return true;
-			}
 		}
 
-		// Mouse handling without Super: DMenu.OnUIEvent calls MouseEventBack first
-		// (menu.zs:228-258), which makes the undrawn back button at the screen
-		// corner (the top of the rail) fire MKEY_Back. The rest mirrors DMenu's
-		// capture and m_use_mouse 1/2 handling.
+		if(MouseWithoutBack(self, ev)) return true;
+		return Super.OnUIEvent(ev);
+	}
+
+	// Menu.OnUIEvent's mouse handling without its MouseEventBack call (menu.zs:228-258), which
+	// makes the undrawn back button at the screen corner fire MKEY_Back. Keeps the capture and
+	// m_use_mouse 1/2 handling. Returns true when `ev` was a mouse event.
+	ui static bool MouseWithoutBack(Menu m, UIEvent ev)
+	{
 		if(ev.Type == UIEvent.Type_LButtonDown)
 		{
-			if(MouseEvent(MOUSE_Click, ev.MouseX, ev.MouseY)) SetCapture(true);
+			if(m.MouseEvent(Menu.MOUSE_Click, ev.MouseX, ev.MouseY)) m.SetCapture(true);
 			return true;
 		}
 
 		if(ev.Type == UIEvent.Type_MouseMove)
 		{
-			if(mMouseCapture || m_use_mouse == 1)
-				MouseEvent(MOUSE_Move, ev.MouseX, ev.MouseY);
+			if(m.mMouseCapture || m_use_mouse == 1)
+				m.MouseEvent(Menu.MOUSE_Move, ev.MouseX, ev.MouseY);
 
 			return true;
 		}
 
 		if(ev.Type == UIEvent.Type_LButtonUp)
 		{
-			if(mMouseCapture)
+			if(m.mMouseCapture)
 			{
-				SetCapture(false);
-				MouseEvent(MOUSE_Release, ev.MouseX, ev.MouseY);
+				m.SetCapture(false);
+				m.MouseEvent(Menu.MOUSE_Release, ev.MouseX, ev.MouseY);
 			}
 
 			return true;
 		}
 
-		return Super.OnUIEvent(ev);
+		return false;
 	}
 
+	// Keyboard keys come through OnUIEvent, so a keyboard travel key here is M_Ticker
+	// repeating one a translating child menu left pressed (menu.cpp:752-763, 812-820).
+	// The button stays down in later translating menus until that key is pressed again.
 	override bool MenuEvent(int mkey, bool fromcontroller)
+	{
+		if(!fromcontroller && mkey <= MKEY_PageDown) return true;
+
+		bool took = MenuKey(mkey, fromcontroller);
+		ActInEvent();
+		return took;
+	}
+
+	private bool MenuKey(int mkey, bool fromcontroller)
 	{
 		// Prompt keys: up/down toggle, Enter takes the marked row, Esc is NO.
 		if(askOn)
@@ -878,15 +999,14 @@ class PDA_Page : GenericMenu
 			return true;
 		}
 
-		// An open entry owns all keys, travel included. Backspace arrives as
-		// MKEY_Clear (menu.cpp:670).
+		// An open entry owns all keys, travel included.
 		if(entryOn)
 		{
 			if(mkey == MKEY_Enter) { CloseEntry(true);  return true; }
 			if(mkey == MKEY_Back)  { CloseEntry(false); return true; }
 
-			if(mkey == MKEY_Clear && entryBuf.Length() > 0)
-				entryBuf = entryBuf.Left(entryBuf.Length() - 1);
+			// Removes a whole UTF-8 sequence (zstring.cpp:490-504).
+			if(mkey == MKEY_Clear) entryBuf.DeleteLastCharacter();
 
 			return true;
 		}
@@ -901,12 +1021,11 @@ class PDA_Page : GenericMenu
 			case MKEY_Left:  p.navX--; return true;
 			case MKEY_Right: p.navX++; return true;
 
-			// Large step; the widget clamps it to one page.
-			case MKEY_PageUp:   p.navY -= 99; return true;
-			case MKEY_PageDown: p.navY += 99; return true;
+			case MKEY_PageUp:   p.navY -= PAGE_STEP; return true;
+			case MKEY_PageDown: p.navY += PAGE_STEP; return true;
 
-			// M_Responder maps backspace to MKEY_Clear (menu.cpp:670), so offer it to
-			// the tab as Key_Backspace first.
+			// MenuKeyFor sends Backspace as MKEY_Clear; offer it to the tab as
+			// Key_Backspace first.
 			case MKEY_Clear:
 			{
 				let t = ActiveTab();
@@ -925,15 +1044,6 @@ class PDA_Page : GenericMenu
 			{
 				// The page opens no engine menu, so these come from a helper menu a
 				// borrowed engine row opened, e.g. EnterKey (optionmenuitems.zs:463-473).
-				let t = ActiveTab();
-				if(t && t.Answered(mkey, fromcontroller)) return true;
-
-				break;
-			}
-
-			case MKEY_MBYes:
-			{
-				// The page opens no message box; this comes from a borrowed engine row.
 				let t = ActiveTab();
 				if(t && t.Answered(mkey, fromcontroller)) return true;
 
@@ -972,9 +1082,9 @@ class PDA_Page : GenericMenu
 	private bool clickPending;
 
 	// A CCMD outside menu code is an I_FatalError (vmnatives.cpp:1138-1141), as
-	// is starting a game (doommenu.cpp:90). DMenu::InMenu is set by Drawer,
-	// OnUIEvent, OnInputEvent and MenuEvent but not Ticker (measured), so
-	// commands queued from a click run in the Drawer.
+	// is starting a game (doommenu.cpp:90). DMenu::InMenu is set by OnUIEvent,
+	// OnInputEvent, MenuEvent and, under PDA_EngineCaps.DrawerActs, Drawer, but not
+	// Ticker (measured), so queued commands run in RunCommand.
 	private String pendingCmd;
 
 	// Click action decided at the end of one frame, performed at the top of the
@@ -988,16 +1098,14 @@ class PDA_Page : GenericMenu
 	enum EClickAct
 	{
 		CLK_NONE = 0,
-				CLK_RAIL,			// focus clickArg
-				CLK_RAILACT,		// activate action tab clickArg without focusing
+		CLK_RAIL,			// focus clickArg
+		CLK_RAILACT,		// activate action tab clickArg without focusing
 		CLK_FOOTER,
 		CLK_FULL,
 		CLK_TAB,
 	}
 
-	// True only during a pointer-driven Activate(). At m_use_mouse 2 there is no
-	// MOUSE_Move (menu.zs:242-247), so hover state cannot identify the clicked
-	// row.
+	// True only during a pointer-driven Activate(); see PDA_Tab.ByPointer.
 	bool actByPointer;
 
 	private void DrainInput()
@@ -1007,13 +1115,6 @@ class PDA_Page : GenericMenu
 
 		// Tab changes are latched for the top of the next Drawer; Focus() calls
 		// OnLeave, which must not run mid-draw.
-		if(p.wantTab >= 0)
-		{
-			clickAct = CLK_RAIL;
-			clickArg = p.wantTab;
-			p.wantTab = -1;
-		}
-
 		int views = p.viewSeq - seenView;
 		seenView = p.viewSeq;
 		if(views > 0 && tabs.Size() > 0)
@@ -1041,13 +1142,11 @@ class PDA_Page : GenericMenu
 
 		if(t && p.live) t.Hover(p.curX, p.curY, moved);
 
-		// After Hover, so the press lands on this frame's cell. mMouseCapture is
-		// engine-owned and reset per menu.
+		// After Hover, so the press lands on this frame's cell.
 		if(t) t.Press(mMouseCapture && p.live);
 
-		// After Hover. mMouseCapture is set on MOUSE_Click, cleared on release
-		// (menu.zs:230-260) and reset in Menu.Init (menu.zs:159), so it cannot
-		// leak across screens.
+		// After Hover. mMouseCapture is set on MOUSE_Click and cleared on release
+		// (MouseWithoutBack) or when a child menu closes (OnReturn).
 		if(mMouseCapture && p.live)
 		{
 			// The first pressed frame sets the origin and moves nothing.
@@ -1067,19 +1166,40 @@ class PDA_Page : GenericMenu
 		clickPending = clicks > 0 && p.live;
 	}
 
+	private bool IsBare() const
+	{
+		let t = ActiveTab();
+		return t && t.Bare();
+	}
+
+	// Rail entry under the pointer, or -1. A bare tab hides the rail, which keeps
+	// its last rectangle.
+	private int RailAt(PDA_Input p) const
+	{
+		return (rail && p && p.live && !IsBare()) ? rail.TabAt(p.curX, p.curY) : -1;
+	}
+
+	// True when the pointer is on the footer. A bare tab has none.
+	private bool FootAt(PDA_Input p)
+	{
+		return pageFull && p && p.live && !IsBare() && FooterLabel().Length() > 0
+			&& lay.Region(PDA_Layout.REG_FOOTER).Contains(p.curX, p.curY);
+	}
+
 	// Runs after the page draws so hit rectangles and hover match this frame.
-	// At m_use_mouse 2 the click is also the first pointer position
-	// (menu.zs:242-247), so the hit test needs this frame's layout.
 	private void DispatchClick()
 	{
 		if(!clickPending) return;
 		clickPending = false;
 
+		// An open prompt or entry owns every click.
+		if(askOn || entryOn) return;
+
 		let p = PDA_Input.Get();
 		if(!p) return;
 
 		// Click ownership in order: rail, footer, tab.
-		int railHit = rail.TabAt(p.curX, p.curY);
+		int railHit = RailAt(p);
 
 		// Action entries activate without moving focus.
 		if(railHit >= 0 && railHit < tabs.Size()
@@ -1094,14 +1214,54 @@ class PDA_Page : GenericMenu
 		else if(ActiveTab())    { clickAct = CLK_TAB; clickTab = active; }
 	}
 
-	// Queue a console command for the Drawer (see pendingCmd). Use for game
-	// starts, bindings and cvar writes. Last call per frame wins.
+	// The device's one console-command runner: queued for RunCommand (see pendingCmd),
+	// run by PDA_Command, which refuses UNSAFE_CCMD commands. The last call before it wins.
 	void DeferCommand(String cmd)
 	{
 		pendingCmd = cmd;
 	}
 
-	// Runs at the top of the Drawer, before anything is queued.
+	// Acts on the event just taken, where the Drawer may not (PDA_EngineCaps.DrawerActs).
+	// Hit tests use the last frame's layout; `u` is 0 until there is one.
+	private void ActInEvent()
+	{
+		if(PDA_EngineCaps.DrawerActs() || u <= 0 || Menu.GetCurrentMenu() != self) return;
+
+		DrainInput();
+
+		let p = PDA_Input.Get();
+		if(rail) rail.hover = RailAt(p);
+		footHot = FootAt(p);
+
+		DispatchClick();
+
+		// Click first: it may queue a command.
+		if(RunClick()) RunCommand();
+	}
+
+	// Runs the queued command. False when it closed or replaced this page.
+	private bool RunCommand()
+	{
+		if(pendingCmd.Length() == 0) return true;
+
+		String cmd = pendingCmd;
+		pendingCmd = "";
+		PDA_Command.Run(self, cmd);
+
+		return Menu.GetCurrentMenu() == self;
+	}
+
+	// Performs the latched click. False when it closed this page.
+	private bool RunClick()
+	{
+		if(clickAct == CLK_NONE) return true;
+
+		PerformClick();
+
+		return Menu.GetCurrentMenu() == self;
+	}
+
+	// Runs before anything is drawn.
 	private void PerformClick()
 	{
 		int act = clickAct;
@@ -1110,7 +1270,8 @@ class PDA_Page : GenericMenu
 		clickAct = CLK_NONE;
 		clickArg = 0;
 
-		if(act == CLK_NONE) return;
+		// A prompt or entry opened since the latch owns the input.
+		if(act == CLK_NONE || askOn || entryOn) return;
 
 		// Every Activate below is pointer-driven.
 		actByPointer = true;
@@ -1147,32 +1308,19 @@ class PDA_Page : GenericMenu
 
 	override void Drawer()
 	{
-		// Queued commands run first: the Drawer has DMenu::InMenu set
-		// (vmnatives.cpp:1138-1141, doommenu.cpp:90) and nothing is queued yet.
-		// Return afterwards; the command may destroy this menu.
-		if(pendingCmd.Length() > 0)
-		{
-			String cmd = pendingCmd;
-			pendingCmd = "";
-			PDA_Command.Run(self, cmd);
-			return;
-		}
+		bool acts = PDA_EngineCaps.DrawerActs();
 
-		// Suppress the engine back button. TextEnterMenu sets BackbuttonTime on
-		// mouse move (menu.zs:240) and its Drawer draws M_BACK_D via Super.Drawer()
-		// (textentermenu.zs:376) after calling the parent's, so zero it here.
+		// Nothing is drawn yet.
+		if(acts && !RunCommand()) return;
+
+		// Suppress the engine back button: any engine menu sets BackbuttonTime on mouse move
+		// (menu.zs:244).
 		BackbuttonTime = 0;
 		BackbuttonAlpha = 0;
 
-		// Perform last frame's click. Return if it closed this menu.
-		if(clickAct != CLK_NONE)
-		{
-			PerformClick();
+		if(acts && !RunClick()) return;
 
-			if(Menu.GetCurrentMenu() != self) return;
-		}
-
-		Font f = (skin && skin.face) ? skin.face : PageFont();
+		Font f = DeviceFace(skin);
 		if(!f) return;
 
 		// Draw order is reveal order; reset each frame.
@@ -1186,12 +1334,11 @@ class PDA_Page : GenericMenu
 		u = lay.UnitFor(W, H);
 
 		// Bare tab: skip all device drawing; regions cover the whole frame.
-		let bareTab = ActiveTab();
-		bool bare = bareTab && bareTab.Bare();
+		bool bare = IsBare();
 
 		double railW = 0;
 
-		if(!bare && rail && lay.railEdge != PDA_Layout.RAIL_NONE)
+		if(!bare && rail)
 		{
 			rail.active = active;
 			railW = rail.Width(u, skin);
@@ -1207,10 +1354,11 @@ class PDA_Page : GenericMenu
 		left   = content.x;
 		right  = content.Right();
 		top    = content.y;
+		bottom = content.Bottom();
 		cx     = glass.MidX();
 
 		if(!bare)
-			Screen.Dim(skin.ground, clamp(Dim(), 0.0, 1.0), 0, 0,
+			Screen.Dim(skin.ground, clamp(skin.dim, 0.0, 1.0), 0, 0,
 					   int(W), int(H));
 
 		double revealA = RevealAlpha(Reveal(ROW_STEP));
@@ -1219,11 +1367,11 @@ class PDA_Page : GenericMenu
 
 		let p = PDA_Input.Get();
 
-		if(!bare && rail && lay.railEdge != PDA_Layout.RAIL_NONE)
+		if(!bare && rail)
 		{
 			let rr = lay.Region(PDA_Layout.REG_RAIL);
 			rail.Layout(rr.x, rr.y, u, skin);
-			rail.hover = (p && p.live) ? rail.TabAt(p.curX, p.curY) : -1;
+			rail.hover = RailAt(p);
 		}
 
 		// After the chrome so scanlines stop at the rail edge.
@@ -1238,23 +1386,18 @@ class PDA_Page : GenericMenu
 		String foot = bare ? "" : FooterLabel();
 
 		lay.SetFooterWidth(foot.Length() > 0
-						   ? f.StringWidth(foot) * PDA_Text.Scale(f, 19.5, u)
-							 + 56 * u
+						   ? f.StringWidth(foot) * FootScale(f)
+							 + FOOT_PAD * u
 						   : 0);
 
-		footHot = foot.Length() > 0 && pageFull && p && p.live
-				  && lay.Region(PDA_Layout.REG_FOOTER).Contains(p.curX, p.curY);
+		footHot = FootAt(p);
 
-		DrainInput();
+		if(acts) DrainInput();
 
 		let t = ActiveTab();
 
 		// Bodies may return early, so the shared tail stays outside.
-		if(t)
-		{
-			if(t.Built()) t.Draw(f, left, right, top, u);
-			else          DrawUnbuilt(f, left, right, top, u);
-		}
+		if(t) t.Draw(f, left, right, top, u);
 
 		// Transition lines draw over everything.
 		if(!bare && Chrome() && viewFlareTic >= 0)
@@ -1265,9 +1408,8 @@ class PDA_Page : GenericMenu
 
 		if(askOn) DrawAsk(f, u, H);
 
-		// Last, so hit tests use this frame's rectangles. Skipped while a prompt is
-		// up so the answering click does not pass through.
-		if(!askOn) DispatchClick();
+		// Last, so hit tests use this frame's rectangles.
+		if(acts) DispatchClick();
 
 		// Reveal length depends on what the body drew.
 		pageSpan = revealAt;
@@ -1279,17 +1421,15 @@ class PDA_Page : GenericMenu
 		if(!skin) return;
 
 		Array<String> lines;
-		askBuf.Split(lines, "
-");
+		askBuf.Split(lines, "\n");
 
-		// Heights include FaceK() because PText scales by it.
-		double scl = 0.30 * u;
-		double lh = max(1.0, f.GetHeight() * scl * FaceK());
-		double pad = 44 * u;
+		double scl = ASK_SCL * u;
+		double lh = max(1.0, PHeight(f, scl));
+		double pad = ASK_PAD * u;
 
-		double w = 260 * u;
+		double w = ASK_MIN_W * u;
 		for(int i = 0; i < lines.Size(); i++)
-			w = max(w, f.StringWidth(lines[i]) * scl * FaceK());
+			w = max(w, PWidth(f, lines[i], scl));
 
 		w += pad * 2;
 
@@ -1344,7 +1484,7 @@ class PDA_Page : GenericMenu
 	// The navigation, in the rail's region.
 	protected virtual void DrawRail(Font f, double alpha)
 	{
-		if(!rail || lay.railEdge == PDA_Layout.RAIL_NONE) return;
+		if(!rail) return;
 
 		// Full-height rail strip; PDA_Tabs knows only its entry box. 0 = none.
 		if(skin.edgeGround > 0.0)
@@ -1364,7 +1504,7 @@ class PDA_Page : GenericMenu
 	{
 		if(!Chrome() || !lay.header) return 0;
 
-		return (PDA_Chrome.HEADER_BAR + 3) * unit;
+		return PDA_Chrome.HeaderBand(unit);
 	}
 
 	// The title bar, in its own region.
@@ -1380,41 +1520,48 @@ class PDA_Page : GenericMenu
 
 		if(head.Length() == 0) head = HeaderText();
 
-		PDA_Chrome.Header(f, r.x, r.y, r.w, u, head, skin, alpha, 0, context);
+		PDA_Chrome.Header(f, r.x, r.y, r.w, u, head, skin, alpha, 0,
+						  context == CTX_LEVEL);
 	}
 
-	// Placeholder for a tab whose Built() is false.
-	protected virtual void DrawUnbuilt(Font f, double lx, double rx,
-									   double y, double uu)
+	// The first IsTitleExit tab, or -1.
+	protected int TitleExit()
 	{
-		PDA_Chrome.Panel(lx, y, rx - lx, 150 * uu, uu, skin, 0.9);
+		for(int i = 0; i < tabs.Size(); i++)
+			if(tabs[i].IsTitleExit()) return i;
 
-		PText(f, "NOT BUILT YET", (lx + rx) * 0.5, y + 44 * uu,
-			  Font.CR_DARKGRAY, 0.40 * uu, true, 1.0);
-
-		let t = ActiveTab();
-
-		PText(f, t ? t.Label() : "", (lx + rx) * 0.5, y + 92 * uu,
-			  Font.CR_GRAY, 0.26 * uu, true, 1.0);
+		return -1;
 	}
 
-	// Footer button label. "" removes the footer.
+	// Footer button label. "" removes the footer. At the title it names the
+	// title exit, and is empty while that tab is open or absent.
 	protected virtual String FooterLabel()
 	{
-		return (context == CTX_INTERMISSION) ? "CONTINUE" : "CLOSE";
+		if(context == CTX_INTERMISSION) return "CONTINUE";
+		if(context != CTX_TITLE) return "CLOSE";
+
+		int x = TitleExit();
+
+		return (x >= 0 && x != active) ? tabs[x].Label() : "";
 	}
 
 	// Footer action. True = handled; false falls through to Leave(). Default:
-	// at the title, focus NEW GAME; elsewhere, leave.
+	// at the title, focus the title exit; elsewhere, leave.
 	protected virtual bool FooterAct()
 	{
 		if(context != CTX_TITLE) return false;
 
-		for(int i = 0; i < tabs.Size(); i++)
-			if(tabs[i] is "PDA_TabNewGame") { Focus(i); return true; }
+		int x = TitleExit();
+		if(x >= 0) Focus(x);
 
 		// The title has no menu beneath to close to.
 		return true;
+	}
+
+	// Footer label scale; the layout's footer width measures with it.
+	double FootScale(Font f) const
+	{
+		return PDA_Text.Scale(f, FOOT_PX, u);
 	}
 
 	protected virtual void DrawFooter(Font f)
@@ -1423,7 +1570,7 @@ class PDA_Page : GenericMenu
 		if(!r || r.Empty()) return;
 
 		String msg = FooterLabel();
-		double scl = PDA_Text.Scale(f, 19.5, u);
+		double scl = FootScale(f);
 
 		PDA_Chrome.Panel(r.x, r.y, r.w, r.h, u, skin, 1.0);
 

@@ -1,0 +1,185 @@
+// PDA_Monsters: the monsters of the loaded game, by class walk.
+class PDA_Monsters
+{
+	// One class per name, weakest first, scenery that counts as a kill last.
+	clearscope static void List(out Array<class<Actor> > list)
+	{
+		list.Clear();
+
+		Map<String, int> seen;
+
+		for(int i = 0; i < AllActorClasses.Size(); i++)
+		{
+			class<Actor> c = AllActorClasses[i];
+			if(!Listed(c)) continue;
+
+			String n = NameOf(c);
+			if(seen.CheckKey(n)) continue;
+			seen.Insert(n, 1);
+
+			int at = 0;
+			while(at < list.Size() && !Before(c, list[at])) at++;
+			list.Insert(at, c);
+		}
+	}
+
+	// Counted as a kill, hostile and mobile. Death-scene props and monster parts fail.
+	clearscope static bool Real(class<Actor> c)
+	{
+		let d = GetDefaultByType(c);
+
+		return d.bCountkill && !d.bFriendly && !Pinned(d) && !Stray(c);
+	}
+
+	// Real, drawable, and the class that spawns under its name.
+	clearscope static bool Listed(class<Actor> c)
+	{
+		return Real(c) && Actor.GetReplacement(c) == c
+			&& PDA_SpriteFrame.FromClass(c).Length() > 0;
+	}
+
+	// Outside this game: the engine defines every game's classes, and some share sprite names.
+	clearscope static bool Stray(class<Actor> c)
+	{
+		switch(c.GetClassName())
+		{
+			// The helper dogs the engine adds for MBF maps.
+			case 'MBFHelperDog':
+				return true;
+
+			case 'FighterBoss':
+				return gameinfo.gametype != GAME_Hexen;
+
+			case 'FlemoidusCommonus':
+			case 'FlemoidusBipedicus':
+			case 'ArmoredFlemoidusBipedicus':
+			case 'FlemoidusCycloptisCommonus':
+			case 'Flembrane':
+			case 'ChexSoul':
+			case 'ChexBlueCard':
+			case 'ChexYellowCard':
+			case 'ChexRedCard':
+				return gameinfo.gametype != GAME_Chex;
+		}
+
+		return false;
+	}
+
+	// Scenery that counts as a kill, such as Commander Keen.
+	clearscope static bool Hazard(class<Actor> c)
+	{
+		let d = GetDefaultByType(c);
+
+		return d.Speed <= 0 && !Fights(d);
+	}
+
+	// An immobile attacker: a last stand another monster turns into.
+	private clearscope static bool Pinned(readonly<Actor> d)
+	{
+		return d.Speed <= 0 && Fights(d);
+	}
+
+	private clearscope static bool Fights(readonly<Actor> d)
+	{
+		return d.SeeState || d.MissileState || d.MeleeState;
+	}
+
+	private clearscope static bool Before(class<Actor> a, class<Actor> b)
+	{
+		bool ha = Hazard(a), hb = Hazard(b);
+		if(ha != hb) return hb;
+
+		int la = GetDefaultByType(a).health, lb = GetDefaultByType(b).health;
+		if(la != lb) return la < lb;
+
+		return NameOf(a) < NameOf(b);
+	}
+
+	// A class name as words: PB_HelmetZombieManGK is Helmet Zombie Man.
+	private clearscope static String Words(String cn)
+	{
+		if(cn.Left(3) ~== "PB_") cn = cn.Mid(3);
+
+		int n = cn.Length();
+		if(PDA_Presence.Brutality() && n > 2 && cn.Mid(n - 2) == "GK") n -= 2;
+
+		String s;
+
+		for(int i = 0; i < n; i++)
+		{
+			String ch = cn.Mid(i, 1), was = i > 0 ? cn.Mid(i - 1, 1) : " ";
+
+			// A capital after a lowercase letter starts a word.
+			if(ch != ch.MakeLower() && was != was.MakeUpper()) s = s .. " ";
+
+			s = s .. (ch == "_" ? " " : ch);
+		}
+
+		return s;
+	}
+
+	// The class's tag, else its class name in words. GetTag returns its argument only for a class with no tag
+	// (p_mobj.cpp:7886-7906).
+	clearscope static String NameOf(class<Actor> c)
+	{
+		String t = GetDefaultByType(c).GetTag(" ");
+		if(t == " ") t = Words(String.Format("%s", c.GetClassName()));
+
+		return StringTable.Localize(t, false).MakeUpper();
+	}
+}
+
+// PDA_MonsterRoster: the BESTIARY's species as a PDA_Table. A subclass that knows more about them
+// overrides Source.
+class PDA_MonsterRoster ui
+{
+	const HEADER = "SPRITE;NAME;CLASS;HAZARD;BAND";
+
+	private PDA_Table rows;
+	private int cSprite, cName, cClass, cHazard, cBand;
+
+	// The loaded classes are fixed for a session, so this runs once per device open.
+	void Build()
+	{
+		rows = PDA_Table.Parse(Source(), HEADER);
+
+		cSprite = rows.ColOf("SPRITE");
+		cName   = rows.ColOf("NAME");
+		cClass  = rows.ColOf("CLASS");
+		cHazard = rows.ColOf("HAZARD");
+		cBand   = rows.ColOf("BAND");
+	}
+
+	// PDA_Table's wire format: BAND is the species' rank, or empty.
+	protected virtual String Source()
+	{
+		Array<class<Actor> > list;
+		PDA_Monsters.List(list);
+
+		String packed = "1|" .. HEADER;
+
+		for(int i = 0; i < list.Size(); i++)
+		{
+			String nm = PDA_Monsters.NameOf(list[i]);
+			nm.Replace(";", " ");
+			nm.Replace("|", " ");
+
+			packed.AppendFormat("|%s;%s;%s;%d;", PDA_SpriteFrame.FromClass(list[i]), nm,
+								list[i].GetClassName(), PDA_Monsters.Hazard(list[i]));
+		}
+
+		return packed;
+	}
+
+	int Size() const { return rows.Rows(); }
+
+	String NameAt(int i) const   { return rows.Get(i, cName); }
+	String SpriteAt(int i) const { return rows.Get(i, cSprite); }
+	String ClassAt(int i) const  { return rows.Get(i, cClass); }
+	String BandAt(int i) const   { return rows.Get(i, cBand); }
+
+	bool HazardAt(int i) const { return rows.GetInt(i, cHazard) != 0; }
+
+	// Index of a species, or -1.
+	int IndexOf(String want) const { return rows.Find(cName, want); }
+}

@@ -1,40 +1,42 @@
-// Records the loaded mod stack with each save. The savegame header holds no mod
-// list; G_CheckSaveGameWads (g_game.cpp:1937) checks only the IWAD and the map's wad.
-//
-// Two copies: a handler field serialized into the save (DStaticEventHandler::Serialize,
-// events.h:276), readable after load; and an index cvar keyed by filename, readable
-// before load, since ZScript cannot read a save's contents.
-//
-// Sources subclass PDA_StampSource; its clearscope methods are callable from play
-// (the handler) and ui (the load list). Service requests are ui-only.
+// Records the mod stack and a note with each save, in nosave cvars readable before a load: a
+// savegame names only the IWAD and map wad (G_CheckSaveGameWads, g_game.cpp:1937).
 class PDA_StampSource
 {
 	// Short and stable across runs of the same stack; compared verbatim.
 	clearscope virtual String Stamp() const { return ""; }
-
-	// Name shown when stamps differ.
-	clearscope virtual String Label() const { return ""; }
 }
 
-class PDA_SaveStamp
+// Facade over the two record sets the LOAD list reads.
+class PDA_SaveStamp ui
 {
-	// Index cvar of filename>stamp records.
 	const INDEX_CVAR = "pda_savestamps";
-
-	// Save notes, written by the mod that caused a save. Contract in cvarinfo.txt.
 	const NOTE_CVAR = "pda_save_notes";
 
-	// `>` and `|` cannot appear in a Windows path.
-	const REC_SEP = "|";
-	const KEY_SEP = ">";
+	// Slots in PDA_SaveStampHandler.sets.
+	enum ESet
+	{
+		SET_STAMPS,
+		SET_NOTES,
+		SET_COUNT
+	}
 
-	// Index cap; the oldest records drop first.
-	const MAX_RECORDS = 64;
+	// All declared sources joined, in AllClasses order. Constant for a session, so the
+	// handler composes it once.
+	ui static String Current()
+	{
+		let h = PDA_SaveStampHandler.Get();
+		if(!h) return "";
 
-	// Stamp
+		if(!h.composed)
+		{
+			h.current = Compose();
+			h.composed = true;
+		}
 
-	// All declared sources joined, in AllClasses order (stable for a load order).
-	clearscope static String Current()
+		return h.current;
+	}
+
+	private ui static String Compose()
 	{
 		String s = "";
 
@@ -56,212 +58,546 @@ class PDA_SaveStamp
 		return s;
 	}
 
-	// Index
-
-	clearscope static String Read()
+	// The handler with both record sets created; null before it registers. Claims left unresolved
+	// by an earlier session are dropped: the stack that wrote their saves is unknown.
+	private ui static PDA_SaveStampHandler Sets()
 	{
-		let c = CVar.FindCVar(INDEX_CVAR);
-		return c ? c.GetString() : "";
-	}
+		let h = PDA_SaveStampHandler.Get();
+		if(!h) return null;
 
-	// Stamp for one save, matched on the whole filename. `For` collides with the
-	// keyword `for` (identifiers are case-insensitive).
-	clearscope static String StampFor(String filename)
-	{
-		if(filename.Length() == 0) return "";
-
-		Array<String> recs;
-		Read().Split(recs, REC_SEP, TOK_SKIPEMPTY);
-
-		for(int i = 0; i < recs.Size(); i++)
+		if(h.sets.Size() == 0)
 		{
-			Array<String> kv;
-			recs[i].Split(kv, KEY_SEP);
-
-			if(kv.Size() < 2) continue;
-			if(kv[0] != filename) continue;
-
-			return kv[1];
+			h.sets.Push(PDA_SaveRecords.Create(INDEX_CVAR, false));
+			h.sets.Push(PDA_SaveRecords.Create(NOTE_CVAR, true));
+			h.sets[SET_NOTES].DropClaims();
 		}
 
-		return "";
+		return h;
 	}
 
-	// Note for a save, or "". Matched on the filename's tail: a note writer knows
-	// only the slot name ("auto01.zds"). One save directory per IWAD keeps tails unique.
-	clearscope static String NoteFor(String filename)
+	ui static PDA_SaveRecords Stamps()
 	{
-		if(filename.Length() == 0) return "";
+		let h = Sets();
+		return h ? h.sets[SET_STAMPS] : null;
+	}
+
+	ui static PDA_SaveRecords Notes()
+	{
+		let h = Sets();
+		return h ? h.sets[SET_NOTES] : null;
+	}
+
+	// Picks up edits made outside this session's writes. The save list calls it once a frame.
+	ui static void Sync()
+	{
+		let h = Sets();
+		if(!h) return;
+
+		for(int i = 0; i < SET_COUNT; i++) h.sets[i].Sync();
+	}
+
+	ui static String StampFor(SaveGameNode n)
+	{
+		let s = Stamps();
+		return (s && n) ? s.Lookup(n.Filename, n.SaveTitle) : "";
+	}
+
+	ui static String NoteFor(SaveGameNode n)
+	{
+		let s = Notes();
+		return (s && n) ? s.Lookup(n.Filename, n.SaveTitle) : "";
+	}
+
+	// True when either set holds a record for `file`, whatever its title.
+	ui static bool Has(String file)
+	{
+		let h = Sets();
+		if(!h) return false;
+
+		for(int i = 0; i < SET_COUNT; i++)
+			if(h.sets[i].Has(file)) return true;
+
+		return false;
+	}
+
+	// True when a record exists and names another stack. An unrecorded save is neutral.
+	ui static bool Foreign(SaveGameNode n)
+	{
+		String was = StampFor(n);
+		return was.Length() > 0 && was != Current();
+	}
+
+	// Drops the records for `n` when its creation time differs from theirs. `comment` is
+	// SaveCommentString loaded for `n` (ExtractSaveComment, loadsavemenu.cpp:159).
+	ui static void Check(SaveGameNode n, String comment)
+	{
+		let h = Sets();
+		if(!h || !n) return;
+
+		String made = PDA_SaveRecords.Made(comment);
+		if(made.Length() == 0) return;
+
+		for(int i = 0; i < SET_COUNT; i++) h.sets[i].Check(n.Filename, n.SaveTitle, made);
+	}
+
+	ui static void Forget(String filename)
+	{
+		let h = Sets();
+		if(!h) return;
+
+		for(int i = 0; i < SET_COUNT; i++) h.sets[i].Drop(filename);
+	}
+
+	// Records save `i` with the current stack and `note` ("" drops an older one), unless created before
+	// `since` ("%F %T"); true when recorded. Unloads the manager's save data: call it with no menu open.
+	ui static bool RecordSave(SavegameManager mgr, int i, String note, String since = "")
+	{
+		let h = Sets();
+		if(!h || !mgr || i < 0 || i >= mgr.SavegameCount()) return false;
+
+		let n = mgr.GetSavegame(i);
+		if(!n) return false;
+
+		mgr.ExtractSaveData(i);
+		String made = PDA_SaveRecords.Made(mgr.SaveCommentString);
+		mgr.UnloadSaveData();
+
+		if(made.Length() == 0 || made < since) return false;
+
+		h.sets[SET_STAMPS].Put(n.Filename, n.SaveTitle, made, Current());
+
+		let notes = h.sets[SET_NOTES];
+
+		if(note.Length() > 0) notes.Put(n.Filename, n.SaveTitle, made, note);
+		else                  notes.Drop(n.Filename);
+
+		return true;
+	}
+
+	// Appends a claim: `note` for the save with file name `base`. Call it when the save is requested,
+	// or within PDA_SaveRecords.CLAIM_SLACK seconds of its write.
+	clearscope static void Annotate(String base, String note)
+	{
+		if(base.Length() == 0 || note.Length() == 0) return;
 
 		let c = CVar.FindCVar(NOTE_CVAR);
-		if(!c) return "";
 
-		String hay = filename;
-		hay = hay.MakeLower();
-
+		String rec = PDA_SaveRecords.Clean(base) .. PDA_SaveRecords.KEY_SEP
+				  .. PDA_SaveRecords.Clean(note);
 		String raw = c.GetString();
 
-		Array<String> recs;
-		raw.Split(recs, REC_SEP, TOK_SKIPEMPTY);
-
-		for(int i = 0; i < recs.Size(); i++)
-		{
-			Array<String> kv;
-			recs[i].Split(kv, KEY_SEP);
-
-			if(kv.Size() < 2) continue;
-
-			String key = kv[0];
-			key = key.MakeLower();
-			if(key.Length() == 0) continue;
-
-			int at = hay.RightIndexOf(key);
-			if(at < 0) continue;
-			if(at + key.Length() != hay.Length()) continue;
-
-			return kv[1];
-		}
-
-		return "";
+		c.SetString(raw.Length() > 0 ? raw .. PDA_SaveRecords.REC_SEP .. rec : rec);
 	}
 
-	// Records a stamp, replacing this file's entry. Writes a client cvar from ui.
-	ui static void Record(String filename, String stamp)
+	// Binds each pending claim to the save it names, once written. A save created more than CLAIM_SLACK
+	// seconds before the claim was seen is stale. `bind` is false while a menu holds the save data.
+	ui static void Resolve(bool bind)
 	{
-		if(filename.Length() == 0 || stamp.Length() == 0) return;
+		let h = Sets();
+		if(!h) return;
 
-		let c = CVar.FindCVar(INDEX_CVAR);
-		if(!c) return;
+		let notes = h.sets[SET_NOTES];
+		notes.Sync();
 
-		Array<String> recs;
-		c.GetString().Split(recs, REC_SEP, TOK_SKIPEMPTY);
+		if(!bind) return;
 
-		String s = filename .. KEY_SEP .. stamp;
-		int kept = 0;
+		let mgr = SavegameManager.GetManager();
 
-		for(int i = 0; i < recs.Size() && kept < MAX_RECORDS - 1; i++)
+		for(int i = 0; i < notes.ClaimCount(); )
 		{
-			Array<String> kv;
-			recs[i].Split(kv, KEY_SEP);
+			String base, note;
+			int seen;
+			notes.ClaimAt(i, base, note, seen);
 
-			if(kv.Size() < 2 || kv[0] == filename) continue;
+			String since = SystemTime.Format("%F %T", seen - PDA_SaveRecords.CLAIM_SLACK);
 
-			s = s .. REC_SEP .. recs[i];
-			kept++;
-		}
-
-		c.SetString(s);
-	}
-
-	// Drops records for saves that no longer exist. Called from the save list.
-	ui static void Prune(Array<String> alive)
-	{
-		let c = CVar.FindCVar(INDEX_CVAR);
-		if(!c) return;
-
-		Array<String> recs;
-		c.GetString().Split(recs, REC_SEP, TOK_SKIPEMPTY);
-
-		String s = "";
-		int dropped = 0;
-
-		for(int i = 0; i < recs.Size(); i++)
-		{
-			Array<String> kv;
-			recs[i].Split(kv, KEY_SEP);
-
-			if(kv.Size() < 2) { dropped++; continue; }
-
-			if(alive.Find(kv[0]) == alive.Size()) { dropped++; continue; }
-
-			if(s.Length() > 0) s = s .. REC_SEP;
-			s = s .. recs[i];
-		}
-
-		if(dropped > 0) c.SetString(s);
-
-		PruneNotes(alive);
-	}
-
-	// Same sweep for notes, matched by tail as in NoteFor. Lowering autosavecount
-	// or deleting saves by hand otherwise leaves orphaned keys.
-	private ui static void PruneNotes(Array<String> alive)
-	{
-		let c = CVar.FindCVar(NOTE_CVAR);
-		if(!c) return;
-
-		Array<String> recs;
-		String raw = c.GetString();
-		raw.Split(recs, REC_SEP, TOK_SKIPEMPTY);
-
-		String s = "";
-		int dropped = 0;
-
-		for(int i = 0; i < recs.Size(); i++)
-		{
-			Array<String> kv;
-			recs[i].Split(kv, KEY_SEP);
-
-			if(kv.Size() < 2) { dropped++; continue; }
-
-			String key = kv[0];
-			key = key.MakeLower();
-
-			bool live = false;
-			for(int k = 0; k < alive.Size() && !live; k++)
+			if(notes.ClaimDue(i) && RecordSave(mgr, FindBase(mgr, base), note, since))
 			{
-				String hay = alive[k];
-				hay = hay.MakeLower();
-
-				int at = hay.RightIndexOf(key);
-				live = (at >= 0 && at + key.Length() == hay.Length());
+				notes.DropClaim(i);
+				continue;
 			}
 
-			if(!live) { dropped++; continue; }
+			if(notes.ClaimExpired(i))
+			{
+				notes.DropClaim(i);
+				if(PDA_Report.On()) PDA_Report.Note(String.Format("note for %s: no save written", base));
+				continue;
+			}
 
-			if(s.Length() > 0) s = s .. REC_SEP;
-			s = s .. recs[i];
+			i++;
+		}
+	}
+
+	// Index of the save list node whose file name, without directory, is `base`; -1 if none.
+	ui static int FindBase(SavegameManager mgr, String base)
+	{
+		if(!mgr) return -1;
+
+		base = base.MakeLower();
+
+		for(int i = 0; i < mgr.SavegameCount(); i++)
+		{
+			let n = mgr.GetSavegame(i);
+			if(n && PDA_SaveRecords.Base(n.Filename).MakeLower() == base) return i;
 		}
 
-		if(dropped > 0) c.SetString(s);
+		return -1;
 	}
 
-	// Comparison
-
-	// True when the stamp matches, or when the save has no record (older saves,
-	// other machines). Drives the list colour.
-	clearscope static bool Matches(String filename)
+	// Index of the save list node for `file`, the full path; -1 if none.
+	ui static int FindFile(SavegameManager mgr, String file)
 	{
-		String was = StampFor(filename);
+		if(!mgr) return -1;
 
-		return was.Length() == 0 || was == Current();
+		for(int i = 0; i < mgr.SavegameCount(); i++)
+		{
+			let n = mgr.GetSavegame(i);
+			if(n && n.Filename == file) return i;
+		}
+
+		return -1;
 	}
 
-	// True when a record exists. An unknown stack can fail to load with
-	// I_Error("Failed to load savegame"), so the caller confirms such loads.
-	clearscope static bool Known(String filename)
+	// Drops records for missing saves in the folder of `alive`, which lists every save file in
+	// it. Other folders (one per IWAD without -savedir, savegamemanager.cpp:563-564) are kept.
+	ui static void Prune(Array<String> alive)
 	{
-		return StampFor(filename).Length() > 0;
+		let h = Sets();
+		if(!h || alive.Size() == 0) return;
+
+		String dir = PDA_SaveRecords.Dir(alive[0]);
+
+		for(int i = 0; i < SET_COUNT; i++) h.sets[i].Prune(alive, dir);
 	}
 }
 
-// Save-side half: `stamp` is a play field, serialized with the handler.
-// Registered in MAPINFO.
+// One record set in one cvar: FILE>TITLE>MADE>VALUE joined by '|', newest first, then any
+// BASE>NOTE claims. TITLE and MADE (creation time) identify the write.
+class PDA_SaveRecords ui
+{
+	// `>` and `|` cannot appear in a Windows path; Clean strips them from the other fields.
+	const REC_SEP = "|";
+	const KEY_SEP = ">";
+
+	// Records kept per set, and claims pending per set; the oldest drop first.
+	const MAX_RECORDS = 64;
+
+	// Seconds a claim may follow the write it names; MADE and the sighting are whole seconds.
+	// Temporal appends about SETTLE_TICS after its request.
+	const CLAIM_SLACK = 1;
+
+	// A claim is tried on its first pass with no menu, then every CLAIM_RETRY tics, and dropped
+	// after CLAIM_TICS: each try reads the save file.
+	const CLAIM_RETRY = 8;
+	const CLAIM_TICS = 3 * TICRATE;
+
+	private Name cvarName;
+	private CVar cv;
+
+	// Cvar value the arrays were parsed from.
+	private String raw;
+
+	private Array<String> files, titles, mades, values;
+
+	// BASE>NOTE records from PDA_SaveStamp.Annotate, kept until Resolve binds them. `claimSeen` is
+	// the epoch second Sync first parsed each; `claimAge` counts Resolve passes with no menu.
+	private bool takesClaims;
+	private Array<String> claimBases, claimNotes;
+	private Array<int> claimSeen, claimAge;
+
+	ui static PDA_SaveRecords Create(Name which, bool claims)
+	{
+		let r = new("PDA_SaveRecords");
+		r.cvarName = which;
+		r.cv = CVar.FindCVar(which);
+		r.takesClaims = claims;
+		r.Sync();
+		return r;
+	}
+
+	// Reparses when the cvar changed outside Write. Any other record shape is dropped here and
+	// from the cvar at the next Write. A claim parsed before keeps its sighting and age.
+	void Sync()
+	{
+		String now = cv.GetString();
+		if(now == raw) return;
+
+		raw = now;
+
+		files.Clear();
+		titles.Clear();
+		mades.Clear();
+		values.Clear();
+
+		Array<String> wasBases, wasNotes;
+		Array<int> wasSeen, wasAge;
+		wasBases.Move(claimBases);
+		wasNotes.Move(claimNotes);
+		wasSeen.Move(claimSeen);
+		wasAge.Move(claimAge);
+
+		Array<String> recs;
+		now.Split(recs, REC_SEP, TOK_SKIPEMPTY);
+
+		for(int i = 0; i < recs.Size(); i++)
+		{
+			Array<String> f;
+			recs[i].Split(f, KEY_SEP);
+
+			if(f.Size() == 4 && f[0].Length() > 0)
+			{
+				if(files.Size() >= MAX_RECORDS) continue;
+
+				files.Push(f[0]);
+				titles.Push(f[1]);
+				mades.Push(f[2]);
+				values.Push(f[3]);
+			}
+			else if(takesClaims && f.Size() == 2 && f[0].Length() > 0 && f[1].Length() > 0)
+			{
+				if(claimBases.Size() >= MAX_RECORDS) continue;
+
+				int seen = SystemTime.Now();
+				int age = 0;
+
+				for(int j = 0; j < wasBases.Size(); j++)
+				{
+					if(wasBases[j] != f[0] || wasNotes[j] != f[1]) continue;
+
+					seen = wasSeen[j];
+					age = wasAge[j];
+
+					wasBases.Delete(j);
+					wasNotes.Delete(j);
+					wasSeen.Delete(j);
+					wasAge.Delete(j);
+					break;
+				}
+
+				claimBases.Push(f[0]);
+				claimNotes.Push(f[1]);
+				claimSeen.Push(seen);
+				claimAge.Push(age);
+			}
+		}
+	}
+
+	bool Has(String file)
+	{
+		return files.Find(file) != files.Size();
+	}
+
+	// Value for the save at `file` titled `title`, or "".
+	String Lookup(String file, String title)
+	{
+		int i = files.Find(file);
+		if(i == files.Size()) return "";
+
+		return titles[i] == Clean(title) ? values[i] : "";
+	}
+
+	void Put(String file, String title, String made, String value)
+	{
+		if(file.Length() == 0 || value.Length() == 0) return;
+
+		Sync();
+		Remove(file);
+
+		files.Insert(0, file);
+		titles.Insert(0, Clean(title));
+		mades.Insert(0, Clean(made));
+		values.Insert(0, Clean(value));
+
+		while(files.Size() > MAX_RECORDS) DeleteAt(files.Size() - 1);
+
+		Write();
+	}
+
+	void Check(String file, String title, String made)
+	{
+		Sync();
+
+		int i = files.Find(file);
+		if(i == files.Size()) return;
+
+		if(titles[i] == Clean(title) && mades[i] == Clean(made)) return;
+
+		DeleteAt(i);
+		Write();
+	}
+
+	void Drop(String file)
+	{
+		Sync();
+
+		if(Remove(file)) Write();
+	}
+
+	// Drops records in `dir` whose file is not in `alive`.
+	void Prune(Array<String> alive, String dir)
+	{
+		Sync();
+
+		for(int i = files.Size() - 1; i >= 0; i--)
+		{
+			if(Dir(files[i]) != dir) continue;
+			if(alive.Find(files[i]) != alive.Size()) continue;
+
+			DeleteAt(i);
+		}
+
+		if(Join() != raw) Write();
+	}
+
+	int ClaimCount() const
+	{
+		return claimBases.Size();
+	}
+
+	// Claim `i`: base name, note, and the epoch second it was first parsed.
+	void ClaimAt(int i, out String base, out String note, out int seen) const
+	{
+		base = claimBases[i];
+		note = claimNotes[i];
+		seen = claimSeen[i];
+	}
+
+	// Counts one pass for claim `i`; true when the pass is due a try.
+	bool ClaimDue(int i)
+	{
+		return (claimAge[i]++ % CLAIM_RETRY) == 0;
+	}
+
+	bool ClaimExpired(int i) const
+	{
+		return claimAge[i] > CLAIM_TICS;
+	}
+
+	void DropClaim(int i)
+	{
+		claimBases.Delete(i);
+		claimNotes.Delete(i);
+		claimSeen.Delete(i);
+		claimAge.Delete(i);
+
+		Write();
+	}
+
+	void DropClaims()
+	{
+		Sync();
+
+		if(claimBases.Size() == 0) return;
+
+		claimBases.Clear();
+		claimNotes.Clear();
+		claimSeen.Clear();
+		claimAge.Clear();
+
+		Write();
+	}
+
+	private bool Remove(String file)
+	{
+		int i = files.Find(file);
+		if(i == files.Size()) return false;
+
+		DeleteAt(i);
+		return true;
+	}
+
+	private void DeleteAt(int i)
+	{
+		files.Delete(i);
+		titles.Delete(i);
+		mades.Delete(i);
+		values.Delete(i);
+	}
+
+	private String Join()
+	{
+		Array<String> recs;
+
+		for(int i = 0; i < files.Size(); i++)
+			recs.Push(files[i] .. KEY_SEP .. titles[i] .. KEY_SEP .. mades[i] .. KEY_SEP .. values[i]);
+
+		for(int i = 0; i < claimBases.Size(); i++)
+			recs.Push(claimBases[i] .. KEY_SEP .. claimNotes[i]);
+
+		String s = "";
+
+		for(int i = 0; i < recs.Size(); i++)
+			s = i > 0 ? s .. REC_SEP .. recs[i] : recs[i];
+
+		return s;
+	}
+
+	// A nosave cvar write applies before SetString returns, so the next Sync sees `raw`.
+	private void Write()
+	{
+		raw = Join();
+
+		cv.SetString(raw);
+
+		if(!PDA_Report.On()) return;
+
+		PDA_Report.Note(String.Format("%s: %d records, %d pending", cvarName, files.Size(),
+									  claimBases.Size()));
+
+		for(int i = 0; i < files.Size(); i++)
+			PDA_Report.Note(String.Format("  %s | %s | %s | %s", Base(files[i]),
+										  titles[i], mades[i], values[i]));
+	}
+
+	clearscope static String Clean(String s)
+	{
+		s.Replace(REC_SEP, " ");
+		s.Replace(KEY_SEP, " ");
+		return s;
+	}
+
+	// First line of a SaveCommentString: the creation time, "" when the file was unreadable.
+	clearscope static String Made(String comment)
+	{
+		int at = comment.IndexOf("\n");
+		return at < 0 ? comment : comment.Left(at);
+	}
+
+	// Save paths use '/': ScanDirectory fixes separators (fs_findfile.cpp:345) and
+	// G_BuildSaveName substitutes them (savegamemanager.cpp:582).
+	clearscope static String Dir(String path)
+	{
+		return path.Left(path.RightIndexOf("/") + 1);
+	}
+
+	clearscope static String Base(String path)
+	{
+		return path.Mid(path.RightIndexOf("/") + 1);
+	}
+}
+
+// Session state for the records, the claim resolver, and the watch that confirms a save from
+// the SAVE tab landed. Static, so never written into a save (events.cpp:335-338).
 class PDA_SaveStampHandler : StaticEventHandler
 {
-	String stamp;
+	// ZScript has no static fields; PDA_SaveStamp keeps its session state here.
+	ui String current;
+	ui bool composed;
+	ui Array<PDA_SaveRecords> sets;
 
-	// Pending-save watch, armed by the save list; instance fields reached via Get(),
-	// since ZScript has no static fields. transient: the watch is live when the save
-	// is serialized, and only VARF_Transient skips serialization (symbols.cpp:398).
-	transient ui Array<String> before;
-	transient ui int wantTics;
+	// Tics after a save request before the engine has written it: Autosave reaches the write two
+	// net commands later (d_net.cpp:2492-2508). Measured: 3 tics still read the old autosavenum.
+	const SETTLE_TICS = 12;
 
-	// `target`: file being overwritten, "" for a new save. `wasComment`: its
-	// comment before the write.
-	transient ui String title;
-	transient ui String target;
-	transient ui String wasComment;
+	// Pending-save watch, armed by the save list: tics left, the save's title, the file being
+	// overwritten ("" for a new save) and the request time ("%F %T").
+	ui int wantTics;
+
+	// gametic of the last UiTick pass.
+	ui int passTic;
+	ui String title;
+	ui String target;
+	ui String since;
 
 	// StaticEventHandler.Find: EventHandler.Find returns null for static handlers.
 	clearscope static PDA_SaveStampHandler Get()
@@ -270,83 +606,50 @@ class PDA_SaveStampHandler : StaticEventHandler
 			StaticEventHandler.Find("PDA_SaveStampHandler"));
 	}
 
-	override void WorldLoaded(WorldEvent e)
-	{
-		String now = PDA_SaveStamp.Current();
-
-		// On a savegame load, `stamp` holds the value written into the file.
-		if(e.IsSaveGame && stamp.Length() > 0 && stamp != now)
-		{
-			Console.Printf("\cg[PDA] This save was made with a different "
-						   "mod stack.\c-");
-			Console.Printf("  saved with : %s", stamp);
-			Console.Printf("  loaded now : %s", now);
-		}
-
-		stamp = now;
-	}
-
-	// Confirms the save landed. The write is deferred to the next G_Ticker
-	// (savegamemanager.cpp:234-258); failure only prints TXT_SAVEFAILED (g_game.cpp:2115-2140).
-	// New save: the filename absent before; InsertSaveNode sorts by title (savegamemanager.cpp:139).
-	// Overwrite: the comment carries creation and level time, so it changes (g_game.cpp:2170-2185).
+	// Recording unloads the manager's save data, so it waits for menus to close. UiTick runs while
+	// paused (g_game.cpp:1320), so claims are dated on sight.
 	override void UiTick()
 	{
-		if(wantTics <= 0) return;
+		// After a stall UZDoom 5 runs UiTick once per tic of real time with no game tic between
+		// (UZDoom 5.0.3 d_net.cpp:2340); the write needs game tics.
+		if(gametic == passTic) return;
+		passTic = gametic;
 
-		wantTics--;
-		if(wantTics > 0) return;
+		bool menu = Menu.GetCurrentMenu() != null;
 
-		let mgr = SavegameManager.GetManager();
-		if(!mgr) { Disarm(); return; }
-
-		if(target.Length() > 0) CheckOverwrite(mgr);
-		else                    CheckNewFile(mgr);
-
-		Disarm();
-	}
-
-	private ui void CheckNewFile(SavegameManager mgr)
-	{
-		for(int i = 0; i < mgr.SavegameCount(); i++)
+		if(wantTics > 1) wantTics--;
+		else if(wantTics == 1 && !menu)
 		{
-			let n = mgr.GetSavegame(i);
-			if(!n) continue;
+			let mgr = SavegameManager.GetManager();
 
-			if(before.Find(n.Filename) != before.Size()) continue;
+			if(mgr && !Landed(mgr)) Failed();
 
-			PDA_SaveStamp.Record(n.Filename, PDA_SaveStamp.Current());
-			return;
+			Disarm();
 		}
 
-		Failed();
+		PDA_SaveStamp.Resolve(!menu);
 	}
 
-	private ui void CheckOverwrite(SavegameManager mgr)
+	// Records the awaited save, found by file for an overwrite and by title for a new one, which can
+	// reuse a listed file name: DoSave takes the first free on disk (savegamemanager.cpp, DoSave).
+	private ui bool Landed(SavegameManager mgr)
 	{
-		int at = -1;
+		if(target.Length() > 0)
+			return PDA_SaveStamp.RecordSave(mgr, PDA_SaveStamp.FindFile(mgr, target), "", since);
 
 		for(int i = 0; i < mgr.SavegameCount(); i++)
 		{
 			let n = mgr.GetSavegame(i);
-			if(n && n.Filename == target) { at = i; break; }
+
+			if(n && n.SaveTitle == title && PDA_SaveStamp.RecordSave(mgr, i, "", since))
+				return true;
 		}
 
-		if(at < 0) { Failed(); return; }
-
-		// With no prior comment, the write is accepted.
-		if(wasComment.Length() > 0)
-		{
-			mgr.ExtractSaveData(at);
-
-			if(mgr.SaveCommentString == wasComment) { Failed(); return; }
-		}
-
-		PDA_SaveStamp.Record(target, PDA_SaveStamp.Current());
+		return false;
 	}
 
-	// MidPrint: DoSave already closed the menus. It also echoes to the console
-	// (hudmessages.cpp:884-903).
+	// A failed write is only a console line (TXT_SAVEFAILED, g_game.cpp:2497). MidPrint: DoSave
+	// closed the menus, and it echoes to the console (hudmessages.cpp:884-903).
 	private ui void Failed()
 	{
 		Console.MidPrint(null, String.Format("SAVE FAILED\n%s", title), true);
@@ -359,33 +662,22 @@ class PDA_SaveStampHandler : StaticEventHandler
 
 	private ui void Disarm()
 	{
-		before.Clear();
 		title = "";
 		target = "";
-		wasComment = "";
+		since = "";
 		wantTics = 0;
 	}
 
-	// Called by the save list on the tic it requests the write.
-	//   name        player's save name, for the message
-	//   filename    slot being overwritten, or "" for a new save
-	//   comment     that slot's comment before the write
-	//   existing    every filename in the list now
-	ui static void Expect(String name, String filename, String comment,
-						  Array<String> existing)
+	// Called by the save list on the tic it requests the write. `filename` is the slot being
+	// overwritten, "" for a new save.
+	ui static void Expect(String saveTitle, String filename)
 	{
 		let h = Get();
 		if(!h) return;
 
-		h.Disarm();
-
-		h.title = name;
+		h.title = saveTitle;
 		h.target = filename;
-		h.wasComment = comment;
-
-		for(int i = 0; i < existing.Size(); i++)
-			h.before.Push(existing[i]);
-
-		h.wantTics = 12;	// a few tics past the deferred write
+		h.since = SystemTime.Format("%F %T", SystemTime.Now());
+		h.wantTics = SETTLE_TICS;
 	}
 }
