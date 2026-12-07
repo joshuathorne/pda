@@ -127,7 +127,7 @@ class CSH_TabEquipment : CSH_Tab
 				   0.26 * u, false, 1.0);
 	}
 
-	// Entries held in category c, or in all of them for -1.
+	// Entries held in category c, or in all of them for -1; powerups found.
 	private int HeldIn(int c) const
 	{
 		if(c >= 0) return kit.HeldInCat(c);
@@ -143,12 +143,10 @@ class CSH_TabEquipment : CSH_Tab
 
 	override String HeadSub(double p)
 	{
-		// Only running powerups are listed, so there is no total to count against.
-		if(cat == CSH_Kit.CAT_POWER) return "ACTIVE NOW";
-
 		int total = (cat >= 0) ? kit.CountInCat(cat) : kit.Size();
 
-		return String.Format("CARRIED, OF %d IN %s", total,
+		return String.Format("%s, OF %d IN %s",
+							 cat == CSH_Kit.CAT_POWER ? "FOUND" : cat < 0 ? "CARRIED OR FOUND" : "CARRIED", total,
 							 cat >= 0 ? CSH_Kit.CatLabel(cat) : "THE KIT");
 	}
 
@@ -270,9 +268,7 @@ class CSH_TabEquipment : CSH_Tab
 
 		if(rows.Size() == 0)
 		{
-			DrawEmpty(f, panel.x, panel.Right(), panel.y + 20 * u, u,
-					  cat == CSH_Kit.CAT_POWER ? "NO POWERUP ACTIVE"
-										 : "NOTHING CARRIED");
+			DrawEmpty(f, panel.x, panel.Right(), panel.y + 20 * u, u, "NOTHING CARRIED");
 			return;
 		}
 
@@ -285,6 +281,12 @@ class CSH_TabEquipment : CSH_Tab
 
 	override bool ShelfCarried(int cell) { return kit.CarriedAt(rows[cell]); }
 
+	// Drawn in full: a powerup found, anything else carried.
+	private bool Have(int i) const
+	{
+		return kit.CatAt(i) == CSH_Kit.CAT_POWER ? kit.FoundAt(i) : kit.CarriedAt(i);
+	}
+
 	// Shelf cell: icon, name, gauge. Entries with zero held still draw.
 	override void DrawShelfCell(Font f, double cx, double cy, double u, int cell,
 								double a)
@@ -294,7 +296,7 @@ class CSH_TabEquipment : CSH_Tab
 		double cw = grid.cellW;
 		double chh = grid.cellH;
 
-		bool have = kit.CarriedAt(i);
+		bool have = Have(i);
 
 		double midX = cx + (cw - SHELF_GAP * u) * 0.5;
 		double artH = chh * 0.42;
@@ -335,7 +337,7 @@ class CSH_TabEquipment : CSH_Tab
 		else
 		{
 			page.PText(f, kit.StateAt(i), midX, cy + chh - 22 * u,
-					   Font.CR_GOLD, 0.20 * u, true, a);
+					   have ? Font.CR_GOLD : Font.CR_DARKGRAY, 0.20 * u, true, a);
 		}
 	}
 
@@ -410,9 +412,13 @@ class CSH_TabEquipment : CSH_Tab
 			double ww = pane.w * 0.5;
 			double hh = pane.h * 0.30;
 
-			vector2 d = PDA_Viewport.DrawFitted(PDA_Rect.Make(pane.MidX() - ww * 0.5, yy, ww, hh),
-												tex, a);
-			if(d.x > 0) yy += hh + 14 * u;
+			let r = PDA_Viewport.FitIn(PDA_Rect.Make(pane.MidX() - ww * 0.5, yy, ww, hh), tex);
+
+			if(r)
+			{
+				DrawArt(tex, r.x, r.y, r.w, r.h, a, !kit.FoundAt(shown));
+				yy += hh + 14 * u;
+			}
 		}
 
 		// Amount, then " / max" and the gauge.
@@ -421,7 +427,7 @@ class CSH_TabEquipment : CSH_Tab
 		String amt = counted ? String.Format("%d", kit.AmountAt(shown))
 							 : kit.StateAt(shown);
 
-		page.PText(f, amt, pane.x, yy, Font.CR_GOLD,
+		page.PText(f, amt, pane.x, yy, kit.FoundAt(shown) ? Font.CR_GOLD : Font.CR_GRAY,
 				   counted ? 0.95 * u : 0.52 * u, false, a);
 
 		if(counted)
@@ -443,8 +449,8 @@ class CSH_TabEquipment : CSH_Tab
 		double p = page.Reveal(CSH_Tab.CELL_STEP);
 
 		if(counted)
-			yy = Fig(f, pane.x, pane.Right(), yy, lh, scl, "FULL",
-					 String.Format("%d%%", int(kit.FillAt(shown) * 100 + 0.5)),
+			yy = Fig(f, pane.x, pane.Right(), yy, lh, scl, "AMOUNT",
+					 String.Format("%d%% FULL", int(kit.FillAt(shown) * 100 + 0.5)),
 					 Font.CR_WHITE, p);
 
 		DrawAmmoBlock(f, pane, yy, u, a, p);

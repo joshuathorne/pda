@@ -23,6 +23,9 @@ nosave string pda_savestamps = "";
 // NOTE must not contain '|' or '>'.
 nosave string pda_save_notes = "";
 
+// Powerups found, for EQUIPMENT. Format: PDA_Powerups.
+nosave string pda_powerups_found = "";
+
 // Training range (pda_classes/range).
 nosave bool  parryrange_drill       = true;
 nosave float parryrange_speed       = 12.0;  // map units per tic
@@ -120,9 +123,9 @@ nosave bool		pda_map_overlay			= true;
 // Player class chosen in NEW GAME, by class name; empty takes the first.
 nosave string	pda_newgame_class = "";
 
-// NEW GAME choices of the last launch, offered again. A launch copies them into
-// its run (PDA_RunKit), so a later change never reaches a game in progress.
-// START WITH grant bits.
+// NEW GAME choices of the last launch. A launch copies them into its run (PDA_RunKit), so a
+// later change never reaches a game in progress.
+// START WITH grant bits, offered again.
 nosave int		pda_newgame_grants = 0;
 
 // Last launched loadout set, as one pda_loadout_sets record.

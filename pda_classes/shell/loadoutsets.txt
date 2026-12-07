@@ -41,7 +41,7 @@ class PDA_LoadoutSets
 	}
 
 	// Re-parses only when the cvar or the class changed; true when one did. Screens call it once a frame:
-	// parse 0.0018 ms (3 sets) to 0.0102 ms (20 sets), compare 0.0001 ms.
+	// a parse costs about 1 ms on PB, an unchanged compare 0.0002 ms.
 	bool Refresh(class<PlayerPawn> want = null)
 	{
 		if(!want) want = PDA_LoadoutRoster.PlayerType();
@@ -203,7 +203,7 @@ class PDA_LoadoutSets
 		for(int i = 0; i < guns.Size(); i++)
 			s = s .. (i > 0 ? " + " : "") .. PDA_LoadoutRoster.TagForName(guns[i]).MakeUpper();
 
-		return s.Length() > 0 ? s : "NORMAL WEAPONS";
+		return s.Length() > 0 ? s : "START WEAPONS";
 	}
 
 	// The built-in set of exactly these weapons, or -1.

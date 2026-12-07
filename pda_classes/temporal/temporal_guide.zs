@@ -128,7 +128,7 @@ class Temporal_Guide : Service
 			return "Only staying alive counts, so a save comes after a long"
 				 .. " enough stretch. AUTOSAVE tab, WHAT COUNTS.";
 
-		String doc = String.Format("Worth it means %s - %d points earns one.",
+		String doc = String.Format("You earn points for %s. An autosave takes %d.",
 								   s, Temporal_Handler.Threshold());
 
 		if (temporal_w_clock > 0)

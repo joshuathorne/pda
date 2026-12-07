@@ -1,5 +1,5 @@
 // CSH_Kit: EQUIPMENT data. KIT rows come from the generated csh_equipment.txt (joshs_arcade_doom/tools/make_equipment.py),
-// resolved by name at runtime; POWERUPS are the effects running on the player, and the backpack. Ammo shows beside its consumer.
+// resolved by name at runtime; POWERUPS are PDA_Powerups.List, then any other effect running on the player. Ammo shows beside its consumer.
 // When none of the lump's rows resolves, the game's own inventory-bar items, ammo, armor and keys take their place.
 // PB ammo pools have no Spawn sprite: PB_SetAmmoSprite assigns it in PostBeginPlay from a switch ZScript cannot read, so @ammoart supplies it.
 class CSH_Kit ui
@@ -20,7 +20,7 @@ class CSH_Kit ui
 	// The most armor a pickup in this game gives.
 	private int armorCap;
 
-	// Parallel arrays: the first kitSize rows are the kit, the rest the powerups of the last Refresh.
+	// Parallel arrays: the first kitSize rows are fixed, the rest the unlisted effects of the last Refresh.
 	private Array<int> cats;
 	private Array<String> names;		// what to call it, localized
 	private Array<class<Inventory> > invs;	// the Ammo or Inventory class
@@ -34,12 +34,12 @@ class CSH_Kit ui
 	private Array<String> status;			// a powerup's time left, or ""
 	private int kitSize;
 
-	// Inventory effect class -> the pickup that names and pictures it, from the lump's @powerups section.
-	private Array<String> powerCls, powerPickup;
+	private CSH_Effects effects;
 
 	// Name and art per effect class seen; an empty name is an effect that stays unlisted.
 	private Array<class<Inventory> > seenType;
 	private Array<String> seenName, seenArt;
+	private Array<int> seenRow;			// its powerup row, or -1
 
 	// An effect with longer left than this is permanent: mods set such a duration near INT_MAX.
 	const PERMANENT = 60 * 60 * TICRATE;
@@ -72,6 +72,14 @@ class CSH_Kit ui
 
 	bool CarriedAt(int i) const { return AmountAt(i) > 0; }
 
+	// A powerup stays hidden until found; every other row is known.
+	bool FoundAt(int i) const
+	{
+		if(CatAt(i) != CAT_POWER || i >= kitSize) return true;
+
+		return CarriedAt(i) || PDA_ArcData.Flag('csh_unlock_all') || PDA_Powerups.Found(invs[i]);
+	}
+
 	// Fill fraction, 0..1.
 	double FillAt(int i) const
 	{
@@ -91,13 +99,13 @@ class CSH_Kit ui
 		return n;
 	}
 
-	// How many entries in a category the player actually has some of.
+	// Entries in a category the player has some of; powerups found.
 	int HeldInCat(int cat) const
 	{
 		int n = 0;
 
 		for(int i = 0; i < cats.Size(); i++)
-			if(cats[i] == cat && AmountAt(i) > 0) n++;
+			if(cats[i] == cat && (cat == CAT_POWER ? FoundAt(i) : CarriedAt(i))) n++;
 
 		return n;
 	}
@@ -132,14 +140,20 @@ class CSH_Kit ui
 		BuildKit(equipment);
 		if(names.Size() == 0) BuildBase();
 
+		Array<class<Inventory> > powers;
+		PDA_Powerups.List(powers);
+
+		for(int i = 0; i < powers.Size(); i++)
+			Push(CAT_POWER, PDA_Monsters.NameOf(powers[i]), powers[i], PDA_Powerups.ArtOf(powers[i]));
+
 		kitSize = names.Size();
 
 		offered.Clear();
 
 		for(int c = 0; c < CAT_COUNT; c++)
-			if(c == CAT_POWER || CountInCat(c) > 0) offered.Push(c);
+			if(CountInCat(c) > 0) offered.Push(c);
 
-		LoadPowers(equipment);
+		effects = CSH_Effects.Read(equipment);
 	}
 
 	// Amounts, capacities and powerups from a pawn's inventory. Called per
@@ -156,6 +170,16 @@ class CSH_Kit ui
 			}
 
 			amounts[i] = pm.CountInv(invs[i]);
+
+			if(cats[i] == CAT_POWER)
+			{
+				bool found = FoundAt(i);
+
+				// An artifact is carried until it is used.
+				maxima[i] = found && GetDefaultByType(invs[i]).bInvBar ? MaxOf(pm, invs[i]) : 0;
+				status[i] = found ? "FOUND" : "NOT FOUND";
+				continue;
+			}
 
 			if(cats[i] == CAT_KEYS) status[i] = amounts[i] > 0 ? "CARRIED" : "NOT FOUND";
 			else maxima[i] = MaxOf(pm, invs[i]);
@@ -217,7 +241,7 @@ class CSH_Kit ui
 			// MaxAmount 0 is used on pickup (PowerupGiver); an untagged item is a mod's internal token.
 			if(c && GetDefaultByType(c).bInvBar && GetDefaultByType(c).MaxAmount > 0
 			   && CSH_Tab.TagOf(c.GetClassName()).Length() > 0
-			   && !(c is 'Weapon') && !(c is 'Ammo') && !(c is 'Key'))
+			   && !(c is 'Weapon') && !(c is 'Ammo') && !(c is 'Key') && !PDA_Powerups.Listed(c))
 				PushBase(CAT_KIT, c);
 		}
 
@@ -236,16 +260,16 @@ class CSH_Kit ui
 		for(int i = 0; i < AllActorClasses.Size(); i++)
 		{
 			let c = (class<Key>)(AllActorClasses[i]);
-			if(c && !PDA_Monsters.Stray(c)) PushBase(CAT_KEYS, c);
+			if(c && !PDA_Powerups.Renamed(c)) PushBase(CAT_KEYS, c);
 		}
 	}
 
 	// One row for a class the game can show. PB's tagged ammo has no art of its own (@ammoart).
 	private void PushBase(int cat, class<Inventory> c)
 	{
-		if(!c || invs.Find(c) < invs.Size() || Actor.GetReplacement(c) != c) return;
+		if(!c || invs.Find(c) < invs.Size() || !PDA_Powerups.Spawns(c)) return;
 
-		String art = ArtOf(c);
+		String art = PDA_Powerups.ArtOf(c);
 		bool tagged = cat == CAT_AMMO && CSH_Tab.TagOf(c.GetClassName()).Length() > 0;
 
 		if(art.Length() > 0 || tagged) Push(cat, PDA_Monsters.NameOf(c), c, art);
@@ -269,10 +293,10 @@ class CSH_Kit ui
 			if(!p && !b) continue;
 
 			let c = (class<Inventory>)(AllActorClasses[i]);
-			if(Actor.GetReplacement(c) != c || ArtOf(c).Length() == 0) continue;
+			if(!PDA_Powerups.Spawns(c) || PDA_Powerups.ArtOf(c).Length() == 0) continue;
 
 			int most = p ? GetDefaultByType(p).SaveAmount : GetDefaultByType(b).MaxSaveAmount;
-			if(p && most > best) { best = most; art = ArtOf(c); }
+			if(p && most > best) { best = most; art = PDA_Powerups.ArtOf(c); }
 
 			armorCap = max(armorCap, most);
 		}
@@ -302,29 +326,8 @@ class CSH_Kit ui
 		maxima[i] = known ? max(amounts[i], int(worn.SlotsIncrement[k])) : 0;
 	}
 
-	// The @powerups section: POWER;PICKUP.
-	private void LoadPowers(CSH_GenLump equipment)
-	{
-		// Berserk grants its effect from a Pickup state (doomartifacts.zs).
-		powerCls.Push("PowerStrength");
-		powerPickup.Push("Berserk");
-
-		for(int i = 0; i < equipment.Size(); i++)
-		{
-			if(equipment.SectionAt(i) != "powerups") continue;
-
-			Array<String> f;
-			equipment.RowAt(i).Split(f, ";");
-
-			if(f.Size() < 2) continue;
-
-			powerCls.Push(f[0]);
-			powerPickup.Push(f[1]);
-		}
-	}
-
-	// One running effect or backpack. An effect nothing names (a weapon cooldown, a visor splash) is skipped.
-	// max stays 0, so no gauge draws.
+	// One running effect or backpack, on its pickup's row or a new one. An effect nothing names (a weapon
+	// cooldown, a visor splash) is skipped. max is 0, so no gauge draws.
 	private void AddPower(Inventory it)
 	{
 		class<Inventory> c = it.GetClass();
@@ -332,65 +335,44 @@ class CSH_Kit ui
 
 		if(k == seenType.Size())
 		{
-			class<Inventory> from = it is 'Powerup' ? PickupFor(c) : c;
+			class<Inventory> from = it is 'Powerup' ? effects.PickupFor(c) : c;
 			if(!from) from = c;
 
 			seenType.Push(c);
-			seenName.Push(EffectName(from));
-			seenArt.Push(ArtOf(from));
+			seenRow.Push(RowOf(from));
+			seenName.Push(CSH_Effects.NameOf(from));
+			seenArt.Push(PDA_Powerups.ArtOf(from));
 		}
 
-		if(seenName[k].Length() == 0) return;
+		int at = seenRow[k];
 
-		Push(CAT_POWER, seenName[k], c, seenArt[k]);
+		if(at < 0)
+		{
+			if(seenName[k].Length() == 0) return;
 
-		int at = names.Size() - 1;
+			at = names.Size();
+			Push(CAT_POWER, seenName[k], c, seenArt[k]);
+		}
+
+		maxima[at] = 0;
 		amounts[at] = max(1, it.Amount);
 		status[at] = StateOf(it);
 	}
 
-	// The pickup that grants an effect: the table, else the first PowerupGiver with a name and art. Null when neither has one.
-	private class<Inventory> PickupFor(class<Inventory> power) const
+	// The listed powerup that is `c`, or one a reskin apart; -1 for none.
+	private int RowOf(class<Inventory> c) const
 	{
-		String cn = power.GetClassName();
+		for(int i = 0; i < kitSize; i++)
+			if(cats[i] == CAT_POWER && (Descends(invs[i], c) || Descends(c, invs[i]))) return i;
 
-		for(int i = 0; i < powerCls.Size(); i++)
-		{
-			if(!(powerCls[i] ~== cn)) continue;
-
-			// Cast through a Name variable: a literal binds PB at compile time.
-			Name pn = powerPickup[i];
-			return (class<Inventory>)(pn);
-		}
-
-		for(int i = 0; i < AllActorClasses.Size(); i++)
-		{
-			let g = (class<PowerupGiver>)(AllActorClasses[i]);
-
-			if(g && GetDefaultByType(g).PowerupType == power
-			   && EffectName(g).Length() > 0 && ArtOf(g).Length() > 0)
-				return g;
-		}
-
-		return null;
+		return -1;
 	}
 
-	// What to call an effect, or "" for one that stays unlisted. The tag marks PB's real effects;
-	// elsewhere a picture does, since Doom's artifacts have no tag before UZDoom 5.
-	private clearscope static String EffectName(class<Inventory> c)
+	private clearscope static bool Descends(class<Inventory> c, class<Inventory> from)
 	{
-		String tag = CSH_Tab.TagOf(c.GetClassName());
+		while(c && c != from) c = (class<Inventory>)(c.GetParentClass());
 
-		if(tag.Length() > 0 || PDA_Presence.Brutality() || ArtOf(c).Length() == 0) return tag;
-
-		return PDA_Monsters.NameOf(c);
-	}
-
-	private clearscope static String ArtOf(class<Inventory> c)
-	{
-		let d = GetDefaultByType(c);
-
-		return PDA_SpriteFrame.FromChain(d.FindState('Spawn'));
+		return c != null;
 	}
 
 	// What a powerup cell says.
@@ -438,5 +420,83 @@ class CSH_Kit ui
 		ammoArt.Push(cat == CAT_KIT ? ammoArtTable.FrameFor(cls) : "");
 
 		status.Push("");
+	}
+}
+
+// CSH_Effects: the pickup behind each effect, from the lump's @powerups section (POWER;PICKUP).
+class CSH_Effects
+{
+	private Array<String> powers, pickups;
+
+	clearscope static CSH_Effects Read(CSH_GenLump equipment)
+	{
+		let t = new("CSH_Effects");
+
+		// Berserk grants its effect from a Pickup state (doomartifacts.zs).
+		t.powers.Push("PowerStrength");
+		t.pickups.Push("Berserk");
+
+		for(int i = 0; i < equipment.Size(); i++)
+		{
+			if(equipment.SectionAt(i) != "powerups") continue;
+
+			Array<String> f;
+			equipment.RowAt(i).Split(f, ";");
+
+			if(f.Size() < 2) continue;
+
+			t.powers.Push(f[0]);
+			t.pickups.Push(f[1]);
+		}
+
+		return t;
+	}
+
+	// The table's, else a PowerupGiver with a name and art: the last one found, or the first when none is.
+	// A mapset's classes follow the game's. Null for an effect without a pickup.
+	class<Inventory> PickupFor(class<Inventory> power) const
+	{
+		String cn = power.GetClassName();
+
+		for(int i = 0; i < powers.Size(); i++)
+		{
+			if(!(powers[i] ~== cn)) continue;
+
+			// Cast through a Name variable: a literal binds PB at compile time.
+			Name pn = pickups[i];
+			let c = (class<Inventory>)(pn);
+
+			return c ? PDA_Powerups.Placed(c) : null;
+		}
+
+		class<Inventory> first, found;
+
+		for(int i = 0; i < AllActorClasses.Size(); i++)
+		{
+			let g = (class<PowerupGiver>)(AllActorClasses[i]);
+
+			if(!g || GetDefaultByType(g).PowerupType != power
+			   || NameOf(g).Length() == 0 || PDA_Powerups.ArtOf(g).Length() == 0) continue;
+
+			let c = PDA_Powerups.Placed(g);
+
+			if(!first) first = c;
+			if(PDA_Powerups.Listed(c) && PDA_Powerups.Found(c)) found = c;
+		}
+
+		return found ? found : first;
+	}
+
+	// What to call an effect, or "" for one that stays unlisted. A listed powerup has a name. Of the rest, the
+	// tag marks PB's real effects; elsewhere a picture does, since Doom's artifacts have no tag before UZDoom 5.
+	clearscope static String NameOf(class<Inventory> c)
+	{
+		if(PDA_Powerups.Listed(c)) return PDA_Monsters.NameOf(c);
+
+		String tag = CSH_Tab.TagOf(c.GetClassName());
+
+		if(tag.Length() > 0 || PDA_Presence.Brutality() || PDA_Powerups.ArtOf(c).Length() == 0) return tag;
+
+		return PDA_Monsters.NameOf(c);
 	}
 }

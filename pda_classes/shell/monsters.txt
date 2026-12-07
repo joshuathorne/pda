@@ -23,46 +23,41 @@ class PDA_Monsters
 		}
 	}
 
-	// Counted as a kill, hostile and mobile. Death-scene props and monster parts fail.
+	// Real, of this game, drawable, and the class that spawns under its name.
+	clearscope static bool Listed(class<Actor> c)
+	{
+		return Real(c) && Actor.GetReplacement(c) == c
+			&& PDA_SpriteFrame.FromClass(c).Length() > 0 && !Stray(c);
+	}
+
+	// The engine defines every game's classes, and Hexen's Zedek wears a sprite that Doom and Heretic
+	// also have. A monster with the engine's own art, the MBF helper dog, is no game's.
+	clearscope static bool Stray(class<Actor> c)
+	{
+		if(c is 'FighterBoss') return gameinfo.gametype != GAME_Hexen;
+
+		int lump = Wads.CheckNumForName(PDA_SpriteFrame.FromClass(c), Wads.ns_sprites);
+		return lump >= 0 && PDA_EngineCaps.ContainerOf(lump) == 0;
+	}
+
+	// Shared block: joshs_arcade_doom/csh_classes/species.txt carries the same text;
+	// tools/audit_mapname_copies.py fails when they differ.
+
+	// An enemy: one that moves, or scenery, that the engine counts as a kill. A turret, or one the
+	// engine leaves uncounted, must have an obituary of its own; a last stand, a death scene and a
+	// monster part have none, or that of the enemy they come from.
 	clearscope static bool Real(class<Actor> c)
 	{
 		let d = GetDefaultByType(c);
 
-		return d.bCountkill && !d.bFriendly && !Pinned(d) && !Stray(c);
-	}
+		// A morphed monster dies as the one it was (p_interaction.cpp, AActor::Die).
+		if(d.bFriendly || c is 'MorphedMonster') return false;
 
-	// Real, drawable, and the class that spawns under its name.
-	clearscope static bool Listed(class<Actor> c)
-	{
-		return Real(c) && Actor.GetReplacement(c) == c
-			&& PDA_SpriteFrame.FromClass(c).Length() > 0;
-	}
+		bool moves = d.Speed > 0;
 
-	// Outside this game: the engine defines every game's classes, and some share sprite names.
-	clearscope static bool Stray(class<Actor> c)
-	{
-		switch(c.GetClassName())
-		{
-			// The helper dogs the engine adds for MBF maps.
-			case 'MBFHelperDog':
-				return true;
+		if(d.bCountkill && (moves || !Fights(d))) return true;
 
-			case 'FighterBoss':
-				return gameinfo.gametype != GAME_Hexen;
-
-			case 'FlemoidusCommonus':
-			case 'FlemoidusBipedicus':
-			case 'ArmoredFlemoidusBipedicus':
-			case 'FlemoidusCycloptisCommonus':
-			case 'Flembrane':
-			case 'ChexSoul':
-			case 'ChexBlueCard':
-			case 'ChexYellowCard':
-			case 'ChexRedCard':
-				return gameinfo.gametype != GAME_Chex;
-		}
-
-		return false;
+		return (d.bCountkill || (d.bIsMonster && moves)) && NamesItsKills(c);
 	}
 
 	// Scenery that counts as a kill, such as Commander Keen.
@@ -73,16 +68,29 @@ class PDA_Monsters
 		return d.Speed <= 0 && !Fights(d);
 	}
 
-	// An immobile attacker: a last stand another monster turns into.
-	private clearscope static bool Pinned(readonly<Actor> d)
-	{
-		return d.Speed <= 0 && Fights(d);
-	}
-
 	private clearscope static bool Fights(readonly<Actor> d)
 	{
 		return d.SeeState || d.MissileState || d.MeleeState;
 	}
+
+	// It has an obituary that no counted ancestor shares.
+	private clearscope static bool NamesItsKills(class<Actor> c)
+	{
+		String own = GetDefaultByType(c).Obituary;
+		if(own.Length() == 0) return false;
+
+		class<Actor> up = (class<Actor>)(c.GetParentClass());
+
+		for(; up; up = (class<Actor>)(up.GetParentClass()))
+		{
+			let d = GetDefaultByType(up);
+			if(d.bCountkill && d.Obituary == own) return false;
+		}
+
+		return true;
+	}
+
+	// End of shared block.
 
 	private clearscope static bool Before(class<Actor> a, class<Actor> b)
 	{
@@ -119,11 +127,11 @@ class PDA_Monsters
 	}
 
 	// The class's tag, else its class name in words. GetTag returns its argument only for a class with no tag
-	// (p_mobj.cpp:7886-7906).
+	// (p_mobj.cpp:7886-7906), and the key of one no LANGUAGE lump defines: UZDoom 5's Megasphere.
 	clearscope static String NameOf(class<Actor> c)
 	{
 		String t = GetDefaultByType(c).GetTag(" ");
-		if(t == " ") t = Words(String.Format("%s", c.GetClassName()));
+		if(t == " " || t.Left(4) == "TAG_" || t.Left(5) == "$TAG_") t = Words(String.Format("%s", c.GetClassName()));
 
 		return StringTable.Localize(t, false).MakeUpper();
 	}

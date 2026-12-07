@@ -14,10 +14,6 @@ class ParryRange_Service : Service
 		if (request == "pick.head")
 			return "SPARRING PARTNER;WHO YOU WANT ON THE FIRING LINE";
 
-		// The resolved skin's base name only; PDA_Skin.Base (picker.txt, Load) rebuilds the bare base.
-		if (request == "pick.skin")
-			return PDA_SkinService.Resolve().baseName;
-
 		if (request == "pick.rows")
 			return Table();
 
@@ -46,6 +42,12 @@ class ParryRange_Service : Service
 		return 0;
 	}
 
+	// "practice.map": 1 when the map named `s` keeps no records.
+	override int GetIntData(String request, String s, int i, double d, Object o, Name n)
+	{
+		return request == "practice.map" && s ~== ParryRange_Handler.RANGE_MAP;
+	}
+
 	// One string: per-row requests would re-parse rangemon.txt for every row.
 	// Record: CLASS;CHAINS;NAME;ART;CARD,CARD. Empty CHAINS animates Spawn/See/Missile/Melee.
 	private ui String Table()
@@ -55,17 +57,22 @@ class ParryRange_Service : Service
 		let r = ParryRange_Roster.Read();
 		if (!r) return table;
 
+		Map<String, int> used;
+
 		for (int i = 0; i < r.cls.Size(); i++)
 		{
 			if (i > 0) table = table .. "|";
 
-			// Caption from the class name; Tags collide (PB_ZombieScientistGK and
-			// ZombieScientist are both "Zombie Scientist").
-			String pretty = Spaced(r.cls[i]);
+			// A name two monsters share is numbered.
+			String pretty = Plain(PDA_Monsters.NameOf((class<Actor>)(r.cls[i])));
+
+			int n = used.GetIfExists(pretty) + 1;
+			used.Insert(pretty, n);
+			if (n > 1) pretty = String.Format("%s %d", pretty, n);
 
 			String what = r.shot[i].Length() > 0
 						? "THROWS " .. Spaced(r.shot[i])
-						  .. "    SPEED " .. r.speed[i]
+						  .. ",SPEED " .. r.speed[i]
 						: r.ranged[i] ? "RANGED" : "MELEE ONLY";
 
 			// ART is the front-view frame (sprite + "1"). The card's last line is
@@ -197,20 +204,16 @@ class ParryRange_Service : Service
 			spaced = spaced .. ch;
 		}
 
-		// Strips ; , and |, the packed table's separators.
-		String clean = "";
-		int len = spaced.Length();
+		return Plain(spaced).MakeUpper();
+	}
 
-		for (int i = 0; i < len; i++)
-		{
-			String ch = spaced.Mid(i, 1);
-
-			if (ch == ";" || ch == "|" || ch == ",") continue;
-
-			clean = clean .. ch;
-		}
-
-		return clean.MakeUpper();
+	// The text without ; , and |, the packed table's separators.
+	private ui static String Plain(String s)
+	{
+		s.Replace(";", "");
+		s.Replace("|", "");
+		s.Replace(",", "");
+		return s;
 	}
 
 	// Row of the current partner; the picker opens on it.

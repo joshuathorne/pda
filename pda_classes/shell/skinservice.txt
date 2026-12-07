@@ -51,8 +51,8 @@ class PDA_SkinService ui
 	}
 
 	// The device's skin: the contributed skin named by pda_skin, else `palette`, else
-	// the pda_palette base; pda_skin_roles applies last. The device and the automap overlay
-	// resolve through here; pick.skin passes on only the result's baseName.
+	// the pda_palette base; pda_skin_roles applies last. The device, the picker and
+	// the automap overlay resolve through here.
 	ui static PDA_Skin Resolve(PDA_Skin palette = null)
 	{
 		let sk = Named(Chosen());
@@ -155,23 +155,6 @@ class PDA_SkinService ui
 		return true;
 	}
 
-	// Optional sign, digits, at most one point, at least one digit.
-	private clearscope static bool IsNumber(String v, bool whole)
-	{
-		int digits, points;
-
-		for(int i = 0; i < int(v.Length()); i++)
-		{
-			int ch = v.ByteAt(i);
-
-			if(ch >= 0x30 && ch <= 0x39) digits++;
-			else if(ch == 0x2E && !whole) points++;		// .
-			else if(i > 0 || (ch != 0x2D && ch != 0x2B)) return false;		// - +
-		}
-
-		return digits > 0 && points <= 1;
-	}
-
 	// 1 true, 0 false, -1 not a bool.
 	private clearscope static int ReadBool(String v)
 	{
@@ -188,8 +171,8 @@ class PDA_SkinService ui
 	{
 		Color c;
 		bool okC = ReadColor(v, c);
-		bool okD = IsNumber(v, false);
-		bool okI = IsNumber(v, true);
+		bool okD = PDA_Text.IsNumber(v);
+		bool okI = PDA_Text.IsNumber(v, true);
 		int b = ReadBool(v);
 		double d = v.ToDouble();
 		int n = v.ToInt();

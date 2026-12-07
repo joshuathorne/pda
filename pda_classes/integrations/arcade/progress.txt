@@ -24,6 +24,7 @@ class CSH_SetRecords ui
 
 	// Per-map detail from csh_map_tally, joined with csh_bestiary; SyncDetail only.
 	private Array<String> summaries, zones, elements, species;
+	private PDA_ArcFakes fakes;
 
 	// Set key and cvar text the arrays were built from; a change rebuilds.
 	private String builtFor, scoresSrc, tallySrc, beastSrc;
@@ -212,6 +213,7 @@ class CSH_SetRecords ui
 	private void BuildDetail(String tally, String beasts)
 	{
 		haveDetail = true;
+		if(!fakes) fakes = new("PDA_ArcFakes");
 
 		summaries.Clear();   zones.Clear();
 		elements.Clear();    species.Clear();
@@ -268,9 +270,9 @@ class CSH_SetRecords ui
 
 	// csh_map_tally's "NAME=COUNT:..." joined with csh_bestiary by name: the
 	// bestiary row with this map's count in place of the lifetime count. A
-	// species missing from the bestiary is drawn with name and count only.
-	private clearscope static String SpeciesOf(String tally, PDA_Table bt,
-									Map<String, int> beastOf)
+	// species missing from the bestiary is drawn with name and count only, and
+	// one that is no enemy is left out.
+	private String SpeciesOf(String tally, PDA_Table bt, Map<String, int> beastOf)
 	{
 		Array<String> ents;
 		tally.Split(ents, ":");
@@ -289,11 +291,13 @@ class CSH_SetRecords ui
 
 			if(kv[1].ToInt() <= 0) continue;
 
-			if(packed.Length() > 0) packed.AppendFormat("|");
-
 			int b;
 			bool known;
 			[b, known] = beastOf.CheckValue(kv[0].MakeUpper());
+
+			if(fakes.Has(kv[0], known ? bt.Get(b, cClass) : "")) continue;
+
+			if(packed.Length() > 0) packed.AppendFormat("|");
 
 			if(!known)
 			{

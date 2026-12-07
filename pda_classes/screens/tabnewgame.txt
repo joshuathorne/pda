@@ -557,25 +557,28 @@ class PDA_TabNewGame : PDA_SharedTab
 		if(col[c].cursor != was) AfterMove(c);
 	}
 
-	// Moves focus across shown columns; stops at the ends. LOADOUT shares
-	// DIFFICULTY's place in the row (DrawLists), so travel skips it.
+	// Moves focus across the shown columns, then to LAUNCH. No choice changes.
 	private void Travel(int dx)
 	{
-		if(btnZone) return;
+		int step = dx > 0 ? 1 : -1;
+		int c = focus;
 
-		int c = StackedUnder(focus) ? COL_SKILL : focus;
-
-		for(int n = 0; n < COL_COUNT; n++)
+		if(btnZone)
 		{
-			c += (dx > 0) ? 1 : -1;
-
-			if(c < 0 || c >= COL_COUNT) return;
-			if(!Shown(c) || StackedUnder(c)) continue;
-
-			focus = c;
-			Menu.MenuSound("intermission/tick");
-			return;
+			if(step > 0) return;
+			btnZone = false;
 		}
+		else
+		{
+			do c += step; while(c >= 0 && c < COL_COUNT && !Shown(c));
+
+			if(c < 0) return;
+
+			if(c < COL_COUNT) focus = c;
+			else btnZone = true;
+		}
+
+		Menu.MenuSound("intermission/tick");
 	}
 
 	// Moves within the column. Past the last row of DIFFICULTY continues into the
@@ -1272,21 +1275,17 @@ class PDA_TabNewGame : PDA_SharedTab
 	}
 
 	// Enter changes a row only in START WITH; elsewhere the cursor is the choice (Activate).
-	// Down past the end goes where Step sends it.
 	private String KeyHint() const
 	{
 		if(Unlisted()) return "LAUNCH OPENS THE GAME'S OWN NEW GAME MENU";
 
-		if(btnZone) return "ENTER - START THE GAME   UP - BACK TO THE LISTS";
-
-		String past = focus == COL_SKILL ? "LOADOUT" : "LAUNCH";
+		if(btnZone) return "ENTER - START THE GAME   LEFT - BACK TO THE LISTS";
 
 		if(focus == COL_START)
-			return "UP DOWN - MOVE   ENTER - TURN ON OR OFF   LEFT RIGHT - OTHER LISTS   DOWN PAST THE END - "
-				.. past;
+			return "UP DOWN - MOVE   ENTER - TURN ON OR OFF   LEFT - OTHER LISTS   RIGHT - LAUNCH";
 
 		return (Filtered() ? "DEL - ALL MAPS   " : "")
-			.. "UP DOWN - CHOOSE   LEFT RIGHT - OTHER LISTS   DOWN PAST THE END - " .. past;
+			.. "UP DOWN - CHOOSE   LEFT RIGHT - OTHER LISTS AND LAUNCH";
 	}
 
 	// A DIFFICULTY row's localized MenuName, falling back to SkillName as the engine does.
@@ -1332,7 +1331,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		{
 			if(i < 0 || i >= PDA_EngineCaps.EpisodeCount()) return;
 
-			lines.Push("STARTS ON " .. PDA_MapName.EpisodeStart(i));
+			lines.Push("STARTS ON " .. PDA_MapName.EpisodeStart(i).MakeUpper());
 			return;
 		}
 
@@ -1340,7 +1339,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		{
 			if(i < MapBase())
 			{
-				lines.Push("STARTS ON " .. EpisodeMap());
+				lines.Push("STARTS ON " .. EpisodeMap().MakeUpper());
 				lines.Push("");
 				lines.Push("The map this episode opens on.");
 				return;
@@ -1349,7 +1348,7 @@ class PDA_TabNewGame : PDA_SharedTab
 			String lump = MapLumpAt(i);
 			if(lump.Length() == 0) return;
 
-			lines.Push("STARTS ON " .. lump);
+			lines.Push("STARTS ON " .. lump.MakeUpper());
 			lines.Push("");
 
 			let li = LevelInfo.FindLevelInfo(lump);
@@ -1394,11 +1393,11 @@ class PDA_TabNewGame : PDA_SharedTab
 			bool whole = sets.WholeAt(i);
 			bool none = sets.StripAt(i) && !whole && p.Size() > 0;
 
-			lines.Push(whole ? "REPLACES YOUR NORMAL WEAPONS" : none ? "NOT LOADED" : "ADDED TO YOUR NORMAL WEAPONS");
+			lines.Push(whole ? "REPLACES YOUR DEFAULT WEAPONS" : none ? "NOT LOADED" : "ADDED TO YOUR DEFAULT WEAPONS");
 			lines.Push("");
 
 			lines.Push(whole ? "You start with only these weapons."
-					 : none ? "None of these weapons are loaded. You start with your normal ones."
+					 : none ? "None of these weapons are loaded. You start with your default ones."
 					 : "Nothing is taken away.");
 
 			if(sets.HardAt(i))

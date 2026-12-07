@@ -16,6 +16,7 @@ class CSH_TabBestiary : CSH_Tab
 
 	// Every species in the loaded stack, built once.
 	private PDA_ArcRoster roster;
+	private PDA_ArcFakes fakes;
 
 	// Rebuilt when csh_bestiary changes; a netgame or demo ticks under an open device (p_tick.cpp:56-66).
 	private String shelfSrc, shelfRows;
@@ -30,6 +31,8 @@ class CSH_TabBestiary : CSH_Tab
 
 		roster = PDA_ArcRoster.Create();
 		roster.Build();
+
+		fakes = new("PDA_ArcFakes");
 	}
 
 	// One cvar read and compare per frame; the merge runs only on a change.
@@ -101,7 +104,7 @@ class CSH_TabBestiary : CSH_Tab
 								roster.ClassAt(i));
 		}
 
-		// Banked species absent from the roster follow it: real monsters, and those of an unloaded
+		// Banked species absent from the roster follow it: real enemies, and those of an unloaded
 		// pack. Without PB, whose profile can share its ini, only those in this game.
 		bool all = PDA_Presence.Brutality();
 
@@ -109,20 +112,13 @@ class CSH_TabBestiary : CSH_Tab
 		{
 			String cn = t.Get(r, cClass);
 
-			if(used[r] || (all ? !Keeps(cn) : !InGame(cn))) continue;
+			if(used[r] || (all ? fakes.Has(t.Get(r, cName), cn) : !InGame(cn))) continue;
 
 			if(packed.Length() > 0) packed.AppendFormat("|");
 			packed.AppendFormat("%s", t.PackRow(r));
 		}
 
 		return packed;
-	}
-
-	// An unloaded class cannot be tested and keeps its row.
-	private clearscope static bool Keeps(String cn)
-	{
-		class<Actor> c = cn;
-		return !c || PDA_Monsters.Real(c);
 	}
 
 	private clearscope static bool ClassLoaded(String cn)
@@ -203,7 +199,7 @@ class CSH_TabBestiary : CSH_Tab
 		if(shelfSlots == 0)
 		{
 			DrawEmpty(f, left, right, y + 40 * u, u,
-					  "NO SPECIES FOUND IN THE LOADED STACK");
+					  "NO MONSTERS FOUND");
 			return;
 		}
 
@@ -314,7 +310,7 @@ class CSH_TabBestiary : CSH_Tab
 				   Font.CR_DARKGRAY, CAP_SCL * u, true, 0.8);
 	}
 
-	// Caption scale. Caption(): ENVIRONMENTAL for CSH_Species.IsHazard, else the
+	// Caption scale. Caption(): ENVIRONMENTAL for PDA_Monsters.Hazard, else the
 	// species' tier band, else empty.
 	const CAP_SCL = 0.24;
 

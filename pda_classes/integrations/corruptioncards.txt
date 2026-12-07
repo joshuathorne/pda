@@ -38,6 +38,8 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	const DESC_PX = 14.0;
 	const NAME_PX = 17.0;
 	const NO_ART_PX = 11.0;
+	const BAND_PX = 11.0;
+	const BAND_H = 15.0;			// the duration band across a card's foot
 	const PIP_PX = 10.0;
 	// Tier pip box side, and its inset from the card's top-right corner, design
 	// units. The box grows to hold a floored digit.
@@ -81,6 +83,9 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 	// Active deck, parsed from pda_cc_deck in OnEnter.
 	private Array<PDA_CCCard> deck;
+
+	// The deck holds the Joker, whose copy of another card lasts one level (general.zscript, CCard_Joker).
+	private bool joker;
 
 	// pda_cc_state fields; indexed by EState.
 	private Array<String> run;
@@ -167,6 +172,8 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		Array<String> recs, f;
 		PDA_CCBridge.Split(pda_cc_deck, PDA_CCBridge.RS, recs);
 
+		joker = false;
+
 		for(int i = 0; i < recs.Size(); i++)
 		{
 			PDA_CCBridge.Split(recs[i], PDA_CCBridge.US, f);
@@ -181,8 +188,22 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 			c.title = Pretty(f[CARD_CLASS]);
 			c.desc = PDA_Text.Plain(f[CARD_DESC]);
 
+			if(c.title == "JOKER") joker = true;
+
 			deck.Push(c);
 		}
+	}
+
+	// How long card `i` lasts, "" when unknown. The deck is the permanent cards, then this level's pick
+	// (main.zscript, CCards_Game.ChooseCard): one in every mode but CUSTOM and MASTER, which hides its
+	// cards (rules.zscript).
+	private String Lasts(int i) const
+	{
+		if(joker) return "";
+		if(Field(STATE_PERMANENT) == "1") return "PERMANENT";
+		if(Field(STATE_MODE) == "CUSTOM") return "";
+
+		return i < Field(STATE_SIZE).ToInt() - 1 ? "PERMANENT" : "THIS LEVEL";
 	}
 
 	// CC's compendium total: every distinct card class named by an `addcard`
@@ -476,8 +497,8 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 			if(cy + cardRowH <= viewTop) continue;
 			if(cy >= viewEnd) break;
 
-			Card(f, deck[i], left + (i % CARD_COLS) * (colW + gap), cy, colW, ch,
-				 u, i == cardHot);
+			Card(f, deck[i], Lasts(i), left + (i % CARD_COLS) * (colW + gap), cy,
+				 colW, ch, u, i == cardHot);
 		}
 
 		int rows = (deck.Size() + CARD_COLS - 1) / CARD_COLS;
@@ -609,7 +630,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	}
 
 	// One card: their composite face, then name and description.
-	private void Card(Font f, PDA_CCCard c, double x, double y, double colW,
+	private void Card(Font f, PDA_CCCard c, String lasts, double x, double y, double colW,
 					  double ch, double u, bool hot)
 	{
 		double cw = ch * CARD_AR;
@@ -646,6 +667,17 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 			Pip(f, c.tier, cx + cw - PIP_INSET * u, y + PIP_INSET * u, u);
 
 		Face(CARD_FRAME, cx, y, cw, ch, true);
+
+		if(lasts.Length() > 0)
+		{
+			double bs = PDA_Text.Scale(f, BAND_PX, u);
+			double bh = max(BAND_H * u, f.GetHeight() * bs);
+			bool perm = lasts == "PERMANENT";
+
+			PDA_Clip.Fill(page.skin.ground, 0.8, int(cx), int(y + ch - bh), max(1, int(cw)), max(1, int(bh)));
+			PDA_Text.Draw(f, lasts, cx + cw * 0.5, y + ch - (bh + f.GetHeight() * bs) * 0.5,
+						  perm ? Font.CR_GOLD : Font.CR_GRAY, bs, true, 1.0);
+		}
 
 		// Name, centred under the card.
 		double step = NameStep(f, u);

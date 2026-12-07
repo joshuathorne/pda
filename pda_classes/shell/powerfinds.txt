@@ -1,0 +1,373 @@
+// PDA_Powerups: the powerup pickups of the loaded game, and those the player has found.
+// pda_powerups_found holds class names joined by ','. Project Brutality's carry a prefix: some of its
+// pickups descend from the game's own.
+class PDA_Powerups
+{
+	const SEP = ",";
+	const FULL_HEALTH = 100;
+
+	// A pickup with a picture that counts as a powerup, or that `replaces` one.
+	clearscope static bool Kind(class<Inventory> c)
+	{
+		return c && !Other(c) && (Sort(c) || Sort((class<Inventory>)(Actor.GetReplacee(c)))) && ArtOf(c).Length() > 0;
+	}
+
+	private clearscope static bool Other(class<Inventory> c)
+	{
+		return c is 'Weapon' || c is 'WeaponPiece' || c is 'Ammo' || c is 'Key' || c is 'PuzzleItem' || c is 'Armor'
+			|| c is 'Powerup' || c is 'ScoreItem' || c is 'DehackedPickup';
+	}
+
+	// An effect, a map, a backpack, a full health charge, or an item used or counted on touch.
+	private clearscope static bool Sort(class<Inventory> c)
+	{
+		if(!c || Other(c)) return false;
+
+		let g = (class<PowerupGiver>)(c);
+		if(g) return GetDefaultByType(g).PowerupType != null;
+
+		if(c is 'MapRevealer' || c is 'BackpackItem') return true;
+
+		let d = GetDefaultByType(c);
+		if(c is 'Health') return d.Amount >= FULL_HEALTH;
+
+		return !d.bInvBar && (d.bAutoActivate || d.bCountItem);
+	}
+
+	// A powerup this game spawns and names, which a player can pick up.
+	clearscope static bool Listed(class<Inventory> c)
+	{
+		return Kind(c) && Spawns(c) && !Ousted(c) && !Renamed(c) && Named(c) && GetDefaultByType(c).bSpecial;
+	}
+
+	// Another class has the place it was made for, and the player has found none.
+	private clearscope static bool Ousted(class<Inventory> c)
+	{
+		let place = Actor.GetReplacee(c);
+
+		return place != c && Actor.GetReplacement(place) != c && !Has(pda_powerups_found, KeyOf(c));
+	}
+
+	// Nothing takes the class's place, or only the pickup the engine makes of one that DEHACKED edits.
+	clearscope static bool Spawns(class<Inventory> c)
+	{
+		let by = Actor.GetReplacement(c);
+
+		return by == c || by is 'DehackedPickup';
+	}
+
+	// The pickup this game puts in the class's place, or the class.
+	clearscope static class<Inventory> Placed(class<Inventory> c)
+	{
+		let by = (class<Inventory>)(Actor.GetReplacement(c));
+
+		return by && !(by is 'DehackedPickup') ? by : c;
+	}
+
+	clearscope static void List(out Array<class<Inventory> > list)
+	{
+		list.Clear();
+
+		for(int i = 0; i < AllActorClasses.Size(); i++)
+		{
+			let c = (class<Inventory>)(AllActorClasses[i]);
+			if(c && Listed(c) && !Reskin(c)) list.Push(c);
+		}
+	}
+
+	// Another picture of a listed powerup: the same name and pickup message.
+	private clearscope static bool Reskin(class<Inventory> c)
+	{
+		let d = GetDefaultByType(c);
+
+		for(let up = (class<Inventory>)(c.GetParentClass()); up; up = (class<Inventory>)(up.GetParentClass()))
+		{
+			let u = GetDefaultByType(up);
+			if(u.GetTag(" ") == d.GetTag(" ") && u.PickupMsg == d.PickupMsg && Listed(up)) return true;
+		}
+
+		return false;
+	}
+
+	// It has a tag, or a pickup message of its own.
+	private clearscope static bool Named(class<Inventory> c)
+	{
+		let d = GetDefaultByType(c);
+
+		return d.GetTag(" ") != " " || d.PickupMsg != GetDefaultByType('Inventory').PickupMsg;
+	}
+
+	// Chex Quest's items are Doom's with the same states.
+	clearscope static bool Renamed(class<Inventory> c)
+	{
+		let up = (class<Inventory>)(c.GetParentClass());
+
+		return gameinfo.gametype != GAME_Chex && up && Actor.GetReplacement(up) != c
+			&& GetDefaultByType(up).SpawnState == GetDefaultByType(c).SpawnState;
+	}
+
+	clearscope static String ArtOf(class<Inventory> c)
+	{
+		return PDA_SpriteFrame.FromChain(GetDefaultByType(c).FindState('Spawn'));
+	}
+
+	// The class, or a powerup it descends from, is recorded.
+	clearscope static bool Found(class<Inventory> c)
+	{
+		String have = pda_powerups_found;
+
+		for(; c; c = (class<Inventory>)(c.GetParentClass()))
+			if(Kind(c) && Has(have, KeyOf(c))) return true;
+
+		return false;
+	}
+
+	// Records the class and every powerup it descends from, so a reskin and its original count as one.
+	play static void Record(class<Inventory> c)
+	{
+		String have = pda_powerups_found;
+
+		for(; c; c = (class<Inventory>)(c.GetParentClass()))
+		{
+			if(!Kind(c) || Has(have, KeyOf(c))) continue;
+
+			have = have.Length() > 0 ? have .. SEP .. KeyOf(c) : KeyOf(c);
+		}
+
+		if(have != pda_powerups_found) CVar.FindCVar('pda_powerups_found').SetString(have);
+	}
+
+	// What a DEHACKED-edited pickup gives goes by its sprite (VkDoom d_dehacked.cpp, DehSpriteMappings).
+	play static void RecordSprite(int sprite)
+	{
+		for(int i = 0; i < AllActorClasses.Size(); i++)
+		{
+			let c = (class<Inventory>)(AllActorClasses[i]);
+			if(!c) continue;
+
+			let st = GetDefaultByType(c).FindState('Spawn');
+			if(st && st.sprite == sprite && Listed(c)) Record(c);
+		}
+	}
+
+	private clearscope static bool Has(String have, String key)
+	{
+		return (SEP .. have .. SEP).IndexOf(SEP .. key .. SEP) >= 0;
+	}
+
+	private clearscope static String KeyOf(class<Inventory> c)
+	{
+		return String.Format("%s%s", PDA_Presence.Brutality() ? "pb:" : "", c.GetClassName());
+	}
+}
+
+// One powerup lying in the level that the player has not found.
+class PDA_LyingPowerup play
+{
+	Inventory item;
+
+	// As last noted.
+	private class<Inventory> type;
+	private int sprite;
+	private vector3 at;
+	private double radius, height;
+	private int amount;
+	private bool touchable;		// not hidden, nor a fake of Corruption Cards
+	private bool near;			// a pawn was within reach
+
+	play static PDA_LyingPowerup Create(Inventory it)
+	{
+		let p = new('PDA_LyingPowerup');
+		p.item = it;
+
+		Array<PlayerPawn> none;
+		p.Note(none);
+
+		return p;
+	}
+
+	// A taken item is gone, hidden until it respawns, or left for the other players (inventory.zs, Hide and
+	// PickUpLocally). Intelligent Supplies takes a part of its amount.
+	bool Taken(Array<PlayerPawn> pawns) const
+	{
+		return Gone(item) || item.bInvisible || item.Amount < amount
+			|| (pawns.Size() > 0 && item.HasPickedUpLocally(pawns[0]));
+	}
+
+	// Destroyed, carried, or out of the level's links (inventory.zs, GoAwayAndDie and BecomeItem).
+	clearscope static bool Gone(Inventory it)
+	{
+		return !it || it.Owner || it.bNoSector;
+	}
+
+	void Note(Array<PlayerPawn> pawns)
+	{
+		type = item.GetClass();
+		sprite = item.sprite;
+		at = item.pos;
+		radius = item.radius;
+		height = item.height;
+		amount = item.Amount;
+		touchable = !item.bInvisible && !item.bNoInteraction && !item.bThruActors;
+		near = InReach(pawns);
+	}
+
+	void Record() const
+	{
+		if(type is 'DehackedPickup') PDA_Powerups.RecordSprite(sprite);
+		else PDA_Powerups.Record(type);
+	}
+
+	// One of the pawns touched it since it was noted. A teleport in the same tic leaves them far away.
+	bool Touched(Array<PlayerPawn> pawns) const
+	{
+		return touchable && (near || InReach(pawns));
+	}
+
+	// Within a tic's movement of one of the pawns.
+	private bool InReach(Array<PlayerPawn> pawns) const
+	{
+		for(int i = 0; i < pawns.Size(); i++)
+		{
+			let pm = pawns[i];
+
+			vector3 d = level.Vec3Diff(at, pm.pos);
+			double reach = radius + pm.radius + pm.Vel.xy.Length();
+			double step = abs(pm.Vel.z) + pm.MaxStepHeight;
+
+			if(abs(d.x) < reach && abs(d.y) < reach && d.z < height + step && -d.z < pm.height + step) return true;
+		}
+
+		return false;
+	}
+}
+
+// Watches each powerup not found yet, until the player takes it, and what the player carries. The pickups
+// themselves are untouched.
+class PDA_PowerFinds : StaticEventHandler
+{
+	private Array<PDA_LyingPowerup> lying;
+	private Array<PlayerPawn> pawns;
+
+	// What the player has carried on this level: the classes, and the item last at the head of the inventory.
+	private Array<class<Inventory> > held;
+	private Inventory head;
+
+	private CSH_Effects effects;
+
+	override void OnRegister()
+	{
+		effects = CSH_Effects.Read(CSH_GenLump.Equipment());
+	}
+
+	// Pickups restored from a save or a hub raise no spawn event.
+	override void WorldLoaded(WorldEvent e)
+	{
+		lying.Clear();
+		held.Clear();
+		head = null;
+
+		let walk = ThinkerIterator.Create('Inventory', Thinker.STAT_DEFAULT);
+		Inventory it;
+
+		while(it = Inventory(walk.Next())) Watch(it);
+	}
+
+	override void WorldThingSpawned(WorldEvent e)
+	{
+		let it = Inventory(e.Thing);
+		if(it) Watch(it);
+	}
+
+	// The last tic's pickups: a line that ends the level ends it mid-tic.
+	override void WorldUnloaded(WorldEvent e)
+	{
+		Check();
+		lying.Clear();
+	}
+
+	override void WorldTick()
+	{
+		Check();
+		RecordHeld();
+	}
+
+	// What is found here counts.
+	private clearscope static bool Counts()
+	{
+		return PDA_Bridge.LevelIsRun() && !ParryRange_Handler.OnRangeMap();
+	}
+
+	private void Watch(Inventory it)
+	{
+		if(!Counts() || PDA_LyingPowerup.Gone(it)) return;
+
+		class<Inventory> c = it.GetClass();
+		if(!(it is 'DehackedPickup') && (!PDA_Powerups.Kind(c) || PDA_Powerups.Found(c))) return;
+
+		for(int i = 0; i < lying.Size(); i++)
+			if(lying[i].item == it) return;
+
+		lying.Push(PDA_LyingPowerup.Create(it));
+	}
+
+	private void Check()
+	{
+		if(lying.Size() == 0) return;
+
+		FindPawns();
+
+		for(int i = lying.Size() - 1; i >= 0; i--)
+		{
+			let p = lying[i];
+
+			if(p.Taken(pawns) && p.Touched(pawns)) p.Record();
+			else if(!PDA_LyingPowerup.Gone(p.item))
+			{
+				p.Note(pawns);
+				continue;
+			}
+
+			lying.Delete(i);
+		}
+	}
+
+	// The console player and their voodoo dolls.
+	private void FindPawns()
+	{
+		pawns.Clear();
+
+		let walk = ThinkerIterator.Create('PlayerPawn', Thinker.STAT_PLAYER);
+		PlayerPawn pm;
+
+		while(pm = PlayerPawn(walk.Next()))
+			if(pm.player && pm.PlayerNumber() == consoleplayer) pawns.Push(pm);
+	}
+
+	// The powerups carried, and those behind the effects running. A pickup of any kind can give an effect.
+	// A new item goes to the head (inventory_util.zs, AddInventory).
+	private void RecordHeld()
+	{
+		let pm = players[consoleplayer].mo;
+		if(!pm || pm.Inv == head || !Counts()) return;
+
+		let known = head;
+		head = pm.Inv;
+
+		for(let it = pm.Inv; it && it != known; it = it.Inv)
+		{
+			class<Inventory> c = it.GetClass();
+			if(held.Find(c) < held.Size()) continue;
+
+			held.Push(c);
+
+			if(it is 'Powerup')
+			{
+				c = effects.PickupFor(c);
+				if(c && !PDA_Powerups.Spawns(c)) continue;
+			}
+
+			if(PDA_Powerups.Kind(c)) PDA_Powerups.Record(c);
+		}
+	}
+}

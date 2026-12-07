@@ -713,11 +713,11 @@ class CSH_Armoury ui
 
 // A generated lump's rows: CR stripped, blank and comment rows dropped, each tagged with its
 // "@name" section ("" before the first marker). Splitting on LF reads LF and CRLF copies alike.
-class CSH_GenLump ui
+class CSH_GenLump
 {
 	private Array<String> rows, sections;
 
-	ui static CSH_GenLump Read(String lumpName, String comment)
+	clearscope static CSH_GenLump Read(String lumpName, String comment)
 	{
 		let g = new("CSH_GenLump");
 
@@ -747,7 +747,7 @@ class CSH_GenLump ui
 
 	// csh_equipment.txt (joshs_arcade_doom/tools/make_equipment.py): the one reader of the
 	// lump that ARMORY (CSH_Armoury) and EQUIPMENT (CSH_Kit) both draw from.
-	ui static CSH_GenLump Equipment()
+	clearscope static CSH_GenLump Equipment()
 	{
 		return Read("csh_equipment.txt", "#");
 	}

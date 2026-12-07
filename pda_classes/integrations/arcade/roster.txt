@@ -17,13 +17,13 @@ class PDA_ArcRoster : PDA_MonsterRoster
 		while(it && (s = it.Next()))
 		{
 			String packed = s.GetStringUI("roster");
-			if(packed.Length() > 0) return PDA_Presence.Brutality() ? packed : InGame(packed);
+			if(packed.Length() > 0) return InGame(packed);
 		}
 
 		return Super.Source();
 	}
 
-	// The table without the species this game never places (PDA_Monsters.Stray).
+	// The table without another game's species (PDA_Monsters.Stray).
 	private String InGame(String packed)
 	{
 		let t = PDA_Table.Parse(packed, HEADER);
@@ -34,9 +34,61 @@ class PDA_ArcRoster : PDA_MonsterRoster
 		for(int i = 0; i < t.Rows(); i++)
 		{
 			class<Actor> c = t.Get(i, cls);
-			if(c && !PDA_Monsters.Stray(c)) kept = kept .. "|" .. t.PackRow(i);
+			if(!c || !PDA_Monsters.Stray(c)) kept = kept .. "|" .. t.PackRow(i);
 		}
 
 		return kept;
+	}
+}
+
+// PDA_ArcFakes: which stored species are no enemy (PDA_Monsters.Real).
+class PDA_ArcFakes ui
+{
+	// Names of this length may be cut: the arcade's CSH_Species.OLD_CAP.
+	const OLD_CAP = 18;
+
+	// Every loaded monster's name, spaces dropped, and whether it is an enemy.
+	private Array<String> names;
+	private Array<bool> real;
+
+	// A loaded class answers for itself. A name alone answers when every monster it spells, or is cut
+	// from, is no enemy; one that no loaded monster has keeps its row.
+	bool Has(String nm, String cn)
+	{
+		class<Actor> c = cn;
+		if(c) return !PDA_Monsters.Real(c);
+
+		if(names.Size() == 0) Load();
+
+		String bare = Bare(nm);
+		bool cut = nm.Length() == OLD_CAP, known = false;
+
+		for(int i = 0; i < names.Size(); i++)
+		{
+			if(cut ? names[i].Left(bare.Length()) != bare : names[i] != bare) continue;
+			if(real[i]) return false;
+
+			known = true;
+		}
+
+		return known;
+	}
+
+	private void Load()
+	{
+		for(int i = 0; i < AllActorClasses.Size(); i++)
+		{
+			class<Actor> c = AllActorClasses[i];
+			if(!GetDefaultByType(c).bIsMonster && !GetDefaultByType(c).bCountkill) continue;
+
+			names.Push(Bare(PDA_Monsters.NameOf(c)));
+			real.Push(PDA_Monsters.Real(c));
+		}
+	}
+
+	private clearscope static String Bare(String nm)
+	{
+		nm.Replace(" ", "");
+		return nm.MakeUpper();
 	}
 }

@@ -4,6 +4,7 @@ their owning files, on an unqualified static in a non-Actor class or one with an
 a ThinkerIterator without a statnum.
 
 Run: python tools/audit_discipline.py [script dir]. Another mod's classes may extend this mod's. Exit 1 on a violation, 0 otherwise.
+--selftest seeds each colour and font form and fails if one goes undetected.
 """
 import os
 import pathlib
@@ -18,9 +19,9 @@ ZS = PDA
 # (skinservice), automap legend (tabmap), low-ammo thresholds (equipment).
 COLOUR_OK = {"keycap.txt", "skinservice.txt", "tabmap.txt", "equipment.txt"}
 
-# Files that resolve a face: skin, PageFont() (page, picker, resultspage),
+# Files that resolve a face: skin, PageFont() (page, resultspage),
 # ReadFace() (guide), and headless overlays (mapoverlay, temporal).
-FONT_OK = {"skin.txt", "page.txt", "picker.txt", "guide.txt", "resultspage.txt",
+FONT_OK = {"skin.txt", "page.txt", "guide.txt", "resultspage.txt",
            "mapoverlay.txt", "statscreen.txt", "temporal.zs", "caps.txt"}
 
 CANVAS_OK = {"layout.txt"}
@@ -30,8 +31,15 @@ CLIP_OK = {"layout.txt"}
 SCROLLED = {"integrations/arcade/tabs/base.txt"}
 
 FONTS = r"\b(smallfont|bigfont|newsmallfont|newconsolefont|confont|" \
-        r"intermissionfont|alterbigfont|originalsmallfont)\b"
+        r"intermissionfont|alterbigfont|originalsmallfont)\b|\bFont\s*\.\s*(FindFont|GetFont)\s*\("
 
+# A colour given as numbers or as a string, whose body strip() has blanked.
+COLOURS = r'Color\s*\(\s*(?:\d|"")|\bColor\s+\w+\s*=\s*""|\b(?:Dim|Fill)\s*\(\s*""'
+
+SEEDS = (("COLOUR", "Color(255, 0, 0);"), ("COLOUR", 'Color c = "FF0000";'),
+         ("COLOUR", 'Color c = Color("red");'), ("COLOUR", 'Screen.Dim("red", 1, 0, 0, 9, 9);'),
+         ("COLOUR", "c = 0xFF0000;"), ("FONT", "let f = BigFont;"),
+         ("FONT", 'let f = Font.FindFont("BIGFONT");'), ("FONT", 'let f = Font.GetFont("X");'))
 
 # Engine bases a pda class may extend, by whether they descend from Actor (VkDoom
 # wadsrc/static/zscript). A base in neither set fails as BASE until it is filed here.
@@ -41,7 +49,7 @@ ENGINE_ACTOR = {"Actor", "StateProvider", "Inventory", "CustomInventory", "Weapo
 ENGINE_OBJECT = {"Object", "Thinker", "SectorEffect", "EventHandler",
                  "StaticEventHandler", "Service", "Menu", "GenericMenu", "ListMenu",
                  "OptionMenu", "StatusScreen", "DoomStatusScreen",
-                 "RavenStatusScreen", "BaseStatusBar"}
+                 "RavenStatusScreen", "BaseStatusBar", "LevelPostProcessor"}
 ENGINE_OBJECT_PREFIX = ("OptionMenuItem", "ListMenuItem")
 
 HEAD = re.compile(r"^[ \t]*(extend[ \t]+)?(?:class|struct)[ \t]+(\w+)"
@@ -50,7 +58,6 @@ STATIC_FN = re.compile(r"^[ \t]*((?:\w+[ \t]+)*?)static[ \t]+(?!const\b)"
                        r"((?:\w+[ \t]+)*)[\w<>,. \t\[\]]*?\b(\w+)[ \t]*\(", re.M)
 ITERATOR = re.compile(r"ThinkerIterator\s*\.\s*Create\s*\(")
 SCOPE_WORD = re.compile(r"\b(ui|play|clearscope)\b")
-
 
 def strip(src):
     """Blank comments and string bodies, keeping every newline."""
@@ -61,7 +68,6 @@ def strip(src):
     src = re.sub(r"//[^\n]*", "", src)
     src = re.sub(r'"(?:[^"\\]|\\.)*"', '""', src)
     return src
-
 
 def close(src, at, pair="{}"):
     """Index of the bracket that closes the one at `at`."""
@@ -77,7 +83,6 @@ def close(src, at, pair="{}"):
 
     return len(src)
 
-
 def top_level_comma(text):
     """True when `text` holds a comma outside every nested bracket."""
     depth = 0
@@ -91,7 +96,6 @@ def top_level_comma(text):
             return True
 
     return False
-
 
 def scope_fails(sources, parents):
     """SCOPE and BASE failures across every class and struct body in `sources`; `parents` holds their bases."""
@@ -141,7 +145,6 @@ def scope_fails(sources, parents):
 
     return fails
 
-
 def files(top=None):
     """Yield (relative path, stripped source) for every .txt/.zs under `top` (default ZS), recursively."""
     root = pathlib.Path(top or ZS)
@@ -152,33 +155,46 @@ def files(top=None):
 
             yield rel, strip(f.read_text(encoding="utf-8"))
 
+def look_fails(path, src):
+    """COLOUR and FONT failures in one stripped source. Exemption sets are keyed by basename."""
+    name, fails = os.path.basename(path), []
+
+    if name not in COLOUR_OK and name != "skin.txt":
+        for m in re.finditer(COLOURS, src):
+            fails.append((path, "COLOUR", m.group(0).strip(),
+                          "a literal colour. Add a role to PDA_Skin and "
+                          "take it from the skin."))
+        for m in re.finditer(r"0x[0-9A-Fa-f]{6,8}\b", src):
+            fails.append((path, "COLOUR", m.group(0),
+                          "a packed colour literal. Same answer: name it "
+                          "in PDA_Skin."))
+
+    if name not in FONT_OK:
+        for m in re.finditer(FONTS, src, re.I):
+            fails.append((path, "FONT", m.group(0),
+                          "a named face. Take the Font the page threaded "
+                          "in; PDA_Page resolves it once."))
+
+    return fails
+
+def selftest():
+    missed = [s for rule, s in SEEDS
+              if rule not in {f[1] for f in look_fails("seed.txt", strip(s))}]
+    print("selftest: %s" % ("missed %s" % missed if missed else "%d seeds caught" % len(SEEDS)))
+    return 1 if missed else 0
 
 def main(argv):
     global ZS
+    if "--selftest" in argv:
+        return selftest()
     if len(argv) > 1:
         ZS = argv[1]
 
     fails = scope_fails(list(files()), files(PDA))
 
     for path, src in files():
-        # Exemption sets are keyed by basename.
         name = os.path.basename(path)
-
-        if name not in COLOUR_OK and name != "skin.txt":
-            for m in re.finditer(r"Color\s*\(\s*\d+", src):
-                fails.append((path, "COLOUR", m.group(0).strip(),
-                              "a literal colour. Add a role to PDA_Skin and "
-                              "take it from the skin."))
-            for m in re.finditer(r"0x[0-9A-Fa-f]{6,8}\b", src):
-                fails.append((path, "COLOUR", m.group(0),
-                              "a packed colour literal. Same answer: name it "
-                              "in PDA_Skin."))
-
-        if name not in FONT_OK:
-            for m in re.finditer(FONTS, src, re.I):
-                fails.append((path, "FONT", m.group(0),
-                              "a named face. Take the Font the page threaded "
-                              "in; PDA_Page resolves it once."))
+        fails += look_fails(path, src)
 
         if name not in CANVAS_OK:
             for m in re.finditer(r"const\s+DESIGN_[WH]\b", src):
@@ -223,7 +239,6 @@ def main(argv):
 
     print()
     return 1
-
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))

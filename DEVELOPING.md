@@ -269,7 +269,7 @@ A page is `KIND;PAYLOAD` blocks joined by `|`. A payload cannot contain `|` or `
 | `TEXT` | paragraph |
 | `NOTE` | quieter paragraph |
 | `IMAGE` | texture path with extension |
-| `VIDEO` | `.ivf` path; plays once per session, then holds its last frame |
+| `VIDEO` | `.ivf` path; loops |
 | `KEYS` | `LABEL=command,LABEL=command`; draws the player's binds for each console command, or UNBOUND |
 | `RULE` | divider; empty payload |
 
@@ -452,7 +452,7 @@ The picker routes to the one Service whose `pick.for` equals the opener's class 
 |---|---|---|
 | `GetStringUI("pick.for")` | | opener class name; `""` opts out |
 | `GetStringUI("pick.head")` | | `"TITLE;SUBTITLE"` |
-| `GetStringUI("pick.skin")` | | `""`, `"brutal"`, `"station"`, `"plain"` |
+| `GetStringUI("pick.skin")` | | `""` for the device's skin, or `"brutal"`, `"station"`, `"plain"` |
 | `GetStringUI("pick.rows")` | | `"REC\|REC\|..."`, the whole table |
 | `GetIntUI("pick.start")` | | initially selected row |
 | `GetStringUI("pick.modes")` | | `"LABEL;SUB\|..."`, up to 8 modes, or `""` for no strip |
@@ -586,7 +586,7 @@ Do not make a destination class abstract; discovery instantiates every candidate
 
 - The device is a menu, so the game is paused while it is open. Animate from `page.pageTic`, which counts page tics and advances while paused.
 - The page calls `OnLeave()` on every tab when it closes.
-- Take video frames from `PDA_ClipShelf`: `Show(path)` returns the current frame, `Park(path)` stops the clip's clock while it is off screen. Never `Destroy()` a `MoviePlayer` during play: Destroy stops every sound channel whatever the flags, because OpenMovie hands them to VpxPlayer's frame-delay parameter (`movieplayer.cpp:908` vs `:351`). A shelf clip plays once per session and holds its last frame.
+- Take video frames from `PDA_ClipShelf`: call `Show(path)` each frame for the current one. The clip loops, and restarts once it has been off screen for a second.
 - A clip with a same-named `.ogg`, `.flac`, `.mp3`, `.opus` or `.wav` beside it gets that file as a soundtrack, which stops the game music (`movieplayer.cpp:531-535`, `:915-917`). The shelf refuses such a clip; `Fault(path)` gives the text the guide and picker show in its place.
 
 ### Input

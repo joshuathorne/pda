@@ -578,7 +578,7 @@ class CSH_TabArmory : CSH_Tab
 
 		if(!rack.HeldAt(shown))
 		{
-			page.PText(f, "PICK IT UP TO RECORD IT", box.MidX(), box.MidY(),
+			page.PText(f, rack.CarriedAt(shown) ? "DRAW IT TO RECORD IT" : "PICK IT UP TO RECORD IT", box.MidX(), box.MidY(),
 					   Font.CR_DARKGRAY, 0.28 * u, true, a);
 			return;
 		}

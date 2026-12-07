@@ -97,7 +97,7 @@ Listed in rail order.
 | PROGRESS | Records for the current mapset (Arcade Doom; appears once a record exists) | |
 | BESTIARY | The monsters of the stack | |
 | ARMORY | The stack's weapons and upgrades | |
-| EQUIPMENT | PB's equipment, or without it your items, ammo, armor and keys; and the powerups running now with their time left | |
+| EQUIPMENT | PB's equipment, or without it your items, ammo, armor and keys; and every powerup, greyed until you pick one up, with the time left on those running | |
 | SKILLS | Guide pages from every loaded mod that offers them, including the autosave's AUTOSAVE page | Read text, key binds, pictures and video |
 | MAP | The automap, flat or 3D (in a level and at the end of one) | Drag to orbit (3D) or pan (flat); turn the orbit with the corner dial; pan with WASD; toggle layers with the chips under the map |
 | SATAN'S RECALL | Satan's Recall's replay settings (Satan's Recall) | Press Enter on a row to step its value |
@@ -147,7 +147,7 @@ In a destination another mod contributes with animated rows:
 
 NEW GAME lists the sets with a weapon this stack has, for the class chosen there. LOADOUT keeps every set, and marks the weapons that are NOT LOADED.
 
-NEW GAME opens on the DEFAULT row, the weapons and ammo the game normally starts you with.
+NEW GAME opens on the DEFAULT row, the weapons and ammo the game normally starts you with. In any other set, a start weapon keeps its start ammo and an added one brings what its pickup holds.
 
 ### Saves and loads
 
@@ -222,7 +222,9 @@ Other settings on the tab:
 
 A practice map with one monster that attacks you at a set speed, distance and interval. You take damage but cannot die on the range.
 
-Enter from Options > Training Range Settings > Enter The Range. It asks first: entering starts a new game and loses anything unsaved. The range is single-player only.
+Enter from Options > Training Range Settings > Enter The Range. It asks first: entering starts a new game and loses anything unsaved. The range is single-player only. To leave, load a game or start a new one.
+
+Nothing you do there counts toward Arcade Doom's records or the powerups found in EQUIPMENT.
 
 | Setting | Default | Effect |
 |---|---|---|

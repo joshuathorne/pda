@@ -130,13 +130,10 @@ class CSH_ResultsPage : PDA_Page
 		return Super.Leave();
 	}
 
-	// CONTINUE in a level and at an intermission; NEW GAME at the title.
+	// CONTINUE in a level and at an intermission.
 	override String FooterLabel()
 	{
-		if(context != PDA_Page.CTX_TITLE) return "CONTINUE";
-
-		// Empty on the new game tab; an empty label hides the footer (page.txt).
-		return (ActiveTab() is "PDA_TabNewGame") ? "" : "NEW GAME";
+		return context != PDA_Page.CTX_TITLE ? "CONTINUE" : Super.FooterLabel();
 	}
 
 	// Map line in the footer band PDA_Layout reserves (24 design units; text is 14).

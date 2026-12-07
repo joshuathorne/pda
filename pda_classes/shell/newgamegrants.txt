@@ -119,10 +119,9 @@ class PDA_NewGameGrants : StaticEventHandler
 						   PDA_Presence.Brutality() ? "Upgraded guns come with PB WEAPON UPGRADES." : "";
 
 			case 2: return "Every PB weapon upgrade, with the guns they come on.",
-						   "With a whole-kit loadout, only its own guns are upgraded.";
+						   "With ONLY THESE WEAPONS on, only the guns in your set are upgraded.";
 
-			case 3: return "Doubles what you can carry of every ammo.",
-						   "Whatever this stack's backpack is.";
+			case 3: return "Doubles what you can carry of every ammo.", "";
 
 			case 4: return "Firing costs no ammo.",
 						   "Takes effect at once.";
@@ -341,7 +340,7 @@ class PDA_NewGameGrants : StaticEventHandler
 		return null;
 	}
 
-	// The tree's `pickup` rows: PB upgrades whose Pickup state gives the whole gun.
+	// The tree's `pickup` and `gun` rows: PB_UpgradeItems whose Pickup state gives the whole gun.
 	private void ReadUpgradeGuns()
 	{
 		upItems.Clear();
@@ -352,7 +351,7 @@ class PDA_NewGameGrants : StaticEventHandler
 
 		for(int i = 0; i < kind.Size(); i++)
 		{
-			if(!(kind[i] ~== "pickup")) continue;
+			if(!(kind[i] ~== "pickup") && !(kind[i] ~== "gun")) continue;
 
 			Name up = child[i];
 			Name gun = base[i];
@@ -462,8 +461,8 @@ class PDA_NewGameGrants : StaticEventHandler
 		return false;
 	}
 
-	// Gives each listed class by name (misses skipped) and fills its ammo. LAUNCH lists only
-	// this stack's weapons (PDA_LoadoutSets.ActivateAt). `keep` returns
+	// Gives each listed class by name (misses skipped), with the ammo its pickup holds. LAUNCH lists
+	// only this stack's weapons (PDA_LoadoutSets.ActivateAt). `keep` returns
 	// the held weapons the list names or upgrades; PB's upgrade pickups give their own gun.
 	private void GiveLoadout(PlayerPawn pm, String list, out Array<Name> keep)
 	{
@@ -507,8 +506,6 @@ class PDA_NewGameGrants : StaticEventHandler
 				let held = pm.FindInventory(inv);
 				if(held && held.Amount < 2) pm.GiveInventoryType(inv);
 			}
-
-			FillFor(pm, inv);
 		}
 
 		// A listed gun may be absent: replaced by a listed upgrade, or refused.
@@ -523,27 +520,6 @@ class PDA_NewGameGrants : StaticEventHandler
 		// The intro already running is orphaned by the strip, so its cleanup
 		// (BaseWeapon.zc, HelmetAnimation) never runs and the player cannot act (measured).
 		ClearIntro(pm);
-	}
-
-	// Fills only the given weapon's ammo; this reruns on every death.
-	private void FillFor(PlayerPawn pm, class<Inventory> given)
-	{
-		let w = (class<Weapon>)(given);
-		if(!w) return;
-
-		let wd = GetDefaultByType(w);
-		if(!wd) return;
-
-		Fill(pm, wd.AmmoType1);
-		Fill(pm, wd.AmmoType2);
-	}
-
-	private void Fill(PlayerPawn pm, class<Ammo> type)
-	{
-		if(!type) return;
-
-		let am = Ammo(pm.FindInventory(type));
-		if(am) am.Amount = am.MaxAmount;
 	}
 
 	// Destroys every weapon not in `keep` or the sister of one; ClearInventory (inventory_util.zs:316)
@@ -608,8 +584,8 @@ class PDA_NewGameGrants : StaticEventHandler
 	// and PB's upgrade weapons, which drop the gun they replace (GiveUpgrades).
 	private void GiveArsenal(PlayerPawn pm)
 	{
-		Array<Name> ups;
-		Upgrades(ups);
+		Array<String> base, ups;
+		Upgrades(base, ups);
 
 		Array<class<Weapon> > guns;
 		Array<int> slots;
@@ -618,7 +594,8 @@ class PDA_NewGameGrants : StaticEventHandler
 		for(int i = 0; i < guns.Size(); i++)
 		{
 			let w = guns[i];
-			if(pm.FindInventory(w) || ups.Find(w.GetClassName()) < ups.Size()) continue;
+			String cn = w.GetClassName();
+			if(pm.FindInventory(w) || PDA_LoadoutRoster.IndexOf(ups, cn) >= 0) continue;
 
 			pm.GiveInventoryType(w);
 		}
@@ -627,23 +604,20 @@ class PDA_NewGameGrants : StaticEventHandler
 		FillAmmo(pm);
 	}
 
-	// PB's `give PB_Upgrades` list (ZSPlayer.zsc PB_ActUpgrades), each given with or onto
-	// its gun in the loadout tree. With a whole kit, only the kit's own guns are upgraded.
+	// Every PB upgrade, given with or onto its gun. With a whole kit, only the kit's own guns are
+	// upgraded.
 	private void GiveUpgrades(PlayerPawn pm, bool whole)
 	{
-		Array<Name> ups;
-		Upgrades(ups);
-
-		Array<String> base, child, kind;
-		PDA_LoadoutRoster.ReadTree(base, child, kind);
+		Array<String> base, ups;
+		Upgrades(base, ups);
 
 		for(int i = 0; i < ups.Size(); i++)
 		{
 			let up = FindInv(ups[i]);
-			let gun = FindInv(PDA_LoadoutRoster.TreeBase(base, child, ups[i]));
-			if(!up || !gun) continue;
+			let gun = FindInv(base[i]);
+			if(!up) continue;
 
-			let held = pm.FindInventory(gun);
+			let held = gun ? pm.FindInventory(gun) : null;
 			if(whole && !held) continue;
 
 			// A held upgrade weapon is skipped: a second copy dual-wields it (weapons.zs:609-611).
@@ -691,19 +665,33 @@ class PDA_NewGameGrants : StaticEventHandler
 		if(held && held.owner && held.Amount > had) held.Amount = had;
 	}
 
-	// A filled array: static consts are unreadable from statics.
-	private clearscope static void Upgrades(out Array<Name> ups)
+	// Every PB upgrade and the gun it belongs to ("" when the tree has no row): the tree's replacing
+	// weapons, and the PB_UpgradeItems that do more than hand over a gun.
+	private clearscope static void Upgrades(out Array<String> guns, out Array<String> ups)
 	{
+		guns.Clear();
 		ups.Clear();
-		ups.Push('PB_Deagle');
-		ups.Push('PB_SMG');
-		ups.Push('PB_AutoshotgunUpgrade');
-		ups.Push('PB_QuadSG');
-		ups.Push('PB_SGMagazine');
-		ups.Push('PB_HDMRUpgrade');
-		ups.Push('PB_MinigunUpgrade');
-		ups.Push('PB_M2Upgrade');
-		ups.Push('PB_FlamethrowerUpgrade');
+
+		Array<String> base, child, kind, items;
+		PDA_LoadoutRoster.ReadTree(base, child, kind);
+		PDA_LoadoutRoster.UpgradeItems(items);
+
+		for(int i = 0; i < kind.Size(); i++)
+		{
+			if(!(kind[i] ~== "replaces")) continue;
+
+			guns.Push(base[i]);
+			ups.Push(child[i]);
+		}
+
+		for(int i = 0; i < items.Size(); i++)
+		{
+			int at = PDA_LoadoutRoster.IndexOf(child, items[i]);
+			if(at >= 0 && kind[at] ~== "gun") continue;
+
+			guns.Push(at >= 0 ? base[at] : "");
+			ups.Push(items[i]);
+		}
 	}
 
 	// A cast from a Name variable resolves at run time and is null for an unknown or

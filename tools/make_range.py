@@ -66,11 +66,12 @@ LIGHT_DECK, LIGHT_BAND, LIGHT_BAY, LIGHT_VOID = 192, 255, 144, 80
 T_DECK, T_BAND, T_WALL = "PRGDECK", "PRGBAND", "PRGWALL"
 T_TRIM, T_VOID = "PRGTRIM", "PRGVOID"
 T_SWCH = ZS["SW_OFF"]
-T_SKY = "F_SKY1"                # present in every Doom IWAD
+T_SKY = "F_SKY1"                # Doom's; range.zs ParryRange_MapFit puts in the loaded game's
 
 # Risers up to this height get T_TRIM; taller ones get T_WALL.
 TRIM_MAX = 48
 
+# Doom's editor numbers; ParryRange_MapFit drops them in other games.
 SUPPLIES = [
     (2012, PLAYER_X - 64, -96, "Medikit"),
     (2012, PLAYER_X - 64,  96, "Medikit"),

@@ -64,7 +64,6 @@ class PDA_Guide ui
 		opened.Clear();
 		vis.Clear();
 
-		Done();
 		blocks.Clear();
 		blocksFor = -1;
 
@@ -338,22 +337,6 @@ class PDA_Guide ui
 	// The prose body's wheel step in screen pixels.
 	private double wheelRow;
 
-	// Stops the clocks of the current page's clips. The owner calls it when the guide leaves the
-	// screen.
-	void Done()
-	{
-		let shelf = PDA_ClipShelf.Get();
-		if(!shelf) return;
-
-		for(int i = 0; i < blocks.Size(); i++)
-		{
-			Array<String> p;
-			blocks[i].Split(p, ";");
-
-			if(p.Size() >= 2 && p[0] == "VIDEO") shelf.Park(p[1]);
-		}
-	}
-
 	// Draw
 
 	// Each entry's page comes from its service's guide.page. Returns the bottom drawn to.
@@ -469,7 +452,6 @@ class PDA_Guide ui
 
 		if(blocksFor != e)
 		{
-			Done();
 			blocksFor = e;
 			blocks.Clear();
 
@@ -698,7 +680,7 @@ class PDA_Guide ui
 		return y + d.y + 12 * u;
 	}
 
-	// Letterboxed clip. Each path has its own player on the shelf, so a page may hold several.
+	// Letterboxed clip.
 	private double Movie(Font f, String path, double x, double y, double w,
 						 double u)
 	{

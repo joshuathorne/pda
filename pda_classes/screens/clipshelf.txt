@@ -1,5 +1,4 @@
-// One MoviePlayer per .ivf path for the session. Destroy stops every sound channel whatever the
-// flags: OpenMovie hands them to VpxPlayer's frame-delay parameter (movieplayer.cpp:908 vs :351).
+// Loops .ivf clips while they are drawn.
 class PDA_ClipShelf : StaticEventHandler
 {
 	private ui Array<PDA_ShelfClip> clips;
@@ -18,26 +17,34 @@ class PDA_ClipShelf : StaticEventHandler
 		TextureID none;
 		if(!c.mp) return none;
 
-		int now = Menu.MenuTime();
-		if(c.since < 0) c.since = now;
+		c.seen = Menu.MenuTime();
 
 		// Nanoseconds, as MoviePlayerJob (screenjob.zs:291). Past the last frame the texture keeps
-		// it, so a clip plays once and holds (movieplayer.cpp:575-585).
+		// it (movieplayer.cpp:575-585).
 		if(!c.ended)
-			c.ended = !c.mp.Frame(double(c.played + now - c.since)
-								  * 1000000000.0 / GameTicRate);
+			c.ended = !c.mp.Frame(double(c.seen - c.since) * 1000000000.0 / GameTicRate);
 
 		return c.mp.GetTexture();
 	}
 
-	// Stops the clip's clock while it is off screen.
-	ui void Park(String path)
+	// Restarts a finished clip and closes one off screen for a second. Destroy frees the texture a
+	// Drawer has queued, so it runs here. A clip that ends on its first frame cannot be read; it holds.
+	override void UiTick()
 	{
-		let c = Held(path);
-		if(!c || c.since < 0) return;
+		for(int i = clips.Size() - 1; i >= 0; i--)
+		{
+			let c = clips[i];
+			if(!c.mp) continue;
 
-		c.played += Menu.MenuTime() - c.since;
-		c.since = -1;
+			bool gone = Menu.MenuTime() - c.seen > GameTicRate;
+			bool over = c.ended && c.seen > c.since;
+			if(!gone && !over) continue;
+
+			c.mp.Destroy();
+
+			if(gone) clips.Delete(i);
+			else c.Open();
+		}
 	}
 
 	// Why Show drew nothing for `path`: the soundtrack that refused it, else the path is missing.
@@ -71,19 +78,12 @@ class PDA_ClipShelf : StaticEventHandler
 
 		c = new("PDA_ShelfClip");
 		c.path = path;
-		c.since = -1;
 		clips.Push(c);
 
 		// A same-named audio file becomes the clip's soundtrack, and its first frame stops the
 		// game music (movieplayer.cpp:915-917, :531-535).
 		c.track = Soundtrack(path);
-		if(c.track.Length() > 0) return c;
-
-		// No sound cues: Frame then never touches a sound channel (:587-606).
-		Array<int> cues;
-		c.mp = MoviePlayer.Create(path, cues, 0, -1, -1, -1);
-
-		if(c.mp) c.mp.Start();
+		if(c.track.Length() == 0) c.Open();
 		return c;
 	}
 
@@ -129,7 +129,22 @@ class PDA_ShelfClip ui
 	MoviePlayer mp;
 	bool ended;
 
-	// Menu tics played before the current showing, and the MenuTime it began (-1 while parked).
-	int played;
+	// The MenuTime it began, and the last one it was drawn.
 	int since;
+	int seen;
+
+	void Open()
+	{
+		// Without NOSOUNDCUTOFF, Destroy stops every sound channel. OpenMovie swaps the flags and the
+		// frame time of an .ivf (movieplayer.cpp:908 vs :351), so both carry it. No sound cues: Frame then
+		// never touches a sound channel (:587-606).
+		Array<int> cues;
+		mp = MoviePlayer.Create(path, cues, MoviePlayer.NOSOUNDCUTOFF, MoviePlayer.NOSOUNDCUTOFF, -1, -1);
+
+		if(mp) mp.Start();
+
+		ended = false;
+		since = Menu.MenuTime();
+		seen = since;
+	}
 }

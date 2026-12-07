@@ -278,7 +278,7 @@ class PDA_SavePanel ui
 		if(IsNewSlot(shown)) return "";
 
 		if(PDA_SaveStamp.Foreign(mgr.GetSavegame(shown)))
-			return "THIS SAVE WAS MADE WITH A DIFFERENT MOD STACK.";
+			return "THIS SAVE WAS MADE WITH DIFFERENT MODS.";
 
 		return "";
 	}
@@ -690,7 +690,7 @@ class PDA_SavePanel ui
 		{
 			// The SAVE tab and any save annotated through pda_save_notes record a stack; the
 			// engine raises no save event for the rest.
-			cy = Wrapped(f, "STACK NOT RECORDED", cy, Font.CR_DARKGRAY, ls, alpha);
+			cy = Wrapped(f, "MODS USED: UNKNOWN", cy, Font.CR_DARKGRAY, ls, alpha);
 		}
 		else if(was == now)
 			cy = Wrapped(f, "SAVED WITH  " .. was, cy, Font.CR_GRAY, ls, alpha);

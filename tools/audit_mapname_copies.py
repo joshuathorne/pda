@@ -4,6 +4,7 @@
 Both mods load without the other, so each carries its own copy of:
 
   mapname.txt       the block from "// Shared block:" to "// End of shared block."
+  monsters.txt      the same, against the arcade's species.txt
   engine/caps.txt   the public functions both files declare in the same class
 
 The comparison maps the PDA_/CSH_ class prefixes to one name. It ignores the block's header
@@ -25,6 +26,7 @@ PDA = os.path.join(_CUSTOM, "pda", "pda_classes")
 ARCADE = os.path.join(_CUSTOM, "joshs_arcade_doom", "csh_classes")
 
 MAPNAME = [os.path.join(PDA, "shell", "mapname.txt"), os.path.join(ARCADE, "mapname.txt")]
+ENEMY = [os.path.join(PDA, "shell", "monsters.txt"), os.path.join(ARCADE, "species.txt")]
 CAPS = [os.path.join(d, "engine", "caps.txt") for d in (PDA, ARCADE)]
 
 START = "// Shared block:"
@@ -74,6 +76,7 @@ def main():
 
     for what, paths, (a, b) in (
             ("mapname block", MAPNAME, [block(p) for p in MAPNAME]),
+            ("enemy test block", ENEMY, [block(p) for p in ENEMY]),
             ("caps.txt functions", CAPS, public_functions())):
         if a == b:
             print(f"{what}: identical, {len(a)} lines")

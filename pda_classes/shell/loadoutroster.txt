@@ -152,13 +152,23 @@ class PDA_LoadoutRoster ui
 		return HasArt(w) && (PDA_Presence.Brutality() || !Replaced(w)) && !Gag(w, who);
 	}
 
-	// A weapon `give weapons` skips (+WEAPON.CHEATNOTWEAPON, player_cheat.zs) that the player
-	// class's own slots omit: a joke or event weapon another mod slots. PB's own slots list PB_Fists,
-	// PB_SMG and others with the flag.
+	// A weapon `give weapons` skips (+WEAPON.CHEATNOTWEAPON, player_cheat.zs) that only its own
+	// SlotNumber slots: a joke or event weapon another mod adds. A weapon KEYCONF slots has none, and PB's
+	// own slots list PB_Fists, PB_SMG and others with the flag.
 	private clearscope static bool Gag(class<Weapon> w, class<PlayerPawn> who)
 	{
-		if(!GetDefaultByType(w).bCheatNotWeapon || !who) return false;
+		let wd = GetDefaultByType(w);
+		if(!wd.bCheatNotWeapon || wd.SlotNumber < 0 || !who || InClassSlots(w, who)) return false;
 
+		for(let di = GetDefaultByType(who).GetDropItems(); di; di = di.Next)
+			if(di.Name == w.GetClassName()) return false;
+
+		return true;
+	}
+
+	// True when the player class's own slots list the weapon (Player.WeaponSlot).
+	private clearscope static bool InClassSlots(class<Weapon> w, class<PlayerPawn> who)
+	{
 		let pd = GetDefaultByType(who);
 
 		for(int i = 0; i < PlayerPawn.NUM_WEAPON_SLOTS; i++)
@@ -171,11 +181,11 @@ class PDA_LoadoutRoster ui
 			for(int k = 0; k < list.Size(); k++)
 			{
 				Name cn = list[k];
-				if(cn == w.GetClassName()) return false;
+				if(cn == w.GetClassName()) return true;
 			}
 		}
 
-		return true;
+		return false;
 	}
 
 	// The test behind `give weapons` (player_cheat.zs), which allows DEHACKED replacements. A
@@ -315,7 +325,8 @@ class PDA_LoadoutRoster ui
 	clearscope static String SidearmClass(class<PlayerPawn> who = null) { return Pick(who, 2, false); }
 	clearscope static String RifleClass(class<PlayerPawn> who = null)   { return Pick(who, 4, false); }
 
-	// The weapons a game starts the class with (Player.StartItem).
+	// The slotted weapons a game starts the class with (Player.StartItem). KEYCONF slots are known once
+	// its pawn exists; before that, a weapon with a Tag counts.
 	clearscope static void StartGuns(out Array<String> list, class<PlayerPawn> who)
 	{
 		list.Clear();
@@ -324,7 +335,14 @@ class PDA_LoadoutRoster ui
 		for(let di = GetDefaultByType(who).GetDropItems(); di; di = di.Next)
 		{
 			class<Weapon> w = String.Format("%s", di.Name);
-			if(w) list.Push(String.Format("%s", w.GetClassName()));
+			if(!w) continue;
+
+			let wd = GetDefaultByType(w);
+			bool live = who == LiveType() && players[consoleplayer].mo;
+			bool slotted = live ? players[consoleplayer].weapons.LocateWeapon(w)
+								: wd.SlotNumber >= 0 || InClassSlots(w, who) || wd.GetTag(" ") != " ";
+
+			if(slotted) list.Push(String.Format("%s", w.GetClassName()));
 		}
 	}
 
@@ -564,7 +582,7 @@ class PDA_LoadoutRoster ui
 	}
 
 	// Case-folded, because PB spells the autoshotgun two ways.
-	private clearscope static int IndexOf(in Array<String> list, String cn)
+	clearscope static int IndexOf(in Array<String> list, String cn)
 	{
 		for(int i = 0; i < list.Size(); i++)
 			if(list[i] ~== cn) return i;
@@ -619,24 +637,32 @@ class PDA_LoadoutRoster ui
 	// an upgrade for a weapon outside the slots - grouped at the end.
 	private void AddLooseUpgrades()
 	{
+		Array<String> items;
+		UpgradeItems(items);
+
+		for(int i = 0; i < items.Size(); i++)
+		{
+			if(Has(items[i])) continue;
+
+			class<Actor> c = items[i];
+			PushRow(items[i], TagOf(c), NO_SLOT, K_UPGRADE, 0, -1, IconOf(c), false);
+		}
+	}
+
+	// Every PB_UpgradeItem pickup; the base is none.
+	clearscope static void UpgradeItems(out Array<String> list)
+	{
+		list.Clear();
 		if(!PDA_Presence.Brutality()) return;
 
 		Name base = 'PB_UpgradeItem';
 
-		for(int i = 0; i < AllClasses.Size(); i++)
+		for(int i = 0; i < AllActorClasses.Size(); i++)
 		{
-			if(!Descends(AllClasses[i], base)) continue;
+			let c = AllActorClasses[i];
 
-			// The base is not a pickup.
-			if(AllClasses[i].GetClassName() == base) continue;
-
-			let inv = (class<Inventory>)(AllClasses[i]);
-			if(!inv) continue;
-
-			String cn = String.Format("%s", inv.GetClassName());
-			if(Has(cn)) continue;
-
-			PushRow(cn, TagOf(inv), NO_SLOT, K_UPGRADE, 0, -1, IconOf(inv), false);
+			if(c.GetClassName() != base && Descends(c, base))
+				list.Push(String.Format("%s", c.GetClassName()));
 		}
 	}
 

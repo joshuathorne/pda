@@ -37,7 +37,11 @@ class ParryRange_Roster
 
 			Array<String> bits;
 			line.Split(bits, "|");
-			if (bits.Size() < 4 || !(class<Actor>)(bits[0]))
+			if (bits.Size() < 4)
+				continue;
+
+			class<Actor> c = bits[0];
+			if (!c || !PDA_Monsters.Real(c))
 				continue;
 
 			TextureID t = ParryRange_Picker.ArtForRow(bits[3], bits[0]);
@@ -272,6 +276,24 @@ class ParryRange_Handler : EventHandler
 
 		// Spawned at runtime; editor numbers belong to the loaded monster pack.
 		Actor.Spawn("ParryRange_Pedestal", (PED_X, PED_Y, 0));
+	}
+
+	// Exit line: height and distance below the top edge, design units.
+	const EXIT_H   = 17.0;
+	const EXIT_TOP = 8.0;
+
+	// How to leave.
+	override void RenderOverlay(RenderEvent e)
+	{
+		if (!OnRange() || automapactive || Menu.GetCurrentMenu())
+			return;
+
+		double W = Screen.GetWidth();
+		double u = PDA_Layout.Scale(W, Screen.GetHeight());
+		Font f = PDA_Page.ReadFace(PDA_Page.DeviceFace(null));
+
+		PDA_Text.Draw(f, StringTable.Localize("$RANGE_LEAVE"), W * 0.5, EXIT_TOP * u, Font.CR_GRAY,
+		              PDA_Text.Scale(f, EXIT_H, u), true, 0.7);
 	}
 
 	// player.cheats travels through ChangeLevel. A new game rebuilds player_t
@@ -706,6 +728,38 @@ class ParryRange_Handler : EventHandler
 		inFlight = false;
 		shot = null;
 		nextTic = level.maptime + Interval();
+	}
+}
+
+// Fits the range map to the loaded game: tools/make_range.py builds it with Doom's sky flat and supplies.
+class ParryRange_MapFit : LevelPostProcessor
+{
+	const DOOM_SKY = "F_SKY1";
+	const PLAYER_START = 1;		// editor number
+
+	protected void Apply(Name checksum, String mapname)
+	{
+		if (!(mapname ~== ParryRange_Handler.RANGE_MAP))
+			return;
+
+		// The map loader's own lookup (VkDoom maploader.cpp:171-172).
+		TextureID sky = TexMan.CheckForTexture(DOOM_SKY, TexMan.Type_Flat, TexMan.Overridable | TexMan.TryAny);
+
+		for (int i = 0; i < level.Sectors.Size(); i++)
+		{
+			if (level.Sectors[i].GetTexture(Sector.ceiling) == sky)
+				level.Sectors[i].SetTexture(Sector.ceiling, skyflatnum);
+		}
+
+		if (gameinfo.gametype & GAME_DoomChex)
+			return;
+
+		// Editor number 0 spawns nothing (VkDoom p_mobj.cpp:5833).
+		for (uint i = 0; i < GetThingCount(); i++)
+		{
+			if (GetThingEdNum(i) != PLAYER_START)
+				SetThingEdNum(i, 0);
+		}
 	}
 }
 

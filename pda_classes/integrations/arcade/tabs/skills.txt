@@ -29,12 +29,6 @@ class CSH_TabSkills : CSH_Tab
 		guide.Discover("skills");
 	}
 
-	override void OnLeave()
-	{
-		// Stops the page's clip clocks.
-		if(guide) guide.Done();
-	}
-
 	// Input. These skip Super: the base drives the cell grid, which this tab
 	// lacks.
 
@@ -87,7 +81,7 @@ class CSH_TabSkills : CSH_Tab
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 
 		String sub = guide.Size() > 0
-				   ? String.Format("%d ENTRIES", guide.Size())
+				   ? String.Format(guide.Size() == 1 ? "%d ENTRY" : "%d ENTRIES", guide.Size())
 				   : "NO MODULES HAVE ADDED ONE";
 
 		page.PText(f, sub, cx, y, Font.CR_WHITE, 0.30 * u, true,

@@ -145,7 +145,8 @@ class PDA_Picker : GenericMenu
 		title = h.Size() > 0 ? h[0] : "";
 		sub = h.Size() > 1 ? h[1] : "";
 
-		skin = PDA_Skin.Base(mod.GetStringUI("pick.skin"));
+		String base = mod.GetStringUI("pick.skin");
+		skin = base.Length() > 0 ? PDA_Skin.Base(base) : PDA_SkinService.Resolve();
 
 		// Modes
 		String ms = mod.GetStringUI("pick.modes");
@@ -407,19 +408,6 @@ class PDA_Picker : GenericMenu
 		MenuSound("menu/cursor");
 	}
 
-	override void OnDestroy()
-	{
-		ParkClip();
-		Super.OnDestroy();
-	}
-
-	// Stops the shown clip's clock.
-	private void ParkClip()
-	{
-		let shelf = PDA_ClipShelf.Get();
-		if (shelf && paneClip) shelf.Park(paneName);
-	}
-
 	// Draw
 
 	override void Drawer()
@@ -430,8 +418,10 @@ class PDA_Picker : GenericMenu
 
 		if (!skin) skin = PDA_Skin.Default();
 
-		Font f = PickerFont();
+		Font f = PDA_Page.DeviceFace(skin);
 		if (!f) return;
+
+		Screen.Dim(skin.ground, clamp(skin.dim, 0.0, 1.0), 0, 0, int(W), int(H));
 
 		// Chassis rules bound the content band: below the title bar, above the device's
 		// footer band, which clears PB's status bar (about 115 design px, measured).
@@ -609,9 +599,6 @@ class PDA_Picker : GenericMenu
 		}
 	}
 
-	// Override to use a consumer font. BigFont exists in every game.
-	virtual Font PickerFont() { return BigFont; }
-
 	private void DrawCell(Font f, int i, double u)
 	{
 		double cx = grid.CellLeft(i);
@@ -744,8 +731,6 @@ class PDA_Picker : GenericMenu
 
 		if (want != paneName)
 		{
-			ParkClip();
-
 			paneName = want;
 			paneClip = want.IndexOf(".ivf") >= 0;
 

@@ -1356,6 +1356,16 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(safe)
 		{
+			// A new game by any name; see PDA_Page.NetRefusal.
+			String starts = safe.GetAction();
+
+			if(netgame && starts.Left(4) ~== "map ")
+			{
+				notice = PDA_Page.NetRefusal();
+				Menu.MenuSound("menu/invalid");
+				return true;
+			}
+
 			String prompt = safe.mPrompt.Length() > 0 ? safe.mPrompt : "$SAFEMESSAGE";
 
 			asked = safe;
