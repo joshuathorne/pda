@@ -802,6 +802,16 @@ class PDA_Page : GenericMenu
 
 	private bool TakeUI(UIEvent ev)
 	{
+		bool up = ev.Type == UIEvent.Type_KeyUp;
+
+		if(up || ev.Type == UIEvent.Type_KeyDown || ev.Type == UIEvent.Type_KeyRepeat)
+		{
+			let t = ActiveTab();
+
+			if(t && (up || !(askOn || entryOn || ev.IsCtrl || ev.IsAlt)) && t.HeldKey(ev.KeyChar, !up))
+				return true;
+		}
+
 		if(ev.Type == UIEvent.Type_KeyDown || ev.Type == UIEvent.Type_KeyRepeat)
 		{
 			bool rep = ev.Type == UIEvent.Type_KeyRepeat;

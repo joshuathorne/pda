@@ -39,10 +39,11 @@ Mod authors adding a tab, guide page or skin: read [DEVELOPING.md](DEVELOPING.md
 ## PDA is extended by other mods
 
 PDA can be used vanilla or with
+- Project Brutality
+- Ultimate Monster Pack
+- Corruption Cards
 
-Project Brutality
-Ultimate Monster Pack
-Corruption Cards
+PDA is also compatible with Bloom and Hexen
 
 ## Load order
 
@@ -74,8 +75,8 @@ Listed in rail order.
 | LOADOUT | Your named weapon sets and every weapon the stack loads, with PB upgrades under their gun | Build and name sets; set each set's rules (below) |
 | THIS MAP | The level just finished (end of level only; Arcade Doom) | |
 | PROGRESS | Records for the current mapset (Arcade Doom; appears once a record exists) | |
-| BESTIARY | The monsters of the stack | |
-| ARMORY | The stack's weapons and upgrades | |
+| BESTIARY | The monsters of the stack, each greyed until you kill one | |
+| ARMORY | The stack's weapons and upgrades, each weapon greyed until you draw it | |
 | EQUIPMENT | PB's equipment, or without it your items, ammo, armor and keys; and every powerup, greyed until you pick one up, with the time left on those running | |
 | SKILLS | Guide pages from every loaded mod that offers them, including the autosave's AUTOSAVE page | Read text, key binds, pictures and video |
 | MAP | The automap, flat or 3D (in a level and at the end of one) | Drag to orbit (3D) or pan (flat); turn the orbit with the corner dial; pan with WASD; toggle layers with the chips under the map |
@@ -92,7 +93,7 @@ Listed in rail order.
 
 - New save titles start with the mapset name, so a mapset's saves sort together.
 - SAVE and LOAD state why an action is refused (dead, a demo playing, another save in progress, a save from another engine version, missing files) before you choose it.
-- The load list marks each save the device recorded with a different set of mods, and asks before loading one. Loading such a save can drop the game to the console. It records saves made on the SAVE tab and its own autosaves; every other save is unmarked.
+- The load list marks each save the device recorded with a different set of mods, and asks before loading one. On UZDoom 5 it names the mods missing and added. Loading such a save can drop the game to the console. It records saves made on the SAVE tab and its own autosaves; every other save is unmarked.
 - An autosave can be renamed by saving over it. It keeps its slot, and the list shows how many autosaves are left before that slot is overwritten.
 - If the engine fails to write a save, the screen shows SAVE FAILED and the save's title, and the console names the save and suggests `opensaves`.
 
@@ -163,7 +164,7 @@ A practice map with one monster that attacks you at a set speed, distance and in
 
 Enter from Options > Training Range Settings > Enter The Range. It asks first: entering starts a new game and loses anything unsaved. The range is single-player only. To leave, load a game or start a new one.
 
-Nothing you do there counts toward Arcade Doom's records or the powerups found in EQUIPMENT.
+Nothing you do there counts toward Arcade Doom's records or what you have found in BESTIARY, ARMORY and EQUIPMENT.
 
 | Setting | Default | Effect |
 |---|---|---|

@@ -147,6 +147,10 @@ class PDA_Tab ui
 	// Home, F-keys), plus Key_Backspace from MKEY_Clear.
 	virtual bool TypedKey(int key) { return false; }
 
+	// A keyboard key went down, repeated or came up, offered before the page acts on it. Return
+	// true to consume it. For keys that act while held.
+	virtual bool HeldKey(int key, bool down) { return false; }
+
 	// Menu replies
 
 	// Results of page.OpenEntry (Enter commits, Esc or a click aborts) and of

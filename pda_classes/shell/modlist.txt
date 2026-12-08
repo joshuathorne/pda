@@ -1,0 +1,135 @@
+// PDA_ModList: the mod files loaded, and how a save's differ from them.
+class PDA_ModList
+{
+	const SEP = "/";		// no file name holds one
+	const SHOWN = 4;		// names listed before "+ N MORE"
+
+	// Their titles in load order, joined. "" where the engine cannot name its files.
+	clearscope static String Read()
+	{
+		let d = PDA_MapData.Get();
+		if(!d || PDA_EngineCaps.ContainerName(0).Length() == 0) return "";
+
+		String s = "";
+		bool mods = false;
+		int cur = -1;
+
+		for(int i = 0; i < Wads.GetNumLumps(); i++)
+		{
+			int c = PDA_EngineCaps.ContainerOf(i);
+			if(c == cur) continue;
+
+			cur = c;
+
+			// The engine's own files load ahead of the IWAD (d_iwad.cpp:820-837).
+			if(d.IsIWad(c)) mods = true;
+			else if(mods) s = Join(s, Title(PDA_EngineCaps.ContainerName(c)));
+		}
+
+		return s;
+	}
+
+	// "" for a wad inside a mod and for the engine's optional files.
+	private clearscope static String Title(String f)
+	{
+		f = PDA_MapName.BaseName(f);
+
+		if(f.IndexOf(":") >= 0 || f ~== "game_widescreen_gfx.pk3" || f ~== "lights.pk3" || f ~== "brightmaps.pk3")
+			return "";
+
+		f = PDA_SaveRecords.Clean(PDA_MapName.FileTitle(f));
+		while(f.IndexOf("  ") >= 0) f.Replace("  ", " ");
+
+		return f;
+	}
+
+	clearscope static String Join(String s, String one)
+	{
+		if(one.Length() == 0) return s;
+
+		return s.Length() > 0 ? s .. SEP .. one : one;
+	}
+
+	// Stands for the list in a save's record.
+	clearscope static String Key(String names)
+	{
+		if(names.Length() == 0) return "";
+
+		uint h = 2166136261;
+		for(uint i = 0; i < names.Length(); i++) h = (h ^ names.ByteAt(i)) * 16777619;
+
+		return String.Format("#%08x", h);
+	}
+
+	clearscope static bool IsKey(String stamp) { return stamp.Left(1) == "#"; }
+
+	clearscope static int Count(String names)
+	{
+		Array<String> n;
+		names.Split(n, SEP, TOK_SKIPEMPTY);
+
+		return n.Size();
+	}
+
+	// The names in `a` that `b` lacks, for display. "" when there are none.
+	clearscope static String Lacking(String a, String b)
+	{
+		Array<String> x, y;
+		a.Split(x, SEP, TOK_SKIPEMPTY);
+		b.Split(y, SEP, TOK_SKIPEMPTY);
+
+		String s = "";
+		int n = 0;
+
+		for(int i = 0; i < x.Size(); i++)
+		{
+			if(y.Find(x[i]) != y.Size()) continue;
+
+			if(++n <= SHOWN) s = s.Length() > 0 ? s .. ", " .. x[i] : x[i];
+		}
+
+		return n > SHOWN ? String.Format("%s + %d MORE", s, n - SHOWN) : s;
+	}
+}
+
+// The mod lists that saves were made with: KEY>NAMES in pda_modlists, joined by '|'.
+class PDA_ModLists ui
+{
+	const CVAR_NAME = "pda_modlists";
+
+	ui static String Named(String key)
+	{
+		Array<String> recs;
+		Split(recs);
+
+		for(int i = 0; i < recs.Size(); i++)
+			if(KeyOf(recs[i]) == key) return recs[i].Mid(key.Length() + 1);
+
+		return "";
+	}
+
+	// Adds a list, and drops those no save uses.
+	ui static void Keep(String key, String names, PDA_SaveRecords saves)
+	{
+		Array<String> recs;
+		Split(recs);
+
+		String s = key .. PDA_SaveRecords.KEY_SEP .. names;
+
+		for(int i = 0; i < recs.Size(); i++)
+			if(KeyOf(recs[i]) != key && saves.Uses(KeyOf(recs[i]))) s = s .. PDA_SaveRecords.REC_SEP .. recs[i];
+
+		let c = CVar.FindCVar(CVAR_NAME);
+		if(c.GetString() != s) c.SetString(s);
+	}
+
+	private ui static void Split(out Array<String> recs)
+	{
+		CVar.FindCVar(CVAR_NAME).GetString().Split(recs, PDA_SaveRecords.REC_SEP, TOK_SKIPEMPTY);
+	}
+
+	private ui static String KeyOf(String rec)
+	{
+		return rec.Left(max(0, rec.IndexOf(PDA_SaveRecords.KEY_SEP)));
+	}
+}

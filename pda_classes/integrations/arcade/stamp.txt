@@ -1,9 +1,11 @@
 // CSH_StampSource - the arcade half of the PDA save stamp (screens/savestamp.txt).
-// ZScript cannot enumerate loaded archives, so the stamp is marker-lump presence plus
-// bucketed monster counts (a monster pack changes the counts and no markers).
+// Used where the engine cannot name its files (PDA_ModList): marker-lump presence plus bucketed
+// monster counts (a monster pack changes the counts and no markers).
 // Compared verbatim: include only facts about what is loaded.
 class CSH_StampSource : PDA_StampSource
 {
+	override bool Files() const { return true; }
+
 	override String Stamp() const
 	{
 		String s = "";

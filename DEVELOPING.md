@@ -269,7 +269,7 @@ A page is `KIND;PAYLOAD` blocks joined by `|`. A payload cannot contain `|` or `
 | `TEXT` | paragraph |
 | `NOTE` | quieter paragraph |
 | `IMAGE` | texture path with extension |
-| `VIDEO` | `.ivf` path; loops |
+| `VIDEO` | `.ivf` path; loops. `tools/make_clip.py` converts a video file |
 | `KEYS` | `LABEL=command,LABEL=command`; draws the player's binds for each console command, or UNBOUND |
 | `RULE` | divider; empty payload |
 
@@ -605,6 +605,7 @@ Input arrives as per-frame deltas.
 | `Toggled()` | secondary action: Shift+Enter, or pad Y |
 | `bool Back()` | Esc; true consumes it |
 | `bool TypedChar(int ch)`, `bool TypedKey(int key)` | typed input; true consumes it |
+| `bool HeldKey(int key, bool down)` | a keyboard key going down, repeating or coming up; true consumes it |
 | `TextEntered(String s)`, `TextAborted()` | result of `page.OpenEntry` |
 | `Confirmed()` | yes from `page.Confirm` |
 | `bool Answered(int mkey, bool fromcontroller)` | `MKEY_Input` or `MKEY_Abort` from a key-capture menu the tab opened; true consumes it |
@@ -735,7 +736,7 @@ A mod with its own `PDA_Page` subclass can override:
 
 ## Save stamps
 
-The LOAD list marks a save made with a different set of mods. Contribute a line to that stamp by declaring a class; the PDA instantiates every subclass.
+The LOAD list marks a save made with a different set of mods. On UZDoom 5 it compares the list of loaded files and any contributed lines; elsewhere, contributed lines alone. Contribute a line to that stamp by declaring a class; the PDA instantiates every subclass.
 
 ```zscript
 class MyMod_StampSource : PDA_StampSource

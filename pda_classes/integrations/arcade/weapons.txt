@@ -41,7 +41,7 @@ class CSH_Armoury ui
 	// Ammo pool floor art, for AmmoArtFor.
 	private CSH_AmmoArt ammoArtTable;
 
-	// Discovery gate and kills from csh_weapons, written by CSH_WeaponLog. No row means locked.
+	// Discovery gate, and kills from csh_weapons, written by CSH_WeaponLog.
 	private Array<int> kills;
 	private Array<bool> held;
 
@@ -657,7 +657,7 @@ class CSH_Armoury ui
 		flags.Push(fl);
 	}
 
-	// Gate and kill counts from csh_weapons, which CSH_WeaponLog writes every 30 s during play. No row means locked.
+	// Weapons drawn: the PDA's record, or Arcade Doom's, which CSH_WeaponLog writes with the kills every 30 s during play.
 	void RefreshGate()
 	{
 		kills.Clear();
@@ -666,11 +666,10 @@ class CSH_Armoury ui
 		for(int i = 0; i < classes.Size(); i++)
 		{
 			kills.Push(0);
-			held.Push(false);
+			held.Push(PDA_Finds.Has(pda_weapons_found, TypeAt(i)));
 		}
 
-		let t = PDA_Table.Parse(PDA_ArcData.Str('csh_weapons'), "CLASS;HELD;KILLS", "csh_weapons");
-		if(!t || t.Rows() == 0) return;
+		let t = PDA_Table.Parse(PDA_ArcData.Kept('csh_weapons'), "CLASS;HELD;KILLS", "csh_weapons");
 
 		int cClass = t.ColOf("CLASS");
 		int cHeld = t.ColOf("HELD");
@@ -685,7 +684,7 @@ class CSH_Armoury ui
 				// Compared upper-cased: the table stores the sanitized class name.
 				if(classes[i].MakeUpper() != cn.MakeUpper()) continue;
 
-				held[i] = t.GetInt(r, cHeld) > 0;
+				if(t.GetInt(r, cHeld) > 0) held[i] = true;
 				kills[i] = t.GetInt(r, cKills);
 				break;
 			}

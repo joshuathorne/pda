@@ -36,8 +36,16 @@ class PDA_TabMap : PDA_SharedTab
 	const ZOOM_MAX  = 12.0;
 	const ZOOM_STEP =  1.25;	// per wheel notch or keypress
 
-	// Fraction of the viewport moved per arrow press.
+	// Fraction of the viewport moved per pad press.
 	const PAN_STEP = 0.12;
+
+	// A held key's speed, in viewport heights and degrees a second; how fast a move starts and stops;
+	// the most presses or notches waiting to be moved; and how long a held key lasts with no key event.
+	const GLIDE_PAN   =    0.9;
+	const GLIDE_ORBIT =  100.0;
+	const GLIDE_EASE  =   10.0;
+	const OWED_MAX    =    4.0;
+	const HOLD_MS     = 4000.0;
 
 	// FOV3D is vertical, so the projection scales with panel height; 46.4 equals
 	// 70 horizontal at the tuning panel (1007x617). NEAR3D is in map units: a
@@ -53,7 +61,7 @@ class PDA_TabMap : PDA_SharedTab
 	// at the opening 34-degree pitch (measured from a capture).
 	const ORBIT_FIT = 0.62;
 
-	// Degrees of orbit per pixel dragged, and per arrow press.
+	// Degrees of orbit per pixel dragged, and per pad press.
 	const DRAG_YAW   = 0.35;
 	const DRAG_PITCH = 0.25;
 	const KEY_ORBIT  = 6.0;
@@ -183,6 +191,25 @@ class PDA_TabMap : PDA_SharedTab
 	// and stay false on an empty map.
 	private bool viewMoved;
 
+	// Camera motion (Glide): the keys held, the speeds they have reached, and the pad presses and
+	// wheel notches still to be moved.
+	private int held;
+	private double heldAt, glideAt;		// MSTimeF
+	private double panX, panY, turnX, turnY;
+	private double owedX, owedY, owedZoom;
+
+	enum EMapKey
+	{
+		KEY_A     =   1,
+		KEY_D     =   2,
+		KEY_W     =   4,
+		KEY_S     =   8,
+		KEY_LEFT  =  16,
+		KEY_RIGHT =  32,
+		KEY_UP    =  64,
+		KEY_DOWN  = 128,
+	}
+
 	// Camera basis, set by SetupCamera and read by ToCam.
 	private double eyeX, eyeY, eyeZ;
 	private double rgX, rgY, rgZ;		// right
@@ -288,6 +315,15 @@ class PDA_TabMap : PDA_SharedTab
 		Super.OnLeave();
 
 		dragOwner = DRAG_NONE;
+		Still();
+	}
+
+	// Stops every move under way.
+	private void Still()
+	{
+		held = 0;
+		panX = panY = turnX = turnY = 0;
+		owedX = owedY = owedZoom = 0;
 	}
 
 	// Called by the overlay before drawing: skin, clock and controls hint.
@@ -755,9 +791,9 @@ class PDA_TabMap : PDA_SharedTab
 
 		String now = String.Format(
 			"CAM %s  focus %.0f %.0f  extent %.0f..%.0f %.0f..%.0f  "
-			.. "yaw %.0f  pitch %.0f  dist %.0f  layers %d",
+			.. "yaw %.0f  pitch %.0f  dist %.0f  layers %d  zoom %.3f",
 			view3d ? "3D" : "2D", camX, camY, minX, maxX, minY, maxY,
-			yaw, pitch, dist, layers);
+			yaw, pitch, dist, layers, zoomMul);
 
 		if(now == camSaid) return;
 
@@ -852,6 +888,7 @@ class PDA_TabMap : PDA_SharedTab
 		zoomMul = ZOOM_MIN;
 		camSet = false;
 		viewMoved = false;
+		Still();
 
 		// Resets both views; they share a focus.
 		orbitSet = false;
@@ -859,21 +896,35 @@ class PDA_TabMap : PDA_SharedTab
 		return moved;
 	}
 
-	// Zoom by notches, anchored on the pointer over the viewport, else the centre.
+	// Zoom by notches, which Glide moves.
 	void Zoom(int steps)
 	{
-		if(steps == 0) return;
+		if(steps == 0 || !CanZoom(steps)) return;
 
+		// A turn of the wheel the other way starts over.
+		if(owedZoom * steps < 0) owedZoom = 0;
+
+		owedZoom = clamp(owedZoom + steps, -OWED_MAX, OWED_MAX);
+		Menu.MenuSound("intermission/tick");
+	}
+
+	private bool CanZoom(int way) const
+	{
+		if(!view3d) return way > 0 ? zoomMul < ZOOM_MAX : zoomMul > ZOOM_MIN;
+
+		double d = Diagonal();
+		return way > 0 ? dist > d * ORBIT_NEAR : dist < d * ORBIT_FAR;
+	}
+
+	// Anchored on the pointer over the viewport, else the centre.
+	private void ZoomBy(double steps)
+	{
 		// 3D zoom changes the orbit radius only; a pointer anchor would drift the focus.
 		if(view3d)
 		{
-			double wasD = dist;
-
 			dist /= ZOOM_STEP ** steps;
 			viewMoved = true;
 			ClampOrbit();
-
-			if(dist != wasD) Menu.MenuSound("intermission/tick");
 			return;
 		}
 
@@ -884,8 +935,6 @@ class PDA_TabMap : PDA_SharedTab
 		if(zoomMul == was) return;
 
 		viewMoved = true;
-
-		Menu.MenuSound("intermission/tick");
 
 		// No viewport exists before the first frame.
 		if(!camSet || drawS <= 0 || fitS <= 0) return;
@@ -902,7 +951,16 @@ class PDA_TabMap : PDA_SharedTab
 		}
 
 		drawS = newS;
+
+		if(steps > 0) { ClampFocus(); return; }
+
+		// Zooming out draws the map back to the middle.
+		double fx = camX, fy = camY;
 		ClampCam();
+
+		double k = zoomMul <= ZOOM_MIN ? 1.0 : 1.0 - exp(steps * 2.0);
+		camX = fx + (camX - fx) * k;
+		camY = fy + (camY - fy) * k;
 	}
 
 	// Orbit camera. DrawThickLine takes screen coordinates only, so projection and
@@ -1048,65 +1106,134 @@ class PDA_TabMap : PDA_SharedTab
 		gizHover = InGizmo(mx, my);
 	}
 
-	// Arrows pan in 2D and orbit in 3D.
+	// Pad presses; the keyboard's arrows come through HeldKey.
 	override void Nav(int dx, int dy)
 	{
 		if(dx == 0 && dy == 0) return;
 
-		if(view3d)
-		{
-			yaw += dx * KEY_ORBIT;
-			pitch -= dy * KEY_ORBIT;
-			viewMoved = true;
-
-			ClampOrbit();
-			return;
-		}
-
-		if(drawS <= 0) return;
-
-		camX += dx * PAN_STEP * vw / drawS;
-		camY -= dy * PAN_STEP * vh / drawS;
-
-		camSet = true;
-		viewMoved = true;
-		ClampCam();
+		owedX = clamp(owedX + dx, -OWED_MAX, OWED_MAX);
+		owedY = clamp(owedY + dy, -OWED_MAX, OWED_MAX);
 	}
 
-	// WASD moves the camera (opposite sign to a drag) in both views, PAN_STEP of
-	// the viewport per press. Returns whether the key was taken.
-	private bool PanKey(int ch)
+	// Keys that move the camera while held.
+	private clearscope static int KeyBit(int ch)
 	{
-		double cdx = 0, cdy = 0;
-
 		switch(ch)
 		{
-			case 65: case 97:   cdx = -1; break;	// A
-			case 68: case 100:  cdx =  1; break;	// D
-			case 87: case 119:  cdy =  1; break;	// W
-			case 83: case 115:  cdy = -1; break;	// S
-			default: return false;
+			case 65: case 97:   return KEY_A;
+			case 68: case 100:  return KEY_D;
+			case 87: case 119:  return KEY_W;
+			case 83: case 115:  return KEY_S;
+
+			case UIEvent.Key_Left:  return KEY_LEFT;
+			case UIEvent.Key_Right: return KEY_RIGHT;
+			case UIEvent.Key_Up:    return KEY_UP;
+			case UIEvent.Key_Down:  return KEY_DOWN;
 		}
 
-		double sx = cdx * PAN_STEP * vw;
-		double sy = cdy * PAN_STEP * vh;
+		return 0;
+	}
 
-		if(view3d)
+	override bool HeldKey(int key, bool down)
+	{
+		int bit = KeyBit(key);
+		if(bit == 0) return false;
+
+		if(down) held |= bit;
+		else     held &= ~bit;
+
+		heldAt = MSTimeF();
+		return true;
+	}
+
+	// -1, 0 or 1 from a pair of held keys.
+	private int Way(int plus, int minus) const
+	{
+		return ((held & plus) ? 1 : 0) - ((held & minus) ? 1 : 0);
+	}
+
+	// Moves the camera for the frame: held keys at a steady speed, and a share of what pad presses and
+	// wheel notches asked for. Every move starts and stops gently.
+	private void Glide()
+	{
+		double now = MSTimeF();
+		double dt = clamp((now - glideAt) / 1000.0, 0.0, 0.1);
+		glideAt = now;
+
+		// A window that loses focus sends no key-up.
+		if(now - heldAt > HOLD_MS) held = 0;
+
+		double k = 1.0 - exp(-GLIDE_EASE * dt);
+
+		double px = Way(KEY_D, KEY_A), py = Way(KEY_W, KEY_S);
+		double tx = Way(KEY_RIGHT, KEY_LEFT), ty = Way(KEY_UP, KEY_DOWN);
+
+		// Arrows pan in 2D and orbit in 3D.
+		if(!view3d)
 		{
-			// Pan3D takes drag sign: negate x only.
-			Pan3D(-sx, sy);
-			return true;
+			px = clamp(px + tx, -1, 1);
+			py = clamp(py + ty, -1, 1);
+			tx = ty = 0;
 		}
 
-		if(drawS <= 0) return true;
+		panX = Toward(panX, px, k);
+		panY = Toward(panY, py, k);
+		turnX = Toward(turnX, tx, k);
+		turnY = Toward(turnY, ty, k);
+
+		double step = GLIDE_PAN * vh * dt;
+		if(panX != 0 || panY != 0) Slide(panX * step, panY * step);
+		if(turnX != 0 || turnY != 0) Turn(turnX * GLIDE_ORBIT * dt, turnY * GLIDE_ORBIT * dt);
+
+		double ox = Pay(owedX, k), oy = Pay(owedY, k), oz = Pay(owedZoom, k);
+		owedX -= ox;
+		owedY -= oy;
+		owedZoom -= oz;
+
+		if(ox != 0 || oy != 0)
+		{
+			if(view3d) Turn(ox * KEY_ORBIT, -oy * KEY_ORBIT);
+			else       Slide(ox * PAN_STEP * vw, -oy * PAN_STEP * vh);
+		}
+
+		if(oz != 0) ZoomBy(oz);
+	}
+
+	private clearscope static double Toward(double v, double want, double k)
+	{
+		v += (want - v) * k;
+		return want == 0 && abs(v) < 0.01 ? 0 : v;
+	}
+
+	// The part of a debt to settle this frame; a small one goes whole.
+	private clearscope static double Pay(double owed, double k)
+	{
+		return abs(owed) < 0.02 ? owed : owed * k;
+	}
+
+	// Moves the view by screen pixels, right and up positive.
+	private void Slide(double sx, double sy)
+	{
+		// Pan3D takes drag sign: negate x only.
+		if(view3d) { Pan3D(-sx, sy); return; }
+
+		if(drawS <= 0) return;
 
 		camX += sx / drawS;
 		camY += sy / drawS;
 
 		camSet = true;
 		viewMoved = true;
-		ClampCam();
-		return true;
+		ClampFocus();
+	}
+
+	private void Turn(double dYaw, double dPitch)
+	{
+		yaw += dYaw;
+		pitch += dPitch;
+		viewMoved = true;
+
+		ClampOrbit();
 	}
 
 	override void Wheel(int step)
@@ -1147,12 +1274,7 @@ class PDA_TabMap : PDA_SharedTab
 
 		if(drawS <= 0) return;
 
-		camX -= dx / drawS;
-		camY += dy / drawS;
-
-		camSet = true;
-		viewMoved = true;
-		ClampCam();
+		Slide(-dx, dy);
 	}
 
 	// Click: orbit dial, view picker, or layer chip. Enter has no target here;
@@ -1207,7 +1329,8 @@ class PDA_TabMap : PDA_SharedTab
 			return true;
 		}
 
-		if(PanKey(ch)) return true;
+		// The letters that pan act through HeldKey.
+		if(KeyBit(ch) != 0) return true;
 
 		switch(ch)
 		{
@@ -1370,8 +1493,8 @@ class PDA_TabMap : PDA_SharedTab
 			camSet = true;
 		}
 
-		// ClampCam re-centres at zoom 1 and would undo a 3D pan; 3D uses ClampFocus.
-		// Either would pull a followed player off centre at the explored edge.
+		// The overlay's flat view at zoom 1 stays centred (ClampCam). Either clamp would pull a followed
+		// player off centre at the explored edge.
 		if(view3d)
 		{
 			if(!follow) ClampFocus();
@@ -1388,7 +1511,10 @@ class PDA_TabMap : PDA_SharedTab
 
 			ClampOrbit();
 		}
-		else if(!follow || zoomMul <= ZOOM_MIN) ClampCam();
+		else if(!follow) ClampFocus();
+		else if(zoomMul <= ZOOM_MIN) ClampCam();
+
+		Glide();
 
 		if(WantThings() && (thTic < 0 || Tic() - thTic >= SAMPLE_TICS))
 			BuildThings();

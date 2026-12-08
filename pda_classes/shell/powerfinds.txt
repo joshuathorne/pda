@@ -1,9 +1,6 @@
-// PDA_Powerups: the powerup pickups of the loaded game, and those the player has found.
-// pda_powerups_found holds class names joined by ','. Project Brutality's carry a prefix: some of its
-// pickups descend from the game's own.
+// PDA_Powerups: the powerup pickups of the loaded game, and those the player has found (PDA_Finds).
 class PDA_Powerups
 {
-	const SEP = ",";
 	const FULL_HEALTH = 100;
 
 	// A pickup with a picture that counts as a powerup, or that `replaces` one.
@@ -45,7 +42,7 @@ class PDA_Powerups
 	{
 		let place = Actor.GetReplacee(c);
 
-		return place != c && Actor.GetReplacement(place) != c && !Has(pda_powerups_found, KeyOf(c));
+		return place != c && Actor.GetReplacement(place) != c && !PDA_Finds.Has(pda_powerups_found, c);
 	}
 
 	// Nothing takes the class's place, or only the pickup the engine makes of one that DEHACKED edits.
@@ -114,10 +111,8 @@ class PDA_Powerups
 	// The class, or a powerup it descends from, is recorded.
 	clearscope static bool Found(class<Inventory> c)
 	{
-		String have = pda_powerups_found;
-
 		for(; c; c = (class<Inventory>)(c.GetParentClass()))
-			if(Kind(c) && Has(have, KeyOf(c))) return true;
+			if(Kind(c) && PDA_Finds.Has(pda_powerups_found, c)) return true;
 
 		return false;
 	}
@@ -125,16 +120,8 @@ class PDA_Powerups
 	// Records the class and every powerup it descends from, so a reskin and its original count as one.
 	play static void Record(class<Inventory> c)
 	{
-		String have = pda_powerups_found;
-
 		for(; c; c = (class<Inventory>)(c.GetParentClass()))
-		{
-			if(!Kind(c) || Has(have, KeyOf(c))) continue;
-
-			have = have.Length() > 0 ? have .. SEP .. KeyOf(c) : KeyOf(c);
-		}
-
-		if(have != pda_powerups_found) CVar.FindCVar('pda_powerups_found').SetString(have);
+			if(Kind(c)) PDA_Finds.Add('pda_powerups_found', c);
 	}
 
 	// What a DEHACKED-edited pickup gives goes by its sprite (VkDoom d_dehacked.cpp, DehSpriteMappings).
@@ -148,16 +135,6 @@ class PDA_Powerups
 			let st = GetDefaultByType(c).FindState('Spawn');
 			if(st && st.sprite == sprite && Listed(c)) Record(c);
 		}
-	}
-
-	private clearscope static bool Has(String have, String key)
-	{
-		return (SEP .. have .. SEP).IndexOf(SEP .. key .. SEP) >= 0;
-	}
-
-	private clearscope static String KeyOf(class<Inventory> c)
-	{
-		return String.Format("%s%s", PDA_Presence.Brutality() ? "pb:" : "", c.GetClassName());
 	}
 }
 
@@ -292,15 +269,9 @@ class PDA_PowerFinds : StaticEventHandler
 		RecordHeld();
 	}
 
-	// What is found here counts.
-	private clearscope static bool Counts()
-	{
-		return PDA_Bridge.LevelIsRun() && !ParryRange_Handler.OnRangeMap();
-	}
-
 	private void Watch(Inventory it)
 	{
-		if(!Counts() || PDA_LyingPowerup.Gone(it)) return;
+		if(!PDA_Finds.Counts() || PDA_LyingPowerup.Gone(it)) return;
 
 		class<Inventory> c = it.GetClass();
 		if(!(it is 'DehackedPickup') && (!PDA_Powerups.Kind(c) || PDA_Powerups.Found(c))) return;
@@ -349,7 +320,7 @@ class PDA_PowerFinds : StaticEventHandler
 	private void RecordHeld()
 	{
 		let pm = players[consoleplayer].mo;
-		if(!pm || pm.Inv == head || !Counts()) return;
+		if(!pm || pm.Inv == head || !PDA_Finds.Counts()) return;
 
 		let known = head;
 		head = pm.Inv;

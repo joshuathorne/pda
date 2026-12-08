@@ -278,7 +278,7 @@ class PDA_SavePanel ui
 		if(IsNewSlot(shown)) return "";
 
 		if(PDA_SaveStamp.Foreign(mgr.GetSavegame(shown)))
-			return "THIS SAVE WAS MADE WITH DIFFERENT MODS.";
+			return "THIS SAVE WAS MADE WITH DIFFERENT MODS.\n" .. PDA_SaveStamp.Changes(mgr.GetSavegame(shown), "\n");
 
 		return "";
 	}
@@ -683,21 +683,23 @@ class PDA_SavePanel ui
 	// save's note, at label scale `ls`. Returns the next line's top.
 	private double DrawRecords(Font f, SaveGameNode n, double cy, double ls, double alpha)
 	{
-		String was = PDA_SaveStamp.StampFor(n);
-		String now = PDA_SaveStamp.Current();
-
-		if(was.Length() == 0)
+		if(PDA_SaveStamp.StampFor(n).Length() == 0)
 		{
 			// The SAVE tab and any save annotated through pda_save_notes record a stack; the
 			// engine raises no save event for the rest.
 			cy = Wrapped(f, "MODS USED: UNKNOWN", cy, Font.CR_DARKGRAY, ls, alpha);
 		}
-		else if(was == now)
-			cy = Wrapped(f, "SAVED WITH  " .. was, cy, Font.CR_GRAY, ls, alpha);
+		else if(!PDA_SaveStamp.Foreign(n))
+			cy = Wrapped(f, "SAVED WITH  " .. PDA_SaveStamp.Same(n), cy, Font.CR_GRAY, ls, alpha);
 		else
 		{
-			cy = Wrapped(f, "SAVED WITH  " .. was, cy, Font.CR_ORANGE, ls, alpha);
-			cy = Wrapped(f, "LOADED NOW  " .. now, cy, Font.CR_DARKGRAY, ls, alpha);
+			Array<String> lines;
+			String changes = PDA_SaveStamp.Changes(n, "\n");
+			if(changes.Length() == 0) changes = "SAVED WITH DIFFERENT MODS";
+			changes.Split(lines, "\n");
+
+			for(int i = 0; i < lines.Size(); i++)
+				cy = Wrapped(f, lines[i], cy, Font.CR_ORANGE, ls, alpha);
 		}
 
 		// Save purpose, written by the mod that caused the save.

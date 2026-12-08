@@ -4,6 +4,9 @@ class PDA_StampSource
 {
 	// Short and stable across runs of the same stack; compared verbatim.
 	clearscope virtual String Stamp() const { return ""; }
+
+	// True when the stamp only says which files are loaded: a list of them replaces it.
+	clearscope virtual bool Files() const { return false; }
 }
 
 // Facade over the two record sets the LOAD list reads.
@@ -20,23 +23,33 @@ class PDA_SaveStamp ui
 		SET_COUNT
 	}
 
-	// All declared sources joined, in AllClasses order. Constant for a session, so the
-	// handler composes it once.
-	ui static String Current()
+	// The handler, with what is loaded now composed: constant for a session.
+	private ui static PDA_SaveStampHandler Now()
 	{
 		let h = PDA_SaveStampHandler.Get();
-		if(!h) return "";
+		if(!h || h.composed) return h;
 
-		if(!h.composed)
-		{
-			h.current = Compose();
-			h.composed = true;
-		}
+		h.composed = true;
+		h.current = Compose(true);
 
-		return h.current;
+		String names = PDA_ModList.Read();
+		h.mods = names.Length() > 0 ? PDA_ModList.Join(names, PDA_SaveRecords.Clean(Compose(false))) : "";
+		h.modKey = PDA_ModList.Key(h.mods);
+
+		return h;
 	}
 
-	private ui static String Compose()
+	// The stamp a save made now gets: the key of the mod list, or without one the sources' codes.
+	ui static String Current()
+	{
+		let h = Now();
+		if(!h) return "";
+
+		return h.modKey.Length() > 0 ? h.modKey : h.current;
+	}
+
+	// The sources' stamps joined, in AllClasses order; `files` takes in those a mod list replaces.
+	private ui static String Compose(bool files)
 	{
 		String s = "";
 
@@ -46,7 +59,7 @@ class PDA_SaveStamp ui
 			if(!c) continue;
 
 			let src = PDA_StampSource(new(c));
-			if(!src) continue;
+			if(!src || (!files && src.Files())) continue;
 
 			String one = src.Stamp();
 			if(one.Length() == 0) continue;
@@ -124,7 +137,43 @@ class PDA_SaveStamp ui
 	ui static bool Foreign(SaveGameNode n)
 	{
 		String was = StampFor(n);
-		return was.Length() > 0 && was != Current();
+		let h = Now();
+		if(!h || was.Length() == 0) return false;
+
+		return PDA_ModList.IsKey(was) ? h.modKey.Length() > 0 && was != h.modKey : was != h.current;
+	}
+
+	// How the mods of save `n` differ from those loaded, a line each way. `sep` joins the lines.
+	ui static String Changes(SaveGameNode n, String sep)
+	{
+		String was = StampFor(n);
+		let h = Now();
+		if(!h || !Foreign(n)) return "";
+
+		if(!PDA_ModList.IsKey(was))
+			return String.Format("SAVED WITH  %s%sLOADED NOW  %s", was, sep, h.current);
+
+		String list = PDA_ModLists.Named(was);
+		if(list.Length() == 0) return "";
+
+		String gone = PDA_ModList.Lacking(list, h.mods);
+		String extra = PDA_ModList.Lacking(h.mods, list);
+
+		if(gone.Length() == 0 && extra.Length() == 0) return "LOAD ORDER CHANGED";
+
+		String s = gone.Length() > 0 ? "MISSING  " .. gone : "";
+		if(extra.Length() > 0) s = (s.Length() > 0 ? s .. sep : "") .. "ADDED  " .. extra;
+
+		return s;
+	}
+
+	// The mods of save `n`, when they match: a count, or the codes.
+	ui static String Same(SaveGameNode n)
+	{
+		String was = StampFor(n);
+		let h = Now();
+
+		return h && PDA_ModList.IsKey(was) ? String.Format("%d MODS", PDA_ModList.Count(h.mods)) : was;
 	}
 
 	// Drops the records for `n` when its creation time differs from theirs. `comment` is
@@ -165,6 +214,8 @@ class PDA_SaveStamp ui
 		if(made.Length() == 0 || made < since) return false;
 
 		h.sets[SET_STAMPS].Put(n.Filename, n.SaveTitle, made, Current());
+
+		if(h.modKey.Length() > 0) PDA_ModLists.Keep(h.modKey, h.mods, h.sets[SET_STAMPS]);
 
 		let notes = h.sets[SET_NOTES];
 
@@ -387,6 +438,11 @@ class PDA_SaveRecords ui
 		return files.Find(file) != files.Size();
 	}
 
+	bool Uses(String value)
+	{
+		return values.Find(value) != values.Size();
+	}
+
 	// Value for the save at `file` titled `title`, or "".
 	String Lookup(String file, String title)
 	{
@@ -581,7 +637,9 @@ class PDA_SaveRecords ui
 class PDA_SaveStampHandler : StaticEventHandler
 {
 	// ZScript has no static fields; PDA_SaveStamp keeps its session state here.
-	ui String current;
+	ui String current;		// the sources' codes
+	ui String mods;			// PDA_ModList.Read and the other sources' stamps; "" without a list
+	ui String modKey;
 	ui bool composed;
 	ui Array<PDA_SaveRecords> sets;
 

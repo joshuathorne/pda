@@ -28,10 +28,17 @@ class PDA_ArcData
 		return c && c.GetBool();
 	}
 
-	// Every BESTIARY and ARMORY slot is open for viewing: the player opened them, or nothing records locks.
+	// An arcade record, which the ini keeps without the arcade.
+	clearscope static String Kept(Name cv)
+	{
+		let c = CVar.FindCVar(cv);
+		return c ? c.GetString() : "";
+	}
+
+	// The player opened every BESTIARY, ARMORY and EQUIPMENT slot for viewing.
 	clearscope static bool Unlocked()
 	{
-		return !PDA_Presence.Arcade() || Flag('csh_unlock_all');
+		return Flag('csh_unlock_all');
 	}
 
 	// csh_last_summary and a set's SUMMARY column: one "|"-joined record, fields in the order

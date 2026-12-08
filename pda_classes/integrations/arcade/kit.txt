@@ -77,7 +77,7 @@ class CSH_Kit ui
 	{
 		if(CatAt(i) != CAT_POWER || i >= kitSize) return true;
 
-		return CarriedAt(i) || PDA_ArcData.Flag('csh_unlock_all') || PDA_Powerups.Found(invs[i]);
+		return CarriedAt(i) || PDA_ArcData.Unlocked() || PDA_Powerups.Found(invs[i]);
 	}
 
 	// Fill fraction, 0..1.

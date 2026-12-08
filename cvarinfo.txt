@@ -17,13 +17,18 @@
 // index into every save.
 nosave string pda_savestamps = "";
 
+// The mod lists pda_savestamps refers to. Format: PDA_ModLists.
+nosave string pda_modlists = "";
+
 // Save notes: pda_savestamps' format and scope, VALUE being the note. A mod appends a
 // BASE>NOTE claim (PDA_SaveStamp.Annotate); PDA_SaveStamp.Resolve turns it into a record
 // when save BASE, e.g. "auto01.zds", is written, else drops it after CLAIM_TICS.
 // NOTE must not contain '|' or '>'.
 nosave string pda_save_notes = "";
 
-// Powerups found, for EQUIPMENT. Format: PDA_Powerups.
+// Found by the player: monsters killed, weapons drawn, powerups taken. Format: PDA_Finds.
+nosave string pda_monsters_found = "";
+nosave string pda_weapons_found  = "";
 nosave string pda_powerups_found = "";
 
 // Training range (pda_classes/range).

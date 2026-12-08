@@ -398,6 +398,9 @@ class CSH_Tab : PDA_Tab
 				   center, alpha);
 	}
 
+	// The player has not unlocked the cell's species, so it draws as a silhouette.
+	protected virtual bool CellLocked(int cell) const { return false; }
+
 	// True draws every row, for a tab that wraps the roster in a PDA_Scroll.
 	// The host then owns keeping the cursor visible (PDA_Scroll.RevealScreen)
 	// and gating hit tests to the viewport (.Inside).
@@ -499,10 +502,8 @@ class CSH_Tab : PDA_Tab
 				PDA_Grid.DrawCursor(cur, u, page.pageTic, Sk().cursor, la);
 			}
 
-			// COUNT <= 0 marks an undiscovered species (rows merged in by
-			// CSH_TabBestiary).
 			int count = CellField(i, F_COUNT).ToInt();
-			bool locked = !open && count <= 0;
+			bool locked = CellLocked(i);
 
 			DrawCellArt(CellField(i, F_SPRITE), midX, baseY, cellW, artH, la,
 						locked);
@@ -521,7 +522,7 @@ class CSH_Tab : PDA_Tab
 			FitText(f, label, midX, baseY + 4 * u, Font.CR_GRAY, ns, fit, true,
 					locked ? la * 0.7 : la);
 
-			if(!locked && counted)
+			if(counted && (open || count > 0))
 				page.PText(f, "X" .. page.Count(count, cp), midX,
 						   baseY + 4 * u + page.PHeight(f, ns) + 2 * u,
 						   Font.CR_WHITE, CELL_COUNT_SCL * u, true, la);

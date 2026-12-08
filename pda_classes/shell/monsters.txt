@@ -27,7 +27,41 @@ class PDA_Monsters
 	clearscope static bool Listed(class<Actor> c)
 	{
 		return Real(c) && Actor.GetReplacement(c) == c
-			&& PDA_SpriteFrame.FromClass(c).Length() > 0 && !Stray(c);
+			&& PDA_SpriteFrame.FromClass(c).Length() > 0 && !Stray(c) && !Copy(c);
+	}
+
+	// The monster that spawns in the class's place, or the class.
+	clearscope static class<Actor> Placed(class<Actor> c)
+	{
+		let by = Actor.GetReplacement(c);
+
+		return Real(by) ? by : c;
+	}
+
+	// The look and name of a monster that another replaces: the engine's stealth and Chex Quest monsters.
+	private clearscope static bool Copy(class<Actor> c)
+	{
+		class<Actor> up = (class<Actor>)(c.GetParentClass());
+
+		return Placed(up) != up && Placed(up) != c && NameOf(up) == NameOf(c)
+			&& GetDefaultByType(up).SpawnState == GetDefaultByType(c).SpawnState;
+	}
+
+	// The names of the species found, by kills recorded.
+	clearscope static void Found(out Map<String, int> names)
+	{
+		Array<class<Actor> > list;
+		PDA_Finds.List(pda_monsters_found, list);
+
+		for(int i = 0; i < list.Size(); i++) NoteFound(list[i], names);
+	}
+
+	// Adds the name of a killed class, or of the one that extends and replaces it. A class whose place
+	// an unrelated monster has taken is no longer met.
+	clearscope static void NoteFound(class<Actor> c, out Map<String, int> names)
+	{
+		let now = Placed(c);
+		if(now is c) names.Insert(NameOf(now), 1);
 	}
 
 	// The engine defines every game's classes, and Hexen's Zedek wears a sprite that Doom and Heretic
@@ -123,6 +157,7 @@ class PDA_Monsters
 			s = s .. (ch == "_" ? " " : ch);
 		}
 
+		s.StripLeftRight();
 		return s;
 	}
 

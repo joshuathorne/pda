@@ -1,7 +1,7 @@
-// CSH_TabBestiary: BESTIARY tab, every species in the loaded stack. Arcade Doom adds
-// lifetime kills and locks a species until it is killed. Draws through CSH_Tab's cell
-// renderer (row format: CLAUDE.md, Framework). Data: `csh_bestiary` via PDA_Table,
-// the same path MergeBestiary writes (csh_classes/store.txt).
+// CSH_TabBestiary: BESTIARY tab, every species in the loaded stack, each locked until the
+// player kills one. Arcade Doom adds lifetime kills. Draws through CSH_Tab's cell renderer
+// (row format: CLAUDE.md, Framework). Data: `csh_bestiary` via PDA_Table, the same path
+// MergeBestiary writes (csh_classes/store.txt), and PDA_Monsters.Found.
 class CSH_TabBestiary : CSH_Tab
 {
 	override String Label() { return "BESTIARY"; }
@@ -11,6 +11,9 @@ class CSH_TabBestiary : CSH_Tab
 
 	private bool arcade;
 
+	// The columns of csh_bestiary.
+	const BEASTS = "SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS";
+
 	// The left panel replaces the card under the grid.
 	override bool RosterCard() { return false; }
 
@@ -18,10 +21,11 @@ class CSH_TabBestiary : CSH_Tab
 	private PDA_ArcRoster roster;
 	private PDA_ArcFakes fakes;
 
-	// Rebuilt when csh_bestiary changes; a netgame or demo ticks under an open device (p_tick.cpp:56-66).
-	private String shelfSrc, shelfRows;
+	// Rebuilt when a record changes; a netgame or demo ticks under an open device (p_tick.cpp:56-66).
+	private String shelfSrc, shelfFound, shelfRows;
 	private bool shelfBuilt;
-	private int discovered, shelfSlots;
+	private Array<bool> known;		// per cell: the species is recorded
+	private int discovered;
 
 	override void OnAttach()
 	{
@@ -35,26 +39,26 @@ class CSH_TabBestiary : CSH_Tab
 		fakes = new("PDA_ArcFakes");
 	}
 
-	// One cvar read and compare per frame; the merge runs only on a change.
+	// Two cvar reads and compares per frame; the merge runs only on a change.
 	private void SyncShelf()
 	{
 		String src = PDA_ArcData.Str('csh_bestiary');
 
-		if(shelfBuilt && src == shelfSrc) return;
+		if(shelfBuilt && src == shelfSrc && shelfFound == pda_monsters_found) return;
 
 		shelfBuilt = true;
 		shelfSrc = src;
+		shelfFound = pda_monsters_found;
 		shelfRows = Rows(src);
-		[discovered, shelfSlots] = ShelfCounts(shelfRows);
+		FindKnown();
 	}
 
 	// The shelf: roster species in roster order (fixed per stack),
 	// merged by name with csh_bestiary (names come from CSH_Species.NameOf on
-	// both sides). A locked slot is a row with KILLS 0; the renderer draws it as
-	// a silhouette.
+	// both sides).
 	private String Rows(String src) const
 	{
-		let t = PDA_Table.Parse(src, "SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS");
+		let t = PDA_Table.Parse(src, BEASTS);
 
 		// Fallback if the roster is empty.
 		if(!roster || roster.Size() == 0) return t.PackRows();
@@ -98,8 +102,7 @@ class CSH_TabBestiary : CSH_Tab
 				continue;
 			}
 
-			// Locked: sprite, name and class only. The class feeds the
-			// silhouette and the `csh_unlock_all` preview.
+			// No record: sprite, name and class only.
 			packed.AppendFormat("%s;%s;0;0;0;;%s", roster.SpriteAt(i), name,
 								roster.ClassAt(i));
 		}
@@ -152,39 +155,60 @@ class CSH_TabBestiary : CSH_Tab
 		return joined;
 	}
 
-	// Returns (discovered, slots) for the shelf, using the same UsableRow and
-	// kills tests as DrawRoster. Slots exceed the roster when banked species are
-	// absent from the stack.
-	private clearscope static int, int ShelfCounts(String shelf)
+	// Which of DrawRoster's cells, the shelf's usable rows, are recorded: by Arcade Doom's kills, or by
+	// the PDA, whose record goes by name.
+	private void FindKnown()
 	{
-		Array<String> rows;
-		shelf.Split(rows, "|");
+		Map<String, int> found;
+		PDA_Monsters.Found(found);
+		if(!arcade) AddKept(found);
 
-		int slots = 0, found = 0;
+		known.Clear();
+		discovered = 0;
+
+		Array<String> rows;
+		shelfRows.Split(rows, "|");
 
 		for(int i = 0; i < rows.Size(); i++)
 		{
 			if(!UsableRow(rows[i])) continue;
 
-			slots++;
-
 			Array<String> p;
 			rows[i].Split(p, ";");
 
-			if(p[F_COUNT].ToInt() > 0) found++;
-		}
+			class<Actor> c = p.Size() >= ROW_FIELDS ? p[F_CLASS] : "";
 
-		return found, slots;
+			known.Push(p[F_COUNT].ToInt() > 0 || (c && found.CheckKey(PDA_Monsters.NameOf(c))));
+			if(known[known.Size() - 1]) discovered++;
+		}
+	}
+
+	// The species that Arcade Doom, no longer loaded, recorded here.
+	private clearscope static void AddKept(out Map<String, int> found)
+	{
+		let t = PDA_Table.Parse(PDA_ArcData.Kept('csh_bestiary'), BEASTS);
+
+		int cKills = t.ColOf("KILLS");
+		int cClass = t.ColOf("CLASS");
+
+		for(int r = 0; r < t.Rows(); r++)
+		{
+			class<Actor> c = t.Get(r, cClass);
+			if(c && t.GetInt(r, cKills) > 0) PDA_Monsters.NoteFound(c, found);
+		}
+	}
+
+	override bool CellLocked(int cell) const
+	{
+		return !PDA_ArcData.Unlocked() && cell >= 0 && cell < known.Size() && !known[cell];
 	}
 
 	override String HeadFigure(double p)
 	{
-		if(!arcade) return page.Count(shelfSlots, p);
-
-		return page.Count(discovered, p) .. " / " .. String.Format("%d", shelfSlots);
+		return page.Count(discovered, p) .. " / " .. String.Format("%d", known.Size());
 	}
 
-	override String HeadSub(double p) { return arcade ? "MONSTERS DISCOVERED" : "MONSTERS"; }
+	override String HeadSub(double p) { return "MONSTERS DISCOVERED"; }
 
 	override void Draw(Font f, double left, double right, double top, double u)
 	{
@@ -196,7 +220,7 @@ class CSH_TabBestiary : CSH_Tab
 
 		// Empty only with no kill history and no roster; a fresh profile still
 		// shows every species locked.
-		if(shelfSlots == 0)
+		if(known.Size() == 0)
 		{
 			DrawEmpty(f, left, right, y + 40 * u, u,
 					  "NO MONSTERS FOUND");
@@ -259,8 +283,8 @@ class CSH_TabBestiary : CSH_Tab
 
 		double pad = 16 * u;
 
-		// Locked (kills 0): no stats and no preview.
-		if(!PDA_ArcData.Unlocked() && p[F_COUNT].ToInt() <= 0)
+		// Locked: no stats and no preview.
+		if(CellLocked(grid.cursor))
 		{
 			if(view) view.Show(null);
 
@@ -349,7 +373,7 @@ class CSH_TabBestiary : CSH_Tab
 		if(p.Size() < ROW_MIN_FIELDS || box.w <= 0) return;
 
 		// Locked slots show no facts.
-		if(!PDA_ArcData.Unlocked() && p[F_COUNT].ToInt() <= 0) return;
+		if(CellLocked(grid.cursor)) return;
 
 		double lx = box.x, rx = box.Right();
 		double scl = 0.26 * u;
@@ -373,13 +397,16 @@ class CSH_TabBestiary : CSH_Tab
 
 		cy += lh * 0.5;
 
-		int kills = max(1, p[F_COUNT].ToInt());
+		int kills = p[F_COUNT].ToInt();
+
+		// Arcade Doom has figures for it.
+		bool counted = arcade && (kills > 0 || PDA_ArcData.Unlocked());
 
 		bool full = p.Size() > F_RESISTS;
 
-		if(arcade)
+		if(counted)
 			cy = Fig(f, lx, rx, cy, lh, scl, "KILLED",
-					 String.Format("%d", p[F_COUNT].ToInt()), Font.CR_WHITE);
+					 String.Format("%d", kills), Font.CR_WHITE);
 
 		// HP, TOOK and RESISTS are optional; shorter rows stop at the kill count.
 		if(!full) return;
@@ -394,7 +421,7 @@ class CSH_TabBestiary : CSH_Tab
 		cy = Fig(f, lx, rx, cy, lh, scl, "HEALTH",
 				 String.Format("%d", hp), Font.CR_BRICK);
 
-		if(!arcade)
+		if(!counted)
 		{
 			if(cls) Fig(f, lx, rx, cy, lh, scl, "ATTACKS", AttacksOf(cls), Font.CR_SAPPHIRE);
 			return;
@@ -405,7 +432,7 @@ class CSH_TabBestiary : CSH_Tab
 
 		// Damage per kill.
 		cy = Fig(f, lx, rx, cy, lh, scl, "AVERAGE",
-				 String.Format("%d", p[F_TOOK].ToInt() / kills), Font.CR_GRAY);
+				 String.Format("%d", p[F_TOOK].ToInt() / max(1, kills)), Font.CR_GRAY);
 
 		cy += lh * 0.4;
 

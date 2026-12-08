@@ -1,0 +1,227 @@
+// PDA_Finds: what the player has found, one cvar per kind, as keys joined by ','. A key is GAME:CLASS, or
+// GAME:CLASS@SIZE for a class that DEHACKED patches of that size edit. GAME is the first player class, so games and
+// mods that share an ini keep their own. A powerup's key may also be a bare CLASS, or pb:CLASS with PB.
+class PDA_Finds
+{
+	const SEP = ",";
+
+	// What is found here counts.
+	clearscope static bool Counts()
+	{
+		return PDA_Bridge.LevelIsRun() && !ParryRange_Handler.OnRangeMap();
+	}
+
+	clearscope static bool Has(String have, class<Actor> c)
+	{
+		return Holds(have, KeyOf(c))
+			|| Holds(have, String.Format("%s%s", PDA_Presence.Brutality() ? "pb:" : "", c.GetClassName()));
+	}
+
+	play static void Add(Name cv, class<Actor> c)
+	{
+		let store = CVar.FindCVar(cv);
+		String have = store.GetString();
+		if(Has(have, c)) return;
+
+		store.SetString(have.Length() > 0 ? have .. SEP .. KeyOf(c) : KeyOf(c));
+	}
+
+	// The classes this game has recorded, of those loaded.
+	clearscope static void List(String have, out Array<class<Actor> > list)
+	{
+		list.Clear();
+
+		Array<String> keys;
+		have.Split(keys, SEP);
+
+		for(int i = 0; i < keys.Size(); i++)
+		{
+			int from = keys[i].IndexOf(":") + 1, to = keys[i].IndexOf("@");
+			if(to < 0) to = keys[i].Length();
+
+			class<Actor> c = keys[i].Mid(from, to - from);
+			if(c && KeyOf(c) ~== keys[i]) list.Push(c);
+		}
+	}
+
+	// Case is ignored: a class name's is that of its first mention in any loaded mod.
+	private clearscope static bool Holds(String have, String key)
+	{
+		return (SEP .. have .. SEP).MakeLower().IndexOf((SEP .. key .. SEP).MakeLower()) >= 0;
+	}
+
+	private clearscope static String KeyOf(class<Actor> c)
+	{
+		String key = String.Format("%s:%s", PlayerClasses[0].Type.GetClassName(), c.GetClassName());
+
+		int size = PDA_FindWatch.PatchSize(c.GetClassName());
+		if(size > 0) key.AppendFormat("@%d", size);
+
+		return key;
+	}
+}
+
+// PDA_Dehacked: the classes the loaded DEHACKED patches edit, and the size of the patches that edit each. Every
+// mapset's patch numbers its own monsters as the engine's Deh_Actor_150 and the like.
+class PDA_Dehacked
+{
+	private Map<Name, int> sizes;
+
+	clearscope static PDA_Dehacked Read()
+	{
+		let d = new('PDA_Dehacked');
+
+		Array<String> things, weapons;
+
+		for(int i = Wads.FindLump("DEHACKED"); i >= 0; i = Wads.FindLump("DEHACKED", i + 1))
+		{
+			if(things.Size() == 0)
+			{
+				EngineList("InfoNames", things);
+				EngineList("WeaponNames", weapons);
+			}
+
+			String patch = Wads.ReadLump(i);
+
+			d.Note(patch, "\nThing ", 1, things);
+			d.Note(patch, "\nWeapon ", 0, weapons);
+		}
+
+		return d;
+	}
+
+	int SizeFor(Name cn) const
+	{
+		int size;
+		bool edited;
+		[size, edited] = sizes.CheckValue(cn);
+
+		return edited ? size : 0;
+	}
+
+	// Counts the patch toward each class it has a block for. `first` is the number of the first class listed; one
+	// past the list is DSDHACKED's (d_dehacked.cpp, FindInfoName).
+	private void Note(String patch, String block, int first, Array<String> list)
+	{
+		for(int at = patch.IndexOf(block); at >= 0; at = patch.IndexOf(block, at + 1))
+		{
+			int n = patch.Mid(at + block.Length(), 8).ToInt(10) - first;
+			if(n < 0) continue;
+
+			Name cn = n < list.Size() ? list[n] : String.Format("~Dsdhacked~%d", n);
+
+			sizes.Insert(cn, SizeFor(cn) + patch.Length());
+		}
+	}
+
+	// The names in one braced list of the engine's dehsupp.txt.
+	private clearscope static void EngineList(String head, out Array<String> list)
+	{
+		String text = Wads.ReadLump(Wads.CheckNumForFullName("dehsupp.txt"));
+
+		int from = text.IndexOf("{", text.IndexOf("\n" .. head)) + 1;
+		text = text.Mid(from, text.IndexOf("}", from) - from);
+
+		Array<String> lines;
+		text.Split(lines, "\n");
+
+		text = "";
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			int note = lines[i].IndexOf("//");
+			text = text .. (note < 0 ? lines[i] : lines[i].Left(note));
+		}
+
+		text.Split(list, ",");
+
+		for(int i = 0; i < list.Size(); i++) list[i].StripLeftRight();
+	}
+}
+
+// Records the monsters the console player kills and the weapons they draw.
+class PDA_FindWatch : StaticEventHandler
+{
+	private PDA_Dehacked patches;
+
+	// Classes recorded on this level, and those that are no enemy.
+	private Array<class<Actor> > done;
+
+	// The death WorldThingDamaged reports, just before WorldThingDied (p_interaction.cpp, DamageMobj).
+	private Actor victim, killer;
+
+	private Weapon drawn;
+
+	override void OnRegister()
+	{
+		patches = PDA_Dehacked.Read();
+	}
+
+	clearscope static int PatchSize(Name cn)
+	{
+		let w = PDA_FindWatch(StaticEventHandler.Find('PDA_FindWatch'));
+
+		return w && w.patches ? w.patches.SizeFor(cn) : 0;
+	}
+
+	override void WorldLoaded(WorldEvent e)
+	{
+		done.Clear();
+		drawn = null;
+	}
+
+	override void WorldTick()
+	{
+		let w = players[consoleplayer].ReadyWeapon;
+		if(w == drawn || !PDA_Finds.Counts()) return;
+
+		drawn = w;
+
+		// A Tome of Power swaps the weapon for its sister.
+		if(w && w.bPowered_Up && w.SisterWeapon) w = w.SisterWeapon;
+
+		if(w) PDA_Finds.Add('pda_weapons_found', w.GetClass());
+	}
+
+	override void WorldThingDamaged(WorldEvent e)
+	{
+		let mo = e.Thing;
+		if(!mo || mo.health > 0 || !IsNew(mo)) return;
+
+		victim = mo;
+		killer = e.DamageSource;
+
+		// A monster that ends itself (A_Die), as in PB's finishers, falls to the one it fights.
+		if(!killer && !e.Inflictor && (e.DamageFlags & DMG_FORCED) && e.DamageType != 'Crush') killer = mo.target;
+	}
+
+	override void WorldThingDied(WorldEvent e)
+	{
+		let mo = e.Thing;
+		if(!mo || !IsNew(mo)) return;
+
+		let by = mo == victim ? killer : OwnerOf(e.Inflictor);
+		victim = null;
+
+		class<Actor> c = mo.GetClass();
+		bool real = PDA_Monsters.Real(c);
+
+		if(real && !(by && by.player && by.PlayerNumber() == consoleplayer)) return;
+
+		done.Push(c);
+		if(real && PDA_Finds.Counts()) PDA_Finds.Add('pda_monsters_found', PDA_Monsters.Placed(c));
+	}
+
+	private bool IsNew(Actor mo) const
+	{
+		return (mo.bIsMonster || mo.bCountkill) && !mo.bFriendly && done.Find(mo.GetClass()) == done.Size();
+	}
+
+	// Who dealt the blow: an attacker, or the one behind a missile or puff.
+	private clearscope static Actor OwnerOf(Actor inflictor)
+	{
+		if(!inflictor || inflictor.player || inflictor.bIsMonster || inflictor.bCountkill) return inflictor;
+
+		return inflictor.target;
+	}
+}

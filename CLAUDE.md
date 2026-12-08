@@ -197,9 +197,9 @@ Further rules:
 | `zscript.txt` | Includes in dependency order. A file may move folders; its include position must stay ahead of its users. |
 | `pda_classes/engine/` | Engine differences: `caps.txt` (compile gate, `PDA_EngineCaps`), `mapinfolists.txt` (MAPINFO reader), `skills.txt` (its skill list) |
 | `pda_classes/widgets/` | ui-scope drawing and navigation primitives; take skin, font and rect as arguments |
-| `pda_classes/shell/` | Page, tab base, skin, skin service, input, bridge, report, status screen, mod presence, monster list, loadout and new-game data, map identity, title quiet, option-row removal, map overlay |
+| `pda_classes/shell/` | Page, tab base, skin, skin service, input, bridge, report, status screen, mod presence, monster list, what the player has found, loadout and new-game data, map identity, title quiet, option-row removal, map overlay |
 | `pda_classes/screens/` | One destination or modal per file: save panel, settings, autosave, map, new game, loadout, replace UI, picker, guide, module tab. No screen opens or names another destination. |
-| `pda_classes/integrations/` | `ccbridge.txt`, `corruptioncards.txt`, `arcade/` (data readers, `tabs/`, results page, main-menu gate, `CSH_StatusScreen`, stamp). BESTIARY, ARMORY and EQUIPMENT there run without Arcade Doom; its data adds figures and locks |
+| `pda_classes/integrations/` | `ccbridge.txt`, `corruptioncards.txt`, `arcade/` (data readers, `tabs/`, results page, main-menu gate, `CSH_StatusScreen`, stamp). BESTIARY, ARMORY and EQUIPMENT there run without Arcade Doom; its data adds figures, and its records unlock too |
 | `pda_classes/range/` | Training range handler, menu, picker, service |
 | `pda_classes/temporal/` | Autosave: `temporal.zs` (`Temporal_Handler`), `temporal_guide.zs` (SKILLS page), `temporal_words.zs` (value words, `TemporalSlider`) |
 | `mapinfo.txt` | Event handler registration, `statscreen_single`, map `PARRYRNG` |
@@ -263,7 +263,7 @@ Further rules:
 - `UnloadSaveData` frees the thumbnail; call it before the frame queues the preview, or with no menu open.
 - A prompt holds its save by file name (`target`) and finds the row again when it acts: a save written meanwhile renumbers the list.
 - A load closes the device: the engine calls `M_ClearMenus` (`savegamemanager.cpp:216`).
-- `pda_savestamps` and `pda_save_notes` hold `FILE>TITLE>MADE>VALUE` records (`PDA_SaveRecords`). A record applies while the save's title matches, and `Check` drops it when the creation time differs. `Forget` drops it on delete; `Prune` drops missing files in the current save folder.
+- `pda_savestamps` and `pda_save_notes` hold `FILE>TITLE>MADE>VALUE` records (`PDA_SaveRecords`). A record applies while the save's title matches, and `Check` drops it when the creation time differs. A stamp is the key of a list of the loaded mod files in `pda_modlists` (`PDA_ModList`, `shell/modlist.txt`), or the `PDA_StampSource` codes where the engine cannot name its files (below UZDoom 5). `Forget` drops it on delete; `Prune` drops missing files in the current save folder.
 - `PDA_SaveStampHandler` and `Temporal_Handler` count one `UiTick` pass per `gametic`: after a stall UZDoom 5 runs `UiTick` in a burst with no game tic between (`d_net.cpp:2340`), and the save is written on game tics.
 - A save from the SAVE tab is recorded through `PDA_SaveStampHandler.Expect`, an autosave through `PDA_SaveStamp.Annotate`. `PDA_SaveStamp.Foreign` is false for an unrecorded save.
 
@@ -277,6 +277,7 @@ Pillow lives at `E:/tmp/pylibs`. Set `PYTHONPATH=E:/tmp/pylibs` and run from a c
 | `make_retro_icons.py` | `_r` 1-bit rail icons for the Station skin |
 | `make_font.py` | `PDAFACE`; its `render` also draws the arcade's `CSHARCADE` (`joshs_arcade_doom/tools/make_font.py`) |
 | `make_ui_slices.py` | Nine-slice art; prints the `SetPanelArt`/`SetPlateArt` calls with insets |
+| `make_clip.py VIDEO_OR_FOLDER...` | `.ivf` clips for SKILLS pages, from video files, into `clips/` |
 | `make_emblem.py` | UAC emblem |
 | `make_mono_font.py` | `PDAMONO` at 65 units |
 | `make_notice.py` | `graphics/tt_spin*.png` from `tools/art/` |
@@ -322,6 +323,8 @@ New rail icons need a Font Awesome line in `credits.txt`.
 | List the game's monsters, or test for an enemy | `PDA_Monsters.List`, `PDA_Monsters.Real`; `PDA_ArcFakes.Has` for a stored name | `shell/monsters.txt`, `integrations/arcade/roster.txt` |
 | Hide an option row without its mod | `PDA_MenuRows` | `shell/menurows.txt` |
 | Add a cvar | `cvarinfo.txt`, scope per Cvar scope below | `cvarinfo.txt` |
+| Record a find, or test for one | `PDA_Finds.Add`, `Has`, `List`; `PDA_Finds.Counts` for a level where finds count | `shell/finds.txt` |
+| Tell which species are killed | `PDA_Monsters.Found` | `shell/monsters.txt` |
 | Tell a powerup pickup, or whether it is found | `PDA_Powerups.Kind`, `Listed`, `Found` | `shell/powerfinds.txt` |
 | Request an autosave | `Autosave()` (special 15) | `temporal/temporal.zs`, `Temporal_Handler.Fire` |
 | Add a handler | Class + `mapinfo.txt` `AddEventHandlers` | `mapinfo.txt` |
@@ -439,6 +442,9 @@ Saves and autosave:
 - The engine never autosaves a new game (`g_level.cpp:659`; signature at `:1338`). Detect one by `level.maptime == level.totaltime`, which holds only on a game's first map (`Temporal_Handler.Attempt`). `WorldLoaded` is skipped for a non-static handler on savegame load (`events.cpp:662`).
 - Autosave files are `auto%02d` at `(autosavenum+1)%autosavecount` (`g_game.cpp:2254-2270`). Read `autosavenum` `PDA_SaveStampHandler.SETTLE_TICS` after a request.
 - A pickup that enters the inventory is never destroyed, so `WorldThingDestroyed` misses it (a stacked pickup is destroyed via `HoldAndDestroy`, `inventory.zs:1089-1099`). Poll inventory and `level.found_secrets`.
+- `pda_monsters_found`, `pda_weapons_found` and `pda_powerups_found` hold `GAME:CLASS` keys (`PDA_Finds`). `GAME` is `PlayerClasses[0]`: the ini has one section per IWAD family, so Doom 2, PB and Bloom share one. A class that a loaded `DEHACKED` lump edits adds `@` and the lump's size (`PDA_Dehacked`), since every mapset's patch uses the same class names.
+- `PDA_FindWatch` records a kill by the console player and the weapon in hand. The killer is the `DamageSource` of the lethal `WorldThingDamaged`; an `A_Die`, which has none, is credited to the monster's target. A kill unlocks the BESTIARY entry with the class's name.
+- Arcade Doom's records unlock as well: `csh_bestiary` by name with the arcade loaded, by class without it (`CSH_TabBestiary.FindKnown`), and `csh_weapons` by class (`CSH_Armoury.RefreshGate`).
 - `PDA_PowerFinds` watches each powerup in the level and judges it taken from outside: Intelligent Supplies uses up a health pickup without calling `Touch` or `TryPickup`. It also records the powerup behind each effect the player has: the monster pack's runes give effects and are no powerups themselves.
 - `ThinkerIterator` sweeps must pass a statnum.
 

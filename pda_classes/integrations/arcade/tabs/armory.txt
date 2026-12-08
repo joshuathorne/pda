@@ -8,7 +8,7 @@ class CSH_TabArmory : CSH_Tab
 	override int Order() { return 40; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// Arcade Doom adds locks, kills and SOURCES.
+	// Arcade Doom adds kills and SOURCES.
 	private bool arcade;
 
 	enum EArmMode
@@ -88,7 +88,7 @@ class CSH_TabArmory : CSH_Tab
 		viewIdx = 0;
 	}
 
-	// Re-reads the gate on entry: CSH_WeaponLog writes it on a 30-second throttle during play.
+	// Re-reads the gate on entry: play writes it.
 	override void OnEnter()
 	{
 		Super.OnEnter();
@@ -327,7 +327,7 @@ class CSH_TabArmory : CSH_Tab
 	override String HeadFigure(double p)
 	{
 		return page.Count(mode == MODE_SOURCES ? (sources ? sources.Total() : 0)
-											   : arcade ? rack.HeldCount() : rack.Size(), p);
+											   : rack.HeldCount(), p);
 	}
 
 	override String HeadSub(double p)
@@ -335,8 +335,6 @@ class CSH_TabArmory : CSH_Tab
 		if(mode == MODE_SOURCES)
 			return "LIFETIME KILLS   "
 				   .. page.Count(sources ? sources.Rows() : 0, p) .. " SOURCES";
-
-		if(!arcade) return String.Format("WEAPONS IN %d SLOTS", SlotsUsed());
 
 		// The headline counts weapons handled; this line gives the roster total and slots used.
 		return String.Format("WEAPONS HANDLED, OF %d IN %d SLOTS",
