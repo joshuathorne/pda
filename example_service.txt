@@ -8,16 +8,17 @@
 //   destination on the rail  pda.*
 //   page in SKILLS           guide.*
 //   selectable skin          skin.*
+//   selectable map style     map.*
 //
-// To adapt: rename the class, change the three ID constants, replace the content.
-//
+// To adapt: rename the class, change the four ID constants, replace the content.
 // Troubleshooting: enter `pda_dev 1` in the console. Each rejected answer prints
 // the request and the reason; each discovery pass prints adopted of offered.
 class PDAExample_Service : Service
 {
-	// IDs: change these three.
+	// IDs: change these four.
 	const TAB_LABEL  = "EXAMPLE";
 	const SKIN_NAME  = "EXAMPLE GREEN";
+	const STYLE_NAME = "EXAMPLE MAP";
 	const GUIDE_KEY  = "ex.intro";
 
 	// One entry per cell, in pda.row format.
@@ -127,6 +128,31 @@ class PDAExample_Service : Service
 				.. "|markInk=40ff80"
 				.. "|deviceName=EXAMPLE DEVICE";
 
+		// Map style
+
+		// The name on the MAP tab's STYLE button; 24 characters at most.
+		if (request == "map.name")
+			return STYLE_NAME;
+
+		// Base style: "lights", "diorama" or "classic".
+		if (request == "map.base")
+			return "lights";
+
+		// "role=value" joined by "|". Roles left out keep the base value.
+		// Preview live, then paste the result here:
+		//
+		//   set pda_map_roles "wall=2f7f4f|awake=f0ff60"
+		if (request == "map.roles")
+			return "wall=2f7f4f"
+				.. "|awake=f0ff60"
+				.. "|asleep=2fbf5f"
+				.. "|you=90ffb0";
+
+		// "name=TEXT|color=RRGGBB|art=path|hide=1" for the actor class in `s`. Asked only
+		// when GetIntUI answers "map.marks". The legend shows the name.
+		if (request == "map.mark" && s == "BaronOfHell")
+			return "name=BARON|color=ff40ff";
+
 		return "";
 	}
 
@@ -136,6 +162,10 @@ class PDAExample_Service : Service
 		// Row count at path `s`.
 		if (request == "pda.rows")
 			return ROWS.Size();
+
+		// 1 to be asked for map.mark.
+		if (request == "map.marks")
+			return 1;
 
 		return 0;
 	}

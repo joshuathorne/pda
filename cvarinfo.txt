@@ -112,12 +112,19 @@ nosave noarchive int   pda_reveal_hold  = 25;
 
 // Map tab opens in 3D. Remembered after the first open.
 nosave bool		pda_map_3d				= true;
+// How the map shows monsters, keys and the player: PDA_TabMap.EMapLook, or STYLE_MOD.
+nosave int		pda_map_style			= 0;
+// Contributed style at STYLE_MOD, matched against map.name.
+nosave string	pda_map_theme			= "";
+// Live map overrides, "role=value|role=value", applied over the current style.
+// The same format as map.roles.
+nosave string	pda_map_roles			= "";
 // Layer mask during play; bits as pda_map_layers.
-nosave int		pda_map_layers_play		= 7;
+nosave int		pda_map_layers_play		= 87;
 // Intermission layer mask: 1 walls, 2 inner edges, 4 found secrets,
 // 8 missed secrets, 16 monsters left alive, 32 items left behind, 64 keys.
-nosave int		pda_map_layers			= 63;
-// Size of map marks and the player arrow, times PDA_TabMap.MARK_BASE; clamped
+nosave int		pda_map_layers			= 127;
+// Size of map marks and figures, times PDA_TabMap's own sizes; clamped
 // on read to PDA_TabMap.MARKSCALE_MIN..MAX.
 nosave float	pda_map_markscale		= 1.0;
 // Automap overlay's initial view: 0 flat, 1 3D, 2 last used.

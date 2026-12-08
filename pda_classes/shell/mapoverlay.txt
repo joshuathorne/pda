@@ -140,7 +140,7 @@ class PDA_MapOverlay : EventHandler
 
 	// Controls in hint order: KEYCONF.txt alias ALIAS_PREFIX .. suffix, named by LANGUAGE $PDA_KEY_MAP_<SUFFIX>.
 	const ALIAS_PREFIX = "pda_map";
-	static const String HINT_KEY[] = { "view", "zoomin", "zoomout", "fit", "keys", "monsters", "items" };
+	static const String HINT_KEY[] = { "view", "style", "zoomin", "zoomout", "fit", "keys", "monsters", "items" };
 
 	// Strip hint: "KEY - CONTROL" for each control a key press reaches. With none bound it names the menu
 	// path from the engine's own labels (VkDoom menudef.txt:356-378) and the KEYCONF.txt section.
@@ -257,6 +257,7 @@ class PDA_MapOverlay : EventHandler
 		else if(n == "pda_map_monsters") chart.ToggleLayer(PDA_TabMap.LAY_MONSTER);
 		else if(n == "pda_map_items")    chart.ToggleLayer(PDA_TabMap.LAY_ITEM);
 		else if(n == "pda_map_view")     chart.ToggleView(pda_map_overlay_view == VIEW_KEEP);
+		else if(n == "pda_map_style")    chart.NextLook();
 		else if(n == "pda_map_zoomin")   chart.Zoom(1);
 		else if(n == "pda_map_zoomout")  chart.Zoom(-1);
 		else if(n == "pda_map_fit")      chart.ResetView();

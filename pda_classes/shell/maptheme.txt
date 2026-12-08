@@ -1,0 +1,330 @@
+// One contributed answer about an actor class on the map (map.mark).
+class PDA_MapMark ui
+{
+	bool hide;
+	String label;		// in the legend
+	Color col;			// alpha 0 is unset
+	TextureID art;		// invalid is unset
+}
+
+// PDA_MapTheme: the map style in use. Contract: DEVELOPING.md "Map styles".
+class PDA_MapTheme ui
+{
+	String label;		// a contributed style's name; "" for a built-in one
+	int look;			// PDA_TabMap.EMapLook it draws as
+
+	// Colours; alpha 0 is unset, and PDA_TabMap draws its own.
+	Color wall, edge, secret, missed, locked, awake, asleep, friendly, item, you;
+
+	// Light. Reaches are map units.
+	double dark;		// an unlit wall's opacity over its own
+	double lampReach, awakeReach, asleepReach, keyReach;
+	double coneReach;
+	double cone;		// the view cone's opacity at the player
+	double pulse;		// depth of an awake monster's pulse
+	double glow;		// glow size over the standard
+
+	// White art, coloured by the map (tools/make_mapart.py).
+	TextureID baseArt, glowArt;
+
+	const BASE_ART = "graphics/pdaui/map_base.png";
+	const GLOW_ART = "graphics/pdaui/map_glow.png";
+
+	// Limits on what a mod may ask for: a monster's light spreads over the grid for each monster.
+	const MONSTER_MOST = 512.0;
+	const REACH_MOST   = 2048.0;
+	const CONE_MOST    = 0.95;
+	const GLOW_LEAST   = 0.25;
+	const GLOW_MOST    = 4.0;
+
+	// Services that answer map.mark, the style's own first; and their answers by class, -1 for none.
+	private Array<Service> markers;
+	private Array<PDA_MapMark> marks;
+	private Map<Name, int> markAt;
+
+	// The style in use: the skin's map roles, then a contributed style's, then pda_map_roles.
+	ui static PDA_MapTheme Resolve()
+	{
+		let t = Standard();
+
+		t.look = clamp(pda_map_style, 0, PDA_TabMap.LOOKS - 1);
+
+		let skinner = PDA_SkinService.Contributor();
+		if(skinner) t.Apply(skinner.GetStringUI("skin.map"), skinner, "skin.map");
+
+		let mod = pda_map_style == PDA_TabMap.STYLE_MOD ? Named(pda_map_theme) : null;
+
+		// A style whose mod is gone.
+		if(pda_map_style == PDA_TabMap.STYLE_MOD && !mod) t.look = PDA_TabMap.LOOK_LIGHTS;
+
+		if(mod)
+		{
+			t.label = mod.GetStringUI("map.name");
+			t.look = LookNamed(mod.GetStringUI("map.base"));
+			t.Apply(mod.GetStringUI("map.roles"), mod, "map.roles");
+		}
+
+		t.Apply(pda_map_roles, null, "pda_map_roles");
+		t.FindMarkers(mod);
+
+		return t;
+	}
+
+	// Changes whenever Resolve would answer differently.
+	clearscope static String Stamp()
+	{
+		return String.Format("%d|%s|%s|%s", pda_map_style, pda_map_theme, pda_map_roles,
+							 PDA_SkinService.Stamp());
+	}
+
+	private ui static PDA_MapTheme Standard()
+	{
+		let t = new("PDA_MapTheme");
+
+		t.dark        = PDA_TabMap.LIT_DARK;
+		t.lampReach   = PDA_TabMap.LAMP_REACH;
+		t.awakeReach  = PDA_TabMap.AWAKE_REACH;
+		t.asleepReach = PDA_TabMap.SLEEP_REACH;
+		t.keyReach    = PDA_TabMap.KEY_REACH;
+		t.coneReach   = PDA_TabMap.CONE_REACH;
+		t.cone        = PDA_TabMap.CONE_ALPHA;
+		t.pulse       = PDA_TabMap.PULSE;
+		t.glow        = 1.0;
+
+		t.baseArt = TexMan.CheckForTexture(BASE_ART, TexMan.Type_Any);
+		t.glowArt = TexMan.CheckForTexture(GLOW_ART, TexMan.Type_Any);
+
+		return t;
+	}
+
+	// Unknown names are Lights.
+	private clearscope static int LookNamed(String s)
+	{
+		String n = s.MakeLower();
+
+		if(n == "diorama") return PDA_TabMap.LOOK_DIORAMA;
+		if(n == "classic") return PDA_TabMap.LOOK_CLASSIC;
+
+		return PDA_TabMap.LOOK_LIGHTS;
+	}
+
+	// Contributed style names.
+	ui static void Names(out Array<String> names)
+	{
+		Array<Service> mods;
+		Collect(names, mods);
+	}
+
+	private ui static Service Named(String want)
+	{
+		Array<String> names;
+		Array<Service> mods;
+		Collect(names, mods);
+
+		int at = names.Find(want);
+
+		return at < names.Size() ? mods[at] : null;
+	}
+
+	// Contributed styles: names and services, index-aligned.
+	private ui static void Collect(out Array<String> names, out Array<Service> mods)
+	{
+		names.Clear();
+		mods.Clear();
+
+		ServiceIterator it = ServiceIterator.Find("");
+		if(!it) return;
+
+		Service s;
+		int offered;
+
+		while(s = it.Next())
+		{
+			String n = s.GetStringUI("map.name");
+			if(n.Length() == 0) continue;
+
+			offered++;
+
+			if(n.Length() > PDA_SkinService.NAME_MAX)
+			{
+				PDA_Report.Bad(s, "map.name", n, String.Format("a style name is %d characters or fewer.",
+															   PDA_SkinService.NAME_MAX));
+				continue;
+			}
+
+			if(names.Find(n) < names.Size())
+			{
+				PDA_Report.Bad(s, "map.name", n, "another mod has a style of this name.");
+				continue;
+			}
+
+			names.Push(n);
+			mods.Push(s);
+		}
+
+		PDA_Report.Found("map styles (map.*)", names.Size(), offered);
+	}
+
+	// Marks
+
+	private void FindMarkers(Service own)
+	{
+		if(own && own.GetIntUI("map.marks") > 0) markers.Push(own);
+
+		ServiceIterator it = ServiceIterator.Find("");
+		if(!it) return;
+
+		Service s;
+
+		while(s = it.Next())
+			if(s != own && s.GetIntUI("map.marks") > 0) markers.Push(s);
+	}
+
+	// What mods say about an actor; null for nothing. Each class is asked about once.
+	PDA_MapMark MarkFor(Actor a)
+	{
+		if(markers.Size() == 0) return null;
+
+		Name cn = a.GetClassName();
+
+		int at;
+		bool known;
+		[at, known] = markAt.CheckValue(cn);
+
+		if(!known)
+		{
+			at = Ask(cn);
+			markAt.Insert(cn, at);
+		}
+
+		return at < 0 ? null : marks[at];
+	}
+
+	// The first answer wins.
+	private int Ask(String cn)
+	{
+		for(int i = 0; i < markers.Size(); i++)
+		{
+			String got = markers[i].GetStringUI("map.mark", cn);
+			if(got.Length() == 0) continue;
+
+			return marks.Push(ReadMark(got, markers[i]));
+		}
+
+		return -1;
+	}
+
+	private PDA_MapMark ReadMark(String raw, Service who)
+	{
+		let m = new("PDA_MapMark");
+
+		Array<String> keys, vals;
+		PDA_SkinService.Fields(raw, who, "map.mark", keys, vals);
+
+		for(int i = 0; i < keys.Size(); i++)
+		{
+			String k = keys[i], v = vals[i], why = "";
+
+			if(k == "color")     why = TakeColor(v, m.col);
+			else if(k == "art")  why = TakeArt(v, m.art);
+			else if(k == "name")
+			{
+				if(v.Length() > PDA_SkinService.NAME_MAX)
+					why = String.Format("a name is %d characters or fewer.", PDA_SkinService.NAME_MAX);
+				else m.label = v.MakeUpper();
+			}
+			else if(k == "hide")
+			{
+				int b = PDA_SkinService.ReadBool(v);
+
+				if(b < 0) why = "hide takes true or false.";
+				m.hide = b > 0;
+			}
+			else why = String.Format("no field called \"%s\": name, color, art or hide.", k);
+
+			if(why.Length() > 0) PDA_SkinService.Reject(who, "map.mark", k .. "=" .. v, why);
+		}
+
+		// The legend explains every icon.
+		if(m.art.IsValid() && m.label.Length() == 0)
+		{
+			TextureID none;
+			m.art = none;
+
+			PDA_SkinService.Reject(who, "map.mark", raw, "art needs a name, which the legend shows.");
+		}
+
+		return m;
+	}
+
+	// Roles
+
+	private void Apply(String roles, Service who, String request)
+	{
+		Array<String> keys, vals;
+		PDA_SkinService.Fields(roles, who, request, keys, vals);
+
+		for(int i = 0; i < keys.Size(); i++)
+		{
+			String why = Set(keys[i], vals[i]);
+
+			if(why.Length() > 0) PDA_SkinService.Reject(who, request, keys[i] .. "=" .. vals[i], why);
+		}
+	}
+
+	// Sets one role. Returns "" or what is wrong with the field.
+	private String Set(String k, String v)
+	{
+		if(k == "wall")        return TakeColor(v, wall);
+		if(k == "edge")        return TakeColor(v, edge);
+		if(k == "secret")      return TakeColor(v, secret);
+		if(k == "missed")      return TakeColor(v, missed);
+		if(k == "key")         return TakeColor(v, locked);
+		if(k == "awake")       return TakeColor(v, awake);
+		if(k == "asleep")      return TakeColor(v, asleep);
+		if(k == "friend")      return TakeColor(v, friendly);
+		if(k == "item")        return TakeColor(v, item);
+		if(k == "you")         return TakeColor(v, you);
+
+		if(k == "dark")        return TakeNumber(v, dark, 0, 1);
+		if(k == "lampReach")   return TakeNumber(v, lampReach, 0, REACH_MOST);
+		if(k == "awakeReach")  return TakeNumber(v, awakeReach, 0, MONSTER_MOST);
+		if(k == "asleepReach") return TakeNumber(v, asleepReach, 0, MONSTER_MOST);
+		if(k == "keyReach")    return TakeNumber(v, keyReach, 0, REACH_MOST);
+		if(k == "coneReach")   return TakeNumber(v, coneReach, 0, REACH_MOST);
+		if(k == "cone")        return TakeNumber(v, cone, 0, CONE_MOST);
+		if(k == "pulse")       return TakeNumber(v, pulse, 0, 1);
+		if(k == "glow")        return TakeNumber(v, glow, GLOW_LEAST, GLOW_MOST);
+
+		if(k == "baseArt")     return TakeArt(v, baseArt);
+		if(k == "glowArt")     return TakeArt(v, glowArt);
+
+		return String.Format("no map role called \"%s\". See Map styles in DEVELOPING.md.", k);
+	}
+
+	private ui static String TakeColor(String v, out Color c)
+	{
+		Color got;
+		if(!PDA_SkinService.ReadColor(v, got)) return "a colour is RRGGBB in hex, such as ff4040.";
+
+		c = got;
+		return "";
+	}
+
+	private ui static String TakeNumber(String v, out double d, double least, double most)
+	{
+		if(!PDA_Text.IsNumber(v)) return "this role takes a number, such as 0.72.";
+
+		d = clamp(v.ToDouble(), least, most);
+		return "";
+	}
+
+	private ui static String TakeArt(String v, out TextureID t)
+	{
+		TextureID got = TexMan.CheckForTexture(v, TexMan.Type_Any);
+		if(!got.IsValid()) return "no such image. Give its full path, with the extension.";
+
+		t = got;
+		return "";
+	}
+}

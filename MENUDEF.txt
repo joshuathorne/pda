@@ -13,6 +13,15 @@ OptionValue "PDA_MapView"
 	2, "$PDA_MAP_VIEW_LAST"
 }
 
+// Values are PDA_TabMap.EMapLook, then STYLE_MOD.
+OptionValue "PDA_MapStyle"
+{
+	0, "$PDA_MAP_STYLE_LIGHTS"
+	1, "$PDA_MAP_STYLE_DIORAMA"
+	2, "$PDA_MAP_STYLE_CLASSIC"
+	3, "$PDA_MAP_STYLE_MOD"
+}
+
 // Values are PDA_Skin.SKIN_*.
 OptionValue "PDA_Palette"
 {
@@ -35,6 +44,8 @@ OptionMenu "PDA_Options"
 	StaticText " "
 	Option     "$PDA_MAP_OVERLAY",		"pda_map_overlay",	"OnOff"
 	Option     "$PDA_MAP_OVERLAY_VIEW",	"pda_map_overlay_view",	"PDA_MapView"
+	Option     "$PDA_MAP_STYLE",		"pda_map_style",	"PDA_MapStyle"
+	StaticText "$PDA_MAP_STYLE_NOTE", "gray"
 	PDAMarkScaleSlider "$PDA_MAP_MARKSCALE",	"pda_map_markscale"
 	StaticText "$PDA_MAP_MARKSCALE_NOTE", "gray"
 	Option     "$PDA_REVEAL",		"pda_reveal",		"OnOff"

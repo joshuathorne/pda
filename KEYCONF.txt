@@ -8,6 +8,7 @@ addmenukey "$PDA_KEY_MAP_KEYS"      pda_mapkeys
 addmenukey "$PDA_KEY_MAP_MONSTERS"  pda_mapmonsters
 addmenukey "$PDA_KEY_MAP_ITEMS"     pda_mapitems
 addmenukey "$PDA_KEY_MAP_VIEW"      pda_mapview
+addmenukey "$PDA_KEY_MAP_STYLE"     pda_mapstyle
 addmenukey "$PDA_KEY_MAP_ZOOMIN"    pda_mapzoomin
 addmenukey "$PDA_KEY_MAP_ZOOMOUT"   pda_mapzoomout
 addmenukey "$PDA_KEY_MAP_FIT"       pda_mapfit
@@ -15,6 +16,7 @@ alias pda_mapkeys     "event pda_map_keys"
 alias pda_mapmonsters "event pda_map_monsters"
 alias pda_mapitems    "event pda_map_items"
 alias pda_mapview     "event pda_map_view"
+alias pda_mapstyle    "event pda_map_style"
 alias pda_mapzoomin   "event pda_map_zoomin"
 alias pda_mapzoomout  "event pda_map_zoomout"
 alias pda_mapfit      "event pda_map_fit"
@@ -25,6 +27,7 @@ defaultbind k    pda_mapkeys
 defaultbind j    pda_mapmonsters
 defaultbind h    pda_mapitems
 defaultbind y    pda_mapview
+defaultbind "kp."  pda_mapstyle
 defaultbind "kp*"  pda_mapzoomin
 defaultbind "kp/"  pda_mapzoomout
 defaultbind kp5  pda_mapfit

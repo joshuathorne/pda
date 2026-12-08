@@ -55,7 +55,8 @@ class PDA_SkinService ui
 	// the automap overlay resolve through here.
 	ui static PDA_Skin Resolve(PDA_Skin palette = null)
 	{
-		let sk = Named(Chosen());
+		let mod = Contributor();
+		let sk = mod ? Build(mod) : null;
 
 		if(!sk) sk = palette ? palette : PDA_Skin.ByIndex(pda_palette);
 
@@ -78,9 +79,10 @@ class PDA_SkinService ui
 		return CVar.GetCVar('pda_skin').GetString();
 	}
 
-	// Contributed skin by name, or null.
-	private ui static PDA_Skin Named(String want)
+	// The Service behind the contributed skin in use, or null.
+	ui static Service Contributor()
 	{
+		String want = Chosen();
 		if(want.Length() == 0) return null;
 
 		Array<String> names;
@@ -88,40 +90,57 @@ class PDA_SkinService ui
 		Collect(names, mods);
 
 		for(int i = 0; i < names.Size(); i++)
-			if(names[i] == want) return Build(mods[i]);
+			if(names[i] == want) return mods[i];
 
 		return null;
 	}
 
-	// Role parser. `who` is the contributing Service, null for pda_skin_roles;
-	// `request` is where the string came from.
 	private ui static void Apply(PDA_Skin sk, String roles, Service who, String request)
 	{
-		if(!sk || roles.Length() == 0) return;
+		if(!sk) return;
+
+		Array<String> keys, vals;
+		Fields(roles, who, request, keys, vals);
+
+		for(int i = 0; i < keys.Size(); i++)
+		{
+			String why = Set(sk, keys[i], vals[i]);
+
+			if(why.Length() > 0) Reject(who, request, keys[i] .. "=" .. vals[i], why);
+		}
+	}
+
+	// Splits "role=value|role=value". `who` is the contributing Service, null for a console
+	// cvar; `request` is where the string came from.
+	clearscope static void Fields(String roles, Service who, String request,
+								  out Array<String> keys, out Array<String> vals)
+	{
+		keys.Clear();
+		vals.Clear();
+
+		if(roles.Length() == 0) return;
 
 		Array<String> parts;
 		roles.Split(parts, "|");
 
 		for(int i = 0; i < parts.Size(); i++)
 		{
-			String rec = parts[i];
-			int eq = rec.IndexOf("=");
+			int eq = parts[i].IndexOf("=");
 
 			if(eq <= 0)
 			{
-				Reject(who, request, rec, "every field is \"role=value\".");
+				Reject(who, request, parts[i], "every field is \"role=value\".");
 				continue;
 			}
 
-			String why = Set(sk, rec.Left(eq), rec.Mid(eq + 1));
-
-			if(why.Length() > 0) Reject(who, request, rec, why);
+			keys.Push(parts[i].Left(eq));
+			vals.Push(parts[i].Mid(eq + 1));
 		}
 	}
 
 	// A null `who` is the player's own console cvar, which PDA_Report.Bad would print
 	// as an unknown service.
-	private clearscope static void Reject(Service who, String request, String rec, String why)
+	clearscope static void Reject(Service who, String request, String rec, String why)
 	{
 		if(who) PDA_Report.Bad(who, request, rec, why);
 		else    PDA_Report.Note(String.Format("console  %s -> \"%s\"\n       %s",
@@ -129,7 +148,7 @@ class PDA_SkinService ui
 	}
 
 	// RRGGBB is opaque, AARRGGBB carries alpha; a leading "#" is allowed.
-	private clearscope static bool ReadColor(String raw, out Color c)
+	clearscope static bool ReadColor(String raw, out Color c)
 	{
 		String v = raw.Left(1) == "#" ? raw.Mid(1) : raw;
 
@@ -156,7 +175,7 @@ class PDA_SkinService ui
 	}
 
 	// 1 true, 0 false, -1 not a bool.
-	private clearscope static int ReadBool(String v)
+	clearscope static int ReadBool(String v)
 	{
 		String t = v.MakeLower();
 

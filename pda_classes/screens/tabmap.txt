@@ -1,5 +1,6 @@
 // PDA_TabMap - MAP tab: explored geometry and secrets; at the intermission also
 // missed secrets and remaining actors. 2D, or an orbiting 3D view (pda_map_3d).
+// pda_map_style picks how monsters, keys and the player show on it (EMapLook).
 //
 // ui scope reads level.Lines, level.Sectors and live actors: ThinkerIterator
 // uses currentVMLevel, which is always &level (vmiterators.cpp:52-57,
@@ -66,8 +67,8 @@ class PDA_TabMap : PDA_SharedTab
 	const DRAG_PITCH = 0.25;
 	const KEY_ORBIT  = 6.0;
 
-	// Marks, design pixels across; shapes in Mark(). Below 14 the three shapes
-	// merge at 2560 wide.
+	// Marks, design pixels across; shapes in Mark(). Below 14 the shapes merge at
+	// 2560 wide.
 	const MARK_BASE  = 14.0;
 	const MARK_MIN   =  9.0;
 	const MARK_KEY   = 1.3;		// key mark multiplier
@@ -76,6 +77,111 @@ class PDA_TabMap : PDA_SharedTab
 	// Stalk drawn lighter than the head so the mark shapes stay legible.
 	const STALK_ALPHA = 0.38;
 	const STALK_T     = 1.3;	// head stroke is 2.0
+
+	// What a style draws as.
+	enum EMapLook
+	{
+		LOOK_LIGHTS,	// glows that light the walls
+		LOOK_DIORAMA,	// live sprites on bases (PDA_MapFigure)
+		LOOK_CLASSIC,	// marks and an arrow
+		LOOKS,
+	}
+
+	// pda_map_style: the contributed style that pda_map_theme names (PDA_MapTheme).
+	const STYLE_MOD = LOOKS;
+
+	// Lights: an unlit wall's opacity over its own, and how fast light takes over its colour.
+	const LIT_DARK  = 0.42;
+	const LIT_TAKE  = 1.6;
+
+	// Light grid: cell, map units, and the cells past which it grows; a lit wall's piece length and
+	// the most pieces; the lines tested for light in a frame.
+	const LIT_CELL  =    64.0;
+	const LIT_CELLS = 16384.0;
+	const LIT_PIECE =    72.0;
+	const LIT_MOST  =     8;
+	const LIT_SLICE =  3000;
+
+	// Reach in map units, and strength, of each light.
+	const LAMP_REACH  = 620.0;
+	const AWAKE_REACH = 230.0;
+	const AWAKE_LIT   =   0.75;
+	const SLEEP_REACH = 150.0;
+	const SLEEP_LIT   =   0.28;
+	const KEY_REACH   = 380.0;
+	const KEY_LIT     =   0.9;
+
+	// Glow radii, design pixels.
+	const GLOW_AWAKE = 13.0;
+	const GLOW_SLEEP =  6.5;
+	const GLOW_ITEM  =  5.0;
+	const GLOW_CORE  =  4.0;
+	const GLOW_KEY   = 26.0;
+	const GLOW_YOU   = 34.0;
+
+	// An awake monster's pulse: milliseconds a beat, and its depth.
+	const PULSE_MS = 1400.0;
+	const PULSE    =    0.2;
+
+	// Figures: size over life, the height in map units that the two limits are stated for,
+	// the least height in the 3D view, and the height from which the flat view draws them, in
+	// design pixels.
+	const FIG_K     =  1.4;
+	const FIG_TALL  = 56.0;
+	const FIG_MIN   = 30.0;
+	const FIG_SHOW  = 22.0;
+	const FIG_YOU   =  1.25;	// the player's least size over a monster's
+	const FIG_REACH = 220.0;	// map units a sprite may reach past its spot
+
+	// A sleeping monster's opacity.
+	const ASLEEP_FIG  = 0.60;
+	const ASLEEP_BASE = 0.55;
+
+	// Most figures in a frame: the nearest. The rest are bases alone.
+	const FIG_MAX = 200;
+
+	// Bases: least radius over the mark size, widest actor radius in map units, and the facing
+	// notch: its tip over the radius, and half its width in degrees.
+	const BASE_MIN   =   0.45;
+	const BASE_YOU   =   0.75;	// the player's least
+	const BASE_MAX   = 128.0;
+	const NOTCH_TIP  =   1.75;
+	const NOTCH_ANG  =  34.0;
+
+	// Keys: icon size, design pixels; the 3D beam's height over the orbit distance, its steps
+	// and width.
+	const KEY_PX     = 26.0;
+	const BEAM_TALL  =  0.35;
+	const BEAM_STEPS = 12;
+	const BEAM_T     =  4.0;
+
+	// Locked doors: panel height, map units; its bars and their opacity; line weight in the
+	// flat view.
+	const LOCK_TALL  = 96.0;
+	const LOCK_BARS  =  6;
+	const LOCK_ALPHA =  0.6;
+	const LOCK_T     =  4.0;
+
+	// View cone: reach in map units, the least in design pixels and the most in map units, and its
+	// overlapping fans.
+	const CONE_REACH = 620.0;
+	const CONE_MIN   =  60.0;
+	const CONE_MOST  = 2048.0;
+	const CONE_FANS  =  16;
+	const CONE_ALPHA =   0.36;	// at the player
+
+	// Horizontal view, degrees: the limits, and the aspect ratio the fov setting is stated for.
+	const FOV_MIN    =  10.0;
+	const FOV_MAX    = 170.0;
+	const FOV_ASPECT = 4.0 / 3.0;
+
+	// Sight: rays a degree, and how far past a wall's face its own light may fall, map units.
+	const SIGHT_FINE  = 2;
+	const SIGHT_RAYS  = 360 * SIGHT_FINE;
+	const SIGHT_SLACK = 6.0;
+
+	// Depth bands that order the figures (SortShown).
+	const SORT_BANDS = 256;
 
 	// View picker and orbit dial, design units. See DrawTools.
 	const GIZ_R    = 38.0;		// the dial's ring
@@ -99,6 +205,9 @@ class PDA_TabMap : PDA_SharedTab
 	// Mapped-line, height and actor re-read interval, world tics (Tic).
 	const SAMPLE_TICS = 7;
 
+	// Most lines re-read in a frame.
+	const SYNC_SLICE = 4000;
+
 	// Monster and item mark cap (nuts.wad has ~10,000 monsters); the legend shows
 	// when it applies. Keys are exempt.
 	const THING_MAX = 1200;
@@ -112,6 +221,7 @@ class PDA_TabMap : PDA_SharedTab
 	private Array<double> ax, ay, bx, by;
 	private Array<int> lineAt;		// level.Lines index
 	private Array<int> kind;		// EMapLine
+	private Array<int> lineLock;		// lock number, 0 for none
 
 	// Floor/ceiling z per endpoint, read only while the 3D view is up (SyncLines); cached
 	// because ZatPoint is a native call. Two-sided lines use the higher floor and the lower ceiling.
@@ -153,13 +263,64 @@ class PDA_TabMap : PDA_SharedTab
 	private Array<bool> shownLine;
 	private Array<int> waiting;
 
-	// Actor overlay
-	private Array<double> thX, thY, thZ;
+	// Actor overlay. An actor destroyed since the sample reads null.
+	private Array<Actor> thing;
 	private Array<int> thKind;		// EMapThing
 
-	// Monsters and items take LayerColor; keys take Key.GetMapColorForKey
-	// (inv_misc.zs:43), the stock automap's answer including LOCKDEFS.
+	// Keys only: Key.GetMapColorForKey (inv_misc.zs:43), the stock automap's answer including
+	// LOCKDEFS.
 	private Array<int> thCol;
+
+	// Per sector: the last sample that tested it (RoomSeen), negative for an unexplored one.
+	private Array<int> room;
+	private int roomRun;
+
+	// Things in view this frame: index into `thing`, screen spot, pixels per map unit, depth.
+	private Array<int> inView;
+	private Array<double> ivX, ivY, ivS, ivD;
+
+	// inView positions, far to near.
+	private Array<int> byDepth;
+
+	// Screen right and up of a map unit on the ground (SetGround), and a circle's height
+	// over its width there.
+	private double gdRX, gdRY, gdUX, gdUY, gdSquash;
+
+	// Rebuilt and drawn at most once a frame.
+	private Shape2D cone;
+
+	private PDA_MapTheme theme;
+	private String themeWas;	// PDA_MapTheme.Stamp() it was resolved at
+	private int look;			// theme.look
+
+	private Array<PDA_MapMark> thMark;	// per thing; null for none
+
+	// Named marks on the map, for the legend, one to a name.
+	private Array<PDA_MapMark> legend;
+	const LEGEND_MAX = 4;
+
+	// Light grid (SpreadLight), 1 a full channel; gridW 0 means dark.
+	private Array<double> litR, litG, litB;
+	private double gridX, gridY, gridCell;
+	private int gridW, gridH;
+
+	// Per cached line: the pieces it is lit in, 0 for dark; and the next to test.
+	private Array<int> litN;
+	private int litAt;
+
+	// The player's lamp.
+	private double lampX, lampY;
+	private bool lampOn;
+
+	// Distance to the nearest wall around the player, by map angle, out to sightReach (CastSight);
+	// where, when and how far it was last cast.
+	private double sight[SIGHT_RAYS];
+	private Vector3 sightAt;
+	private int sightTic;
+	private double sightReach;
+
+	// Next line SyncLines re-reads; -1 between passes.
+	private int syncAt;
 	private int thTic;				// Tic() of the last sample; -1 never
 	private bool thCapped;			// THING_MAX reached
 
@@ -265,6 +426,10 @@ class PDA_TabMap : PDA_SharedTab
 	private double viewX, viewW, viewY, viewH, viewSplit;
 	private bool viewHover;
 
+	// Style button hit box, HIT_PAD included.
+	private double styleX, styleY, styleW, styleH;
+	private bool styleHover;
+
 	// Orbit dial, set by DrawTools. gizR 0 means hidden; gizReach is its clickable radius.
 	private double gizX, gizY, gizR, gizReach;
 	private bool gizHover;
@@ -289,6 +454,8 @@ class PDA_TabMap : PDA_SharedTab
 		Super.OnAttach();
 
 		surveyTic = -1;
+		syncAt = -1;
+		sightTic = -1;
 		thTic = -1;
 		chipHover = -1;
 		zoomMul = ZOOM_MIN;
@@ -485,6 +652,8 @@ class PDA_TabMap : PDA_SharedTab
 		ax.Clear(); ay.Clear(); bx.Clear(); by.Clear();
 		fz1.Clear(); fz2.Clear(); cz1.Clear(); cz2.Clear();
 		kind.Clear();
+		lineLock.Clear();
+		litN.Clear();
 		lineAt.Clear();
 		shownLine.Clear();
 		waiting.Clear();
@@ -522,6 +691,7 @@ class PDA_TabMap : PDA_SharedTab
 		builtSecrets = level.found_secrets;
 		surveyTic = Tic();
 		lineTic = Tic();
+		syncAt = -1;
 
 		if(PDA_Report.On()) Report(String.Format(
 			"BUILD %s lines %d of %d  explored %d of %d mappable  blind %d  "
@@ -551,6 +721,9 @@ class PDA_TabMap : PDA_SharedTab
 		fz1.Push(0); fz2.Push(0);
 		cz1.Push(0); cz2.Push(0);
 
+		lineLock.Push(0);
+		litN.Push(0);
+
 		lineAt.Push(i);
 		ReadEnds(lineAt.Size() - 1);
 		kind.Push(KindOf(l));
@@ -561,13 +734,21 @@ class PDA_TabMap : PDA_SharedTab
 	// lifts their heights. Only a height's first read grows minZ..maxZ, which frame the camera.
 	private void SyncLines()
 	{
-		if(Tic() - lineTic >= SAMPLE_TICS)
+		if(syncAt < 0 && Tic() - lineTic >= SAMPLE_TICS) syncAt = 0;
+
+		if(syncAt >= 0)
 		{
 			lineTic = Tic();
 
-			for(int i = 0; i < lineAt.Size(); i++) ReadEnds(i);
+			int past = min(lineAt.Size(), syncAt + SYNC_SLICE);
 
-			for(int i = 0; view3d && i < zDone; i++) ReadHeights(i);
+			for(int i = syncAt; i < past; i++)
+			{
+				ReadEnds(i);
+				if(view3d && i < zDone) ReadHeights(i);
+			}
+
+			syncAt = past < lineAt.Size() ? past : -1;
 		}
 
 		if(!view3d) return;
@@ -584,13 +765,46 @@ class PDA_TabMap : PDA_SharedTab
 		}
 	}
 
-	// Endpoints of cached line `at`.
+	// Endpoints and lock of cached line `at`. A special that has run can be cleared.
 	private void ReadEnds(int at)
 	{
 		let l = level.Lines[lineAt[at]];
 
 		ax[at] = l.v1.p.x; ay[at] = l.v1.p.y;
 		bx[at] = l.v2.p.x; by[at] = l.v2.p.y;
+
+		lineLock[at] = LockOf(l);
+	}
+
+	// Specials that take a lock (VkDoom actionspecials.h).
+	const LS_DOOR_LOCKED   =  13;
+	const LS_DOOR_ANIMATED =  14;
+	const LS_ACS_LOCKED    =  83;
+	const LS_ACS_LOCKED2   =  85;
+	const LS_FS_EXECUTE    = 158;
+	const LS_GENERIC_DOOR  = 202;
+
+	// The lock on a line, 0 for none, as the engine automap reads it (am_map.cpp:2498-2546).
+	private clearscope static int LockOf(Line l)
+	{
+		if(l.locknumber != 0) return l.locknumber;
+
+		switch(l.special)
+		{
+			case LS_DOOR_LOCKED:
+			case LS_DOOR_ANIMATED:
+				return l.args[3];
+
+			case LS_ACS_LOCKED:
+			case LS_ACS_LOCKED2:
+			case LS_GENERIC_DOOR:
+				return l.args[4];
+
+			case LS_FS_EXECUTE:
+				return l.args[2];
+		}
+
+		return 0;
 	}
 
 	// Floor and ceiling z of cached line `at`, per endpoint: a sloped sector differs at each end.
@@ -681,14 +895,20 @@ class PDA_TabMap : PDA_SharedTab
 
 	// Actor overlay
 
-	// Live monsters and unowned pickups of the layers that are on. Monsters are
+	// Live monsters and unowned pickups, in explored rooms, of the layers that are on. Monsters are
 	// tested by flag: PB and the GloryKills packs use their own base classes.
 	// Ground pickups and monsters are STAT_DEFAULT; a held item is STAT_INVENTORY
 	// (inventory.zs:374, :403).
 	private void BuildThings()
 	{
-		thX.Clear(); thY.Clear(); thZ.Clear(); thKind.Clear(); thCol.Clear();
+		thing.Clear(); thKind.Clear(); thCol.Clear(); thMark.Clear(); legend.Clear();
 		thCapped = false;
+
+		int unseen = 0;
+
+		// Stale stamps read as untested.
+		roomRun++;
+		while(room.Size() < level.Sectors.Size()) room.Push(0);
 
 		bool wantMon = (layers & LAY_MONSTER) != 0;
 		bool wantItem = (layers & LAY_ITEM) != 0;
@@ -719,9 +939,14 @@ class PDA_TabMap : PDA_SharedTab
 					k = TH_ITEM;
 				}
 
+				if(!RoomSeen(a.CurSector)) { unseen++; continue; }
+
+				let mk = theme.MarkFor(a);
+				if(mk && mk.hide) continue;
+
 				if(thKind.Size() >= THING_MAX) { thCapped = true; break; }
 
-				AddThing(a, k, int(LayerColor(LayerOfThing(k))));
+				AddThing(a, k, 0, mk);
 			}
 		}
 
@@ -734,16 +959,18 @@ class PDA_TabMap : PDA_SharedTab
 			while(kp = Key(ki.Next()))
 			{
 				if(kp.owner) continue;
+				if(!RoomSeen(kp.CurSector)) { unseen++; continue; }
 
-				// 0 when no lock gives the key a colour (a_keys.cpp:549-564).
-				int col = int(Key.GetMapColorForKey(kp));
-				if((col & 0xffffff) == 0) col = int(LayerColor(LAY_KEY));
+				let mk = theme.MarkFor(kp);
+				if(mk && mk.hide) continue;
 
-				AddThing(kp, TH_KEY, col);
+				AddThing(kp, TH_KEY, int(KeyTint(Key.GetMapColorForKey(kp))), mk);
 			}
 		}
 
 		thTic = Tic();
+
+		if(look == LOOK_LIGHTS) SpreadLight();
 
 		if(!PDA_Report.On()) return;
 
@@ -757,11 +984,11 @@ class PDA_TabMap : PDA_SharedTab
 		}
 
 		String now = String.Format(
-			"THINGS alive %d  pickups %d  keys %d  capped %d  layers %d  "
+			"THINGS alive %d  pickups %d  keys %d  unexplored %d  capped %d  layers %d  "
 			.. "zoom %.2f  cam %.0f %.0f  fit %.4f\n       "
 			.. "VIEW %s  yaw %.1f  pitch %.1f  dist %.0f  camZ %.0f  "
 			.. "z %.0f..%.0f  diag %.0f",
-			mon, item, keys, thCapped ? 1 : 0, layers, zoomMul, camX, camY,
+			mon, item, keys, unseen, thCapped ? 1 : 0, layers, zoomMul, camX, camY,
 			fitS, view3d ? "3D" : "2D", yaw, pitch, dist, camZ, minZ, maxZ,
 			Diagonal());
 
@@ -775,13 +1002,100 @@ class PDA_TabMap : PDA_SharedTab
 	// Last BuildThings readout, to suppress repeats.
 	private String thingsSaid;
 
-	private void AddThing(Actor a, int k, int col)
+	private void AddThing(Actor a, int k, int col, PDA_MapMark mk)
 	{
-		thX.Push(a.pos.x);
-		thY.Push(a.pos.y);
-		thZ.Push(a.pos.z);
+		thMark.Push(mk);
+		Explain(mk);
+
+		thing.Push(a);
 		thKind.Push(k);
 		thCol.Push(col);
+	}
+
+	// Adds a named mark to the legend.
+	private void Explain(PDA_MapMark mk)
+	{
+		if(!mk || mk.label.Length() == 0 || legend.Size() >= LEGEND_MAX) return;
+
+		for(int i = 0; i < legend.Size(); i++)
+			if(legend[i].label == mk.label) return;
+
+		legend.Push(mk);
+	}
+
+	// A room with a mapped line. The computer map and the intermission show every room.
+	private bool RoomSeen(Sector sec)
+	{
+		if(level.allmap || MissedVisible()) return true;
+		if(!sec) return false;
+
+		int at = sec.Index();
+
+		if(abs(room[at]) != roomRun)
+		{
+			room[at] = -roomRun;
+
+			for(int i = 0; i < sec.lines.Size(); i++)
+			{
+				if(!Mapped(sec.lines[i])) continue;
+
+				room[at] = roomRun;
+				break;
+			}
+		}
+
+		return room[at] > 0;
+	}
+
+	// A lock or key colour: KEYS yellow where LOCKDEFS gives none (0, or -1 for an unknown
+	// lock; a_keys.cpp:532-564), and a dark one lightened.
+	private Color KeyTint(Color c)
+	{
+		int v = int(c);
+
+		if(v == -1 || (v & 0xffffff) == 0) return LayerColor(LAY_KEY);
+
+		int lit = (c.r * 30 + c.g * 59 + c.b * 11) / 100;
+		if(lit >= 110) return Color(c.r, c.g, c.b);
+
+		return Color(c.r + (255 - c.r) * 3 / 10, c.g + (255 - c.g) * 3 / 10, c.b + (255 - c.b) * 3 / 10);
+	}
+
+	// A monster fighting something, which is the player unless it has been provoked.
+	private clearscope static bool Awake(Actor a)
+	{
+		return a.target && a.target.health > 0;
+	}
+
+	private Color MonsterColor(Actor a)
+	{
+		if(a.bFriendly) return Themed(theme.friendly, Sk().accent);
+
+		return Awake(a) ? AwakeColor() : LayerColor(LAY_MONSTER);
+	}
+
+	private Color AwakeColor() const { return Themed(theme.awake, Color(255, 80, 60)); }
+
+	private Color YouColor() const { return Themed(theme.you, Color(255, 255, 255)); }
+
+	// A theme's colour, or `own` where it sets none. Opaque white reads as no DTA_FillColor
+	// (VkDoom v_draw.cpp:1079-1085), so the alpha goes.
+	private clearscope static Color Themed(Color c, Color own)
+	{
+		return c.a > 0 ? Color(c.r, c.g, c.b) : own;
+	}
+
+	private Color ThingColor(int i)
+	{
+		if(thMark[i] && thMark[i].col.a > 0) return Themed(thMark[i].col, 0);
+
+		switch(thKind[i])
+		{
+			case TH_KEY:	return Color(thCol[i]);
+			case TH_ITEM:	return LayerColor(LAY_ITEM);
+		}
+
+		return MonsterColor(thing[i]);
 	}
 
 	// pda_dev: logs camera changes; independent of BuildThings.
@@ -800,6 +1114,45 @@ class PDA_TabMap : PDA_SharedTab
 		camSaid = now;
 		Report(now);
 	}
+
+	// pda_dev: mean milliseconds a frame spends on lines and on figures.
+	private void ReportCost(double lines, double figures)
+	{
+		if(!PDA_Report.On()) return;
+
+		costLines += lines;
+		costFigures += figures;
+		if(++costN < COST_FRAMES) return;
+
+		Report(String.Format("COST lines %.2f ms of %d   figures %.2f ms, %d in view of %d",
+							 costLines / costN, kind.Size(), costFigures / costN, inView.Size(), thing.Size()));
+
+		costN = 0;
+		costLines = costFigures = 0;
+	}
+
+	const COST_FRAMES = 60;
+	private int costN;
+	private double costLines, costFigures;
+
+	// pda_dev: the cone's width, and how much of a full circle walls leave in sight.
+	private void ReportView()
+	{
+		if(!PDA_Report.On() || sightReach <= 0) return;
+
+		int open = 0;
+		for(int i = 0; i < SIGHT_RAYS; i++) if(sight[i] >= sightReach) open++;
+
+		String now = String.Format("VIEW fov %.0f drawn %.0f  sight open %d of %d rays at %.0f units",
+							 players[consoleplayer].FOV, ViewWidth(), open, SIGHT_RAYS, sightReach);
+
+		if(now == viewSaid) return;
+
+		viewSaid = now;
+		Report(now);
+	}
+
+	private String viewSaid;
 
 	// Last ReportCam line, to suppress repeats.
 	private String camSaid;
@@ -1103,6 +1456,8 @@ class PDA_TabMap : PDA_SharedTab
 
 		chipHover = ChipAt(mx, my);
 		viewHover = ViewChipAt(mx, my);
+		styleHover = styleW > 0 && mx >= styleX && mx <= styleX + styleW
+				  && my >= styleY && my <= styleY + styleH;
 		gizHover = InGizmo(mx, my);
 	}
 
@@ -1253,7 +1608,7 @@ class PDA_TabMap : PDA_SharedTab
 		if(!began) return;
 
 		if(gizHover) dragOwner = DRAG_DIAL;
-		else if(InViewport(ptrX, ptrY) && !viewHover && chipHover < 0) dragOwner = DRAG_MAP;
+		else if(InViewport(ptrX, ptrY) && !viewHover && !styleHover && chipHover < 0) dragOwner = DRAG_MAP;
 	}
 
 	// On the dial the knob follows the pointer; on the map a drag pans in 2D and orbits in 3D.
@@ -1292,6 +1647,8 @@ class PDA_TabMap : PDA_SharedTab
 
 		// Each cell selects its own view.
 		if(viewHover) { ChooseView(ptrX >= viewSplit); return; }
+
+		if(styleHover) { NextLook(); return; }
 
 		if(chipHover >= 0 && chipHover < chipBit.Size())
 			ToggleLayer(chipBit[chipHover]);
@@ -1343,6 +1700,11 @@ class PDA_TabMap : PDA_SharedTab
 				ToggleView();
 				return true;
 
+			case 77:	// M
+			case 109:	// m
+				NextLook();
+				return true;
+
 			case 43:	// +
 			case 61:	// =, unshifted +
 				Zoom(1);
@@ -1379,6 +1741,20 @@ class PDA_TabMap : PDA_SharedTab
 		layers = now;
 		thTic = -1;
 		thCapped = false;
+	}
+
+	// Resolves the style when a setting behind it changes.
+	private void SyncTheme()
+	{
+		String now = PDA_MapTheme.Stamp();
+		if(theme && now == themeWas) return;
+
+		themeWas = now;
+		theme = PDA_MapTheme.Resolve();
+		look = theme.look;
+
+		// Marks and light come from the actor sample.
+		thTic = -1;
 	}
 
 	void ToggleLayer(int bit)
@@ -1453,6 +1829,7 @@ class PDA_TabMap : PDA_SharedTab
 	{
 		PDA_Chrome.Panel(px0, y, panelW, panelH, u, Sk(), 0.9);
 
+		SyncTheme();
 		SyncLayers();
 
 		// A changed cache reframes an unmoved view.
@@ -1463,6 +1840,8 @@ class PDA_TabMap : PDA_SharedTab
 		// Cleared each frame so undrawn controls take no clicks.
 		gizR = 0;
 		viewW = 0;
+		styleW = 0;
+
 
 		// Empty cache. Tests the cache, since allmap draws unmapped lines.
 		if(kind.Size() == 0)
@@ -1520,20 +1899,49 @@ class PDA_TabMap : PDA_SharedTab
 			BuildThings();
 
 		ReportCam();
+		ReportView();
+
+		double from = MSTimeF();
+
+		if(look == LOOK_LIGHTS) Relight();
 
 		if(view3d) DrawLines3D(u);
 		else DrawLines(u);
 
-		// Marks and the arrow are screen-sized and overhang the viewport edge;
-		// PDA_Clip.Fill trims their fills, ClipSeg their strokes.
+		// Marks and figures overhang the viewport edge; the clip trims textures and shapes,
+		// PDA_Clip.Fill and Line the rest.
 		int ox, oy, ow, oh;
 		[ox, oy, ow, oh] = PDA_Clip.Push(vx, vy, vw, vh);
 
-		if(WantThings()) DrawThings(u);
+		double mid = MSTimeF();
 
-		DrawPlayer(u);
+		SetGround(view3d);
+
+		if(look == LOOK_CLASSIC)
+		{
+			if(WantThings()) DrawMarks(u);
+			DrawArrow(u);
+		}
+		else
+		{
+			if(layers & LAY_KEY) DrawLocks(u);
+			DrawCone(u);
+
+			if(WantThings())
+			{
+				FindInView(u);
+
+				if(look == LOOK_DIORAMA) DrawFigures(u);
+				else DrawGlows(u);
+			}
+
+			if(look == LOOK_DIORAMA) DrawFigureYou(u);
+			else DrawGlowYou(u);
+		}
 
 		PDA_Clip.Pop(ox, oy, ow, oh);
+
+		ReportCost(mid - from, MSTimeF() - mid);
 
 		if(page) DrawTools(f, u);
 
@@ -1629,6 +2037,12 @@ class PDA_TabMap : PDA_SharedTab
 
 				LineLook(k, u, col, a, t);
 
+				if(Lightable(k))
+				{
+					DrawLit(i, k, col, a, t, t);
+					continue;
+				}
+
 				Stroke2D(ScrX(ax[i]), ScrY(ay[i]), ScrX(bx[i]), ScrY(by[i]),
 						 t, col, a);
 			}
@@ -1697,6 +2111,12 @@ class PDA_TabMap : PDA_SharedTab
 
 				LineLook(k, u, col, a, t);
 
+				if(Lightable(k))
+				{
+					DrawLit(i, k, col, a, t, thin);
+					continue;
+				}
+
 				// Foot.
 				Stroke3D(ax[i], ay[i], fz1[i], bx[i], by[i], fz2[i],
 						 col, a, t);
@@ -1718,6 +2138,305 @@ class PDA_TabMap : PDA_SharedTab
 		}
 	}
 
+	// Lights
+
+	// Walls and edges take light; secrets keep their colour.
+	private bool Lightable(int k) const
+	{
+		return look == LOOK_LIGHTS && (k == LN_SOLID || k == LN_TWOSIDED);
+	}
+
+	// Cached line i with the light on it, in pieces where it is lit. `thin` is an upright's weight.
+	private void DrawLit(int i, int k, Color col, double a, double t, double thin)
+	{
+		bool wall = view3d && k == LN_SOLID && (cz1[i] - fz1[i] > 1.0 || cz2[i] - fz2[i] > 1.0);
+
+		int n = max(1, litN[i]);
+
+		for(int p = 0; p < n; p++)
+		{
+			double f0 = double(p) / n, f1 = double(p + 1) / n, fm = (f0 + f1) * 0.5;
+
+			Color c = col;
+			double b = theme.dark;
+
+			if(litN[i] > 0)
+				[c, b] = Lit(ax[i] + (bx[i] - ax[i]) * fm, ay[i] + (by[i] - ay[i]) * fm, col);
+
+			LinePart(i, wall, f0, f1, c, a * b, t);
+
+			if(wall && p == 0)     Upright(ax[i], ay[i], fz1[i], cz1[i], c, a * b, thin);
+			if(wall && p == n - 1) Upright(bx[i], by[i], fz2[i], cz2[i], c, a * b, thin);
+		}
+	}
+
+	private void Upright(double x, double y, double z1, double z2, Color col, double a, double t)
+	{
+		Stroke3D(x, y, z1, x, y, z2, col, a * 0.45, t);
+	}
+
+	// The part of cached line i from f0 to f1 of its length; a 3D wall's foot and head.
+	private void LinePart(int i, bool wall, double f0, double f1, Color col, double a, double t)
+	{
+		double dx = bx[i] - ax[i], dy = by[i] - ay[i];
+
+		double x1 = ax[i] + dx * f0, y1 = ay[i] + dy * f0;
+		double x2 = ax[i] + dx * f1, y2 = ay[i] + dy * f1;
+
+		if(!view3d)
+		{
+			Stroke2D(ScrX(x1), ScrY(y1), ScrX(x2), ScrY(y2), t, col, a);
+			return;
+		}
+
+		double df = fz2[i] - fz1[i], dc = cz2[i] - cz1[i];
+
+		Stroke3D(x1, y1, fz1[i] + df * f0, x2, y2, fz1[i] + df * f1, col, a, t);
+
+		if(wall) Stroke3D(x1, y1, cz1[i] + dc * f0, x2, y2, cz1[i] + dc * f1, col, a * 0.75, t);
+	}
+
+	// A wall of colour `col` as lit at a map point: its colour, and its opacity over its own.
+	private Color, double Lit(double x, double y, Color col) const
+	{
+		double r, g, b;
+
+		int at = CellAt(x, y);
+
+		if(at >= 0)
+		{
+			r = litR[at];
+			g = litG[at];
+			b = litB[at];
+		}
+
+		if(lampOn)
+		{
+			double dx = x - lampX, dy = y - lampY;
+			double far = sqrt(dx * dx + dy * dy);
+			double lamp = 1.0 - far / theme.lampReach;
+
+			if(lamp > 0 && Sees(dx, dy, far))
+			{
+				Color you = YouColor();
+
+				r += lamp * you.r / 255.0;
+				g += lamp * you.g / 255.0;
+				b += lamp * you.b / 255.0;
+			}
+		}
+
+		double most = max(r, max(g, b));
+		if(most <= 0.01) return col, theme.dark;
+
+		double bright = min(1.0, most);
+		double w = min(1.0, bright * LIT_TAKE);
+		double k = w * 255.0 / most;
+
+		return Color(int(col.r * (1 - w) + r * k), int(col.g * (1 - w) + g * k), int(col.b * (1 - w) + b * k)),
+			   theme.dark + (1.0 - theme.dark) * bright;
+	}
+
+	// The light cell holding a map point; -1 outside the grid.
+	private int CellAt(double x, double y) const
+	{
+		if(gridW == 0 || x < gridX || y < gridY) return -1;
+
+		int cx = int((x - gridX) / gridCell), cy = int((y - gridY) / gridCell);
+
+		return cx < gridW && cy < gridH ? cy * gridW + cx : -1;
+	}
+
+	// Spreads the sampled monsters, keys and locks over the light grid.
+	private void SpreadLight()
+	{
+		double wide = maxX - minX + LIT_CELL, high = maxY - minY + LIT_CELL;
+
+		gridCell = max(LIT_CELL, sqrt(wide * high / LIT_CELLS));
+		gridX = minX - LIT_CELL * 0.5;
+		gridY = minY - LIT_CELL * 0.5;
+		gridW = int(wide / gridCell) + 1;
+		gridH = int(high / gridCell) + 1;
+
+		int n = gridW * gridH;
+
+		litR.Resize(n);
+		litG.Resize(n);
+		litB.Resize(n);
+
+		for(int i = 0; i < n; i++)
+		{
+			litR[i] = 0;
+			litG[i] = 0;
+			litB[i] = 0;
+		}
+
+		for(int i = 0; i < thing.Size(); i++)
+		{
+			let a = thing[i];
+
+			if(thKind[i] == TH_KEY) Shine(a.pos.x, a.pos.y, ThingColor(i), theme.keyReach, KEY_LIT);
+
+			if(thKind[i] == TH_MONSTER)
+			{
+				bool up = Awake(a);
+
+				Shine(a.pos.x, a.pos.y, ThingColor(i), up ? theme.awakeReach : theme.asleepReach,
+					  up ? AWAKE_LIT : SLEEP_LIT);
+			}
+		}
+
+		for(int i = 0; (layers & LAY_KEY) && i < lineLock.Size(); i++)
+			if(lineLock[i] != 0)
+				Shine((ax[i] + bx[i]) * 0.5, (ay[i] + by[i]) * 0.5,
+					  KeyTint(Key.GetMapColorForLock(lineLock[i])), theme.asleepReach, SLEEP_LIT);
+	}
+
+	private void Shine(double x, double y, Color col, double reach, double strength)
+	{
+		if(reach <= 0) return;
+
+		reach = max(reach, gridCell);
+
+		int x1 = max(0, int((x - reach - gridX) / gridCell)), x2 = min(gridW - 1, int((x + reach - gridX) / gridCell));
+		int y1 = max(0, int((y - reach - gridY) / gridCell)), y2 = min(gridH - 1, int((y + reach - gridY) / gridCell));
+
+		for(int cy = y1; cy <= y2; cy++)
+		{
+			double dy = gridY + (cy + 0.5) * gridCell - y;
+
+			for(int cx = x1; cx <= x2; cx++)
+			{
+				double dx = gridX + (cx + 0.5) * gridCell - x;
+				double far = sqrt(dx * dx + dy * dy);
+
+				if(far >= reach) continue;
+
+				double k = strength * (1.0 - far / reach) / 255.0;
+				int at = cy * gridW + cx;
+
+				litR[at] += col.r * k;
+				litG[at] += col.g * k;
+				litB[at] += col.b * k;
+			}
+		}
+	}
+
+	// Moves the lamp to the player and finds the lines that are lit, LIT_SLICE a frame.
+	private void Relight()
+	{
+		if(!WantThings()) gridW = 0;
+
+		let pm = You();
+
+		lampOn = pm && theme.lampReach > 0;
+
+		if(pm)
+		{
+			lampX = pm.pos.x;
+			lampY = pm.pos.y;
+
+			CastSight(pm, theme.lampReach);
+		}
+
+		int total = lineAt.Size();
+
+		for(int c = min(total, LIT_SLICE); c > 0; c--)
+		{
+			if(litAt >= total) litAt = 0;
+
+			litN[litAt] = LitPieces(litAt);
+			litAt++;
+		}
+	}
+
+	// The pieces cached line i is lit in, 0 for dark.
+	private int LitPieces(int i) const
+	{
+		double dx = bx[i] - ax[i], dy = by[i] - ay[i];
+
+		int n = clamp(int(ceil(sqrt(dx * dx + dy * dy) / LIT_PIECE)), 1, LIT_MOST);
+
+		for(int p = 0; p < n; p++)
+		{
+			double f = (p + 0.5) / n;
+			double x = ax[i] + dx * f, y = ay[i] + dy * f;
+
+			double px = x - lampX, py = y - lampY;
+			if(lampOn && px * px + py * py < theme.lampReach * theme.lampReach) return n;
+
+			int at = CellAt(x, y);
+			if(at >= 0 && litR[at] + litG[at] + litB[at] > 0.01) return n;
+		}
+
+		return 0;
+	}
+
+	// Monsters, items and keys as points of light.
+	private void DrawGlows(double u)
+	{
+		double k = u * MarkScale() * theme.glow;
+
+		for(int i = 0; i < inView.Size(); i++)
+			if(thKind[inView[i]] == TH_ITEM)
+				PDA_MapFigure.Glow(theme.glowArt, ivX[i], ivY[i], GLOW_ITEM * k, ThingColor(inView[i]),
+								   max(0.5, Fade(ivD[i])) * 0.8);
+
+		// Glows first, then cores: one texture, so each pass draws as a batch.
+		for(int pass = 0; pass < 2; pass++)
+		{
+			for(int i = 0; i < inView.Size(); i++)
+			{
+				if(thKind[inView[i]] != TH_MONSTER) continue;
+
+				let a = thing[inView[i]];
+				bool up = Awake(a);
+
+				if(pass == 1 && !up) continue;
+
+				double fade = max(0.5, Fade(ivD[i]));
+
+				if(up) fade *= 1.0 - theme.pulse * (0.5 + 0.5 * sin(MSTimeF() * 360.0 / PULSE_MS + a.pos.x));
+
+				double big = clamp(a.radius / 20.0, 0.8, 2.0) * k;
+
+				if(pass == 1) PDA_MapFigure.Glow(theme.glowArt, ivX[i], ivY[i], GLOW_CORE * big, Color(255, 225, 205), fade);
+				else PDA_MapFigure.Glow(theme.glowArt, ivX[i], ivY[i], (up ? GLOW_AWAKE : GLOW_SLEEP) * big,
+										ThingColor(inView[i]), fade * (up ? 0.9 : 0.75));
+			}
+		}
+
+		for(int i = 0; i < inView.Size(); i++)
+			if(thKind[inView[i]] != TH_KEY) ModIcon(inView[i], ivX[i], ivY[i], u);
+
+		DrawBeams(u);
+
+		for(int i = 0; i < inView.Size(); i++)
+		{
+			if(thKind[inView[i]] != TH_KEY) continue;
+
+			Color col = ThingColor(inView[i]);
+
+			PDA_MapFigure.Glow(theme.glowArt, ivX[i], ivY[i], GLOW_KEY * k, col, 1.0);
+			KeyIcon(inView[i], ivX[i], ivY[i], col, u);
+		}
+	}
+
+	// The player's lamp.
+	private void DrawGlowYou(double u)
+	{
+		let pm = You();
+		if(!pm) return;
+
+		double sx, sy, s, d;
+		if(!Project(pm.pos.x, pm.pos.y, pm.pos.z, sx, sy, s, d)) return;
+
+		double k = u * MarkScale() * theme.glow;
+
+		PDA_MapFigure.Glow(theme.glowArt, sx, sy, GLOW_YOU * k, YouColor(), 0.5);
+		PDA_MapFigure.Glow(theme.glowArt, sx, sy, GLOW_YOU * 0.3 * k, Color(255, 255, 255), 1.0);
+	}
+
 	// Project, clip, fade, draw.
 	private void Stroke3D(double x1, double y1, double z1,
 						  double x2, double y2, double z2,
@@ -1736,19 +2455,6 @@ class PDA_TabMap : PDA_SharedTab
 
 		Screen.DrawThickLine(int(sx1), int(sy1), int(sx2), int(sy2),
 							 t, col, int(fade * 255));
-	}
-
-	// switch instead of a static const array: a static function cannot read one
-	// (Unknown identifier).
-	private clearscope static int LayerOfThing(int k)
-	{
-		switch(k)
-		{
-			case TH_MONSTER:	return LAY_MONSTER;
-			case TH_KEY:		return LAY_KEY;
-		}
-
-		return LAY_ITEM;
 	}
 
 	// Layer to thing kind, for the legend; -1 for line layers (TH_MONSTER is 0).
@@ -1789,11 +2495,104 @@ class PDA_TabMap : PDA_SharedTab
 		return max(MARK_MIN, MARK_BASE * u * MarkScale());
 	}
 
-	// Thing mark in screen space, also drawn by the legend. Shapes identify kinds:
-	// a key colour can match the monster amber.
+	// Map to screen: the spot, its pixels per map unit and its depth, which grows away from
+	// the viewer (northward in the flat view). False behind the near plane.
+	private bool Project(double wx, double wy, double wz, out double sx, out double sy,
+						 out double s, out double d) const
+	{
+		if(!view3d)
+		{
+			sx = ScrX(wx);
+			sy = ScrY(wy);
+			s = drawS;
+			d = wy;
+			return true;
+		}
+
+		double cx, cy, cz;
+		ToCam(wx, wy, wz, cx, cy, cz);
+
+		if(cz < NEAR3D) return false;
+
+		s = focal / cz;
+		d = cz;
+		sx = vx + vw * 0.5 + cx * s;
+		sy = vy + vh * 0.5 - cy * s;
+
+		return true;
+	}
+
+	// The ground's axes on screen: the orbit camera's, or the flat view's.
+	private void SetGround(bool tilted)
+	{
+		gdRX = tilted ? rgX : 1.0;
+		gdRY = tilted ? rgY : 0.0;
+		gdUX = tilted ? upX : 0.0;
+		gdUY = tilted ? upY : 1.0;
+
+		gdSquash = sqrt(gdUX * gdUX + gdUY * gdUY);
+	}
+
+	// The screen point `reach` pixels along the ground from a spot, at map angle `ang`.
+	private double, double OnGround(double sx, double sy, double ang, double reach) const
+	{
+		double c = cos(ang) * reach, s = sin(ang) * reach;
+
+		return sx + c * gdRX + s * gdRY, sy - c * gdUX - s * gdUY;
+	}
+
+	// A base lying on the ground, over a patch that clears the wireframe, with a notch on its
+	// rim facing `ang`.
+	private void Stand(double sx, double sy, double r, double ang, Color col, double alpha,
+					   bool notch = true) const
+	{
+		PDA_MapFigure.Base(theme.baseArt, sx, sy, r, r * gdSquash, Sk().ground, 0.8);
+		PDA_MapFigure.Base(theme.baseArt, sx, sy, r, r * gdSquash, col, alpha);
+
+		if(notch) Notch(sx, sy, r, ang, col, alpha);
+	}
+
+	private void Notch(double sx, double sy, double r, double ang, Color col, double alpha) const
+	{
+		double tx, ty, lx, ly, rx, ry;
+		[tx, ty] = OnGround(sx, sy, ang, r * NOTCH_TIP);
+		[lx, ly] = OnGround(sx, sy, ang + NOTCH_ANG, r);
+		[rx, ry] = OnGround(sx, sy, ang - NOTCH_ANG, r);
+
+		double t = max(1.5, r * 0.28);
+		int a = int(alpha * 255);
+
+		PDA_Clip.Line(lx, ly, tx, ty, t, col, a);
+		PDA_Clip.Line(rx, ry, tx, ty, t, col, a);
+
+		// Fills the notch.
+		[lx, ly] = OnGround(sx, sy, ang, r);
+		[rx, ry] = OnGround(sx, sy, ang, r * (NOTCH_TIP - 0.25));
+		PDA_Clip.Line(lx, ly, rx, ry, t * 1.5, col, a);
+	}
+
+	// Thing mark in screen space: the classic look's, and every look's items and legend. Shapes
+	// identify kinds: a key colour can match the monster amber. The caller of a monster mark
+	// sets the ground.
 	private void Mark(int k, double sx, double sy, Color col, double m,
 					  double alpha) const
 	{
+		if(k == TH_MONSTER && look == LOOK_DIORAMA)
+		{
+			Stand(sx, sy, m * 0.36, 90, col, alpha);
+			return;
+		}
+
+		if(k != TH_KEY && look == LOOK_LIGHTS)
+		{
+			PDA_MapFigure.Glow(theme.glowArt, sx, sy, m * 0.6, col, alpha);
+
+			if(k != TH_MONSTER) return;
+
+			PDA_MapFigure.Glow(theme.glowArt, sx, sy, m * 0.3, Color(255, 225, 205), alpha);
+			return;
+		}
+
 		double h = m * 0.5;
 
 		// Clears the wireframe under the mark with the skin's ground colour.
@@ -1817,7 +2616,7 @@ class PDA_TabMap : PDA_SharedTab
 			return;
 		}
 
-		if(k == TH_KEY)
+		if(k == TH_KEY && look == LOOK_CLASSIC)
 		{
 			// Key: cross.
 			double t = max(1.0, m * 0.32);
@@ -1830,6 +2629,25 @@ class PDA_TabMap : PDA_SharedTab
 			return;
 		}
 
+		if(k == TH_KEY)
+		{
+			// Key: a bow with a hole, a shaft and two teeth.
+			double b = m * 0.46, t = max(1.0, m * 0.14);
+
+			PDA_Clip.Fill(col, alpha, int(sx - h), int(sy - b * 0.5),
+					      max(1, int(b)), max(1, int(b)));
+			PDA_Clip.Fill(Sk().ground, alpha, int(sx - h + t), int(sy - b * 0.5 + t),
+					      max(1, int(b - t * 2)), max(1, int(b - t * 2)));
+			PDA_Clip.Fill(col, alpha, int(sx - h + b), int(sy - t * 0.5),
+					      max(1, int(m - b)), max(1, int(t)));
+
+			for(int i = 0; i < 2; i++)
+				PDA_Clip.Fill(col, alpha, int(sx + h - t * (1 + i * 2)), int(sy),
+						      max(1, int(t)), max(1, int(m * 0.26)));
+
+			return;
+		}
+
 		// Item: square.
 		double s = m * 0.75;
 
@@ -1837,14 +2655,510 @@ class PDA_TabMap : PDA_SharedTab
 				      max(1, int(s)), max(1, int(s)));
 	}
 
-	// Actor marks.
-	private void DrawThings(double u)
+	// Pixels per map unit a figure is drawn at, from its spot's. The flat view keeps to scale.
+	private double FigScale(double s, double u, double least = 1.0) const
+	{
+		double to = s * FIG_K;
+
+		if(view3d) to = max(to, FIG_MIN * least * u / FIG_TALL);
+
+		return to * MarkScale();
+	}
+
+	// Whether figures draw at this scale; the flat view needs some zoom.
+	private bool FigShows(double fs, double u) const
+	{
+		return view3d || fs * FIG_TALL >= FIG_SHOW * u;
+	}
+
+	private double BaseSize(Actor a, double fs, double u, double least = BASE_MIN) const
+	{
+		return max(min(a.radius, BASE_MAX) * fs, MarkSize(u) * least);
+	}
+
+	// The actor's sprite standing at a spot, turned to the viewer.
+	private void Figure(Actor a, double sx, double sy, double fs, double alpha) const
+	{
+		if(a.bInvisible) return;
+
+		// The flat view looks north.
+		double view = view3d ? atan2(a.pos.y - eyeY, a.pos.x - eyeX) : 90.0;
+
+		TextureID tex;
+		bool flip;
+		[tex, flip] = PDA_MapFigure.Frame(a, PDA_MapFigure.Rotation(view, a.angle));
+
+		if(tex.IsValid()) PDA_MapFigure.Draw(a, tex, flip, sx, sy, fs, alpha * a.Alpha);
+	}
+
+	// Monsters, items and keys: bases under items, items under figures, keys over all. Each base
+	// pass is one texture, so it draws as a batch.
+	private void DrawFigures(double u)
+	{
+		SortShown();
+
+		double m = MarkSize(u);
+
+		for(int pass = 0; pass < 3; pass++)
+		{
+			for(int i = 0; i < inView.Size(); i++)
+			{
+				if(thKind[inView[i]] != TH_MONSTER) continue;
+
+				let a = thing[inView[i]];
+
+				double r = BaseSize(a, FigScale(ivS[i], u), u);
+				double alpha = max(0.6, Fade(ivD[i])) * (Awake(a) ? 1.0 : ASLEEP_BASE);
+
+				if(pass == 0)      PDA_MapFigure.Base(theme.baseArt, ivX[i], ivY[i], r, r * gdSquash, Sk().ground, 0.8);
+				else if(pass == 1) PDA_MapFigure.Base(theme.baseArt, ivX[i], ivY[i], r, r * gdSquash, ThingColor(inView[i]), alpha);
+				else               Notch(ivX[i], ivY[i], r, a.angle, ThingColor(inView[i]), alpha);
+			}
+		}
+
+		for(int i = 0; i < inView.Size(); i++)
+			if(thKind[inView[i]] == TH_ITEM && !ModIcon(inView[i], ivX[i], ivY[i], u))
+				DrawItem(inView[i], ivX[i], ivY[i], m, Fade(ivD[i]), u);
+
+		// The nearest FIG_MAX; the flat view has no near, so a crowd there is bases alone.
+		int from = max(0, byDepth.Size() - FIG_MAX);
+		if(!view3d && from > 0) from = byDepth.Size();
+
+		for(int o = from; o < byDepth.Size(); o++)
+		{
+			int i = byDepth[o];
+			if(thKind[inView[i]] != TH_MONSTER) continue;
+
+			let a = thing[inView[i]];
+			double fs = FigScale(ivS[i], u);
+
+			if(FigShows(fs, u) && !ModIcon(inView[i], ivX[i], ivY[i], u))
+				Figure(a, ivX[i], ivY[i], fs, max(0.6, Fade(ivD[i])) * (Awake(a) ? 1.0 : ASLEEP_FIG));
+		}
+
+		DrawBeams(u);
+
+		for(int o = 0; o < byDepth.Size(); o++)
+		{
+			int i = byDepth[o];
+
+			if(thKind[inView[i]] == TH_KEY)
+				DrawKey(inView[i], ivX[i], ivY[i], ThingColor(inView[i]), u);
+		}
+	}
+
+	// A beam reaches into view from a key below it.
+	private void DrawBeams(double u)
+	{
+		for(int i = 0; view3d && i < thing.Size(); i++)
+			if(thKind[i] == TH_KEY && OnMap(i))
+				DrawBeam(thing[i], ThingColor(i), u);
+	}
+
+	private double Fade(double d) const { return view3d ? DepthFade(d) : 1.0; }
+
+	// Thing i is still there: alive, or still on the ground.
+	private bool OnMap(int i) const
+	{
+		let a = thing[i];
+		if(!a) return false;
+
+		if(thKind[i] == TH_MONSTER) return a.health > 0;
+
+		let inv = Inventory(a);
+		return inv && !inv.owner;
+	}
+
+	// Fills the inView arrays.
+	private void FindInView(double u)
+	{
+		inView.Clear();
+		ivX.Clear(); ivY.Clear(); ivS.Clear(); ivD.Clear();
+
+		for(int i = 0; i < thing.Size(); i++)
+		{
+			if(!OnMap(i)) continue;
+
+			let a = thing[i];
+
+			double sx, sy, s, d;
+			if(!Project(a.pos.x, a.pos.y, a.pos.z, sx, sy, s, d)) continue;
+
+			if(!InViewport(sx, sy, FIG_REACH * FigScale(s, u) + KEY_PX * u)) continue;
+
+			inView.Push(i);
+			ivX.Push(sx); ivY.Push(sy); ivS.Push(s); ivD.Push(d);
+		}
+	}
+
+	// Orders the things in view far to near: a counting sort over SORT_BANDS of depth.
+	private void SortShown()
+	{
+		int n = inView.Size();
+
+		byDepth.Clear();
+		if(n == 0) return;
+
+		double lo = ivD[0], hi = ivD[0];
+
+		for(int i = 1; i < n; i++)
+		{
+			lo = min(lo, ivD[i]);
+			hi = max(hi, ivD[i]);
+		}
+
+		double k = (SORT_BANDS - 1) / max(1.0, hi - lo);
+
+		// Things before each band, then each band's next place.
+		int at[SORT_BANDS + 1];
+		for(int b = 0; b <= SORT_BANDS; b++) at[b] = 0;
+
+		for(int i = 0; i < n; i++)
+		{
+			at[int((hi - ivD[i]) * k) + 1]++;
+			byDepth.Push(0);
+		}
+
+		for(int b = 1; b <= SORT_BANDS; b++) at[b] += at[b - 1];
+
+		for(int i = 0; i < n; i++)
+		{
+			int b = int((hi - ivD[i]) * k);
+
+			byDepth[at[b]] = i;
+			at[b]++;
+		}
+	}
+
+	// An item's square; in 3D, on a stalk that shows its height.
+	private void DrawItem(int i, double sx, double sy, double m, double fade, double u)
+	{
+		let a = thing[i];
+		Color col = ThingColor(i);
+
+		if(view3d)
+		{
+			double hx, hy, s, d;
+			if(!Project(a.pos.x, a.pos.y, a.pos.z + MARK_STALK, hx, hy, s, d)) return;
+
+			PDA_Clip.Line(sx, sy, hx, hy, max(1.0, STALK_T * u), col,
+						  int(STALK_ALPHA * fade * 255));
+
+			sx = hx;
+			sy = hy;
+		}
+
+		// The floor keeps far marks readable (DepthFade bottoms out at 0.22).
+		Mark(TH_ITEM, sx, sy, col, m, max(0.6, 0.95 * fade));
+	}
+
+	// A key's sprite on a base of its colour.
+	private void DrawKey(int i, double sx, double sy, Color col, double u)
+	{
+		Stand(sx, sy, KEY_PX * u * MarkScale() * 0.55, 0, col, 1.0, false);
+		KeyIcon(i, sx, sy, col, u);
+	}
+
+	// A key's own icon, or its sprite.
+	private void KeyIcon(int i, double sx, double sy, Color col, double u)
+	{
+		if(ModIcon(i, sx, sy, u)) return;
+
+		TextureID tex;
+		bool flip;
+		[tex, flip] = PDA_MapFigure.Frame(thing[i], 0);
+
+		if(DrawIcon(tex, sx, sy, u)) return;
+
+		double box = KEY_PX * u * MarkScale();
+		Mark(TH_KEY, sx, view3d ? sy - box * 0.5 : sy, col, box, 1.0);
+	}
+
+	// The icon a mod gives thing i; false for none.
+	private bool ModIcon(int i, double sx, double sy, double u)
+	{
+		return thMark[i] && DrawIcon(thMark[i].art, sx, sy, u);
+	}
+
+	// Art at icon size, standing on its spot in 3D and lying on it in the flat view.
+	private bool DrawIcon(TextureID tex, double sx, double sy, double u)
+	{
+		if(!tex.IsValid()) return false;
+
+		double box = KEY_PX * u * MarkScale();
+
+		PDA_Viewport.DrawFitted(PDA_Rect.Make(sx - box * 0.5, view3d ? sy - box : sy - box * 0.5, box, box),
+								tex, 1.0, true, PDA_Viewport.FIT_BOTTOM);
+		return true;
+	}
+
+	// A fading column of light over a key.
+	private void DrawBeam(Actor a, Color col, double u)
+	{
+		double tall = dist * BEAM_TALL / BEAM_STEPS;
+
+		for(int i = 0; i < BEAM_STEPS; i++)
+		{
+			double left = 1.0 - double(i) / BEAM_STEPS;
+			double z = a.pos.z + tall * i;
+
+			Stroke3D(a.pos.x, a.pos.y, z, a.pos.x, a.pos.y, z + tall, col, left * 0.8,
+					 max(2.0, BEAM_T * u * MarkScale()));
+			Stroke3D(a.pos.x, a.pos.y, z, a.pos.x, a.pos.y, z + tall, Color(255, 255, 255),
+					 left * left * 0.6, max(1.0, BEAM_T * 0.35 * u * MarkScale()));
+		}
+	}
+
+	// Locked doors and switches in their key's colour: a thick line, or in 3D a barred panel.
+	private void DrawLocks(double u)
+	{
+		for(int i = 0; i < lineLock.Size(); i++)
+		{
+			if(lineLock[i] == 0) continue;
+
+			Color col = KeyTint(Key.GetMapColorForLock(lineLock[i]));
+
+			if(view3d) DrawPanel(i, col, u);
+			else Stroke2D(ScrX(ax[i]), ScrY(ay[i]), ScrX(bx[i]), ScrY(by[i]),
+						  Weight(LOCK_T, u), col, 1.0);
+		}
+	}
+
+	// A panel on cached line i, on the taller side's floor: a closed door's own sector has no
+	// height. Bars fill it, since the engine swaps red and blue in a Shape2D's colour
+	// (VkDoom hw_draw2d.cpp:90 corrects only its own buffer).
+	private void DrawPanel(int i, Color col, double u)
+	{
+		let l = level.Lines[lineAt[i]];
+
+		Sector sec = l.frontsector;
+		if(!sec) return;
+
+		if(l.backsector && Gap(l.backsector, l.v1.p) > Gap(sec, l.v1.p)) sec = l.backsector;
+
+		Vector2 v1 = l.v1.p, v2 = l.v2.p;
+
+		double z1 = sec.floorplane.ZatPoint(v1), z2 = sec.floorplane.ZatPoint(v2);
+		double h1 = min(Gap(sec, v1), LOCK_TALL), h2 = min(Gap(sec, v2), LOCK_TALL);
+
+		double t = Weight(LINE_THICK, u);
+
+		for(int b = 0; b <= LOCK_BARS; b++)
+		{
+			double k = double(b) / LOCK_BARS;
+			bool edge = b == 0 || b == LOCK_BARS;
+
+			Stroke3D(v1.x, v1.y, z1 + h1 * k, v2.x, v2.y, z2 + h2 * k, col, edge ? 1.0 : LOCK_ALPHA, t);
+		}
+
+		Stroke3D(v1.x, v1.y, z1, v1.x, v1.y, z1 + h1, col, 1.0, t);
+		Stroke3D(v2.x, v2.y, z2, v2.x, v2.y, z2 + h2, col, 1.0, t);
+	}
+
+	private clearscope static double Gap(Sector sec, Vector2 v)
+	{
+		return sec.ceilingplane.ZatPoint(v) - sec.floorplane.ZatPoint(v);
+	}
+
+	// The console player's body; null outside a game.
+	private clearscope static PlayerPawn You()
+	{
+		if(consoleplayer < 0 || consoleplayer >= MAXPLAYERS) return null;
+		if(!playeringame[consoleplayer]) return null;
+
+		return players[consoleplayer].mo;
+	}
+
+	// Fills `sight` with the distance to the nearest wall at each angle. A wall covers the rays
+	// between its ends. Doors move, so each tic casts again.
+	private void CastSight(PlayerPawn pm, double reach)
+	{
+		if(sightTic == Tic() && sightAt == pm.pos && sightReach >= reach) return;
+
+		sightTic = Tic();
+		sightAt = pm.pos;
+		sightReach = reach;
+
+		for(int i = 0; i < SIGHT_RAYS; i++) sight[i] = reach;
+
+		double eye = pm.pos.z + pm.ViewHeight;
+
+		let it = BlockLinesIterator.CreateFromPos(pm.pos, pm.height, reach, pm.CurSector);
+
+		while(it.Next())
+		{
+			let l = it.CurLine;
+			if(!Blocks(l, eye)) continue;
+
+			double x1 = l.v1.p.x - pm.pos.x, y1 = l.v1.p.y - pm.pos.y;
+			double x2 = l.v2.p.x - pm.pos.x, y2 = l.v2.p.y - pm.pos.y;
+
+			double from = atan2(y1, x1), span = atan2(y2, x2) - from;
+
+			// The shorter way round.
+			if(span > 180.0)       span -= 360.0;
+			else if(span < -180.0) span += 360.0;
+
+			if(span < 0)
+			{
+				from += span;
+				span = -span;
+			}
+
+			double dx = x2 - x1, dy = y2 - y1;
+			double area = x1 * dy - y1 * dx;
+
+			int last = int(floor((from + span) * SIGHT_FINE));
+
+			for(int k = int(ceil(from * SIGHT_FINE)); k <= last; k++)
+			{
+				double ang = double(k) / SIGHT_FINE;
+				double den = cos(ang) * dy - sin(ang) * dx;
+
+				if(abs(den) < 0.0001) continue;
+
+				double far = area / den;
+				int at = RayOf(k);
+
+				if(far >= 0 && far < sight[at]) sight[at] = far;
+			}
+		}
+	}
+
+	// A line the player cannot see over or through: one-sided, shut, or a floor above the eye.
+	private clearscope static bool Blocks(Line l, double eye)
+	{
+		if(!l.frontsector || !l.backsector || !(l.flags & Line.ML_TWOSIDED)) return true;
+
+		Vector2 v = (l.v1.p + l.v2.p) * 0.5;
+
+		double low = max(l.frontsector.floorplane.ZatPoint(v), l.backsector.floorplane.ZatPoint(v));
+		double top = min(l.frontsector.ceilingplane.ZatPoint(v), l.backsector.ceilingplane.ZatPoint(v));
+
+		return top - low < 1.0 || low >= eye;
+	}
+
+	private clearscope static int RayOf(int k)
+	{
+		return ((k % SIGHT_RAYS) + SIGHT_RAYS) % SIGHT_RAYS;
+	}
+
+	// Whether the player's light reaches a point (dx, dy) from them, `far` away. The rays either side
+	// count, so a wall seen edge-on lights itself.
+	private bool Sees(double dx, double dy, double far) const
+	{
+		int k = int(floor(atan2(dy, dx) * SIGHT_FINE + 0.5));
+
+		return far <= max(sight[RayOf(k - 1)], max(sight[RayOf(k)], sight[RayOf(k + 1)])) + SIGHT_SLACK;
+	}
+
+	// The player's horizontal view, degrees, weapon zoom included. The fov setting is stated for a 4:3
+	// screen; a wider one sees more (VkDoom hw_entrypoint.cpp:186, :402-410).
+	private clearscope static double ViewWidth()
+	{
+		double fov = clamp(players[consoleplayer].FOV, FOV_MIN, FOV_MAX);
+
+		double wider = max(1.0, Screen.GetAspectRatio() / FOV_ASPECT);
+
+		return min(FOV_MAX, 2.0 * atan(tan(fov * 0.5) * wider));
+	}
+
+	// What the player sees: overlapping fans on the floor as wide as the view, each reaching further, so
+	// the light fades with distance. Walls cut them (CastSight).
+	private void DrawCone(double u)
+	{
+		let pm = You();
+		if(!pm) return;
+
+		double sx, sy, s, d;
+		double z = pm.pos.z + 1.0;
+
+		if(!Project(pm.pos.x, pm.pos.y, z, sx, sy, s, d)) return;
+
+		if(theme.cone <= 0 || theme.coneReach <= 0) return;
+
+		double reach = clamp(CONE_MIN * u / s, theme.coneReach, CONE_MOST);
+
+		CastSight(pm, reach);
+
+		double wide = ViewWidth();
+		int steps = int(ceil(wide * SIGHT_FINE));
+
+		if(!cone) cone = new("Shape2D");
+		cone.Clear();
+
+		int n = 0;
+
+		for(int b = 1; b <= CONE_FANS; b++)
+		{
+			int mid = n;
+
+			cone.PushVertex((sx, sy));
+			cone.PushCoord((0, 0));
+			n++;
+
+			for(int k = 0; k <= steps; k++)
+			{
+				double ang = pm.angle + wide * (double(k) / steps - 0.5);
+				double far = min(reach * b / CONE_FANS, sight[RayOf(int(floor(ang * SIGHT_FINE + 0.5)))]);
+
+				double wx, wy, ex, ey;
+				[wx, wy] = Polar(pm.pos.x, pm.pos.y, ang, far);
+
+				if(!Project(wx, wy, z, ex, ey, s, d)) return;
+
+				cone.PushVertex((ex, ey));
+				cone.PushCoord((0, 0));
+
+				if(k > 0) cone.PushTriangle(mid, n - 1, n);
+				n++;
+			}
+		}
+
+		// Red and blue trade places: the engine swaps a Shape2D's (see DrawPanel).
+		Color you = YouColor();
+
+		Screen.DrawShapeFill(Color(you.b, you.g, you.r), 1.0 - (1.0 - theme.cone) ** (1.0 / CONE_FANS), cone);
+	}
+
+	// The player's figure, on a white base.
+	private void DrawFigureYou(double u)
+	{
+		let pm = You();
+		if(!pm) return;
+
+		double sx, sy, s, d;
+		if(!Project(pm.pos.x, pm.pos.y, pm.pos.z, sx, sy, s, d)) return;
+
+		double fs = FigScale(s, u, FIG_YOU);
+
+		if(!InViewport(sx, sy, FIG_REACH * fs)) return;
+
+		Stand(sx, sy, BaseSize(pm, fs, u, BASE_YOU), pm.angle, YouColor(), 1.0);
+
+		if(FigShows(fs, u)) Figure(pm, sx, sy, fs, 1.0);
+	}
+
+	// The point `reach` from a centre along `ang`.
+	private clearscope static double, double Polar(double ox, double oy, double ang, double reach)
+	{
+		return ox + cos(ang) * reach, oy + sin(ang) * reach;
+	}
+
+	// Classic: actor marks.
+	private void DrawMarks(double u)
 	{
 		double m = MarkSize(u);
 
-		for(int i = 0; i < thKind.Size(); i++)
+		for(int i = 0; i < thing.Size(); i++)
 		{
-			Color col = Color(thCol[i]);
+			if(!OnMap(i)) continue;
+
+			Vector3 at = thing[i].pos;
+
+			// Classic monsters are one colour, unless a mod colours this one.
+			Color col = thKind[i] == TH_MONSTER && !(thMark[i] && thMark[i].col.a > 0)
+					  ? LayerColor(LAY_MONSTER) : ThingColor(i);
 			double mm = (thKind[i] == TH_KEY) ? m * MARK_KEY : m;
 
 			if(view3d)
@@ -1852,8 +3166,8 @@ class PDA_TabMap : PDA_SharedTab
 				// 3D: a stalk shows height; the mark on top shows kind.
 				double sx1, sy1, sx2, sy2, depth;
 
-				if(!Seg3D(thX[i], thY[i], thZ[i],
-						  thX[i], thY[i], thZ[i] + MARK_STALK,
+				if(!Seg3D(at.x, at.y, at.z,
+						  at.x, at.y, at.z + MARK_STALK,
 						  sx1, sy1, sx2, sy2, depth)) continue;
 
 				// Head position taken before ClipSeg moves the endpoints.
@@ -1869,17 +3183,17 @@ class PDA_TabMap : PDA_SharedTab
 
 				// Head stays screen-sized; alpha floor 0.6 keeps far marks readable
 				// (DepthFade bottoms out at 0.22).
-				if(InViewport(hx, hy, mm * 0.5))
+				if(InViewport(hx, hy, mm * 0.5) && !ModIcon(i, hx, hy, u))
 					Mark(thKind[i], hx, hy, col, mm,
 						 max(0.6, 0.95 * fade));
 
 				continue;
 			}
 
-			double sx = ScrX(thX[i]);
-			double sy = ScrY(thY[i]);
+			double sx = ScrX(at.x);
+			double sy = ScrY(at.y);
 
-			if(!InViewport(sx, sy, mm * 0.5)) continue;
+			if(!InViewport(sx, sy, mm * 0.5) || ModIcon(i, sx, sy, u)) continue;
 
 			Mark(thKind[i], sx, sy, col, mm, 0.95);
 		}
@@ -1901,21 +3215,12 @@ class PDA_TabMap : PDA_SharedTab
 	const WING_ANG = 140.0;
 	const WING_LEN =   0.8;
 
-	// The point `reach` from a centre along `ang`.
-	private clearscope static double, double Polar(double ox, double oy, double ang, double reach)
+	private void DrawArrow(double u)
 	{
-		return ox + cos(ang) * reach, oy + sin(ang) * reach;
-	}
-
-	private void DrawPlayer(double u)
-	{
-		if(consoleplayer < 0 || consoleplayer >= MAXPLAYERS) return;
-		if(!playeringame[consoleplayer]) return;
-
-		let pm = players[consoleplayer].mo;
+		let pm = You();
 		if(!pm) return;
 
-		Color pc = Color(255, 255, 255);
+		Color pc = YouColor();
 
 		double scl = MarkScale();
 		double t = max(YOU_T_MIN, YOU_T * u);
@@ -2013,6 +3318,7 @@ class PDA_TabMap : PDA_SharedTab
 		double cy = vy + vh - pad - labH - 4 * u - r;
 
 		DrawViewPicker(f, vx + pad, cy, cell, labScl, u);
+		DrawStyleButton(f, vx + vw - pad, cy, cell, labScl, u);
 
 		if(!view3d) return;
 
@@ -2111,6 +3417,67 @@ class PDA_TabMap : PDA_SharedTab
 		// Label only; the V key is listed on the controls line.
 		PDA_Text.Draw(f, "VIEW", x + wide * 0.5, cy + cell * 0.5 + 6 * u,
 			Font.CR_DARKGRAY, labScl, true, 0.6);
+	}
+
+	// Style button: names the style in use; a press takes the next.
+	private void DrawStyleButton(Font f, double right, double cy, double cell, double labScl, double u)
+	{
+		String s = LookName();
+
+		double scl = PDA_Text.Scale(f, READOUT_PX, u);
+		double w = f.StringWidth(s) * scl + cell * 0.7;
+		double x = right - w;
+		double top = cy - cell * 0.5;
+		double pad = HIT_PAD * u;
+
+		styleX = x - pad;
+		styleY = top - pad;
+		styleW = w + pad * 2;
+		styleH = cell + pad * 2;
+
+		Screen.Dim(Sk().ground, 0.55, int(x), int(top), max(1, int(w)), max(1, int(cell)));
+
+		if(styleHover)
+			Screen.Dim(Sk().hover, 0.30, int(styleX), int(styleY),
+					   max(1, int(styleW)), max(1, int(styleH)));
+
+		PDA_Chrome.Edges(x, top, w, cell, 1.6 * u, Sk().accent, 0.95, 0.95);
+
+		PDA_Text.Draw(f, s, x + w * 0.5, cy - f.GetHeight() * scl * 0.5, Font.CR_WHITE, scl, true, 1.0);
+
+		PDA_Text.Draw(f, "STYLE", x + w * 0.5, cy + cell * 0.5 + 6 * u,
+			Font.CR_DARKGRAY, labScl, true, 0.6);
+	}
+
+	private String LookName() const
+	{
+		if(theme.label.Length() > 0) return theme.label.MakeUpper();
+
+		switch(look)
+		{
+			case LOOK_LIGHTS:	return StringTable.Localize("$PDA_MAP_STYLE_LIGHTS").MakeUpper();
+			case LOOK_DIORAMA:	return StringTable.Localize("$PDA_MAP_STYLE_DIORAMA").MakeUpper();
+		}
+
+		return StringTable.Localize("$PDA_MAP_STYLE_CLASSIC").MakeUpper();
+	}
+
+	// Takes the next style: the built-in ones, then the contributed.
+	void NextLook()
+	{
+		Array<String> names;
+		PDA_MapTheme.Names(names);
+
+		int at = clamp(pda_map_style, 0, STYLE_MOD);
+		if(at == STYLE_MOD) at += names.Find(pda_map_theme);
+
+		// A missing style's Find is past the end, so it wraps too.
+		int next = at + 1 < LOOKS + names.Size() ? at + 1 : 0;
+
+		CVar.FindCVar('pda_map_style').SetInt(min(next, STYLE_MOD));
+		if(next >= STYLE_MOD) CVar.FindCVar('pda_map_theme').SetString(names[next - STYLE_MOD]);
+
+		Menu.MenuSound("intermission/tick");
 	}
 
 	// Circle as 24 segments; the engine has no arc primitive.
@@ -2215,6 +3582,7 @@ class PDA_TabMap : PDA_SharedTab
 						   double u, double chipScl, double noteScl)
 	{
 		BuildChips();
+		SetGround(false);
 
 		double span = right - left;
 		// Square sample cell sized off the row, matching the view picker.
@@ -2303,7 +3671,7 @@ class PDA_TabMap : PDA_SharedTab
 		// Note describes what the view shows in this context.
 		String note = MissedVisible()
 					? "EXPLORED GEOMETRY, PLUS WHAT YOU MISSED"
-					: "ONLY EXPLORED GEOMETRY IS SHOWN";
+					: "ONLY EXPLORED ROOMS ARE SHOWN";
 
 		// allmap shows the whole floorplan.
 		if(level.allmap) note = "COMPUTER MAP - THE WHOLE FLOORPLAN";
@@ -2313,13 +3681,16 @@ class PDA_TabMap : PDA_SharedTab
 
 		String keys = hintOwn.Length() > 0 ? hintOwn
 					: view3d
-					? "V - FLAT   WASD - PAN   "
+					? "V - FLAT   M - STYLE   WASD - PAN   "
 					  .. "DRAG, ARROWS OR THE DIAL - ORBIT   "
 					  .. "WHEEL - PUSH IN   0 - FIT"
-					: "V - 3D   DRAG, ARROWS OR WASD - PAN   "
+					: "V - 3D   M - STYLE   DRAG, ARROWS OR WASD - PAN   "
 					  .. "WHEEL OR MINUS PLUS - ZOOM   0 - FIT";
 
-		double nw = f.StringWidth(note) * noteScl;
+		// Monster colours and mods' marks, left of the note.
+		double sw = MarkKey(f, 0, 0, noteScl, u, false);
+
+		double nw = f.StringWidth(note) * noteScl + sw;
 		double kw = f.StringWidth(keys) * noteScl;
 
 		// When both do not fit, the device's controls shorten (the short form keeps V); the overlay's bound
@@ -2327,17 +3698,66 @@ class PDA_TabMap : PDA_SharedTab
 		if(hintOwn.Length() == 0 && kw + nw + 20 * u > right - left)
 		{
 			keys = view3d
-				 ? "V - FLAT   WASD - PAN   DRAG - ORBIT   0 - FIT"
-				 : "V - 3D   DRAG - PAN   WHEEL - ZOOM   0 - FIT";
+				 ? "V - FLAT   M - STYLE   WASD - PAN   DRAG - ORBIT   0 - FIT"
+				 : "V - 3D   M - STYLE   DRAG - PAN   WHEEL - ZOOM   0 - FIT";
 
 			kw = f.StringWidth(keys) * noteScl;
 		}
 
 		PDA_Text.Draw(f, keys, left, ny, Font.CR_DARKGRAY, noteScl, false, 0.8);
 
-		if(kw + nw + 20 * u <= right - left)
-			PDA_Text.Draw(f, note, right - nw, ny, Font.CR_DARKGRAY, noteScl, false,
-				0.7);
+		// The key outlasts the note.
+		if(kw + nw + 20 * u > right - left)
+		{
+			note = "";
+			nw = sw;
+		}
+
+		if(kw + nw + 20 * u > right - left) return;
+
+		MarkKey(f, right - nw, ny, noteScl, u, true);
+
+		PDA_Text.Draw(f, note, right - nw + sw, ny, Font.CR_DARKGRAY, noteScl, false, 0.7);
+	}
+
+	// Key to awake and sleeping monsters and the marks mods have named. Returns its width.
+	private double MarkKey(Font f, double x, double y, double scl, double u, bool draw)
+	{
+		double from = x;
+
+		if(thing.Size() == 0) return 0;
+
+		TextureID none;
+
+		if((layers & LAY_MONSTER) && look != LOOK_CLASSIC)
+		{
+			x += KeyEntry(f, x, y, scl, u, "AWAKE", AwakeColor(), none, draw);
+			x += KeyEntry(f, x, y, scl, u, "ASLEEP", LayerColor(LAY_MONSTER), none, draw);
+		}
+
+		for(int i = 0; i < legend.Size(); i++)
+			x += KeyEntry(f, x, y, scl, u, legend[i].label,
+						  Themed(legend[i].col, LayerColor(LAY_MONSTER)), legend[i].art, draw);
+
+		return x > from ? x - from + 12 * u : 0;
+	}
+
+	// An icon, or a swatch where there is none, and its word. Returns its width.
+	private double KeyEntry(Font f, double x, double y, double scl, double u, String word, Color col,
+							TextureID art, bool draw)
+	{
+		double h = f.GetHeight() * scl;
+		double box = art.IsValid() ? h : h * 0.6;
+
+		if(draw)
+		{
+			if(art.IsValid()) PDA_Viewport.DrawFitted(PDA_Rect.Make(x, y, box, box), art, 1.0);
+			else PDA_Clip.Fill(col, 0.95, int(x), int(y + h * 0.2), max(1, int(box)), max(1, int(box)));
+
+			PDA_Text.Draw(f, word, x + box + 6 * u, y, Font.CR_DARKGRAY, scl, false, 0.8);
+		}
+
+		return box + f.StringWidth(word) * scl + 24 * u;
 	}
 
 	private void BuildChips()
@@ -2387,13 +3807,13 @@ class PDA_TabMap : PDA_SharedTab
 	{
 		switch(bit)
 		{
-			case LAY_WALL:		return Sk().rule;
-			case LAY_EDGE:		return Sk().inkDim;
-			case LAY_FOUND:		return Color(110, 225, 130);
-			case LAY_MISSED:	return Color(255, 110, 110);
-			case LAY_KEY:		return Color(235, 215, 90);
-			case LAY_MONSTER:	return Color(255, 170, 60);
-			case LAY_ITEM:		return Color(110, 180, 255);
+			case LAY_WALL:		return Themed(theme.wall, Sk().rule);
+			case LAY_EDGE:		return Themed(theme.edge, Sk().inkDim);
+			case LAY_FOUND:		return Themed(theme.secret, Color(110, 225, 130));
+			case LAY_MISSED:	return Themed(theme.missed, Color(255, 110, 110));
+			case LAY_KEY:		return Themed(theme.locked, Color(235, 215, 90));
+			case LAY_MONSTER:	return Themed(theme.asleep, Color(255, 170, 60));
+			case LAY_ITEM:		return Themed(theme.item, Color(110, 180, 255));
 		}
 
 		return Sk().rule;

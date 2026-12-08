@@ -280,6 +280,7 @@ Pillow lives at `E:/tmp/pylibs`. Set `PYTHONPATH=E:/tmp/pylibs` and run from a c
 | `make_clip.py VIDEO_OR_FOLDER...` | `.ivf` clips for SKILLS pages, from video files, into `clips/` |
 | `make_emblem.py` | UAC emblem |
 | `make_mono_font.py` | `PDAMONO` at 65 units |
+| `make_mapart.py` | `graphics/pdaui/map_base.png`, `map_glow.png` (`PDA_MapFigure`) |
 | `make_notice.py` | `graphics/tt_spin*.png` from `tools/art/` |
 | `make_rangetex.py` | `PRG*` range textures |
 | `make_range.py` | `maps/PARRYRNG.wad` (UDMF). Reads `range.zs` constants (pens, partner spots, pedestal, plinth) and fails when one is missing or misplaced; rerun after changing them. A save made on the range refuses to load once the map's bytes change (VkDoom `p_saveg.cpp:926-941`); fit the map to a game at load in `ParryRange_MapFit` instead. |
@@ -311,6 +312,7 @@ New rail icons need a Font Awesome line in `credits.txt`.
 | Run a console command | `PDA_Page.DeferCommand` | `shell/page.txt`, `DeferCommand` |
 | Resolve the skin without a page | `PDA_SkinService.Resolve`; rebuild when `Stamp` changes | `shell/skinservice.txt` |
 | Resolve the face without a page | `PDA_Page.DeviceFace(skin)` | `shell/page.txt`, `DeviceFace` |
+| Change how the map draws actors | `PDA_TabMap.EMapLook` (`pda_map_style`); a value a mod may set is a `PDA_MapTheme` role (DEVELOPING.md Map styles, `shell/maptheme.txt`); `pda_dev 1` prints the cost of lines and figures | `screens/tabmap.txt`, `widgets/mapfigure.txt` |
 | Name a map, list the stack's maps | `PDA_MapName`, `PDA_MapData.Get` | `shell/mapname.txt` |
 | Show a slider's value as words | Subclass `PDA_WordSlider` as `OptionMenuItem<X>`; override `Words` | `widgets/wordslider.txt` |
 | Host an engine option row | `PDA_TabSettings` (`BeginBind`, `RunCommand`, `BeginField`) | `screens/tabsettings.txt`, `screens/borrowedmenus.txt` |
@@ -418,6 +420,7 @@ Drawing:
 
 - `Color(r,g,b)` has alpha 0 (`base.zs:343`); `SetColorOverlay` ignores alpha-0 colours (`v_2ddrawer.cpp:400-411`).
 - `Screen.DrawThickLine` ignores the clip rect (`v_2ddrawer.cpp:1047,1082`).
+- `Screen.DrawShapeFill` swaps red and blue (measured, UZDoom 5.0.3; VkDoom `hw_draw2d.cpp:90` corrects only its own buffer); pass `Color(b, g, r)`.
 - `DTA_SrcX/Y/Width/Height` is a real source rect (`v_draw.cpp:1120-1131`); `PDA_NineSlice` depends on it. Verify nine-slice art at two sizes.
 - An explicit `STYLE_Stencil` discards `DTA_Alpha`; pass `DTA_FillColor` alone (`v_draw.cpp:1412-1426`, `v_2ddrawer.cpp:282`).
 - Flat-white antialiased glyphs collapse `CR_` ramps (`font.cpp:1040-1065`).

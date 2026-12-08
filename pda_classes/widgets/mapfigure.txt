@@ -1,0 +1,113 @@
+// PDA_MapFigure: a figure on the MAP tab: an actor's live sprite turned to the viewer, the round
+// base under it, and a point of light. Draws inside the current clip.
+class PDA_MapFigure ui
+{
+	// DTA_Color needs an alpha; Color(r, g, b) has 0 (base.zs:343).
+	const OPAQUE = 255;
+
+	// Spawn states searched for one with art.
+	const SPAWN_LOOK = 16;
+
+	// A base of white art `t`, centred on (x, y), rx by ry pixels in radius.
+	ui static void Base(TextureID t, double x, double y, double rx, double ry, Color col, double alpha)
+	{
+		if(!t.IsValid()) return;
+
+		Screen.DrawTexture(t, false, x - rx, y - ry,
+						   DTA_DestWidthF, rx * 2,
+						   DTA_DestHeightF, ry * 2,
+						   DTA_TopLeft, true,
+						   DTA_FillColor, col,
+						   DTA_Alpha, alpha);
+	}
+
+	// A light of white art `t`, `r` pixels in radius, added to what is under it.
+	ui static void Glow(TextureID t, double x, double y, double r, Color col, double alpha)
+	{
+		if(!t.IsValid()) return;
+
+		Screen.DrawTexture(t, false, x - r, y - r,
+						   DTA_DestWidthF, r * 2,
+						   DTA_DestHeightF, r * 2,
+						   DTA_TopLeft, true,
+						   DTA_LegacyRenderStyle, STYLE_Add,
+						   DTA_Color, Color(OPAQUE, col.r, col.g, col.b),
+						   DTA_Alpha, alpha);
+	}
+
+	// Sprite rotation, 0-15, of an actor at `yaw` seen along the heading `view`, viewer to
+	// actor (VkDoom hw_sprites.cpp:1017-1022).
+	clearscope static int Rotation(double view, double yaw)
+	{
+		double a = (view - yaw + 202.5) % 360.0;
+		if(a < 0) a += 360.0;
+
+		return int(a / 22.5) & 15;
+	}
+
+	// The actor's current frame, or its first spawn frame with art; an invalid id for none.
+	// The current state is used only while the actor shows that state's own sprite: the frame
+	// lookup has no bounds check (p_states.cpp:73-87).
+	ui static TextureID, bool Frame(Actor a, int rotation)
+	{
+		TextureID t;
+		bool flip;
+
+		State st = a.CurState;
+
+		if(st && st.sprite == int(a.sprite))
+		{
+			[t, flip] = FrameOf(st, rotation);
+			if(t.IsValid()) return t, flip;
+		}
+
+		st = a.SpawnState;
+
+		for(int i = 0; st && i < SPAWN_LOOK; i++)
+		{
+			[t, flip] = FrameOf(st, rotation);
+			if(t.IsValid()) return t, flip;
+
+			st = st.NextState;
+		}
+
+		return t, false;
+	}
+
+	// A state's frame; an invalid id for TNT1 and frames the sprite lacks.
+	private ui static TextureID, bool FrameOf(State st, int rotation)
+	{
+		TextureID t, none;
+		bool flip;
+
+		if(!st.ValidateSpriteFrame()) return none, false;
+
+		[t, flip] = st.GetSpriteTexture(rotation);
+
+		if(!t.IsValid()) return none, false;
+
+		Vector2 size = TexMan.GetScaledSize(t);
+		if(size.x <= 1 || size.y <= 1) return none, false;
+
+		return t, flip;
+	}
+
+	// The actor standing at (x, y) on its sprite's offsets, `s` pixels per map unit.
+	ui static void Draw(Actor a, TextureID tex, bool flip, double x, double y, double s, double alpha)
+	{
+		Vector2 size = TexMan.GetScaledSize(tex);
+		Vector2 off = TexMan.GetScaledOffset(tex);
+
+		double sx = abs(a.Scale.x) * s;
+		double sy = abs(a.Scale.y) * s;
+		double left = flip ? size.x - off.x : off.x;
+
+		Screen.DrawTexture(tex, false, x - left * sx, y - off.y * sy,
+						   DTA_DestWidthF, size.x * sx,
+						   DTA_DestHeightF, size.y * sy,
+						   DTA_TopLeft, true,
+						   DTA_FlipX, flip,
+						   DTA_TranslationIndex, a.Translation,
+						   DTA_Alpha, alpha);
+	}
+}

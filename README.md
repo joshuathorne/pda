@@ -60,6 +60,7 @@ Each default key applies when nothing else is bound to it. Rebind them in the co
 | Map: Toggle Monsters | `pda_mapmonsters` | J |
 | Map: Toggle Items | `pda_mapitems` | H |
 | Map: Flat / 3D | `pda_mapview` | Y |
+| Map: Style | `pda_mapstyle` | Keypad . |
 | Map: Zoom In | `pda_mapzoomin` | Keypad * |
 | Map: Zoom Out | `pda_mapzoomout` | Keypad / |
 | Map: Fit | `pda_mapfit` | Keypad 5 |
@@ -79,7 +80,7 @@ Listed in rail order.
 | ARMORY | The stack's weapons and upgrades, each weapon greyed until you draw it | |
 | EQUIPMENT | PB's equipment, or without it your items, ammo, armor and keys; and every powerup, greyed until you pick one up, with the time left on those running | |
 | SKILLS | Guide pages from every loaded mod that offers them, including the autosave's AUTOSAVE page | Read text, key binds, pictures and video |
-| MAP | The automap, flat or 3D (in a level and at the end of one) | Drag to orbit (3D) or pan (flat); turn the orbit with the corner dial; pan with WASD; toggle layers with the chips under the map |
+| MAP | The automap, flat or 3D (in a level and at the end of one) | Drag to orbit (3D) or pan (flat); turn the orbit with the corner dial; pan with WASD; change the style with M or the STYLE button; toggle layers with the chips under the map. Monsters, items and keys show only in rooms you have explored |
 | SETTINGS | The whole Options menu, drawn by the device | Search by typing; change any setting; type a number into a slider with Enter; watch a setting change over the game with Shift+Enter or pad Y |
 | HUD MAP | Boxes for other mods' HUD elements (HUD Arranger; in a level or at the title) | Drag or nudge a box to move that element; PLACE lines a box up with the real one when they differ; Del undoes it |
 | AUTOSAVE | The autosave's settings | See [Autosave](#autosave) |
@@ -109,7 +110,8 @@ Options > PDA Settings.
 | PDA Replaces Main Menu | Off | Escape opens the device in place of the main menu |
 | PDA Map Replaces Automap | On | The device's map draws over the automap |
 | Automap Opens In | 3D | The automap overlay's first view: Flat, 3D or Last Used |
-| Map Marker Size | 1.0 | Size of the map's markers and your arrow, 0.4 to 3.0 |
+| Map Style | Lights | Lights: you, monsters and keys glow and light the walls. Diorama: monsters, keys and you stand on the map as figures. Classic: markers and an arrow. In Lights and Diorama, red monsters are awake, amber ones asleep, and locked doors show their key's colour. From A Mod: the style another mod adds, chosen with the STYLE button; Lights until there is one |
+| Map Marker Size | 1.0 | Size of the map's markers and figures, 0.4 to 3.0 |
 | Count Up On Open | On | Numbers count up when the device opens at the end of a level |
 | Read The Corruption Cards Deck | On | Shown with Corruption Cards. Reads the active Corruption Cards deck. Turn off if a Corruption Cards update breaks the CARDS tab |
 | Quiet Other HUDs Off-Map | On | Shown with the minimap or GloryKills. Hides the minimap and GloryKill's HUD while no map is being played, and restores them in a level |
@@ -122,6 +124,8 @@ Console-only settings:
 | `pda_skin_roles` | `""` | Colour overrides over the current skin, as `role=value\|role=value` (for example `accent=ff4040\|rule=802020`) |
 | `pda_reveal_speed` | 1.0 | Speed of the count-up |
 | `pda_reveal_hold` | 25 | How long a finished page ignores input, in tics; 25 is 0.7 seconds (35 tics = 1 second) |
+| `pda_map_theme` | `""` | Name of the map style another mod adds, used when Map Style is From A Mod |
+| `pda_map_roles` | `""` | Overrides over the current map style, as `role=value\|role=value` (for example `awake=f0ff60\|glow=1.2`) |
 | `pda_map_3d` | 1 | The MAP tab opens in the 3D view; switching views updates it |
 | `pda_station_dim_gain` | 1.32 | Extra backdrop darkening for the UAC Station skin; 1.0 turns it off |
 | `pda_dev` | 0 | 1 prints to the console what each mod offered the device and what it took; returns to 0 when the game closes |
