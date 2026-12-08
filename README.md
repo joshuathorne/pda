@@ -19,7 +19,7 @@ PDA runs services that allow any mod to hook in and define a
 - Custom theme
 - custom tab/tabs
 - Entries in the skills (tutorials) tab that includes video clip support.
-See more on this below.
+Mod authors adding a tab, guide page or skin: read [DEVELOPING.md](DEVELOPING.md).
 
 ## Requirements
 
@@ -36,38 +36,18 @@ See more on this below.
 
 - Other mods are optional. Each adds tabs and features:
 
-| Mod | Adds |
-|---|---|
-| Project Brutality | The rotating UAC badge in the header, PB weapon upgrades in NEW GAME and LOADOUT, its monsters in the training range |
-| Josh's Arcade Doom | THIS MAP, PROGRESS, the device as the end-of-level screen, the range's Cancel mode. In BESTIARY and ARMORY: kills, and monsters and weapons locked until you kill or hold them |
-| Project Brutality and Josh's Arcade Doom | PB's fire modes and upgrades in ARMORY, and its grenades and launchers in EQUIPMENT |
-| Corruption Cards | CARDS |
-| Satan's Recall | SATAN'S RECALL |
-| HUD Arranger | HUD MAP |
-| Parry, Thermal, Arcade Doom | Pages in SKILLS |
-| Parry | The training range's auto-fire and the mode tabs in its partner picker |
+## PDA is extended by other mods
+
+PDA can be used vanilla or with
+
+Project Brutality
+Ultimate Monster Pack
+Corruption Cards
 
 ## Load order
 
-1. Load `joshs_arcade_doom.pk3` before `pda.pk3`. Both set the end-of-level screen, and the last one loaded wins. In the reverse order, the end of a level shows Arcade Doom's results card.
-2. Load `pda.pk3` before any mod that builds on its classes. Load `hud_arranger.pk3` directly after it.
-3. Never load `temporal_teleportation.pk3` with `pda.pk3`. The autosave is part of `pda.pk3`, and loading both stops the game from starting.
-
-Reference order: `satans_recall`, `joshs_arcade_doom`, `pda`, `hud_arranger`, `parry`, `thermal`.
-
-## Access
-
-| Where | How |
-|---|---|
-| Title screen and main menu | Choose PDA (hotkey P) |
-| Anywhere, with PDA Replaces Main Menu on | Press Escape |
-| End of a level, with Arcade Doom loaded | Opens on its own when there is a run to show; Arcade Doom's `csh_tally_page` sets when: 0 off, 1 instead of the tally, 2 after it, 3 before it |
-| Automap | Press the automap key; with PDA Map Replaces Automap on, the device's map draws over it |
-
-- Escape reopens the tab you last closed it from. When you are dead it opens LOAD.
-- At the title, Escape closes a device opened from the main menu. With PDA Replaces Main Menu on, the device is the main menu and stays open.
-- The button in the bottom corner reads CONTINUE in a level or at the end of one, and NEW GAME at the title. At the title the button is hidden while NEW GAME is the open tab.
-- The left rail shows only the tabs for the current context: in a level, at the end of a level, or at the title.
+1. Load `pda.pk3` before any mod that builds on its classes. So PDA -> Corruption Cards
+2. Load Joshs_arcade_doom before PDA if using it. 
 
 ### Map keys
 
@@ -83,7 +63,6 @@ Each default key applies when nothing else is bound to it. Rebind them in the co
 | Map: Zoom Out | `pda_mapzoomout` | Keypad / |
 | Map: Fit | `pda_mapfit` | Keypad 5 |
 
-The automap overlay takes keyboard input; mouse input goes to the game.
 
 ## Tabs
 
@@ -100,54 +79,14 @@ Listed in rail order.
 | EQUIPMENT | PB's equipment, or without it your items, ammo, armor and keys; and every powerup, greyed until you pick one up, with the time left on those running | |
 | SKILLS | Guide pages from every loaded mod that offers them, including the autosave's AUTOSAVE page | Read text, key binds, pictures and video |
 | MAP | The automap, flat or 3D (in a level and at the end of one) | Drag to orbit (3D) or pan (flat); turn the orbit with the corner dial; pan with WASD; toggle layers with the chips under the map |
-| SATAN'S RECALL | Satan's Recall's replay settings (Satan's Recall) | Press Enter on a row to step its value |
 | SETTINGS | The whole Options menu, drawn by the device | Search by typing; change any setting; type a number into a slider with Enter; watch a setting change over the game with Shift+Enter or pad Y |
 | HUD MAP | Boxes for other mods' HUD elements (HUD Arranger; in a level or at the title) | Drag or nudge a box to move that element; PLACE lines a box up with the real one when they differ; Del undoes it |
-| CARDS | Corruption Cards progress, run rules, records and the active deck | Read them; open the Corruption Cards compendium |
 | AUTOSAVE | The autosave's settings | See [Autosave](#autosave) |
 | SAVE | Your saves (in a level only) | Save to a new slot or over an old one |
 | LOAD | Your saves | Load or delete a save |
 | REPLACE UI | Whether Escape opens the device | Turn it on or off |
 | QUIT | | Leave the game, after a yes/no |
 
-- Enter acts on the highlighted item; a click acts on what is under the pointer.
-- On a save, a loadout set or a roster entry, the first click selects it and a second click acts on it.
-
-Rows marked ENGINE SCREEN open the engine's own screen; Esc returns to the device. Pressing a grayed setting shows THAT SETTING IS NOT AVAILABLE RIGHT NOW.
-
-In a destination another mod contributes with animated rows:
-
-| Input | Effect |
-|---|---|
-| Click a move, or 1-9 | Play that move |
-| Left, Right | Step the held move |
-| `-`, `=`, or the pace buttons | Change the move's pace |
-| 0 | Resume the cycle |
-
-### NEW GAME start options
-
-| Option | Effect |
-|---|---|
-| GOD MODE | Start invulnerable |
-| ALL WEAPONS | Start with every weapon and full ammo, on top of the loadout; upgraded guns come with PB WEAPON UPGRADES |
-| PB WEAPON UPGRADES | (Project Brutality) Start with every PB weapon upgrade and the gun it belongs to; with ONLY THESE WEAPONS, upgrades only the set's guns |
-| BACKPACK | (Every game except Hexen) Start with a backpack |
-| INFINITE AMMO | Firing costs no ammo, from the moment you toggle it until you turn it off or quit; a save keeps the setting it was made with |
-
-- The other options and the loadout last for the run LAUNCH starts. A game started any other way gets none of them.
-- They are given again after a death, unless a save is loaded.
-- In a multiplayer game they are unavailable and LAUNCH refuses.
-
-### Loadout rules
-
-| Rule | When on |
-|---|---|
-| ONLY THESE WEAPONS | You start with only the set's weapons; the class's start weapons are removed |
-| NO NEW WEAPONS | Weapons you do not hold, and the pieces that build them, never appear; a gun you carry still gives ammo; ammo, armour, health and upgrades for guns you hold appear as usual; a removed gun that triggers something in the map leaves a pickup that gives no weapon |
-
-NEW GAME lists the sets with a weapon this stack has, for the class chosen there. LOADOUT keeps every set, and marks the weapons that are NOT LOADED.
-
-NEW GAME opens on the DEFAULT row, the weapons and ammo the game normally starts you with. In any other set, a start weapon keeps its start ammo and an added one brings what its pickup holds.
 
 ### Saves and loads
 
@@ -218,7 +157,7 @@ Other settings on the tab:
 - Engine autosave: Never blocks these saves; Scripts Only stops the engine's level-start save and keeps these.
 - Autosave slots: the number of autosave files kept in rotation, 1 to 20, shared with the engine's level-start saves.
 
-## Training range
+## Training range (Unfinished)
 
 A practice map with one monster that attacks you at a set speed, distance and interval. You take damage but cannot die on the range.
 
@@ -248,9 +187,7 @@ Nothing you do there counts toward Arcade Doom's records or the powerups found i
 - Stock level names in `pda_iwadnames.txt`: id Software, Nerve Software, Raven Software and Digital Café, from the engine's string table.
 - `rangemon.txt`: class names and numbers read from Project Brutality and the GK monster packs.
 - The header badge is Project Brutality's UAC logo, read from PB at run time; `pda.pk3` contains none of it.
-- Corruption Cards art on the CARDS tab is read from Corruption Cards at run time; `pda.pk3` contains none of it.
 
 ## Developers
 
-Mod authors adding a tab, guide page or skin: read [DEVELOPING.md](DEVELOPING.md).
 Maintainers of this repository: read [CLAUDE.md](CLAUDE.md).
