@@ -13,14 +13,20 @@ class PDA_Tabs ui
 	// Label height in design units (0.19 of a 65-unit face). See PDA_Text.Scale.
 	const LABEL_PX = 12.35;
 
-	private Array<String> labels;
-	private Array<String> icons;
+	protected Array<String> labels;
+	protected Array<String> icons;
 
 	// Set by Layout(), screen pixels.
-	private double x, y, w, h, u;
+	protected double x, y, w, h, u;
 
 	int active;
 	int hover;
+
+	// The edge it is on, PDA_Layout.ENavEdge.
+	int edge;
+
+	// Wheel travel with the pointer on the rail; true takes it from the destination.
+	virtual bool Roll(int step) { return false; }
 
 	ui static PDA_Tabs Create()
 	{
@@ -35,6 +41,12 @@ class PDA_Tabs ui
 		labels.Push(label);
 		icons.Push(icon);
 	}
+
+	// Whether the page lays the skin's edgeGround under the rail's whole region.
+	virtual bool Strip() const { return true; }
+
+	// Whether it leaves the bar's height at the foot of its region (PDA_Skin.barArt).
+	virtual bool Footed() const { return false; }
 
 	int Size() const { return labels.Size(); }
 
@@ -52,9 +64,10 @@ class PDA_Tabs ui
 		y = top;
 		w = Width(unit, sk);
 
-		// Rows shrink so every destination fits above the screen's bottom edge.
-		h = min(((sk && sk.railIconsOnly) ? ICON_H : TAB_H) * u,
-				(Screen.GetHeight() - y) / max(1, labels.Size()));
+		// Rows shrink so every destination fits above the screen's bottom edge, or the skin's bar.
+		double foot = Screen.GetHeight() - (sk && sk.barArt.IsValid() ? PDA_Layout.FOOT_BAND * u : 0.0);
+
+		h = min(((sk && sk.railIconsOnly) ? ICON_H : TAB_H) * u, (foot - y) / max(1, labels.Size()));
 	}
 
 	// A pure function of the unit: the page needs the rail's width before
@@ -66,7 +79,13 @@ class PDA_Tabs ui
 
 	virtual double Width(double unit, PDA_Skin sk = null) const
 	{
-		return ((sk && sk.railIconsOnly) ? ICON_W : TAB_W) * unit;
+		return ((sk && sk.railIconsOnly) ? ICON_W : TAB_W * NameGain(sk)) * unit;
+	}
+
+	// The skin's size for the navigation's names.
+	private double NameGain(PDA_Skin sk) const
+	{
+		return sk ? max(1.0, sk.wheelText) : 1.0;
 	}
 
 	virtual double TabTop(int i) const { return y + i * h; }
@@ -91,7 +110,7 @@ class PDA_Tabs ui
 		if(!sk || labels.Size() == 0 || alpha <= 0.0) return;
 
 		double iconPx = min((sk.railIconsOnly ? ICON_SM : ICON) * u, h - 3 * u);
-		double scl = PDA_Text.Scale(f, LABEL_PX, u);
+		double scl = PDA_Text.Scale(f, LABEL_PX * NameGain(sk), u);
 		double pad = 14 * u;
 
 		for(int i = 0; i < labels.Size(); i++)
@@ -112,7 +131,7 @@ class PDA_Tabs ui
 
 			PDA_Clip.Fill(on ? sk.accent : sk.accentDim,
 					      (on ? 0.95 : 0.30) * alpha,
-					      int(x + w - mt), int(ty), max(1, int(mt)),
+					      int(edge == PDA_Layout.NAV_RIGHT ? x : x + w - mt), int(ty), max(1, int(mt)),
 					      int(h - 3 * u));
 
 			// Icon left of the label; centred when the rail is icon-only.
@@ -136,8 +155,8 @@ class PDA_Tabs ui
 				PDA_Text.Draw(f, PDA_Text.Fit(f, labels[i], x + w - mt - lx, scl), lx,
 							  ty + (h - 3 * u) * 0.5
 								 - f.GetHeight() * scl * 0.5,
-							  on ? Font.CR_WHITE : Font.CR_DARKGRAY,
-							  scl, false, (on ? 1.0 : 0.7) * alpha);
+							  on ? Font.CR_WHITE : Font.CR_GRAY,
+							  scl, false, (on ? 1.0 : 0.85) * alpha, 0, sk.ringScale);
 			}
 		}
 	}

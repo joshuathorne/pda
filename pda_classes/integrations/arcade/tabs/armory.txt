@@ -36,9 +36,6 @@ class CSH_TabArmory : CSH_Tab
 	const FACTS_MIN  = 300.0;
 	const ART_MIN    = 300.0;
 
-	// Band under the art for the pager and the view name.
-	const VIEW_FOOT  = 56.0;
-
 	// Fire-mode row icon size, design units.
 	const MODE_ICON  = 64.0;
 
@@ -249,7 +246,6 @@ class CSH_TabArmory : CSH_Tab
 
 		if(rack) rack.Sync();
 
-		double H = Screen.GetHeight();
 		double y = top;
 
 		// Drawn before the empty-rack return: the sources board reads from config and works with no pawn.
@@ -262,7 +258,7 @@ class CSH_TabArmory : CSH_Tab
 			DrawEmpty(f, left, right, y + 40 * u, u,
 					  "THIS GAME HAS NO WEAPONS");
 
-			page.PText(f, KeyHint(), left, H - PDA_Layout.FOOT_INSET * u, Font.CR_DARKGRAY,
+			page.PText(f, KeyHint(), left, page.hintY, Font.CR_DARKGRAY,
 					   0.26 * u, false, 1.0);
 			return;
 		}
@@ -277,7 +273,7 @@ class CSH_TabArmory : CSH_Tab
 		else                     DrawRack(f, left, right, y, u,
 										  page.bottom);
 
-		page.PText(f, KeyHint(), left, H - PDA_Layout.FOOT_INSET * u, Font.CR_DARKGRAY,
+		page.PText(f, KeyHint(), left, page.hintY, Font.CR_DARKGRAY,
 				   0.26 * u, false, 1.0);
 	}
 
@@ -462,7 +458,7 @@ class CSH_TabArmory : CSH_Tab
 				   max(1, int(2 * u)));
 
 		// The art keeps a band at its foot for the pager and the caption.
-		double footH = (views && views.count > 1) ? VIEW_FOOT * u : 0;
+		double footH = (views && views.count > 1) ? ViewPips(f, u) + views.Tall(f, u) : 0;
 
 		PDA_Rect foot, canvas;
 		[foot, canvas] = art.SplitBottom(footH);
@@ -480,12 +476,21 @@ class CSH_TabArmory : CSH_Tab
 		String nm = ViewName();
 
 		if(nm.Length() > 0)
-			page.PText(f, nm, box.MidX(), box.y, Font.CR_WHITE, 0.26 * u,
+			page.PText(f, nm, box.MidX(), box.y + VIEW_GAP * u, Font.CR_WHITE, VIEW_SCL * u,
 					   true, a);
 
-		views.Layout(box.MidX(), box.y + 22 * u, u);
+		views.Layout(box.MidX(), box.y + ViewPips(f, u), u);
 		views.Draw(f, Sk(), a);
 	}
+
+	// From the art's foot to the pager's pips: the name, then room for the buttons, taller than the pips.
+	private double ViewPips(Font f, double u) const
+	{
+		return (VIEW_GAP + (PDA_Pager.CARET_H - PDA_Pager.PIP_H) * 0.5) * u + page.PHeight(f, VIEW_SCL * u);
+	}
+
+	const VIEW_GAP = 6.0;		// the art to the name
+	const VIEW_SCL = 0.26;
 
 	// The right-hand column: the figures, then the fire modes.
 	private void DrawFacts(Font f, PDA_Rect box, double u, double a)

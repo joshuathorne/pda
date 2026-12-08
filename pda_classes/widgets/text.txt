@@ -131,21 +131,85 @@ class PDA_Text ui
 					  max(1, int(CARET_W * u)), max(1, int(h)));
 	}
 
+	// "SATAN'S RECALL" as "Satan's Recall", for a theme that asks for it (PDA_Skin.smallCaps). Text
+	// with a colour escape is left alone.
+	clearscope static String Capitals(String s)
+	{
+		if(s.IndexOf(String.Format("%c", 28)) >= 0) return s;
+
+		String low = s.MakeLower(), up = s.MakeUpper(), res;
+		bool first = true;
+
+		int len = s.Length();
+
+		for(int i = 0; i < len; i++)
+		{
+			res.AppendFormat("%s", first ? up.Mid(i, 1) : low.Mid(i, 1));
+
+			String c = s.Mid(i, 1);
+			first = c == " " || c == "-" || c == "/" || c == "(";
+		}
+
+		return res;
+	}
+
 	// Width a caret takes after its text, in pixels.
 	clearscope static double CaretRoom(double u) { return (CARET_GAP + CARET_W) * u + 1; }
 
-	// Converts a text height in design units to a draw scale for `f`, never below
-	// MIN_TEXT_PX on screen.
+	// Converts a text height in design units to a draw scale for `f`, at the skin's text size,
+	// never below LeastPx on screen.
 	clearscope static double Scale(Font f, double px, double u)
 	{
-		return max(px * u, MIN_TEXT_PX) / FontH(f);
+		return Snap(Least(px * u * pda_text_gain) / FontH(f));
 	}
 
-	// `scl` multiplied by `k`, never below MIN_TEXT_PX on screen. Every derived
+	// The nearest draw scale that gives every pixel of the skin's face a whole number of screen
+	// pixels, where it is drawn in pixels (PDA_Skin.textPixel). `most` never goes over `scl`, and
+	// stops at a half where the whole number below would lose too much; a half stays a half.
+	clearscope static double Snap(double scl, bool most = false)
+	{
+		if(pda_text_pixel <= 0) return scl;
+
+		double px = scl * pda_text_pixel;
+		double half = floor(px) + 0.5;
+
+		if(half > LeastPixel() && (most ? px >= half : abs(px - half) < HALF_SLACK)) return half / pda_text_pixel;
+
+		return max(LeastPixel(), int(px + (most ? 0.001 : SNAP_UP))) / double(pda_text_pixel);
+	}
+
+	// How near a half px counts as one that `most` left: PShrink's result goes through PScale.
+	const HALF_SLACK = 0.004;
+
+	// Screen pixels to one of the face's, at the least a reader can make out.
+	private clearscope static int LeastPixel() { return Screen.GetHeight() >= PIXEL_PAIR_H ? 2 : 1; }
+
+	const PIXEL_PAIR_H = 900;
+
+	// Rounds up from 2.4: too large reads better than too small.
+	const SNAP_UP = 0.6;
+
+	// Screen pixels Scale draws `px` design units at, for a room that holds the text.
+	clearscope static double Tall(double px, double u)
+	{
+		double tall = Least(px * u * pda_text_gain);
+
+		return pda_text_face > 0 ? Snap(tall / pda_text_face) * pda_text_face : tall;
+	}
+
+	private clearscope static double Least(double tall) { return max(tall, LeastPx()); }
+
+	// Smallest line of text, screen pixels.
+	clearscope static double LeastPx() { return max(MIN_TEXT_PX, Screen.GetHeight() / LINES_MOST); }
+
+	// Lines of the smallest text to a screen's height.
+	const LINES_MOST = 90.0;
+
+	// `scl` multiplied by `k`, never below LeastPx on screen. Every derived
 	// scale (shrink-to-fit, a face factor) goes through here.
 	clearscope static double Resize(Font f, double scl, double k)
 	{
-		return max(scl * k, MIN_TEXT_PX / FontH(f));
+		return Snap(max(scl * k, LeastPx() / FontH(f)));
 	}
 
 	private clearscope static double FontH(Font f)
@@ -153,14 +217,16 @@ class PDA_Text ui
 		return f ? max(1.0, f.GetHeight()) : 10.0;
 	}
 
-	// Smallest glyph height in screen pixels: an 8-unit font (ConFont, SmallFont)
-	// at the engine's minimum UI scale of 1 (v_draw.cpp:138-156, GetUIScale).
-	const MIN_TEXT_PX = 8.0;
+	// Smallest line of text on any screen, screen pixels.
+	const MIN_TEXT_PX = 10.0;
 
 	// Ring thickness in virtual units: 2.5 screen pixels capped at RING_MAX_FRAC of
 	// glyph height, minimum 2 units.
 	clearscope static int Ring(double scl, double glyphH = 0)
 	{
+		// One pixel of a face drawn in pixels.
+		if(pda_text_pixel > 0) return pda_text_pixel;
+
 		int wide = int(2.5 / max(0.05, scl));
 
 		if(glyphH > 0) wide = min(wide, int(glyphH * RING_MAX_FRAC));
@@ -171,10 +237,20 @@ class PDA_Text ui
 	// Maximum ring thickness per side, as a fraction of glyph height.
 	const RING_MAX_FRAC = 0.10;
 
+	// The colour the skin draws one of the device's text colours in (PDA_Skin.whiteText).
+	clearscope static int Tone(int col)
+	{
+		int c = col == Font.CR_WHITE ? pda_text_white : col == Font.CR_GRAY ? pda_text_gray
+			  : col == Font.CR_DARKGRAY ? pda_text_dim : col == Font.CR_GOLD ? pda_text_gold : -1;
+
+		return c >= 0 ? c : col;
+	}
+
 	// `tint` overlays a skin Color on the glyphs; 0 means none. A tint needs
 	// non-zero alpha: three-argument Color() leaves alpha 0 (base.zs:343) and
 	// the overlay then has no effect.
-	// The ring is eight CR_BLACK copies, so colour translation leaves it black.
+	// The ring is eight copies under DTA_Color black: CR_BLACK alone runs up to #505050
+	// (textcolors.txt), a grey halo on a dark skin.
 	// `ringScl` scales the ring; 0 removes it, for text on an opaque plate.
 	ui static void Draw(Font f, String s, double x, double y, int col,
 					 double scl, bool center, double alpha, Color tint = 0,
@@ -183,14 +259,23 @@ class PDA_Text ui
 		if(!f || s.Length() == 0 || alpha <= 0.01 || scl <= 0) return;
 
 		int ring = (ringScl <= 0.0) ? 0
-								   : int(Ring(scl, f.GetHeight()) * ringScl);
+								   : int(Ring(scl, f.GetHeight()) * (pda_text_pixel > 0 ? pda_text_ring : ringScl));
 
 		alpha = min(alpha, 1.0);
+		col = Tone(col);
 
 		double vw = Screen.GetWidth() / scl;
 		double vh = Screen.GetHeight() / scl;
 
-		x = x / scl - (center ? f.StringWidth(s) * 0.5 : 0);
+		x -= center ? f.StringWidth(s) * scl * 0.5 : 0;
+
+		if(pda_text_pixel > 0)
+		{
+			x = floor(x + 0.5);
+			y = floor(y + 0.5);
+		}
+
+		x /= scl;
 		y /= scl;
 
 		for(int i = 0; i < (ring > 0 ? 8 : 0); i++)
@@ -204,6 +289,7 @@ class PDA_Text ui
 							DTA_VirtualWidthF, vw,
 							DTA_VirtualHeightF, vh,
 							DTA_KeepRatio, true,
+							DTA_Color, PDA_Skin.OUTLINE,
 							DTA_Alpha, alpha);
 		}
 

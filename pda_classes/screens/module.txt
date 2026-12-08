@@ -691,8 +691,8 @@ class PDA_ModuleTab : PDA_SharedTab
 
 			double ls = 0.30 * u;
 
-			page.PText(f, one, left, y, Font.CR_GRAY, ls, false, a);
-			return y + page.PHeight(f, ls) + 14 * u;
+			page.PText(f, one, left, y, Font.CR_GRAY, ls, false, a, 0, true);
+			return y + page.PHeight(f, ls, true) + 14 * u;
 		}
 
 		double cx = page.cx;
@@ -731,7 +731,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
 
-		page.PText(f, notice, left, Screen.GetHeight() - PDA_Layout.FOOT_INSET * u, Font.CR_BRICK,
+		page.PText(f, notice, left, page.hintY, Font.CR_BRICK,
 				   page.PShrink(f, notice, NOTICE_TEXT * u, right - left), false, a);
 
 		double y = DrawHead(f, left, right, top, u, a);
@@ -971,8 +971,8 @@ class PDA_ModuleTab : PDA_SharedTab
 							   : (i == 1 ? Font.CR_GOLD : Font.CR_GRAY);
 
 			page.PText(f, PDA_Text.Fit(f, lines[i], room, page.PScale(f, scl * u)), lx, ly, col,
-					   scl * u, false, a);
-			ly += page.PHeight(f, scl * u) + 5 * u;
+					   scl * u, false, a, 0, i == 0);
+			ly += page.PHeight(f, scl * u, i == 0) + 5 * u;
 
 			if (ly > y + ch - 8 * u) break;
 		}

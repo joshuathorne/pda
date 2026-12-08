@@ -1,5 +1,5 @@
-// REPLACE UI tab: toggles pda_mainmenu (whether Escape opens the device or the
-// system menu). The change applies on the next Escape.
+// REPLACE UI tab: whether Escape opens the device or the system menu (pda_mainmenu), from the next
+// Escape; and the device's theme, at once.
 class PDA_TabReplaceUI : PDA_SharedTab
 {
 	override String Label() { return "REPLACE UI"; }
@@ -12,41 +12,64 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	private bool plateHot;
-	private double px, py, pw, ph;
+	// Item 0 is the switch; item i + 1 is theme i.
+	private int cursor, hot;
 
-	// ON/OFF plate lettering, a PText raw scale per u.
-	const PLATE_SCL = 0.30;
-	// Plate width beyond its label, and height above it, in design units.
+	private Array<String> themes;
+
+	// Set by Draw, screen pixels: the switch, and the theme rows.
+	private double px, py, pw, ph;
+	private double rx, ry, rw, rh;
+	private int firstRow, rows;
+
+	// PText raw scales per u.
+	const PLATE_SCL   = 0.30;
+	const CAPTION_SCL = 0.26;
+	const ROW_SCL     = 0.32;
+	// Plate width beyond its label, height above it, and least height, design units.
 	const PLATE_PAD_X = 90.0;
 	const PLATE_PAD_Y = 22.0;
-	// Plate height floor, design units.
 	const PLATE_MIN_H = 46.0;
-	// Caption under the plate, a PText raw scale per u.
-	const CAPTION_SCL = 0.26;
+	// Theme rows: width, height beyond the text, and the marker on the one in use.
+	const ROW_W   = 520.0;
+	const ROW_PAD =  14.0;
+	const MARK_W  =   6.0;
 
-	private bool On() const
+	override void OnEnter()
 	{
-		return pda_mainmenu;
+		PDA_SkinService.Titles(themes);
+		cursor = 0;
+		hot = -1;
 	}
 
-	// Enter flips the switch; a click flips it only on the plate.
-	override void Activate()
+	override void Nav(int dx, int dy)
 	{
-		if(ByPointer() && !plateHot) return;
+		int was = cursor;
+		cursor = clamp(cursor + dy, 0, themes.Size());
 
-		Flip();
+		if(cursor != was) Menu.MenuSound("menu/cursor");
 	}
+
+	override void Wheel(int step) { Nav(0, step); }
 
 	override void Hover(double mx, double my, bool moved)
 	{
-		plateHot = pw > 0 && mx >= px && mx <= px + pw
-				&& my >= py && my <= py + ph;
+		hot = -1;
+
+		if(pw > 0 && mx >= px && mx <= px + pw && my >= py && my <= py + ph) hot = 0;
+		else if(rh > 0 && mx >= rx && mx <= rx + rw && my >= ry && my < ry + rh * rows)
+			hot = 1 + firstRow + int((my - ry) / rh);
+
+		if(moved && hot >= 0) cursor = hot;
 	}
 
-	private void Flip()
+	override void Activate()
 	{
-		CVar.FindCVar("pda_mainmenu").SetBool(!On());
+		int at = ActTarget(hot, cursor);
+		if(at < 0 || at > themes.Size()) return;
+
+		if(at == 0) CVar.FindCVar("pda_mainmenu").SetBool(!pda_mainmenu);
+		else        PDA_SkinService.SetTheme(at - 1);
 
 		Menu.MenuSound("menu/choose");
 	}
@@ -58,25 +81,69 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		double y = top;
 		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
 
-		page.PText(f, "REPLACE UI", page.cx, y, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, true,
-				   a);
+		page.PText(f, "REPLACE UI", page.cx, y, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, true, a);
 		y += page.PHeight(f, PDA_Page.TITLE_SCL * u) + 34 * u;
 
-		bool on = On();
-		String state = on ? "ON" : "OFF";
+		y = DrawSwitch(f, y, u, a) + 44 * u;
+
+		page.PText(f, "THEME", page.cx, y, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, true, a);
+		y += page.PHeight(f, PDA_Page.TITLE_SCL * u) + 18 * u;
+
+		DrawThemes(f, y, u, a);
+	}
+
+	// Returns the foot of what it drew.
+	private double DrawSwitch(Font f, double y, double u, double a)
+	{
+		String state = pda_mainmenu ? "ON" : "OFF";
 
 		pw = page.PWidth(f, state, PLATE_SCL * u) + PLATE_PAD_X * u;
 		ph = max(PLATE_MIN_H * u, page.PHeight(f, PLATE_SCL * u) + PLATE_PAD_Y * u);
 		px = page.cx - pw * 0.5;
 		py = y;
 
-		PDA_Chrome.Plate(f, page.skin, state, px, py, pw, ph, u, plateHot,
+		PDA_Chrome.Plate(f, page.skin, state, px, py, pw, ph, u, cursor == 0,
 						 page.PScale(f, PLATE_SCL * u), a);
 
-		y += ph + 26 * u;
+		y += ph + 16 * u;
 
-		page.PText(f, on ? "ESCAPE OPENS THIS DEVICE"
-						 : "ESCAPE OPENS THE SYSTEM MENU",
+		page.PText(f, pda_mainmenu ? "ESCAPE OPENS THIS DEVICE" : "ESCAPE OPENS THE SYSTEM MENU",
 				   page.cx, y, Font.CR_DARKGRAY, CAPTION_SCL * u, true, a);
+
+		return y + page.PHeight(f, CAPTION_SCL * u);
+	}
+
+	private void DrawThemes(Font f, double y, double u, double a)
+	{
+		let sk = Sk();
+		if(!sk) return;
+
+		int n = themes.Size(), used = PDA_SkinService.Theme();
+		double tall = page.PHeight(f, ROW_SCL * u);
+
+		rw = min(ROW_W * u, page.right - page.left);
+		rx = page.cx - rw * 0.5;
+		ry = y;
+		rh = tall + ROW_PAD * u;
+
+		// The cursor's row in view.
+		rows = clamp(int((page.bottom - ry) / rh), 1, max(1, n));
+		firstRow = clamp(firstRow, max(0, cursor - rows), clamp(cursor - 1, 0, max(0, n - rows)));
+
+		for(int k = 0; k < rows && firstRow + k < n; k++)
+		{
+			int i = firstRow + k;
+			double at = ry + k * rh;
+			bool on = i == used;
+
+			if(on || cursor == i + 1)
+				PDA_Clip.Fill(cursor == i + 1 ? sk.select : sk.hover, 0.92 * a, int(rx), int(at), int(rw), int(rh - 2 * u));
+
+			if(on) PDA_Clip.Fill(sk.accent, 0.95 * a, int(rx), int(at), max(1, int(MARK_W * u)), int(rh - 2 * u));
+
+			page.PText(f, PDA_Text.Fit(f, themes[i], rw - 40 * u, page.PScale(f, ROW_SCL * u)),
+					   page.cx, at + (rh - 2 * u - tall) * 0.5,
+					   on ? Font.CR_GOLD : cursor == i + 1 ? Font.CR_WHITE : Font.CR_GRAY, ROW_SCL * u, true, a);
+		}
 	}
 }

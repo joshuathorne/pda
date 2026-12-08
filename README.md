@@ -86,7 +86,7 @@ Listed in rail order.
 | AUTOSAVE | The autosave's settings | See [Autosave](#autosave) |
 | SAVE | Your saves (in a level only) | Save to a new slot or over an old one |
 | LOAD | Your saves | Load or delete a save |
-| REPLACE UI | Whether Escape opens the device | Turn it on or off |
+| REPLACE UI | Whether Escape opens the device, and the theme | Turn it on or off; choose a theme |
 | QUIT | | Leave the game, after a yes/no |
 
 
@@ -104,7 +104,8 @@ Options > PDA Settings.
 
 | Setting | Default | Effect |
 |---|---|---|
-| Palette | UAC Station | The device's colours: Console, Brutal, Plain or UAC Station |
+| Theme | UAC Station | The device's look: Plain, UAC Station, Ghost, Doom 1993, or one from another mod. Also on REPLACE UI |
+| Navigation | Theme's Own | Rail, wheel or menu; Theme's Own takes the theme's choice. The mouse wheel turns a wheel that does not show every destination |
 | Console Look | On | Off draws the content without the frame, grid and header plate |
 | Darken The Backdrop | 0.72 | How dark the game behind the device is drawn: 0 untouched, 1 black |
 | PDA Replaces Main Menu | Off | Escape opens the device in place of the main menu |
@@ -120,7 +121,7 @@ Console-only settings:
 
 | Cvar | Default | Effect |
 |---|---|---|
-| `pda_skin` | `""` | Name of a skin another mod contributes; empty uses Palette |
+| `pda_skin` | `""` | `GHOST`, `DOOM 1993` or the name of a theme from another mod; empty uses `pda_palette` |
 | `pda_skin_roles` | `""` | Colour overrides over the current skin, as `role=value\|role=value` (for example `accent=ff4040\|rule=802020`) |
 | `pda_reveal_speed` | 1.0 | Speed of the count-up |
 | `pda_reveal_hold` | 25 | How long a finished page ignores input, in tics; 25 is 0.7 seconds (35 tics = 1 second) |

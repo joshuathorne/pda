@@ -6,7 +6,10 @@ class PDA_Guide ui
 	const LIST_W   = 300.0;		// entry list
 	const ROW_H    =  42.0;
 	const GUTTER   =  24.0;		// list to page
-	const COL_GAP  =  96.0;		// prose to media
+	const COL_GAP  =  54.0;		// prose to media
+	const MEDIA_PART = 0.60;	// the media's share of the pane beside prose
+	const MEDIA_GAP  = 14.0;	// prose to the media under it
+	const OVER_MOST  = 0.45;	// most of the pane's height for prose over media
 	const PAD      =  42.0;		// inside the panel frame
 	const BAR_LANE =  22.0;		// scrollbar lane: PDA_Scroll.BAR_W plus margin
 	const INDENT   =  26.0;		// child indent
@@ -17,9 +20,9 @@ class PDA_Guide ui
 	const NOTE_PX  =  21.0;
 	const NOTE_GAP =   4.0;		// above a line under the list
 
-	// Media height caps, sized for a half-width column.
+	// Media height caps, beside prose.
 	const IMG_MAX  = 360.0;
-	const VID_MAX  = 420.0;
+	const VID_MAX  = 480.0;
 
 	// Entry list
 	private Array<String> titles;
@@ -345,7 +348,12 @@ class PDA_Guide ui
 	{
 		if(!sk || !list || !body) return top;
 
-		listW = min(LIST_W * u, (rx - lx) * 0.38);
+		listW = LIST_W * u * max(1.0, pda_text_gain);
+
+		// A face drawn in pixels shrinks in whole steps, so the column widens to its names first.
+		if(pda_text_pixel > 0) listW = max(listW, WidestName(f, u));
+
+		listW = min(listW, (rx - lx) * 0.38);
 		listX = lx;
 		wheelRow = PDA_Scroll.WHEEL_ROW * u;
 
@@ -390,6 +398,16 @@ class PDA_Guide ui
 		if(w > listW) scl = PDA_Text.Resize(f, scl, listW / w);
 
 		PDA_Text.Draw(f, s, listX, y, Font.CR_DARKGRAY, scl, false, 0.8);
+	}
+
+	// The column that holds every name.
+	private double WidestName(Font f, double u) const
+	{
+		double most = 0;
+
+		for(int i = 0; i < titles.Size(); i++) most = max(most, f.StringWidth(titles[i]));
+
+		return most * PDA_Text.Scale(f, TEXT_PX, u) + (PAD * 2 + INDENT * 2) * u;
 	}
 
 	private void DrawList(Font f, PDA_Skin sk, double u)
@@ -475,51 +493,71 @@ class PDA_Guide ui
 		double innerY = y + PAD * u;
 		double innerH = h - PAD * u * 2;
 
-		// A page with IMAGE or VIDEO splits into prose and media columns, media beside the prose.
-		bool split = HasMedia();
+		double left = x + PAD * u;
 
-		double textW = split ? (inner - COL_GAP * u) * 0.5 : inner;
-		double medX = x + PAD * u + inner - textW;
+		if(!HasMedia())
+		{
+			DrawProse(f, sk, left, innerY, inner, innerH, u);
+			return;
+		}
 
-		// The media column is fixed, outside the prose scroll viewport, and drawn before it so the
-		// scroll clip, edge rules and scrollbar never cross it.
-		double medY = innerY;
+		// Short prose is over its media; longer prose beside it.
+		double tall = Prose(f, sk, left, 0, inner - BAR_LANE * u, u, false) + MEDIA_GAP * u;
 
-		// Media is clipped to the pane: its height (VID_MAX, column width) ignores the panel
-		// height. The saved rect is restored afterwards, as in PDA_Scroll.Begin/End.
+		if(tall <= innerH * OVER_MOST)
+		{
+			DrawMedia(f, sk, left, innerY + tall, inner, innerH - tall, innerH - tall, u);
+			DrawProse(f, sk, left, innerY, inner, tall, u);
+			return;
+		}
+
+		double medW = (inner - COL_GAP * u) * MEDIA_PART;
+
+		// Drawn before the prose so the scroll clip, edge rules and scrollbar never cross it.
+		DrawMedia(f, sk, left + inner - medW, innerY, medW, innerH, VID_MAX * u, u);
+		DrawProse(f, sk, left, innerY, inner - COL_GAP * u - medW, innerH, u);
+	}
+
+	// The page's pictures and clips, stacked in a box; none is taller than `most`.
+	private void DrawMedia(Font f, PDA_Skin sk, double x, double y, double w, double h, double most, double u)
+	{
 		int oldX, oldY, oldW, oldH;
-		[oldX, oldY, oldW, oldH] = PDA_Clip.Save();
+		[oldX, oldY, oldW, oldH] = PDA_Clip.Push(x, y, w, h);
 
-		if(split)
-			PDA_Clip.Narrow(medX, innerY, textW, innerH);
+		double end = y + h;
 
-		for(int i = 0; split && i < blocks.Size(); i++)
+		for(int i = 0; i < blocks.Size() && y < end; i++)
 		{
 			Array<String> p;
 			blocks[i].Split(p, ";");
 
 			if(p.Size() < 2) continue;
 
-			// Stop at the pane bottom.
-			if(medY >= innerY + innerH) break;
-
-			if(p[0] == "IMAGE")      medY = Picture(f, p[1], medX, medY, textW, u);
-			else if(p[0] == "VIDEO") medY = Movie(f, p[1], medX, medY, textW, u);
+			if(p[0] == "IMAGE")      y = Picture(f, p[1], x, y, w, min(most, IMG_MAX * u), u);
+			else if(p[0] == "VIDEO") y = Movie(f, sk, p[1], x, y, w, min(most, end - y), u);
 		}
 
-		if(split)
-		{
-			PDA_Clip.Pop(oldX, oldY, oldW, oldH);
-		}
+		PDA_Clip.Pop(oldX, oldY, oldW, oldH);
+	}
 
-		// Prose viewport spans the prose column only.
-		double cy = body.Begin(x + PAD * u, innerY, textW, innerH);
-		double start = cy;
-		double textY = cy;
+	// The page's text, scrolling in a box.
+	private void DrawProse(Font f, PDA_Skin sk, double x, double y, double w, double h, double u)
+	{
+		double cy = body.Begin(x, y, w, h);
 
 		// The scrollbar lane is always reserved: the bar depends on body height, known only after
-		// this loop, and a width change would reflow the page.
-		double proseW = textW - BAR_LANE * u;
+		// the text is laid, and a width change would reflow the page.
+		body.End(Prose(f, sk, x, cy, w - BAR_LANE * u, u, true) - cy);
+		body.Draw(f, sk, u);
+	}
+
+	// Lays the page's text out from `y`, drawing it or only measuring. Returns its foot.
+	private double Prose(Font f, PDA_Skin sk, double x, double y, double w, double u, bool show)
+	{
+		double start = y;
+
+		// PDA_Text draws nothing at no opacity.
+		double a = show ? 1.0 : 0.0;
 
 		for(int i = 0; i < blocks.Size(); i++)
 		{
@@ -531,32 +569,31 @@ class PDA_Guide ui
 			String kind = p[0];
 			String arg = p.Size() > 1 ? p[1] : "";
 
-			// HEAD uses the device face; TEXT, NOTE and KEYS use PDA_Page.ReadFace().
+			// HEAD uses the heading face, at the device face's scale; TEXT, NOTE and KEYS use
+			// PDA_Page.ReadFace().
 			if(kind == "HEAD")
 			{
-				if(textY > start) textY += SECTION * u;
+				if(y > start) y += SECTION * u;
 
-				textY = Para(f, arg, x + PAD * u, textY, proseW, u, HEAD_PX,
-							 Font.CR_GOLD, 1.0);
+				if(sk.headFace && sk.smallCaps) arg = PDA_Text.Capitals(arg);
+
+				y = PDA_Text.Para(sk.headFace ? sk.headFace : f, arg, x, y, w, Font.CR_GOLD,
+								  PDA_Text.Scale(f, HEAD_PX, u), a, u);
 			}
 			else if(kind == "TEXT")
-				textY = Para(PDA_Page.ReadFace(f), arg, x + PAD * u, textY, proseW, u,
-							 TEXT_PX, Font.CR_WHITE, 1.0);
+				y = Para(PDA_Page.ReadFace(f), arg, x, y, w, u, TEXT_PX, Font.CR_WHITE, a);
 			else if(kind == "NOTE")
-				textY = Para(PDA_Page.ReadFace(f), arg, x + PAD * u, textY, proseW, u,
-							 NOTE_PX, Font.CR_DARKGRAY, 0.9);
+				y = Para(PDA_Page.ReadFace(f), arg, x, y, w, u, NOTE_PX, Font.CR_DARKGRAY, 0.9 * a);
 			else if(kind == "KEYS")
-				textY = KeyRows(f, sk, arg, x + PAD * u, textY, proseW, u);
+				y = KeyRows(f, sk, arg, x, y, w, u, show);
 			else if(kind == "RULE")
 			{
-				PDA_Clip.Fill(sk.divider, 0.5, int(x + PAD * u), int(textY),
-						      max(1, int(proseW)), max(1, int(2 * u)));
-				textY += 14 * u;
+				if(show) PDA_Clip.Fill(sk.divider, 0.5, int(x), int(y), max(1, int(w)), max(1, int(2 * u)));
+				y += 14 * u;
 			}
 		}
 
-		body.End(textY - start);
-		body.Draw(f, sk, u);
+		return y;
 	}
 
 	// Whether the page has an IMAGE or VIDEO block. Tests the split blocks so payload text
@@ -615,7 +652,7 @@ class PDA_Guide ui
 	// KEYS block: "LABEL=command,LABEL=command". One row per command with every bound key drawn;
 	// PDA_Keycap labels unbound commands. Caps share one column.
 	private double KeyRows(Font f, PDA_Skin sk, String spec, double x, double y,
-						double w, double u)
+						double w, double u, bool show)
 	{
 		if(spec.Length() == 0 || !sk) return y;
 
@@ -626,6 +663,9 @@ class PDA_Guide ui
 		double scl = PDA_Text.Scale(bf, TEXT_PX, u);
 		double capH = PDA_Keycap.CAP_H * u;
 		double rowH = max(capH, bf.GetHeight() * scl) + 9 * u;
+		double end = y + rows.Size() * rowH + 6 * u;
+
+		if(!show) return end;
 
 		// Caps start 30 units past the widest label, limited by the pane edge.
 		double capW, labW;
@@ -655,7 +695,7 @@ class PDA_Guide ui
 			PDA_Keycap.DrawCommand(bf, sk, p[1], capX, ry, u);
 		}
 
-		return y + rows.Size() * rowH + 6 * u;
+		return end;
 	}
 
 	// One wrapped paragraph at `px` design units tall.
@@ -666,23 +706,23 @@ class PDA_Guide ui
 	}
 
 	private double Picture(Font f, String path, double x, double y, double w,
-						   double u)
+						   double most, double u)
 	{
 		if(path.Length() == 0) return y;
 
 		TextureID t = TexMan.CheckForTexture(path, TexMan.Type_Any);
 		if(!t.IsValid()) return Warn(f, PDA_ClipShelf.Missing(path), x, y, w, u);
 
-		vector2 d = PDA_Viewport.DrawFitted(PDA_Rect.Make(x, y, w, IMG_MAX * u), t, 1.0, true,
+		vector2 d = PDA_Viewport.DrawFitted(PDA_Rect.Make(x, y, w, most), t, 1.0, true,
 											PDA_Viewport.FIT_TOP);
 		if(d.x <= 0) return Warn(f, PDA_ClipShelf.Missing(path), x, y, w, u);
 
 		return y + d.y + 12 * u;
 	}
 
-	// Letterboxed clip.
-	private double Movie(Font f, String path, double x, double y, double w,
-						 double u)
+	// Letterboxed clip, framed: one of the device would run into the page.
+	private double Movie(Font f, PDA_Skin sk, String path, double x, double y, double w,
+						 double most, double u)
 	{
 		if(path.Length() == 0) return y;
 
@@ -695,8 +735,10 @@ class PDA_Guide ui
 			return Warn(f, shelf ? shelf.Fault(path) : PDA_ClipShelf.Missing(path), x, y, w,
 						u);
 
-		vector2 d = PDA_Viewport.DrawFitted(PDA_Rect.Make(x, y, w, VID_MAX * u), tex, 1.0, false,
+		vector2 d = PDA_Viewport.DrawFitted(PDA_Rect.Make(x, y, w, most), tex, 1.0, false,
 											PDA_Viewport.FIT_TOP);
+
+		PDA_Chrome.Edges(x + (w - d.x) * 0.5, y, d.x, d.y, max(1.0, 2 * u), sk.accent, 0.8, 0.8);
 
 		return y + d.y + 12 * u;
 	}

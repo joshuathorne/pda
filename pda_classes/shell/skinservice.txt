@@ -1,11 +1,17 @@
 // Contract: DEVELOPING.md "Contributed skins" and "Value formats".
 class PDA_SkinService ui
 {
+	// Limits of textScale and wheelText.
+	const TEXT_LEAST = 0.75;
+	const TEXT_MOST  = 2.0;
+
+	const TEXT_PIXEL_MOST = 32;
+
 	// Longest skin name a settings row fits.
 	const NAME_MAX = 24;
 
 	// Contributed skins: names and services, index-aligned.
-	private ui static void Collect(out Array<String> names, out Array<Service> mods)
+	private ui static void Collect(out Array<String> names, out Array<Service> mods, bool tell = true)
 	{
 		names.Clear();
 		mods.Clear();
@@ -27,7 +33,7 @@ class PDA_SkinService ui
 
 			if(n.Length() > NAME_MAX)
 			{
-				PDA_Report.Bad(s, "skin.name", n, String.Format(
+				if(tell) PDA_Report.Bad(s, "skin.name", n, String.Format(
 							   "a skin name must fit a settings row - %d "
 							   "characters or fewer.", NAME_MAX));
 				continue;
@@ -37,7 +43,77 @@ class PDA_SkinService ui
 			mods.Push(s);
 		}
 
-		PDA_Report.Found("skins (skin.*)", names.Size(), offered);
+		if(tell) PDA_Report.Found("skins (skin.*)", names.Size(), offered);
+	}
+
+	// Contributed skin names, without a report: the settings row asks every frame.
+	ui static void Names(out Array<String> names)
+	{
+		Array<Service> mods;
+		Collect(names, mods, false);
+	}
+
+	// Themes, each with the game it is made for: "GRIMOIRE (Hexen)".
+	ui static void Titles(out Array<String> titles)
+	{
+		Themes(titles);
+
+		Array<String> names;
+		Array<Service> mods;
+		Collect(names, mods, false);
+
+		int own = int(titles.Size()) - int(names.Size());
+
+		for(int i = 0; i < titles.Size(); i++)
+		{
+			titles[i] = titles[i].MakeUpper();
+
+			String game = i >= own ? mods[i - own].GetStringUI("skin.for") : "";
+			if(game.Length() > 0) titles[i] = titles[i] .. " (" .. game .. ")";
+		}
+	}
+
+	// Themes the player can choose: PDA_Palette's, then the contributed ones. Theme
+	// and SetTheme count in this order.
+	ui static void Themes(out Array<String> themes)
+	{
+		Names(themes);
+
+		for(int i = OptionValues.GetCount('PDA_Palette') - 1; i >= 0; i--)
+			themes.Insert(0, StringTable.Localize(OptionValues.GetText('PDA_Palette', i)));
+	}
+
+	ui static int Theme()
+	{
+		int own = OptionValues.GetCount('PDA_Palette');
+
+		Array<String> names;
+		Names(names);
+
+		int at = names.Find(Chosen());
+		if(at < names.Size()) return own + at;
+
+		// PDA_Palette's values are not 0 up.
+		for(int i = 0; i < own; i++)
+			if(int(OptionValues.GetValue('PDA_Palette', i)) == pda_palette) return i;
+
+		return own - 1;
+	}
+
+	// A contributed theme leaves pda_palette as it was.
+	ui static void SetTheme(int i)
+	{
+		int own = OptionValues.GetCount('PDA_Palette');
+
+		Array<String> themes;
+		Themes(themes);
+
+		if(i < 0 || i >= themes.Size()) return;
+
+		// By name: see Chosen.
+		CVar.GetCVar('pda_skin').SetString(i < own ? "" : themes[i]);
+
+		if(i < own) CVar.GetCVar('pda_palette').SetInt(int(OptionValues.GetValue('PDA_Palette', i)));
 	}
 
 	// The skin a mod describes.
@@ -62,19 +138,29 @@ class PDA_SkinService ui
 
 		Apply(sk, pda_skin_roles, null, "pda_skin_roles");
 
+		// PDA_Text.Scale is static and has no skin.
+		CVar.GetCVar('pda_text_gain').SetFloat(sk.textScale);
+		CVar.GetCVar('pda_text_white').SetInt(sk.whiteText);
+		CVar.GetCVar('pda_text_gray').SetInt(sk.grayText);
+		CVar.GetCVar('pda_text_dim').SetInt(sk.dimText);
+		CVar.GetCVar('pda_text_gold').SetInt(sk.goldText);
+		CVar.GetCVar('pda_text_ring').SetBool(sk.ringScale > 0.0);
+		CVar.GetCVar('pda_text_pixel').SetInt(sk.face ? sk.textPixel : 0);
+		CVar.GetCVar('pda_text_face').SetInt(sk.face && sk.textPixel > 0 ? sk.face.GetHeight() : 0);
+
 		return sk;
 	}
 
 	// Changes whenever Resolve would answer differently for the same `palette`.
 	clearscope static String Stamp()
 	{
-		return String.Format("%d|%f|%f|%s|%s", pda_palette, pda_dim,
-							 pda_station_dim_gain, Chosen(), pda_skin_roles);
+		return String.Format("%d|%f|%f|%d|%s|%s", pda_palette, pda_dim,
+							 pda_station_dim_gain, pda_nav, Chosen(), pda_skin_roles);
 	}
 
 	// pda_skin, read by name: the bare identifier resolves to the class PDA_Skin, since
 	// identifiers are case-insensitive and globals are tried (codegen.cpp:6753) before cvars (6812).
-	private clearscope static String Chosen()
+	clearscope static String Chosen()
 	{
 		return CVar.GetCVar('pda_skin').GetString();
 	}
@@ -185,6 +271,54 @@ class PDA_SkinService ui
 		return -1;
 	}
 
+	// The image at a full path. False when there is none.
+	ui static bool ReadArt(String path, out TextureID t)
+	{
+		TextureID got = TexMan.CheckForTexture(path, TexMan.Type_Any);
+		if(!got.IsValid()) return false;
+
+		// The null texture is valid and draws nothing.
+		Vector2 sz = TexMan.GetScaledSize(got);
+		if(sz.x < 2 || sz.y < 2) return false;
+
+		t = got;
+		return true;
+	}
+
+	// Sets an image role. False when `k` is none of them; `found` is whether the image exists.
+	private ui static bool ArtSlot(PDA_Skin s, String k, String v, out bool found)
+	{
+		TextureID t;
+		found = ReadArt(v, t);
+
+		if(k == "groundArt")        s.groundArt = t;
+		else if(k == "cornerArt")   s.cornerArt = t;
+		else if(k == "bleedArt")    s.bleedArt = t;
+		else if(k == "leafArt")     s.leafArt = t;
+		else if(k == "meltArt")     s.meltArt = t;
+		else if(k == "shatterArt")  s.shatterArt = t;
+		else if(k == "rotArt")      s.rotArt = t;
+		else if(k == "rotArt2")     s.rotArt2 = t;
+		else if(k == "barArt")      s.barArt = t;
+		else if(k == "gaugeArt")    s.gaugeArt = t;
+		else if(k == "gaugeArt2")   s.gaugeArt2 = t;
+		else if(k == "faceArt")     s.faceArt = t;
+		else if(k == "cursorArt")   s.cursorArt = t;
+		else if(k == "cursorArt2")  s.cursorArt2 = t;
+		else if(k == "footArt")     s.footArt = t;
+		else if(k == "lifeArt")     s.lifeArt = t;
+		else if(k == "wheelArt")    s.wheelArt = t;
+		else if(k == "wheelHubArt") s.wheelHubArt = t;
+		else if(k == "wheelRimArt") s.wheelRimArt = t;
+		else if(k == "seatArt")     s.seatArt = t;
+		else if(k == "seatOnArt")   s.seatOnArt = t;
+		else if(k == "pointerArt")  s.pointerArt = t;
+		else if(k == "emblem")      s.SetEmblem(v);
+		else return false;
+
+		return true;
+	}
+
 	// Sets one role. Returns "" or what is wrong with the field.
 	private ui static String Set(PDA_Skin s, String k, String v)
 	{
@@ -244,6 +378,9 @@ class PDA_SkinService ui
 		if(k == "gridSquare")   { if(b >= 0) s.gridSquare = (b == 1); return eB; }
 		if(k == "regMarks")     { if(b >= 0) s.regMarks = (b == 1); return eB; }
 
+		if(k == "wire")         { if(okC) s.wire = c;            return eC; }
+		if(k == "wireAlpha")    { if(okD) s.wireAlpha = clamp(d, 0.0, 1.0); return eD; }
+
 		if(k == "wash")         { if(okC) s.wash = c;            return eC; }
 		if(k == "washAlpha")    { if(okD) s.washAlpha = d;       return eD; }
 		if(k == "washFromTop")  { if(b >= 0) s.washFromTop = (b == 1); return eB; }
@@ -251,6 +388,25 @@ class PDA_SkinService ui
 		// Line
 		if(k == "ruleWeight")   { if(okD) s.ruleWeight = d;      return eD; }
 		if(k == "ringScale")    { if(okD) s.ringScale = d;       return eD; }
+		if(k == "textScale")    { if(okD) s.textScale = clamp(d, TEXT_LEAST, TEXT_MOST); return eD; }
+		if(k == "typeOn")       { if(b >= 0) s.typeOn = (b == 1);     return eB; }
+		if(k == "whiteText" || k == "grayText" || k == "dimText" || k == "goldText" || k == "restText")
+		{
+			int col = Font.FindFontColor(v);
+			if(col == Font.CR_UNTRANSLATED) return "no such colour. Declare it in TEXTCOLO.";
+
+			if(k == "whiteText")     s.whiteText = col;
+			else if(k == "grayText") s.grayText = col;
+			else if(k == "dimText")  s.dimText = col;
+			else if(k == "restText") s.restText = col;
+			else                     s.goldText = col;
+
+			return "";
+		}
+
+		if(k == "textPixel")    { if(okI) s.textPixel = clamp(n, 0, TEXT_PIXEL_MOST); return eI; }
+		if(k == "smallCaps")    { if(b >= 0) s.smallCaps = (b == 1);  return eB; }
+		if(k == "wheelText")    { if(okD) s.wheelText = clamp(d, TEXT_LEAST, TEXT_MOST); return eD; }
 
 		// Plate
 		if(k == "headerInk")    { if(okC) s.headerInk = c;       return eC; }
@@ -274,7 +430,69 @@ class PDA_SkinService ui
 		if(k == "railIconsOnly"){ if(b >= 0) s.railIconsOnly = (b == 1); return eB; }
 		if(k == "iconSuffix")   { s.iconSuffix = v;              return ""; }
 
+		// Navigation
+		if(k == "nav")
+		{
+			int kind = v == "rail" ? PDA_Page.NAV_RAIL : v == "wheel" ? PDA_Page.NAV_WHEEL
+					 : v == "list" ? PDA_Page.NAV_LIST : -1;
+
+			if(kind < 0) return "nav is rail, wheel or list.";
+
+			s.nav = kind;
+			return "";
+		}
+
+		if(k == "navEdge")
+		{
+			int e = v == "left" ? PDA_Layout.NAV_LEFT : v == "right" ? PDA_Layout.NAV_RIGHT
+				  : v == "top" ? PDA_Layout.NAV_TOP : v == "bottom" ? PDA_Layout.NAV_BOTTOM : -1;
+
+			if(e < 0) return "navEdge is left, right, top or bottom.";
+
+			s.navEdge = e;
+			return "";
+		}
+
+		if(k == "wheelShows")   { if(okI) s.wheelShows = max(0, n);   return eI; }
+		if(k == "decode")       { if(b >= 0) s.decode = (b == 1);     return eB; }
+		if(k == "barStats")     { if(b >= 0) s.barStats = (b == 1);   return eB; }
+		if(k == "header")       { if(b >= 0) s.header = (b == 1);     return eB; }
+		if(k == "frameRules")   { if(b >= 0) s.frameRules = (b == 1); return eB; }
+		if(k == "cue")          { s.cue = v;                     return ""; }
+
+		// Type
+		if(k == "face" || k == "headFace")
+		{
+			let fn = Font.FindFont(v);
+			if(!fn) return "no such font. Declare it in FONTDEFS.";
+
+			if(k == "face") s.face = fn;
+			else            s.headFace = fn;
+
+			return "";
+		}
+
+		// Art
+		if(k == "panelArt" || k == "plateArt" || k == "buttonArt" || k == "buttonOnArt"
+		   || k == "rowArt")
+		{
+			let art = PDA_Skin.Slice(v);
+			if(!art) return "nine-slice art is path,left,top,right,bottom: a full path and four insets.";
+
+			if(k == "panelArt")       s.panelArt = art;
+			else if(k == "plateArt")  s.plateArt = art;
+			else if(k == "buttonArt") s.buttonArt = art;
+			else if(k == "rowArt")    s.rowArt = art;
+			else                      s.buttonOnArt = art;
+
+			return "";
+		}
+
+		bool found;
+		if(ArtSlot(s, k, v, found)) return found ? "" : "no such image. Give its full path, with the extension.";
+
 		// Emblem
+		if(k == "emblemSpin")   { if(okD) s.emblemSpin = d;      return eD; }
 		if(k == "emblemAlpha")  { if(okD) s.emblemAlpha = d;     return eD; }
 		if(k == "emblemFrac")   { if(okD) s.emblemFrac = d;      return eD; }
 		if(k == "emblemBiasX")  { if(okD) s.emblemBiasX = d;     return eD; }

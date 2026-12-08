@@ -794,7 +794,6 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		SyncSets();
 
-		double H = Screen.GetHeight();
 		double cx = page.cx;
 		double y = top;
 
@@ -833,7 +832,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		String hint = netgame ? PDA_Page.NetRefusal() : KeyHint();
 		int hintColor = netgame ? Font.CR_BRICK : Font.CR_DARKGRAY;
 
-		page.PText(f, hint, left, H - PDA_Layout.FOOT_INSET * u, hintColor,
+		page.PText(f, hint, left, page.hintY, hintColor,
 				   page.PShrink(f, hint, HEAD_SCL * u, fit), false, 1.0);
 	}
 
@@ -848,12 +847,40 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(n == 0 || box.Empty()) return;
 
-		double w = box.w / n;
+		// As wide as each other, or where that cuts a row short, as their rows ask, the widest giving
+		// way to the rest.
+		Array<double> need;
+		double all = 0, most = 0;
+
+		for(int c = 0; c < COL_COUNT; c++)
+		{
+			need.Push(OnSide(c) || StackedUnder(c) || !Shown(c) ? 0.0
+					: max(ColNeed(f, c, u), c == COL_SKILL ? ColNeed(f, COL_LOADOUT, u) : 0.0));
+
+			all += need[c];
+			most = max(most, need[c]);
+		}
+
+		// The most any has, so that all of them fit.
+		double lo = box.w / n, hi = box.w;
+
+		for(int k = 0; k < 16 && all > box.w; k++)
+		{
+			double mid = (lo + hi) * 0.5, sum = 0;
+			for(int c = 0; c < COL_COUNT; c++) sum += min(need[c], mid);
+
+			if(sum > box.w) hi = mid;
+			else            lo = mid;
+		}
+
 		double x = box.x;
 
 		for(int c = 0; c < COL_COUNT; c++)
 		{
 			if(OnSide(c) || StackedUnder(c) || !Shown(c)) continue;
+
+			double w = most <= box.w / n ? box.w / n
+					 : all <= box.w ? need[c] + (box.w - all) / n : min(need[c], lo);
 
 			// DIFFICULTY is sized to its rows; LOADOUT takes the rest.
 			if(c == COL_SKILL)
@@ -877,6 +904,23 @@ class PDA_TabNewGame : PDA_SharedTab
 			x += w;
 		}
 	}
+
+	// Width of a column's widest row, or of its name, with the space round it.
+	private double ColNeed(Font f, int c, double u)
+	{
+		if(!Shown(c)) return 0;
+
+		double w = page.PWidth(f, ColName(c), HEAD_SCL * u, true);
+
+		for(int i = 0; i < min(Rows(c), NEED_ROWS); i++) w = max(w, page.PWidth(f, RowLabel(c, i), NAME_SCL * u));
+
+		return w + 30 * u;
+	}
+
+	const NEED_ROWS = 64;
+
+	// The least of its size a row shrinks to before it is cut short.
+	const ROW_LEAST = 0.8;
 
 	private bool OnSide(int c) const
 	{
@@ -910,10 +954,12 @@ class PDA_TabNewGame : PDA_SharedTab
 		// A catalogue's name is unbounded; the heading ends before the position count.
 		double room = inner.w - DrawRows(f, c, list, u, a);
 		String head = ColName(c);
-		double hs = page.PShrink(f, head, HEAD_SCL * u, room);
+		double hs = page.PShrink(f, head, HEAD_SCL * u, room, true);
 
-		page.PText(f, PDA_Text.Fit(f, head, room, page.PScale(f, hs)), inner.x, inner.y,
-				   (c == focus && !btnZone) ? Font.CR_GOLD : Font.CR_DARKGRAY, hs, false, a);
+		// Bottom-aligned to the rule, for a heading face taller than the band.
+		page.PText(f, PDA_Text.Fit(f, head, room, page.PScale(f, hs)), inner.x,
+				   min(inner.y, hy - page.PHeight(f, hs, true)),
+				   (c == focus && !btnZone) ? Font.CR_GOLD : Font.CR_DARKGRAY, hs, false, a, 0, true);
 	}
 
 	// Returns the width the position count takes of the heading line, pixels.
@@ -951,6 +997,13 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(cut <= 0 || cut >= n) cut = -1;
 
+		// One size for the rows in view.
+		double room = box.w - 16 * u, ls = NAME_SCL * u;
+
+		for(int i = first; i < last && i < n; i++) ls = min(ls, page.PShrink(f, RowLabel(c, i), NAME_SCL * u, room));
+
+		ls = max(ls, NAME_SCL * u * ROW_LEAST);
+
 		for(int i = first; i < last && i < n; i++)
 		{
 			double ry = g.CellTop(i);
@@ -979,9 +1032,7 @@ class PDA_TabNewGame : PDA_SharedTab
 						   int(box.x), int(ry),
 						   max(1, int(3 * u)), max(1, int(rh - 4 * u)));
 
-			String lab = RowLabel(c, i);
-
-			double ls = page.PShrink(f, lab, NAME_SCL * u, box.w - 16 * u);
+			String lab = PDA_Text.Fit(f, RowLabel(c, i), room, page.PScale(f, ls));
 
 			int tc = Locked(c, i) ? Font.CR_DARKGRAY
 				   : sel ? Font.CR_WHITE : Font.CR_GRAY;
@@ -1033,7 +1084,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		double scl = BODY_SCL * u;
 		double headScl = DESC_SCL * u;
 		double lh = page.PHeight(f, scl) + 5 * u;
-		double headH = page.PHeight(f, headScl) + 10 * u;
+		double headH = page.PHeight(f, headScl, true) + 10 * u;
 
 		// BreakLines measures in font pixels, so divide out the draw scale.
 		int room = max(1, int((box.w - 28 * u) / max(0.01, page.PScale(f, scl))));
@@ -1075,13 +1126,13 @@ class PDA_TabNewGame : PDA_SharedTab
 		String title = RowLabel(c, i);
 
 		page.PText(f, title, in2.x, in2.y, Font.CR_GOLD,
-				   page.PShrink(f, title, headScl, in2.w), false, a);
+				   page.PShrink(f, title, headScl, in2.w, true), false, a, 0, true);
 
 		double yy = in2.y + headH;
 
 		for(int k = 0; k < body.Size(); k++)
 		{
-			if(yy > in2.Bottom()) break;
+			if(yy + page.PHeight(f, scl) > in2.Bottom()) break;
 
 			if(kind[k] == LINE_RULE)
 			{

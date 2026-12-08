@@ -3574,7 +3574,7 @@ class PDA_TabMap : PDA_SharedTab
 	// The strip's height at its natural scale: chip row, gap, controls row.
 	clearscope static double StripHeight(double u)
 	{
-		return (CHIP_PX + CHIP_PAD + STRIP_ROW_GAP + NOTE_PX) * u;
+		return (CHIP_PAD + STRIP_ROW_GAP) * u + PDA_Text.Tall(CHIP_PX, u) + PDA_Text.Tall(NOTE_PX, u);
 	}
 
 	// Legend and controls strip. Chips are both legend and layer toggles.

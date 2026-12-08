@@ -166,7 +166,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		DrawSets(f, top, floorY, u, a);
 		DrawItems(f, top, floorY, u, a);
 
-		page.PText(f, KeyHint(), left, Screen.GetHeight() - PDA_Layout.FOOT_INSET * u,
+		page.PText(f, KeyHint(), left, page.hintY,
 				   Font.CR_DARKGRAY, HEAD_SCL * u, false, a);
 
 		// pda_dev 1: logs column focus and scroll state, on change only.
@@ -478,9 +478,9 @@ class PDA_TabLoadout : PDA_SharedTab
 						double u, double a, bool live)
 	{
 		page.PText(f, s, lx, y, live ? Font.CR_WHITE : Font.CR_DARKGRAY,
-				   HEAD_SCL * u, false, a);
+				   HEAD_SCL * u, false, a, 0, true);
 
-		y += page.PHeight(f, HEAD_SCL * u) + 6 * u;
+		y += page.PHeight(f, HEAD_SCL * u, true) + 6 * u;
 
 		Screen.Dim(live ? Sk().accent : Sk().rule, (live ? 0.9 : 0.4) * a,
 				   int(lx), int(y), max(1, int(wide)),

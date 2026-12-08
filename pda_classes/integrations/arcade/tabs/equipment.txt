@@ -110,7 +110,6 @@ class CSH_TabEquipment : CSH_Tab
 
 		kit.Refresh(pm);
 
-		double H = Screen.GetHeight();
 		double y = DrawHeading(f, top, u, Label()) + 12 * u;
 
 		DrawChips(f, left, right, y, u,
@@ -123,7 +122,7 @@ class CSH_TabEquipment : CSH_Tab
 
 		DrawBody(f, left, right, y, u, page.bottom);
 
-		page.PText(f, KeyHint(), left, H - PDA_Layout.FOOT_INSET * u, Font.CR_DARKGRAY,
+		page.PText(f, KeyHint(), left, page.hintY, Font.CR_DARKGRAY,
 				   0.26 * u, false, 1.0);
 	}
 

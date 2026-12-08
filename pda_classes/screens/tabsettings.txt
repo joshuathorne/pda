@@ -715,7 +715,9 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		int n = OptionValues.GetCount(op.mValues);
 
-		if(n < 2) return SHAPE_WELL;
+		// A list row with no more than OptionValues holds is an ordinary one.
+		let lr = PDA_ListRow(op);
+		if(n < 2 || (lr && lr.Count() > n)) return SHAPE_WELL;
 
 		Array<String> labels;
 		Labels(op, labels);
@@ -2005,10 +2007,10 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		double scl = ROW_SCL * HEADING_K * u;
 
-		if(page.PWidth(f, h, scl) <= room)
+		if(page.PWidth(f, h, scl, true) <= room)
 		{
-			page.PText(f, h, lx, MidTop(y, rowH, page.PHeight(f, scl)), Font.CR_GOLD, scl,
-					   false, 0.9);
+			page.PText(f, h, lx, MidTop(y, rowH, page.PHeight(f, scl, true)), Font.CR_GOLD, scl,
+					   false, 0.9, 0, true);
 			return;
 		}
 
@@ -2149,7 +2151,8 @@ class PDA_TabSettings : PDA_SharedTab
 				return;
 			}
 
-			String v = StringTable.Localize(OptionValues.GetText(op.mValues, s));
+			let lr = PDA_ListRow(op);
+			String v = lr ? lr.TextAt(s) : StringTable.Localize(OptionValues.GetText(op.mValues, s));
 
 			// GetSelection is -1 for a value outside the list; the engine shows the same word
 			// (OptionMenuItemOptionBase.Draw).
@@ -2403,7 +2406,7 @@ class PDA_TabSettings : PDA_SharedTab
 		String s = PeekLabel();
 		double scl = HINT_SCL * u;
 
-		peekW = page.PWidth(f, s, scl) + 26 * u;
+		peekW = page.PWidth(f, s, scl) + (page.skin.buttonArt ? 58 : 26) * u;
 		peekH = HintHeight(f, u, PEEK_PAD);
 		peekX = right - peekW;
 		peekY = y - 4 * u;

@@ -1,5 +1,5 @@
 // Temporal Teleportation: the device's autosave.
-// Settings: screens/tabautosave.txt. Guide page: temporal_guide.zs. Registered in mapinfo.txt.
+// Settings: screens/tabautosave.txt. Registered in mapinfo.txt.
 //
 // A save fires when both hold:
 //   progress  `debt` reaches temporal_threshold (secrets, first weapons, bosses, new sectors, time alive)

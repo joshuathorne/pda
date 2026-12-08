@@ -31,12 +31,10 @@ class CSH_ResultsPage : PDA_Page
 
 	override void RevealDone() { Cue("intermission/nextstage"); }
 
-	// PB palette uses PB's PDAOPEN (its SNDINFO, SOUNDS/PDA/*.ogg). An unresolved
-	// sound name is silent, which covers PB being absent.
+	// The skin's cue, if it names one.
 	override void FocusChanged()
 	{
-		Cue(pda_palette == PDA_Skin.SKIN_BRUTAL ? "PDAOPEN"
-												: "intermission/nextstage");
+		Cue(skin.cue.Length() > 0 ? skin.cue : "intermission/nextstage");
 	}
 
 	// Same call as StatusScreen.PlaySound (statscreen.zs:783), which a Menu cannot reach.
@@ -150,6 +148,16 @@ class CSH_ResultsPage : PDA_Page
 		double scl = 0.22 * u;
 		double w = PWidth(f, line, scl);
 		double h = PHeight(f, scl);
+
+		// On the skin's bar, level with the button.
+		if(skin.barArt.IsValid() && Chrome())
+		{
+			scl = 0.26 * u;
+			h = PHeight(f, scl);
+			line = PDA_Text.Fit(f, line, r.x - left - 12 * u, PScale(f, scl));
+			PText(f, line, left, r.MidY() - h * 0.5, Font.CR_GRAY, scl, false, 1.0);
+			return;
+		}
 
 		// Right-aligned so it clears the button at narrow aspects.
 		double y = max(lay.bandBot, lay.bandBot + (r.y - lay.bandBot - h) * 0.5);

@@ -1,0 +1,53 @@
+// The GHOST theme: skin.* (DEVELOPING.md, Skins). Project Brutality's blue HUD over an early
+// computer's display: LCD text, text that decodes from figures, and the map as a wireframe.
+class PDA_Ghost : Service
+{
+	const THEME = "GHOST";
+
+	override String GetStringUI(String request, String s, int i, double d, Object o, Name n)
+	{
+		if(request == "skin.name")  return THEME;
+		if(request == "skin.base")  return "plain";
+		if(request == "skin.roles") return Colours() .. Type() .. Page() .. Art();
+
+		if(request == "skin.map")
+			return "wall=2f9cff|edge=1c5c94|secret=c86bff|missed=7a3aa8|you=e8fbff|item=ffc84a"
+				.. "|awake=ff5a3c|asleep=3fe0ff|friend=7cf000|dark=0.7";
+
+		return "";
+	}
+
+	private clearscope static String Colours()
+	{
+		return "ground=02060d|dim=1.0|chassis=0a1c30|glass=030a14|glassEdge=2a8cff|well=02070f"
+			.. "|rule=1f6fc0|divider=15446f|scan=2a8cff"
+			.. "|accent=32c8ff|accentDim=3a78a8|select=0b4a86|hover=082a4c"
+			.. "|glow=0a5aa8|seek=48c8ff|flash=082a4c|flare=ffc84a"
+			.. "|ink=e8fbff|inkDim=5c88a8|inkHover=ffffffff|cursor=ffc84a|absent=23405c"
+			.. "|panelFill=0.82|ringScale=0|scanAlpha=0.05";
+	}
+
+	private clearscope static String Type()
+	{
+		return "|face=GHOTEXT|headFace=GHOHEAD|textPixel=4|textScale=1.15|wheelText=1.1";
+	}
+
+	private clearscope static String Page()
+	{
+		return "|header=0|frameRules=0|nav=list|navEdge=left|iconSuffix=_r|cue=menu/cursor"
+			.. "|decode=1|wire=2a8cff|wireAlpha=0.38";
+	}
+
+	private clearscope static String Art()
+	{
+		return "|panelArt=graphics/pdaghost/panel9.png,24,24,24,24"
+			.. "|buttonArt=graphics/pdaghost/button9.png,21,3,21,3"
+			.. "|buttonOnArt=graphics/pdaghost/button9_on.png,21,3,21,3"
+			.. "|rowArt=graphics/pdaghost/row9.png,12,3,96,3"
+			.. "|cursorArt=graphics/pdaghost/cursor0.png|cursorArt2=graphics/pdaghost/cursor1.png"
+			.. "|barArt=graphics/pdaghost/bar.png|barStats=1"
+			.. "|gaugeArt=graphics/pdaghost/gauge.png|gaugeArt2=graphics/pdaghost/gauge2.png"
+			.. "|faceArt=graphics/pdaghost/face.png"
+			.. "|emblem=graphics/pdaghost/reticle.png|emblemAlpha=0.16|emblemFrac=0.9|emblemBiasX=0.5|emblemSpin=-4";
+	}
+}

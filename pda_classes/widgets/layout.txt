@@ -3,7 +3,7 @@
 // their rectangle and never compute one.
 //
 //   REG_SCREEN    the whole screen
-//   REG_RAIL      navigation strip; zero width when absent
+//   REG_RAIL      navigation strip, on the edge navEdge names; empty when absent
 //   REG_GLASS     screen minus the rail
 //   REG_HEADER    title bar inside the glass; zero height when off
 //   REG_CONTENT   destination drawing area
@@ -82,6 +82,17 @@ class PDA_Rect ui
 
 class PDA_Layout ui
 {
+	// The edge the rail is on.
+	enum ENavEdge
+	{
+		NAV_LEFT,
+		NAV_RIGHT,
+		NAV_TOP,
+		NAV_BOTTOM,
+	}
+
+	int navEdge;
+
 	// Named regions; see the file header.
 	enum EPDARegion
 	{
@@ -131,8 +142,8 @@ class PDA_Layout ui
 	// Chassis rule positions in absolute pixels, set by Resolve().
 	double bandTop, bandBot;
 
-	// Rule to content gap, design units.
-	double bandGap;
+	// Rule to content gap, design units: under the top rule, and over the bottom one.
+	double bandGap, footGap;
 
 	// Footer
 	double footInset;	// up from the bottom edge, design units
@@ -160,6 +171,7 @@ class PDA_Layout ui
 		l.header    = true;
 		l.headerGap = 26.0;
 		l.bandGap   = 14.0;
+		l.footGap   = 14.0;
 
 		l.footInset  = FOOT_INSET;
 		l.footH      = FOOT_H;
@@ -193,7 +205,7 @@ class PDA_Layout ui
 
 	// Resolves every region. Called at the top of the page's Drawer.
 	//   W, H     screen size
-	//   railW    width the rail reports
+	//   railW    how far the rail reaches in from its edge
 	//   headerH  height the header reports
 	void Resolve(double W, double H, double railW, double headerH)
 	{
@@ -202,13 +214,33 @@ class PDA_Layout ui
 
 		Region(REG_SCREEN).Set(0, 0, W, H);
 
-		// The rail sits on the left, outside the glass.
-		Region(REG_RAIL).Set(0, 0, railW, H);
-		Region(REG_GLASS).Set(railW, 0, W - railW, H);
-
+		// The rail sits on its edge, outside the glass.
+		let rail = Region(REG_RAIL);
 		let glass = Region(REG_GLASS);
 
-		Region(REG_HEADER).Set(glass.x, 0, glass.w,
+		switch(navEdge)
+		{
+			case NAV_RIGHT:
+				rail.Set(W - railW, 0, railW, H);
+				glass.Set(0, 0, W - railW, H);
+				break;
+
+			case NAV_TOP:
+				rail.Set(0, 0, W, railW);
+				glass.Set(0, railW, W, H - railW);
+				break;
+
+			case NAV_BOTTOM:
+				rail.Set(0, H - railW, W, railW);
+				glass.Set(0, 0, W, H - railW);
+				break;
+
+			default:
+				rail.Set(0, 0, railW, H);
+				glass.Set(railW, 0, W - railW, H);
+		}
+
+		Region(REG_HEADER).Set(glass.x, glass.y, glass.w,
 							   header ? headerH : 0);
 
 		// Content centres in the glass. Clamped to the glass: on 4:3 the design half-width
@@ -217,10 +249,10 @@ class PDA_Layout ui
 
 		// Chassis rules bound the content.
 		bandTop = Region(REG_HEADER).Bottom() + headerGap * unit;
-		bandBot = H - footBand * unit;
+		bandBot = glass.Bottom() - footBand * unit;
 
 		double cTop = bandTop + bandGap * unit;
-		double cBot = bandBot - bandGap * unit;
+		double cBot = bandBot - footGap * unit;
 
 		Region(REG_CONTENT).Set(glass.MidX() - half, cTop, half * 2,
 								max(0, cBot - cTop));
@@ -229,7 +261,7 @@ class PDA_Layout ui
 
 		// Footer aligns to the content's right edge.
 		double fh = footH * unit;
-		double fy = H - footInset * unit - fh;
+		double fy = glass.Bottom() - footInset * unit - fh;
 
 		// Zero width here; the page sets it through SetFooterWidth.
 		Region(REG_FOOTER).Set(content.Right(), fy, 0, fh);

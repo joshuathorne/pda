@@ -1,0 +1,61 @@
+// An option row whose values are not in OptionValues, which has no mutator (VkDoom
+// menu.zs:49-55). Subclasses named OptionMenuItem<X> are MENUDEF items.
+class PDA_ListRow : OptionMenuItemOptionBase abstract
+{
+	abstract int Count();
+	abstract String TextAt(int i);
+
+	override int Draw(OptionMenuDescriptor desc, int y, int indent, bool selected)
+	{
+		drawLabel(indent, y, selected ? OptionMenuSettings.mFontColorSelection
+									  : OptionMenuSettings.mFontColor, isGrayed());
+		drawValue(indent, y, OptionMenuSettings.mFontColorValue, TextAt(GetSelection()), isGrayed());
+
+		return indent;
+	}
+
+	override bool MenuEvent(int mkey, bool fromcontroller)
+	{
+		int n = Count();
+
+		bool back = mkey == Menu.MKEY_Left;
+		bool on = mkey == Menu.MKEY_Right || mkey == Menu.MKEY_Enter;
+
+		if(n <= 0 || !(back || on)) return OptionMenuItem.MenuEvent(mkey, fromcontroller);
+
+		SetSelection((GetSelection() + (back ? n - 1 : 1)) % n);
+		Menu.MenuSound("menu/change");
+
+		return true;
+	}
+}
+
+// The device's theme (PDA_SkinService.Themes). MENUDEF names pda_palette.
+class OptionMenuItemPDASkinRow : PDA_ListRow
+{
+	OptionMenuItemPDASkinRow Init(String label, Name command)
+	{
+		Super.Init(label, command, 'PDA_Palette', null, 0);
+		return self;
+	}
+
+	override int Count()
+	{
+		Array<String> themes;
+		PDA_SkinService.Themes(themes);
+
+		return themes.Size();
+	}
+
+	override String TextAt(int i)
+	{
+		Array<String> themes;
+		PDA_SkinService.Titles(themes);
+
+		return i >= 0 && i < themes.Size() ? themes[i] : "";
+	}
+
+	override int GetSelection() { return PDA_SkinService.Theme(); }
+
+	override void SetSelection(int i) { PDA_SkinService.SetTheme(i); }
+}

@@ -4,20 +4,22 @@ For authors of other mods who add a destination, a SKILLS page, a skin, a map st
 
 `example_service.txt` is a complete Service that contributes a destination, a SKILLS page, a skin and a map style. `zscript.txt` leaves it out of the build. Copy it, rename the class, and change `TAB_LABEL`, `SKIN_NAME`, `STYLE_NAME` and `GUIDE_KEY`.
 
+`Addons/CUSTOM/pda_grimoire` is a full-size module made of Services alone: a theme with its own art, typefaces and sound, two destinations, SKILLS pages and a map style.
+
 ## Routes
 
 | Route | Contributes | Dependency |
 |---|---|---|
 | `Service` answering `pda.*` | a rail destination | none |
 | `Service` answering `guide.*` | SKILLS pages | none |
-| `Service` answering `skin.*` | a skin the player selects | none |
+| `Service` answering `skin.*` | a skin the player selects: colours, typefaces, art, sound, navigation | none |
 | `Service` answering `map.*` | a map style, and icons or colours for actors on the map | none |
 | `Service` answering `pick.*` | the contents of a modal picker | none |
 | `Service` answering `sparring.*` | practice modes in the training range picker | none |
 | subclass of `PDA_StampSource` | a line in every save's mod stamp | pda.pk3 at compile time |
 | subclass of `PDA_StatusScreen` | the end-of-level page | pda.pk3 at compile time |
 | subclass of `PDA_SharedTab` | a destination you draw yourself | pda.pk3 at compile time |
-| subclass of `PDA_Page`, `PDA_Skin`, `PDA_Tabs` | a whole device, skin art, a rail | pda.pk3 at compile time |
+| subclass of `PDA_Page`, `PDA_Tabs` | a whole device, a rail | pda.pk3 at compile time |
 | widgets (`PDA_Grid`, `PDA_Chrome`, ...) | drawing and navigation | pda.pk3 at compile time |
 
 A mod that subclasses a `PDA_` class or declares a `PDA_` typed field fails to load without pda.pk3. A Service-only mod loads with or without it.
@@ -118,6 +120,7 @@ Rail orders in use (ties sort by label, then class name):
 |---|---|
 | 5, 6 | NEW GAME, LOADOUT |
 | 10-55 | THIS MAP, PROGRESS, BESTIARY, ARMORY, EQUIPMENT, SKILLS, MAP |
+| 57, 58 | RELICS, CHRONICLE (Services, `pda_grimoire`) |
 | 71 | SATAN'S RECALL (Service, `satans_recall`) |
 | 72 | ENCOUNTERS (Service, `FuckableMonsters`) |
 | 74 | COMPENDIUM catalogue (Service; `RECIPES` in `tools/build_catalog.py`) |
@@ -274,9 +277,9 @@ A page is `KIND;PAYLOAD` blocks joined by `|`. A payload cannot contain `|` or `
 | `KEYS` | `LABEL=command,LABEL=command`; draws the player's binds for each console command, or UNBOUND |
 | `RULE` | divider; empty payload |
 
-A page with `IMAGE` or `VIDEO` splits into scrolling prose on the left and fixed media on the right, stacked in block order; a page without media uses the full width. A child page does not inherit its group's media. Missing media draws the path it looked for. `TEXT` and `NOTE` draw in the skin face when it has lowercase, otherwise in `NewSmallFont`.
+A page with `IMAGE` or `VIDEO` puts short prose over its media. Prose taller than 45% of the pane scrolls on the left instead, with the media on the right. Media stacks in block order. A page without media uses the full width. A child page does not inherit its group's media. Missing media draws the path it looked for. `TEXT` and `NOTE` draw in the skin face when it has lowercase, otherwise in `NewSmallFont`.
 
-Read numbers in prose from your cvars at answer time so the page matches the settings (`temporal/temporal_guide.zs`, `Temporal_Guide.Slots`).
+Read numbers in prose from your cvars at answer time so the page matches the settings.
 
 ### Sample
 
@@ -324,8 +327,7 @@ A skin is a set of named roles on `PDA_Skin`. Every PDA screen, including screen
 
 | `pda_palette` | Constructor | `skin.base` |
 |---|---|---|
-| 0 | `PDA_Skin.Default()` | `""` or `"default"` |
-| 1 | `PDA_Skin.Brutal()` | `"brutal"` |
+| | `PDA_Skin.Default()` | `""` or `"default"`: the base of the others, which no player chooses |
 | 2 | `PDA_Skin.Plain()` | `"plain"` |
 | 3 (default) | `PDA_Skin.Station()` | `"station"` |
 
@@ -342,11 +344,12 @@ A skin is a set of named roles on `PDA_Skin`. Every PDA screen, including screen
 | Call | Answer |
 |---|---|
 | `GetStringUI("skin.name")` | display name, 24 characters or fewer; `""` opts out |
+| `GetStringUI("skin.for")` | the game it is made for, shown after its name: `"Hexen"` reads `GRIMOIRE (Hexen)`; `""` shows none |
 | `GetStringUI("skin.base")` | base skin; an unknown value uses Default |
 | `GetStringUI("skin.roles")` | `"role=value\|role=value"` |
 | `GetStringUI("skin.map")` | map roles that apply while this skin is in use, as `map.roles` ([Map styles](#map-styles)) |
 
-Unset roles keep the base skin's value. The player selects the skin with `pda_skin "NAME"`; `pda_skin ""` returns to the page's own.
+Unset roles keep the base skin's value. Later roles win. The player selects the skin at REPLACE UI, at Settings, The PDA, Theme, or with `pda_skin "NAME"`; `pda_skin ""` returns to the page's own.
 
 ```zscript
 class MyMod_SkinService : Service
@@ -355,7 +358,7 @@ class MyMod_SkinService : Service
 								Object o, Name n)
 	{
 		if (request == "skin.name")  return "MY MOD RED";
-		if (request == "skin.base")  return "brutal";
+		if (request == "skin.base")  return "station";
 		if (request == "skin.roles") return "accent=ff4040|rule=802020|dim=0.9";
 		return "";
 	}
@@ -393,36 +396,70 @@ set pda_skin_roles "accent=ff4040|rule=802020|dim=0.9"
 | transitions | `glow`, `seek`, `flash`, `flare` |
 | graticule | `grid`, `gridAlpha`, `gridDiv`, `gridMajor`, `gridSquare`, `regMarks` |
 | wash | `wash`, `washAlpha`, `washFromTop` |
-| header | `headerInk`, `headerSplit`, `markInk`, `deviceName` |
+| header | `header` (0 removes the bar), `headerInk`, `headerSplit`, `markInk`, `deviceName` |
 | status legend | `statusText`, `statusInk`, `statusLive`, `statusLiveInk` (live shows in a level) |
 | panel shape | `panelFill` (0 = outline), `panelScan` (used when `panelFill` is 0), `cornerCut`, `edgeGround` |
-| rail | `railIconsOnly`, `iconSuffix` |
-| text | `ringScale` |
-| emblem | `emblemAlpha`, `emblemFrac`, `emblemBiasX` |
+| frame | `frameRules` (0 removes the side rules, corner brackets and the rules around the content) |
+| navigation | `nav` (`rail`, `wheel`, or `list`: a name to a line, like a game's menu), `navEdge` (`left`, `right`, `top` or `bottom`; the wheel and the list take a side), `wheelShows` (the most destinations on the wheel at once; 0 is all), `railIconsOnly`, `iconSuffix` |
+| type | `face`, `headFace`: FONTDEFS names ([Typeface](#typeface)); `textScale`, the size of all text, and `wheelText`, the navigation's names over that (0.75 to 2); `whiteText`, `grayText`, `dimText`, `goldText`, TEXTCOLO names for the white, grey, dark grey and gold that text is written in; `restText`, one for the navigation's names but the open one, in `headFace`; `typeOn`, headings type themselves out; `textPixel`, font units to one pixel of a face drawn in pixels; `smallCaps`, headings and the navigation as "New Game", for a `headFace` that is hard to read in capitals; `ringScale` |
+| sound | `cue`: the SNDINFO name played on a destination change |
+| wireframe | `wireAlpha` (0 is off), `wire`: the explored map, turning behind the page |
+| bar | `barStats`: the player's face, health and armor on `barArt`, under a list |
+| decode | `decode`: between destinations, figures clear off the page in `seek`, and its text turns from figures into letters |
+| emblem | `emblemAlpha`, `emblemFrac`, `emblemBiasX`, `emblemSpin` (degrees a second) |
 
-### Art slots
+`nav` is the skin's preference. The player's Settings, The PDA, Navigation overrides it. Wheel art is drawn for the left edge and mirrored for the right. With `wheelShows`, the mouse wheel turns the wheel while the pointer is on it.
 
-Art slots need a `PDA_Skin` object, so they require pda.pk3 at compile time. Set `face`, `emblem`, `panelArt` and `plateArt` in code; `skin.roles` sets the roles above only.
+### Art roles
 
-| Slot | Set with | Draws |
-|---|---|---|
-| emblem | `SetEmblem(path, alpha = 0.055, frac = 0.64, biasX = 0.72)` | a mark washed under the graticule |
-| rail icons | `iconSuffix` | the rail tries `<stem><suffix><ext>` (the declared path with the suffix before its extension) first, then the declared icon |
-| panel art | `SetPanelArt(path, l, t, r, b)` | nine-slice over each panel's fill and scanlines |
-| plate art | `SetPlateArt(path, l, t, r, b)` | nine-slice replacing the header plate |
-| face | `face` field | the device font |
+An art role takes a full image path inside your pk3. An image that does not resolve is reported under `pda_dev 1` and leaves the role empty.
 
-Insets are in source pixels. A path that does not resolve leaves the slot empty. Start a skin from a constructor such as `PDA_Skin.Default()`.
+| Role | Draws |
+|---|---|
+| `groundArt` | the whole screen, cropped to its shape |
+| `cornerArt` | the top-left corner, mirrored into the other three: of the screen with the wheel, of the page with a rail |
+| `emblem` | a mark washed under the page. It resets `emblemAlpha`, `emblemFrac` and `emblemBiasX`, so set those after it |
+| `panelArt`, `plateArt` | nine-slice for each panel's border and the header plate, as `path,left,top,right,bottom` with insets in image pixels |
+| `footArt` | repeated along the rule above the footer |
+| `lifeArt` | rides `footArt` at the player's health; hidden outside a run |
+| `bleedArt` | between destinations: a sheet that runs down the screen and off it. As wide as the screen and 2.6 times its height, opaque from 22% to 74% of the way down |
+| `leafArt` | between destinations: the underside of a page that lifts and turns over, its free edge on the left and its fold on the right. `groundArt` is the page's face. `bleedArt`, `meltArt`, `rotArt` and `shatterArt` win over it |
+| `meltArt` | between destinations: a sheet as large as the screen, whose columns slide off it as Doom's screen does. `bleedArt` wins over it, and `decode` over them all |
+| `shatterArt` | between destinations: a window as large as the screen that lights, cracks from one point, `seek` showing in the cracks, and falls in pieces. `bleedArt`, `meltArt` and `rotArt` win over it |
+| `rotArt`, `rotArt2` | between destinations: a plate as large as the screen that is eaten through in patches, and what shows under it before that goes too. `bleedArt` and `meltArt` win over it |
+| `barArt` | repeated along the foot of the screen, behind the hints and the button: 124 pixels tall |
+| `gaugeArt`, `gaugeArt2` | with `barStats`: health and armor as gauges, filled from the left, in place of percentages |
+| `faceArt` | the frame of the face beside the gauges |
+| `buttonArt`, `buttonOnArt` | nine-slice for a button, and for one that is chosen |
+| `rowArt` | nine-slice under the open name of a list |
+| `cursorArt`, `cursorArt2` | beside that name; it blinks between the two |
+
+Except for `groundArt`, `emblem`, `bleedArt`, `leafArt`, `meltArt`, `shatterArt`, `rotArt`, the gauges, `faceArt`, the cursors and the nine-slices, an image pixel is a design unit.
+
+| Wheel role | Draws |
+|---|---|
+| `wheelArt` | the wheel's still part: left edge at the screen's, centred vertically |
+| `wheelHubArt`, `wheelRimArt` | parts that turn with the open destination, centred on the wheel |
+| `seatArt`, `seatOnArt` | under each icon, and under the open destination's |
+| `pointerArt` | at the open destination, centred 214 units from the wheel's centre |
+
+The wheel's centre is 170 units left of the screen, its names run from 262 to 486 units out, its icons sit at 532 and its rim at 580 (`pda_classes/widgets/wheel.txt`). A skin with no wheel art gets the PDA's own, in `well`, `rule`, `select` and `accent`.
+
+Rail and wheel icons take `iconSuffix`: the PDA tries `<stem><suffix><ext>` first, then the declared icon. To redraw the PDA's icons, ship yours at its paths, such as `graphics/pdaicon/pda_tab_map_g.png` for `iconSuffix=_g`.
 
 ```zscript
-class MyMod_Page : PDA_Page
+class MyMod_ArtSkin : Service
 {
-	override PDA_Skin MakeSkin()
+	override String GetStringUI(String request, String s, int i, double d,
+								Object o, Name n)
 	{
-		let sk = PDA_Skin.Station();
-		sk.SetEmblem("Graphics/mymod/emblem.png");
-		sk.SetPanelArt("Graphics/mymod/panel9.png", 28, 28, 28, 28);
-		return sk;
+		if (request == "skin.name")  return "MY MOD STONE";
+		if (request == "skin.base")  return "plain";
+		if (request == "skin.roles")
+			return "nav=wheel|face=MYFACE|headFace=MYTITLES"
+				.. "|groundArt=graphics/mymod/ground.png"
+				.. "|panelArt=graphics/mymod/panel9.png,28,28,28,28";
+		return "";
 	}
 }
 ```
@@ -436,11 +473,12 @@ class MyMod_Page : PDA_Page
 - Bake opacity into the PNG. A transparent centre is supported.
 - For a bar with a diagonal end, set top and bottom insets to half the height each.
 - Verify by drawing the same art at two sizes and measuring a corner.
+- Keep art outside six units of a panel's edge; text starts there.
 - `tools/make_ui_slices.py` prints `SetPanelArt`/`SetPlateArt` calls with matching insets.
 
 ### Typeface
 
-The page draws with `skin.face` when set, otherwise `PDAFACE` (65 units tall), falling back to `BigFont`. Text drawn through `page.PText` is scaled by `PageFont height / face height`, so make a custom face 65 units tall. A PNG font with flat white glyphs needs `MinLuminosity 0` and `MaxLuminosity 255` in FONTDEFS; without them `CR_` colours render dark (`fontdefs.txt`, `PDAMONO`).
+The page draws with `skin.face` when set, otherwise `PDAFACE` (65 units tall), falling back to `BigFont`. Text drawn through `page.PText` is scaled by `PageFont height / face height`, so any height works; include in it the space to leave between two lines, since prose sets one line against the next. `headFace` draws headings and the wheel's names, at `face`'s scale: `PText` at `PDA_Page.HEAD_SCL` or larger, `PText` with `head` true, and the SKILLS `HEAD` block. Measure those with the same `head` argument of `PWidth`, `PHeight` and `PShrink`. A taller `headFace` makes larger headings. White and grey headings keep its glyphs' own colours. It needs `face` set. With `textPixel`, sizes round so that each pixel of the letters covers whole screen pixels, and an outline is one of those pixels (`PDA_Text.Snap`); draw both faces at one pixel size. Destination names are capitals, so map A-Z to readable forms. A PNG font with flat white glyphs needs `MinLuminosity 0` and `MaxLuminosity 255` in FONTDEFS; without them `CR_` colours render dark (`fontdefs.txt`, `UACTEXT`).
 
 ## Map styles
 
@@ -529,7 +567,7 @@ The picker routes to the one Service whose `pick.for` equals the opener's class 
 |---|---|---|
 | `GetStringUI("pick.for")` | | opener class name; `""` opts out |
 | `GetStringUI("pick.head")` | | `"TITLE;SUBTITLE"` |
-| `GetStringUI("pick.skin")` | | `""` for the device's skin, or `"brutal"`, `"station"`, `"plain"` |
+| `GetStringUI("pick.skin")` | | `""` for the device's skin, or `"station"`, `"plain"` |
 | `GetStringUI("pick.rows")` | | `"REC\|REC\|..."`, the whole table |
 | `GetIntUI("pick.start")` | | initially selected row |
 | `GetStringUI("pick.modes")` | | `"LABEL;SUB\|..."`, up to 8 modes, or `""` for no strip |
@@ -792,7 +830,7 @@ A mod with its own `PDA_Page` subclass can override:
 |---|---|
 | `class<PDA_Tab> TabBase()` | which subclasses count as this page's destinations |
 | `bool Accepts(PDA_Tab t)` | veto any destination, Service destinations included |
-| `PDA_Skin MakeSkin()` | default skin |
+| `PDA_Skin MakeSkin()` | default skin, under a contributed one |
 | `String IconFor(PDA_Tab t)` | rail icon for any tab; non-empty wins over the tab's `Icon()` and `pda.tab` ICON |
 | `PDA_Layout MakeLayout()` | region placement |
 | `bool Chrome()` / `bool Animate()` | frame and count-up; default `pda_chrome_on` / `pda_reveal` |
@@ -860,10 +898,10 @@ All widgets are ui scope and take the skin or font as an argument. They require 
 | `PDA_Text.Scale(Font f, double px, double u)` | scale that draws f at px design units tall |
 | `PDA_Text.Resize(Font f, double scl, double k)` | `scl * k`, never below the `MIN_TEXT_PX` floor; for shrink-to-fit and other derived scales |
 | `PDA_Text.Fit(f, s, room, scl)` | `s` truncated with ".." to fit `room` pixels at `scl` |
-| `page.PText(f, s, x, y, col, scl, center, alpha, tint = 0)` | outlined text at a raw scale tuned to the 65-unit face |
+| `page.PText(f, s, x, y, col, scl, center, alpha, tint = 0, head = false)` | outlined text at a raw scale tuned to the 65-unit face; `head` draws it as a heading |
 | `page.PScale(f, scl)` | the draw scale PText uses for raw scale `scl` (face factor, floor) |
-| `page.PWidth(f, s, scl)`, `page.PHeight(f, scl)` | width and line height as PText draws them |
-| `page.PShrink(f, s, scl, room)` | `scl`, reduced until PText draws `s` inside `room` pixels or reaches the floor |
+| `page.PWidth(f, s, scl, head = false)`, `page.PHeight(f, scl, head = false)` | width and line height as PText draws them |
+| `page.PShrink(f, s, scl, room, head = false)` | `scl`, reduced until PText draws `s` inside `room` pixels or reaches the floor |
 | `PDA_Text.Draw(f, s, x, y, int col, scl, bool center, alpha, Color tint = 0, double ringScl = 1.0)` | outlined text; `ringScl` 0 removes the outline |
 | `PDA_Text.Para(f, s, x, y, w, int col, scl, alpha, u)` | `s` wrapped to `w` pixels; returns the next paragraph's y |
 | `PDA_Text.Ring(scl, glyphH = 0)` | outline width: `max(2, 2.5 / scl)`, capped at 10% of glyph height |

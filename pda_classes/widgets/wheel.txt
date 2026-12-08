@@ -1,0 +1,390 @@
+// PDA_Wheel: the rail as a wheel, its centre off the left or right edge of the screen. Each
+// destination is a spoke: its name along the spoke, its icon at the rim. The wheel turns the open
+// one to the pointer. A skin asks for it with nav=wheel, sets how many destinations show at once,
+// and dresses it with the wheel art slots (PDA_Skin); undressed, it draws the PDA's own art in the
+// skin's colours. Art is drawn for the left edge, and mirrored for the right.
+class PDA_Wheel : PDA_Tabs
+{
+	// Design units from the centre. Art is one pixel a unit (tools/make_wheelart.py).
+	const CENTRE    = -170.0;	// of the wheel, in from the screen's edge
+	const RIM       =  580.0;
+	const SEAT      =  532.0;	// icons
+	const LABEL_OUT =  486.0;	// names end here
+	const LABEL_IN  =  262.0;
+	const SIDE_GAP  =   12.0;	// least gap between a name and the screen's edge
+	const HUB       =  222.0;
+	const POINTER   =  214.0;	// the pointer's middle
+
+	// Screen width the wheel takes, design units.
+	const REACH = 404.0;
+
+	// Degrees either side of the pointer that the destinations spread over, and the most between
+	// two when every destination shows.
+	const SPREAD   = 57.0;
+	const STEP_MAX = 11.0;
+
+	// Milliseconds a rolled wheel waits, with the pointer off it, before it turns back.
+	const ROLL_MS = 1500.0;
+
+	// Name height and icon size, design units; the open destination's add the gain.
+	const NAME_PX   = 23.0;
+	const NAME_GAIN =  5.0;
+	const ICON_PX   = 36.0;
+	const ICON_GAIN =  8.0;
+
+	// A line of text is taller than its letters.
+	const CROWD = 1.2;
+
+	// Milliseconds for a turn to run 63% of its way, and the spokes it opens through.
+	const TURN_MS = 110.0;
+	const OPEN_BY = 2.0;
+
+	const FIELD_ART = "graphics/pdaui/wheel_field.png";
+	const LINES_ART = "graphics/pdaui/wheel_lines.png";
+	const TICKS_ART = "graphics/pdaui/wheel_ticks.png";
+
+	// Spoke at the pointer, and where it is going; both run on past the ends of the list.
+	private double turn, turnTo;
+	private int wasActive;
+	private double wasMS;
+	private bool opened;
+
+	private double cx, cy;		// the centre, screen pixels
+	private int dir;			// 1 with the spokes pointing right, -1 left
+
+	private int shows;			// PDA_Skin.wheelShows
+	private double rolledMS;	// last Roll; 0 when it has turned back
+
+	private TextureID field, lines, ticks;
+
+	ui static PDA_Wheel MakeWheel(int shows)
+	{
+		let t = new("PDA_Wheel");
+		t.hover = -1;
+		t.shows = shows;
+
+		t.field = TexMan.CheckForTexture(FIELD_ART, TexMan.Type_Any);
+		t.lines = TexMan.CheckForTexture(LINES_ART, TexMan.Type_Any);
+		t.ticks = TexMan.CheckForTexture(TICKS_ART, TexMan.Type_Any);
+
+		return t;
+	}
+
+	override bool Strip() const { return false; }
+
+	override double Width(double unit, PDA_Skin sk) const { return REACH * unit; }
+
+	override void Layout(double lx, double top, double unit, PDA_Skin sk)
+	{
+		u = unit;
+		x = lx;
+		y = top;
+		w = Width(unit, sk);
+		h = Screen.GetHeight();
+
+		dir = edge == PDA_Layout.NAV_RIGHT ? -1 : 1;
+		cx = dir > 0 ? x + CENTRE * u : x + w - CENTRE * u;
+		cy = h * 0.5;
+	}
+
+	// Degrees between two destinations.
+	private double Step() const
+	{
+		int n = max(1, labels.Size());
+
+		if(shows > 0 && n > shows) return 2 * SPREAD / shows;
+
+		return min(STEP_MAX, 2 * SPREAD / n);
+	}
+
+	// Opacity of a spoke `ang` degrees from the pointer: one past the spread shows half.
+	private double Shown(double ang, double step) const
+	{
+		return clamp(1.0 - (abs(ang) - SPREAD) / step, 0.0, 1.0);
+	}
+
+	// The wheel turns under a resting pointer; a click then opens what came to it.
+	override bool Roll(int step)
+	{
+		if(shows <= 0 || labels.Size() <= shows) return false;
+
+		turnTo += step;
+		rolledMS = MSTimeF();
+
+		return true;
+	}
+
+	// Spokes from the pointer to destination i, above it negative. The list wraps half way round,
+	// so each destination is on the wheel once.
+	private double Offset(int i) const
+	{
+		int n = labels.Size();
+		double lo = LowEnd(), k = i - turn;
+
+		k -= floor((k - lo) / n) * n;
+
+		return k;
+	}
+
+	private double LowEnd() const { return -double((int(labels.Size()) - 1) / 2) - 0.5; }
+
+	private void Run()
+	{
+		int n = labels.Size();
+		double now = MSTimeF();
+
+		if(!opened)
+		{
+			opened = true;
+			wasActive = active;
+			wasMS = now;
+			turnTo = active;
+			turn = pda_reveal ? active - OPEN_BY : active;
+		}
+
+		bool back = rolledMS > 0 && hover < 0 && now - rolledMS > ROLL_MS;
+
+		if(active != wasActive || back)
+		{
+			// The short way round to the open destination, from wherever it was rolled to.
+			double by = active - turnTo;
+
+			turnTo += by - floor(by / n + 0.5) * n;
+			wasActive = active;
+			rolledMS = 0;
+		}
+
+		turn += (turnTo - turn) * (1.0 - exp(-max(0.0, now - wasMS) / TURN_MS));
+		if(abs(turnTo - turn) < 0.002) turn = turnTo;
+
+		wasMS = now;
+	}
+
+	override int TabAt(double mx, double my) const
+	{
+		int n = labels.Size();
+		if(n == 0 || u <= 0) return -1;
+
+		double dx = (mx - cx) * dir, dy = my - cy;
+		double r = sqrt(dx * dx + dy * dy) / u;
+
+		if(dx <= 0 || r < HUB || r > RIM) return -1;
+
+		double step = Step(), ang = atan2(dy, dx);
+		double k = ang / step;
+
+		if(Shown(ang, step) <= 0) return -1;
+
+		for(int i = 0; i < n; i++)
+			if(abs(Offset(i) - k) <= 0.5) return i;
+
+		return -1;
+	}
+
+	override void Draw(Font f, PDA_Skin sk, double alpha)
+	{
+		int n = labels.Size();
+		if(!sk || n == 0 || u <= 0 || alpha <= 0.0) return;
+
+		Run();
+
+		double step = Step();
+
+		DrawWheel(sk, step, alpha);
+
+		double lo = LowEnd();
+
+		for(int i = 0; i < n; i++)
+		{
+			double k = Offset(i);
+
+			// A destination crossing between the ends of the list, or off the wheel, fades.
+			double a = clamp(min(k - lo, lo + n - k) * 2.0, 0.0, 1.0) * Shown(k * step, step) * alpha;
+
+			DrawSpoke(sk.headFace ? sk.headFace : f, sk, i, k * step, step, a);
+		}
+
+		DrawPointer(sk, alpha);
+	}
+
+	private void DrawWheel(PDA_Skin sk, double step, double alpha)
+	{
+		double spin = turn * step;
+
+		if(sk.wheelArt.IsValid()) Still(sk.wheelArt, alpha);
+		else
+		{
+			Still(field, 0.86 * alpha, sk.well);
+			Still(lines, 0.60 * alpha, sk.rule);
+		}
+
+		if(sk.wheelHubArt.IsValid()) Turning(sk.wheelHubArt, spin, alpha);
+
+		if(sk.wheelRimArt.IsValid()) Turning(sk.wheelRimArt, spin, alpha);
+		else if(!sk.wheelArt.IsValid()) Turning(ticks, spin, 0.55 * alpha, sk.rule);
+
+		// The spokes' edges.
+		int la = int(clamp(0.30 * alpha, 0.0, 1.0) * 255);
+		double lo = LowEnd();
+		double off = turn - floor(turn);
+
+		for(int j = 0; j <= labels.Size(); j++)
+		{
+			double k = lo + j - off;
+			if(abs(k * step) > 85) continue;
+
+			double c = cos(k * step) * dir, s = sin(k * step);
+
+			Screen.DrawThickLine(cx + c * (HUB + 8) * u, cy + s * (HUB + 8) * u,
+								 cx + c * (LABEL_OUT + 8) * u, cy + s * (LABEL_OUT + 8) * u,
+								 max(1.0, u), sk.rule, la);
+		}
+	}
+
+	private void DrawSpoke(Font f, PDA_Skin sk, int i, double ang, double step, double alpha)
+	{
+		if(alpha <= 0.01) return;
+
+		bool on = i == active, hot = i == hover;
+
+		// 1 at the pointer, 0 a spoke away.
+		double near = max(0.0, 1.0 - abs(ang) / step);
+
+		double c = cos(ang), s = sin(ang);
+
+		// Icon
+		double ico = (ICON_PX + ICON_GAIN * near) * u;
+		double px = cx + dir * c * SEAT * u, py = cy + s * SEAT * u;
+
+		TextureID back = on ? sk.seatOnArt : sk.seatArt;
+
+		if(back.IsValid())
+		{
+			Vector2 sz = TexMan.GetScaledSize(back);
+			double g = u * (1.0 + 0.16 * near);
+
+			Screen.DrawTexture(back, false, px - sz.x * g * 0.5, py - sz.y * g * 0.5,
+							   DTA_DestWidthF, sz.x * g, DTA_DestHeightF, sz.y * g,
+							   DTA_TopLeft, true, DTA_Alpha, alpha);
+		}
+		else if(on || hot)
+			PDA_Clip.Fill(on ? sk.select : sk.hover, 0.9 * alpha, int(px - ico * 0.75),
+						  int(py - ico * 0.75), int(ico * 1.5), int(ico * 1.5));
+
+		TextureID ic = sk.ResolveIcon(icons[i]);
+
+		if(ic.IsValid())
+			PDA_Viewport.DrawFitted(PDA_Rect.Make(px - ico * 0.5, py - ico * 0.5, ico, ico),
+									ic, (on || hot ? 1.0 : 0.72) * alpha);
+
+		// Name, its outer end at LABEL_OUT. It reads left to right on either side.
+		// At most CROWD of the space between two spokes, half way along the names.
+		double most = (LABEL_IN + LABEL_OUT) * 0.5 * step * 3.1416 / 180.0 * CROWD;
+		double tall = min((NAME_PX + NAME_GAIN * near) * sk.wheelText * sk.textScale, most);
+
+		double scl = max(tall * u, PDA_Text.MIN_TEXT_PX) / max(1, f.GetHeight());
+		String said = sk.smallCaps && sk.headFace ? PDA_Text.Capitals(labels[i]) : labels[i];
+		double wide = f.StringWidth(said) * scl;
+
+		// From the hub, or from the screen's edge where the spoke runs off it.
+		double room = (LABEL_OUT - max(LABEL_IN, (SIDE_GAP - CENTRE) / max(0.1, c))) * u;
+
+		if(wide > room)
+		{
+			scl *= room / wide;
+			wide = room;
+		}
+
+		int col = !on && !hot && sk.restText >= 0 ? sk.restText : PDA_Text.Tone(on ? Font.CR_GOLD : (hot ? Font.CR_YELLOW : Font.CR_WHITE));
+
+		// Past the spread a spoke is its icon alone.
+		alpha *= clamp(Shown(ang, step) * 2.0 - 1.0, 0.0, 1.0);
+
+		double from = LABEL_OUT * u - (dir > 0 ? wide : 0.0);
+		double nx = cx + dir * c * from, ny = cy + s * from;
+
+		Along(f, said, nx, ny, dir * ang, scl, col, alpha, true);
+		Along(f, said, nx, ny, dir * ang, scl, col, alpha, false);
+	}
+
+	// Text from a point, `ang` degrees clockwise of level, or its shadow.
+	private void Along(Font f, String str, double nx, double ny, double ang, double scl, int col,
+					   double alpha, bool shade)
+	{
+		double r = 0;
+		double c = cos(ang), s = sin(ang);
+		double up = f.GetHeight() * scl * 0.5 - (shade ? max(1.0, 1.5 * u) : 0.0);
+
+		int len = str.Length();
+
+		for(int at = 0; at < len;)
+		{
+			int ch;
+			[ch, at] = str.GetNextCodePoint(at);
+
+			// DTA_Rotate turns anticlockwise about the glyph's corner (v_2ddrawer.cpp:530-546).
+			Screen.DrawChar(f, col, nx + c * r + s * up, ny + s * r - c * up, ch,
+							DTA_ScaleX, scl, DTA_ScaleY, scl,
+							DTA_TopLeft, true, DTA_Rotate, -ang,
+							DTA_Color, shade ? PDA_Skin.OUTLINE : PDA_Skin.AS_IS, DTA_Alpha, alpha);
+
+			r += (f.GetCharWidth(ch) + f.GetDefaultKerning()) * scl;
+		}
+	}
+
+	private void DrawPointer(PDA_Skin sk, double alpha)
+	{
+		double px = cx + dir * POINTER * u;
+
+		if(sk.pointerArt.IsValid())
+		{
+			Vector2 sz = TexMan.GetScaledSize(sk.pointerArt);
+
+			Screen.DrawTexture(sk.pointerArt, false, px - sz.x * u * 0.5, cy - sz.y * u * 0.5,
+							   DTA_DestWidthF, sz.x * u, DTA_DestHeightF, sz.y * u,
+							   DTA_TopLeft, true, DTA_FlipX, dir < 0, DTA_Alpha, alpha);
+			return;
+		}
+
+		PDA_Chrome.Chevron(px - (dir < 0 ? 14 * u : 0.0), cy - 14 * u, 28 * u, sk.accent, 0.95 * alpha, u * 2, dir < 0);
+	}
+
+	// Art that stays put: its left edge at the screen's edge, centred on the wheel. `tint` colours
+	// white art; 0 leaves the art as it is.
+	private void Still(TextureID t, double alpha, Color tint = 0)
+	{
+		Vector2 sz = TexMan.GetScaledSize(t);
+
+		Art(t, dir > 0 ? x : x + w - sz.x * u, cy - sz.y * u * 0.5, 0, 0, 0, alpha, tint);
+	}
+
+	// Art that turns about the wheel's centre, its own centre there.
+	private void Turning(TextureID t, double ang, double alpha, Color tint = 0)
+	{
+		Vector2 sz = TexMan.GetScaledSize(t);
+
+		Art(t, cx, cy, sz.x * 0.5, sz.y * 0.5, ang * dir, alpha, tint);
+	}
+
+	// `px`, `py` is where the art's point (ox, oy) goes.
+	private void Art(TextureID t, double px, double py, double ox, double oy, double ang,
+					 double alpha, Color tint)
+	{
+		if(!t.IsValid()) return;
+
+		Vector2 sz = TexMan.GetScaledSize(t);
+
+		// DTA_FillColor replaces the art's own colour, so it is left out for coloured art.
+		if(tint.a + tint.r + tint.g + tint.b > 0)
+			Screen.DrawTexture(t, false, px, py,
+							   DTA_DestWidthF, sz.x * u, DTA_DestHeightF, sz.y * u,
+							   DTA_LeftOffsetF, ox, DTA_TopOffsetF, oy, DTA_Rotate, ang, DTA_FlipX, dir < 0,
+							   DTA_FillColor, int(Color(tint.r, tint.g, tint.b)),
+							   DTA_Alpha, alpha);
+		else
+			Screen.DrawTexture(t, false, px, py,
+							   DTA_DestWidthF, sz.x * u, DTA_DestHeightF, sz.y * u,
+							   DTA_LeftOffsetF, ox, DTA_TopOffsetF, oy, DTA_Rotate, ang, DTA_FlipX, dir < 0,
+							   DTA_Alpha, alpha);
+	}
+}

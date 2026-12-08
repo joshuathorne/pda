@@ -137,6 +137,15 @@ class PDA_Pager ui
 		sx = cx - sw * 0.5;
 	}
 
+	// Height from the pips' top to the readout's foot.
+	double Tall(Font f, double unit) const
+	{
+		return (PIP_H + READ_GAP) * unit + (f ? f.GetHeight() * PDA_Text.Scale(f, READ_PX, unit) : 0);
+	}
+
+	// Pips to the readout, design units.
+	const READ_GAP = 6.0;
+
 	// Page under the pointer, or -1; PREV/NEXT return the adjacent page.
 	// Non-const: sets hoverPrev/hoverNext.
 	int PageAt(double mx, double my)
@@ -216,7 +225,7 @@ class PDA_Pager ui
 		// Readout always drawn; past PIP_MAX the strip cannot show the position.
 		String r = Readout();
 
-		PDA_Text.Draw(f, r, sx + sw * 0.5, sy + sh + 6 * u, Font.CR_GRAY,
+		PDA_Text.Draw(f, r, sx + sw * 0.5, sy + sh + READ_GAP * u, Font.CR_GRAY,
 					  PDA_Text.Scale(f, READ_PX, u), true,
 					  alpha);
 	}

@@ -61,6 +61,26 @@ nosave noarchive bool pda_dev = false;
 // Contributed skin, matched against skin.name. Empty keeps the page's choice.
 nosave string pda_skin = "";
 
+// The skin's textScale, published by PDA_SkinService.Resolve.
+nosave noarchive float pda_text_gain = 1.0;
+
+// Its textPixel, and its face's height where textPixel is set. Published with pda_text_gain.
+nosave noarchive int pda_text_pixel = 0;
+nosave noarchive int pda_text_face = 0;
+
+// Whether such a face is drawn with an outline: ringScale is not 0.
+nosave noarchive bool pda_text_ring = true;
+
+// Its whiteText, grayText, dimText and goldText, as font colours; -1 is the device's own. Published
+// with pda_text_gain.
+nosave noarchive int pda_text_white = -1;
+nosave noarchive int pda_text_gray = -1;
+nosave noarchive int pda_text_dim = -1;
+nosave noarchive int pda_text_gold = -1;
+
+// Navigation, PDA_Page.ENav.
+nosave int pda_nav = 0;
+
 // Live skin overrides, "role=value|role=value", applied over the current skin.
 // The same format as skin.roles.
 nosave string pda_skin_roles = "";
@@ -84,7 +104,7 @@ nosave noarchive string pda_map_title = "";	// the map's own name, or ""
 // Device appearance and behaviour on every page.
 
 // Built-in palette. pda_skin overrides it when set.
-nosave int  pda_palette  = 3;	// PDA_Skin.SKIN_* (PaletteName); 3 is UAC Station
+nosave int  pda_palette  = 3;	// PDA_Skin.SKIN_*; 3 is UAC Station
 
 // Frame, graticule and header plate. The `_on` suffix avoids a case-insensitive
 // clash with class PDA_Chrome.

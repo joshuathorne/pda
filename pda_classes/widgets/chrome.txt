@@ -58,6 +58,222 @@ class PDA_Chrome ui
 		}
 	}
 
+	// The skin's groundArt over the whole screen, cropped to its shape.
+	ui static void Ground(double W, double H, PDA_Skin sk)
+	{
+		if(!sk.groundArt.IsValid()) return;
+
+		Vector2 sz = TexMan.GetScaledSize(sk.groundArt);
+
+		double k = min(sz.x / W, sz.y / H);
+		double sw = W * k, sh = H * k;
+
+		Screen.DrawTexture(sk.groundArt, false, 0, 0,
+						   DTA_DestWidthF, W, DTA_DestHeightF, H, DTA_TopLeft, true,
+						   DTA_SrcX, (sz.x - sw) * 0.5, DTA_SrcY, (sz.y - sh) * 0.5,
+						   DTA_SrcWidth, sw, DTA_SrcHeight, sh);
+	}
+
+	// The skin's cornerArt in a box's corners.
+	ui static void Corners(double x, double y, double w, double h, double u, PDA_Skin sk, double alpha)
+	{
+		if(!sk.cornerArt.IsValid()) return;
+
+		Vector2 sz = TexMan.GetScaledSize(sk.cornerArt) * u;
+
+		for(int i = 0; i < 4; i++)
+			Screen.DrawTexture(sk.cornerArt, false, (i & 1) ? x + w - sz.x : x, (i & 2) ? y + h - sz.y : y,
+							   DTA_DestWidthF, sz.x, DTA_DestHeightF, sz.y, DTA_TopLeft, true,
+							   DTA_FlipX, (i & 1) != 0, DTA_FlipY, (i & 2) != 0, DTA_Alpha, alpha);
+	}
+
+	// footArt on the rule above the footer, as wide as the content, and lifeArt on it at the
+	// health of the player in a run, 0 at the left.
+	private ui static void Foot(double x, double w, double at, double u, PDA_Skin sk)
+	{
+		// The content's edges (PDA_Layout.Resolve).
+		double half = min(PDA_Layout.HALF_W * u, w * 0.5 - PDA_Layout.MARGIN_W * u);
+
+		x += w * 0.5 - half;
+		w = half * 2;
+
+		Vector2 sz = TexMan.GetScaledSize(sk.footArt) * u;
+		double y = at - sz.y;
+
+		int ox, oy, ow, oh;
+		[ox, oy, ow, oh] = PDA_Clip.Push(x, y, w, sz.y);
+
+		for(double tx = x; tx < x + w; tx += sz.x)
+			Screen.DrawTexture(sk.footArt, false, tx, y,
+							   DTA_DestWidthF, sz.x, DTA_DestHeightF, sz.y, DTA_TopLeft, true);
+
+		PDA_Clip.Pop(ox, oy, ow, oh);
+
+		let mo = PDA_Bridge.RunPawn();
+		if(!mo || !sk.lifeArt.IsValid()) return;
+
+		double life = clamp(double(mo.health) / max(1, mo.GetMaxHealth(true)), 0.0, 1.0);
+		Vector2 gem = TexMan.GetScaledSize(sk.lifeArt) * u;
+
+		Screen.DrawTexture(sk.lifeArt, false, x + (w - gem.x) * life, y + (sz.y - gem.y) * 0.5,
+						   DTA_DestWidthF, gem.x, DTA_DestHeightF, gem.y, DTA_TopLeft, true);
+	}
+
+	// Bar, design units: its edge round the well beside the navigation, and the column of a figure.
+	const BAR_EDGE = 12.0;
+	const BAR_COL  = 130.0;
+
+	// Heights of a figure and its caption.
+	const STAT_PX = 46.0;
+	const CAP_PX  = 17.0;
+
+	// The skin's barArt from `y` to the foot of the glass, across the screen. Over the glass it holds
+	// a dark well for the page's hints; under a side navigation, where `foot` says it is clear, the
+	// player's face, health and armor.
+	ui static void Bar(Font f, PDA_Rect glass, double y, bool foot, double u, PDA_Skin sk, double alpha)
+	{
+		double W = Screen.GetWidth(), h = glass.Bottom() - y;
+		Vector2 tile = TexMan.GetScaledSize(sk.barArt);
+		double tw = max(1.0, tile.x * u);
+
+		for(double tx = 0; tx < W; tx += tw)
+			Screen.DrawTexture(sk.barArt, false, tx, y, DTA_DestWidthF, tw, DTA_DestHeightF, h,
+							   DTA_TopLeft, true, DTA_Alpha, alpha);
+
+		double pad = BAR_EDGE * u;
+
+		// Against the navigation, and clear of the screen's edges.
+		double x0 = max(pad, glass.x), x1 = min(W - pad, glass.Right());
+
+		PDA_Clip.Fill(sk.well, alpha, int(x0), int(y + pad), int(x1 - x0), int(h - pad * 2));
+		if(sk.panelArt) sk.panelArt.Draw(int(x0), int(y + pad), int(x1 - x0), int(h - pad * 2), u, alpha);
+
+		// The navigation's side.
+		bool right = glass.x <= 0;
+		double navX = right ? glass.Right() : 0.0, navW = right ? W - glass.Right() : glass.x;
+
+		let mo = PDA_Bridge.RunPawn();
+		if(!sk.barStats || !foot || !mo || navW <= 0 || gamestate != GS_LEVEL) return;
+
+		double x = navX + pad * 2;
+
+		if(sk.gaugeArt.IsValid())
+		{
+			Gauges(f, mo, x, y, navX + navW, h, u, sk, alpha);
+			return;
+		}
+
+		// The face, as tall as the well.
+		TextureID face;
+		Vector2 sz;
+		[face, sz] = Face();
+
+		if(sz.y > 1)
+		{
+			double k = (h - pad) / sz.y;
+			if(sk.textPixel > 0) k = PixelFit(k);
+
+			Screen.DrawTexture(face, false, int(x), int(y + h - pad * 0.5 - sz.y * k),
+							   DTA_DestWidthF, sz.x * k, DTA_DestHeightF, sz.y * k,
+							   DTA_TopLeft, true, DTA_Alpha, alpha);
+
+			x += sz.x * k;
+		}
+
+		let armor = mo.FindInventory("BasicArmor", true);
+		double col = (navX + navW - x) * 0.5;
+
+		Figure(f, mo.health, "HEALTH", x + col * 0.5, y, h, u, sk, alpha);
+		Figure(f, armor ? armor.Amount : 0, "ARMOR", x + col * 1.5, y, h, u, sk, alpha);
+	}
+
+	// The status bar's face and its size, 0 in a game that has none.
+	private ui static TextureID, Vector2 Face()
+	{
+		TextureID t;
+		if(StatusBar) t = StatusBar.GetMugshot(5);
+
+		return t, t.IsValid() ? TexMan.GetScaledSize(t) : (0, 0);
+	}
+
+	// The face in its frame, and two gauges with their figures.
+	private ui static void Gauges(Font f, PlayerPawn mo, double x, double y, double end, double h,
+								  double u, PDA_Skin sk, double alpha)
+	{
+		double side = h - BAR_EDGE * u * 1.5, fy = y + (h - side) * 0.5;
+
+		TextureID face;
+		Vector2 sz;
+		[face, sz] = Face();
+
+		if(sz.y > 1)
+		{
+			if(sk.faceArt.IsValid())
+				Screen.DrawTexture(sk.faceArt, false, int(x), int(fy), DTA_DestWidthF, side, DTA_DestHeightF, side,
+								   DTA_TopLeft, true, DTA_Alpha, alpha);
+
+			double k = PixelFit(side * 0.86 / sz.y);
+
+			Screen.DrawTexture(face, false, int(x + (side - sz.x * k) * 0.5), int(fy + (side - sz.y * k) * 0.5),
+							   DTA_DestWidthF, sz.x * k, DTA_DestHeightF, sz.y * k, DTA_TopLeft, true, DTA_Alpha, alpha);
+
+			x += side + 10 * u;
+		}
+
+		let armor = mo.FindInventory("BasicArmor", true);
+		double row = side * 0.5;
+
+		Gauge(f, mo.health, max(1, mo.GetMaxHealth(true)), sk.gaugeArt, Font.CR_UNTRANSLATED, x, fy, end - x, row, u, sk, alpha);
+
+		// Offset as Project Brutality's is: the two lean one way.
+		Gauge(f, armor ? armor.Amount : 0, BasicArmor(armor) ? max(100, BasicArmor(armor).MaxAmount) : 100,
+			  sk.gaugeArt2.IsValid() ? sk.gaugeArt2 : sk.gaugeArt, Font.CR_GREEN,
+			  x + 16 * u, fy + row, end - x - 16 * u, row, u, sk, alpha);
+	}
+
+	// Width of a gauge's figure, design units.
+	const GAUGE_FIG = 96.0;
+
+	private ui static void Gauge(Font f, int value, int most, TextureID art, int col, double x, double y,
+								 double w, double h, double u, PDA_Skin sk, double alpha)
+	{
+		Vector2 sz = TexMan.GetScaledSize(art);
+
+		double gw = w - GAUGE_FIG * u, gh = h * 0.72, gy = y + (h - gh) * 0.5;
+		double frac = clamp(double(value) / most, 0.0, 1.0);
+
+		Screen.DrawTexture(art, false, x, gy, DTA_DestWidthF, gw, DTA_DestHeightF, gh, DTA_TopLeft, true,
+						   DTA_Alpha, 0.22 * alpha);
+
+		if(frac > 0)
+			Screen.DrawTexture(art, false, x, gy, DTA_DestWidthF, gw * frac, DTA_DestHeightF, gh, DTA_TopLeft, true,
+							   DTA_SrcX, 0.0, DTA_SrcY, 0.0, DTA_SrcWidth, sz.x * frac, DTA_SrcHeight, sz.y,
+							   DTA_Alpha, alpha);
+
+		Font hf = sk.headFace ? sk.headFace : f;
+		double ns = PDA_Text.Scale(hf, CAP_PX * 1.6, u);
+
+		PDA_Text.Draw(hf, String.Format("%d", max(0, value)), x + gw + 14 * u, y + (h - hf.GetHeight() * ns) * 0.5,
+					  sk.headFace ? col : Font.CR_WHITE, ns, false, alpha, 0, sk.ringScale);
+	}
+
+	// A whole number of screen pixels to an art pixel, where one fits.
+	clearscope static double PixelFit(double k) { return k >= 1.0 ? floor(k) : k; }
+
+	// A percentage over its caption, centred at x.
+	private ui static void Figure(Font f, int value, String caption, double x, double y, double h,
+								  double u, PDA_Skin sk, double alpha)
+	{
+		Font hf = sk.headFace ? sk.headFace : f;
+		double ns = PDA_Text.Scale(hf, STAT_PX, u), cs = PDA_Text.Scale(f, CAP_PX, u);
+		double nh = hf.GetHeight() * ns, ch = f.GetHeight() * cs;
+		double ty = y + (h - nh - ch) * 0.5;
+
+		PDA_Text.Draw(hf, String.Format("%d%%", max(0, value)), x, ty,
+					  sk.headFace ? Font.CR_UNTRANSLATED : Font.CR_RED, ns, true, alpha, 0, sk.ringScale);
+		PDA_Text.Draw(f, caption, x, ty + nh, Font.CR_GRAY, cs, true, alpha, 0, sk.ringScale);
+	}
+
 	// The colour with its packed alpha scaled by f. SetColorOverlay reads packed
 	// alpha as blend amount (v_2ddrawer.cpp:400-417); a zero tint stays zero.
 	clearscope static Color Fade(Color c, double f)
@@ -131,8 +347,8 @@ class PDA_Chrome ui
 		double dw = dh * (sz.x / sz.y);
 
 		// Centre-anchored; may run off the edge.
-		double ex = x + w * clamp(sk.emblemBiasX, 0.0, 1.0) - dw * 0.5;
-		double ey = y + (h - dh) * 0.5;
+		double ex = x + w * clamp(sk.emblemBiasX, 0.0, 1.0);
+		double ey = y + h * 0.5;
 
 		int oldX, oldY, oldW, oldH;
 		[oldX, oldY, oldW, oldH] = PDA_Clip.Push(x, y, w, h * sweep);
@@ -140,7 +356,8 @@ class PDA_Chrome ui
 		Screen.DrawTexture(sk.emblem, false, ex, ey,
 						   DTA_DestWidthF, dw,
 						   DTA_DestHeightF, dh,
-						   DTA_TopLeft, true,
+						   DTA_CenterOffset, true,
+						   DTA_Rotate, sk.emblemSpin * MSTimeF() / 1000.0 % 360.0,
 						   DTA_Alpha, sk.emblemAlpha);
 
 		PDA_Clip.Pop(oldX, oldY, oldW, oldH);
@@ -295,6 +512,10 @@ class PDA_Chrome ui
 	{
 		if(sweep < 0.5) return;
 
+		if(sk.footArt.IsValid()) Foot(x, w, bandBot, u, sk);
+
+		if(!sk.frameRules) return;
+
 		double t = RuleT(sk, u);
 		Color rule = sk.rule;
 
@@ -311,6 +532,8 @@ class PDA_Chrome ui
 	private ui static void Frame(double x, double y, double w, double h, double u,
 							  double sweep, PDA_Skin sk)
 	{
+		if(!sk.frameRules) return;
+
 		double t = RuleT(sk, u);
 		double arm = 46 * u;			// bracket arm length
 		double a = 0.55 * sweep;
@@ -738,6 +961,9 @@ class PDA_Chrome ui
 		double ss = PDA_Text.Resize(f, ts, SMALL_K);
 		double cy = y + (h - f.GetHeight() * ts) * 0.5;
 
+		// The device's own words are in the heading face.
+		Font hf = sk.headFace ? sk.headFace : f;
+
 		// Brand: PB's UAC badge when its frames are loaded, else "UAC" text.
 		// The badge keeps its own colour (markInk).
 		double markH = h * MARK_FRAC;
@@ -746,10 +972,10 @@ class PDA_Chrome ui
 
 		if(brandW <= 0)
 		{
-			PDA_Text.Draw(f, "UAC", x + pad, cy, Font.CR_ORANGE, ts, false,
+			PDA_Text.Draw(hf, "UAC", x + pad, y + (h - hf.GetHeight() * ts) * 0.5, Font.CR_ORANGE, ts, false,
 						  alpha, sk.headerInk, ring);
 
-			brandW = f.StringWidth("UAC") * ts;
+			brandW = hf.StringWidth("UAC") * ts;
 		}
 
 		double after = x + pad + brandW + 14 * u;
@@ -763,7 +989,7 @@ class PDA_Chrome ui
 		String caption = sk.deviceName.Length() > 0 ? sk.deviceName
 													: "PERSONAL DATA ASSISTANT";
 
-		PDA_Text.Draw(f, caption, after + 14 * u, cy,
+		PDA_Text.Draw(hf, caption, after + 14 * u, y + (h - hf.GetHeight() * ss) * 0.5,
 					  Font.CR_GRAY, ss, false, alpha * 0.9,
 					  Fade(sk.headerInk, 0.80), ring);
 
@@ -777,7 +1003,7 @@ class PDA_Chrome ui
 		}
 
 		// Status lamp is rightmost; it returns its left edge for the context text.
-		double floorX = after + 14 * u + f.StringWidth(caption) * ss + 30 * u;
+		double floorX = after + 14 * u + hf.StringWidth(caption) * ss + 30 * u;
 
 		double rightEdge = StatusTab(f, x + w - pad, y, h, u, floorX, ss, cy,
 									 sk, alpha, ring, legend, lampInk);
@@ -801,6 +1027,8 @@ class PDA_Chrome ui
 		return (HEADER_BAR + HEADER_RULE) * u;
 	}
 
+	const BUTTON_H = 44.0;
+
 	// Button: filled box, border, centred label. `hot` = hovered or focused,
 	// decided by the caller. `scl` is the draw scale.
 	ui static void Plate(Font f, PDA_Skin sk, String label, double x, double y,
@@ -809,13 +1037,20 @@ class PDA_Chrome ui
 	{
 		if(!f || !sk || w <= 0 || h <= 0 || alpha <= 0.01) return;
 
-		PDA_Clip.Fill(hot ? sk.select : sk.glass, (hot ? 0.95 : 0.75) * alpha,
-				      int(x), int(y), max(1, int(w)), max(1, int(h)));
+		let art = hot && sk.buttonOnArt ? sk.buttonOnArt : sk.buttonArt;
 
-		double t = max(1.0, RuleT(sk, u));
-		Color edge = hot ? sk.accent : sk.glassEdge;
+		// Art is made for a button BUTTON_H tall; a shorter one's ends shrink with it.
+		if(art) art.Draw(int(x), int(y), int(w), int(h), u * clamp(h / (BUTTON_H * u), 0.5, 1.0), alpha);
+		else
+		{
+			PDA_Clip.Fill(hot ? sk.select : sk.glass, (hot ? 0.95 : 0.75) * alpha,
+						  int(x), int(y), max(1, int(w)), max(1, int(h)));
 
-		Edges(x, y, w, h, t, edge, (hot ? 0.95 : 0.45) * alpha, (hot ? 0.75 : 0.35) * alpha);
+			double t = max(1.0, RuleT(sk, u));
+			Color edge = hot ? sk.accent : sk.glassEdge;
+
+			Edges(x, y, w, h, t, edge, (hot ? 0.95 : 0.45) * alpha, (hot ? 0.75 : 0.35) * alpha);
+		}
 
 		PDA_Text.Draw(f, label, x + w * 0.5, y + (h - f.GetHeight() * scl) * 0.5,
 					  hot ? Font.CR_WHITE : Font.CR_GRAY, scl, true, alpha, 0,
@@ -895,7 +1130,7 @@ class PDA_Chrome ui
 	}
 
 	// Content alpha multiplier during a transition.
-	clearscope static double ContentAlpha(int age)
+	clearscope static double ContentAlpha(double age)
 	{
 		if(age < 0 || age >= TRANS_TICS) return 1.0;
 
@@ -904,7 +1139,7 @@ class PDA_Chrome ui
 
 	// Seeker lines, drawn over the content.
 	ui static void Transition(double x, double y, double w, double h, double u,
-						   int age, PDA_Skin sk)
+						   double age, PDA_Skin sk)
 	{
 		if(!sk || age < 0 || age >= TRANS_TICS) return;
 

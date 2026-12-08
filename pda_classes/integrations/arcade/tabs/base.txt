@@ -779,7 +779,10 @@ class CSH_Tab : PDA_Tab
 
 		String range = String.Format("%d-%d OF %d", first + 1, last, cells);
 
-		page.PText(f, range, cx, by + h + 2 * u, Font.CR_GRAY, 0.22 * u, true, 1.0);
+		// Centred under the bar, inside the screen.
+		double rangeX = min(cx, page.glassX + page.glassW - page.PWidth(f, range, 0.22 * u) * 0.5 - 8 * u);
+
+		page.PText(f, range, rangeX, by + h + 2 * u, Font.CR_GRAY, 0.22 * u, true, 1.0);
 
 		String keys = "WHEEL OR ARROWS - MOVE";
 

@@ -1,0 +1,74 @@
+// The PDA's own SKILLS pages (DEVELOPING.md, SKILLS pages). Each plays a clip from clips/; a new
+// recording goes in with tools/make_clip.py under the same name.
+class PDA_Pages : Service
+{
+	// ZScript `switch` rejects a String; use if-chains.
+	override String GetStringUI(String request, String s, int i, double d, Object o, Name n)
+	{
+		if(request == "guide.for") return "skills";
+
+		if(request == "guide.entries")
+			return "PDA;pda|AUTOSAVE;pda.autosave;pda|LOADOUTS;pda.loadouts;pda|SAVES;pda.saves;pda"
+				.. "|MAP;pda.map;pda|SETTINGS;pda.settings;pda|UNLOCKS;pda.unlocks;pda";
+
+		if(request != "guide.page") return "";
+
+		if(s == "pda.autosave")
+			return "HEAD;AUTOSAVE" .. AutosaveOff()
+				.. "|TEXT;Saves according to configurable rules."
+				.. "|TEXT;Never saves if enemies are near, you are near death, falling, firing, standing in"
+				.. " lava or about to be ambushed."
+				.. Clip("autosave");
+
+		if(s == "pda.loadouts")
+			return "HEAD;LOADOUTS"
+				.. "|TEXT;Define custom loadouts. One can include your default weapons (fists, pistol)."
+				.. "|TEXT;Only These Weapons: replaces the default weapons."
+				.. "|TEXT;No New Weapons: no weapon pickups or drops."
+				.. Clip("loadouts");
+
+		if(s == "pda.saves")
+			return "HEAD;SAVES"
+				.. "|TEXT;New saves are named after the mapset."
+				.. "|TEXT;Warns before loading a save made with different mods."
+				.. "|NOTE;Quicksaves are not checked."
+				.. Clip("saves");
+
+		// The KEYS commands work on the automap; the MAP tab numbers its own.
+		if(s == "pda.map")
+			return "HEAD;MAP"
+				.. "|TEXT;V: 3D or flat"
+				.. "|TEXT;Drag: orbit (3D) or pan (flat)"
+				.. "|TEXT;Wheel: zoom"
+				.. "|TEXT;WASD: pan"
+				.. "|RULE;|TEXT;On the automap:"
+				.. "|KEYS;Monsters=pda_mapmonsters,Items=pda_mapitems,Keys=pda_mapkeys"
+				.. Clip("map");
+
+		if(s == "pda.settings")
+			return "HEAD;SETTINGS"
+				.. "|TEXT;Type to search all settings."
+				.. "|TEXT;Shift+Enter: preview a setting over the game."
+				.. Clip("settings");
+
+		if(s == "pda.unlocks")
+			return "HEAD;UNLOCKS"
+				.. "|TEXT;Bestiary, Armory and Equipment entries are gated on first discovery or pickup."
+				.. Clip("unlocks");
+
+		return "";
+	}
+
+	private clearscope static String Clip(String of) { return "|VIDEO;clips/pda_" .. of .. ".ivf"; }
+
+	// Why no autosave comes: an autosave that is off otherwise looks like one that waits.
+	// disableautosave is an engine cvar (VkDoom g_game.cpp:2228-2230).
+	private ui static String AutosaveOff()
+	{
+		if(!temporal_enabled)               return "|NOTE;Switched off. AUTOSAVE tab, Autosave.";
+		if(disableautosave >= 2)            return "|NOTE;The engine's autosave is off. AUTOSAVE tab, Engine autosave.";
+		if(Temporal_Handler.NoSlots())      return "|NOTE;No autosave slots. AUTOSAVE tab, Autosave slots.";
+
+		return "";
+	}
+}

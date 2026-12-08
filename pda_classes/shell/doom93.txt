@@ -1,0 +1,57 @@
+// The DOOM 1993 theme: skin.* (DEVELOPING.md, Skins). The menu's lettering and cursor, the status
+// bar, and the screen melt. Colours are PLAYPAL's.
+class PDA_Doom93 : Service
+{
+	const THEME = "DOOM 1993";
+
+	override String GetStringUI(String request, String s, int i, double d, Object o, Name n)
+	{
+		if(request == "skin.name")  return THEME;
+		if(request == "skin.for")   return "Doom 1";
+		if(request == "skin.base")  return "plain";
+		if(request == "skin.roles") return Colours() .. Type() .. Art() .. Cursor();
+
+		// The automap of 1993: red walls on black.
+		if(request == "skin.map")
+			return "wall=e80000|edge=7b5f43|secret=ff7bff|missed=8b0000|you=ffffff|item=ffff73"
+				.. "|awake=ff1f1f|asleep=77ff6f|friend=7373ff|dark=0.85";
+
+		return "";
+	}
+
+	private clearscope static String Colours()
+	{
+		return "ground=000000|chassis=2f2f2f|glass=070707|glassEdge=6f6f6f|well=000000"
+			.. "|rule=5b5b5b|divider=3b3b3b|scan=3b3b3b"
+			.. "|accent=e80000|accentDim=6f6f6f|select=5b0000|hover=2f0000"
+			.. "|glow=730000|seek=ff1f1f|flash=430000|flare=ffff73"
+			.. "|ink=efefef|inkDim=838383|inkHover=ffffffff|cursor=ffff73|absent=3b3b3b"
+			.. "|panelFill=0.80|ringScale=1.0|dim=1.0";
+	}
+
+	private clearscope static String Type()
+	{
+		return "|face=D93TEXT|headFace=D93HEAD|textPixel=4|smallCaps=1|textScale=1.1|wheelText=1.25";
+	}
+
+	private clearscope static String Art()
+	{
+		return "|header=0|frameRules=0|nav=list|navEdge=left|iconSuffix=_r|cue=menu/cursor"
+			.. "|panelArt=graphics/pda93/panel9.png,6,6,6,6"
+			.. "|buttonArt=graphics/pda93/button9.png,9,9,9,9"
+			.. "|buttonOnArt=graphics/pda93/button9_on.png,9,9,9,9"
+			.. "|barArt=graphics/pda93/bar.png|barStats=1"
+			.. "|meltArt=graphics/pda93/melt.png";
+	}
+
+	// The game's own menu cursor: Doom's skull, or the pointer of Heretic and Hexen.
+	private ui static String Cursor()
+	{
+		if(Has("M_SKULL1")) return "|cursorArt=M_SKULL1|cursorArt2=M_SKULL2";
+		if(Has("M_SLCTR1")) return "|cursorArt=M_SLCTR1|cursorArt2=M_SLCTR2";
+
+		return "";
+	}
+
+	private ui static bool Has(String lump) { return TexMan.CheckForTexture(lump, TexMan.Type_Any).IsValid(); }
+}

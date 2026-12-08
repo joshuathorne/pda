@@ -1,0 +1,183 @@
+// PDA_Wire: the explored part of the map as a wireframe that turns behind the page, with a mark
+// where the player stands (PDA_Skin.wire, wireAlpha).
+class PDA_Wire ui
+{
+	// Most walls drawn, the longest first; each is two or three lines a frame.
+	const WALLS = 360;
+
+	// Degrees a second it turns, degrees it is seen from above, and its height over its true one.
+	const SPIN  = 5.0;
+	const PITCH = 34.0;
+	const TALL  = 1.6;
+
+	// The eye's distance, over the map's radius; and that radius over the box's height.
+	const AWAY = 2.6;
+	const FILL = 0.62;
+
+	private Array<double> ax, ay, bx, by, lo, hi;
+	private Array<bool> solid;
+	private double mx, my, mz, radius;
+	private bool ready;
+
+	// The turn's sine and cosine, and where the map's middle goes, for this frame.
+	private double cosT, sinT, cosP, sinP, ox, oy, zoom;
+
+	private ui static bool Known(Line l)
+	{
+		return (l.flags & Line.ML_MAPPED) && !(l.flags & Line.ML_DONTDRAW) && l.frontsector
+			   && (!l.backsector || Steps(l));
+	}
+
+	private ui static bool Steps(Line l)
+	{
+		return l.backsector.floorplane.ZAtPoint(l.v1.p) != l.frontsector.floorplane.ZAtPoint(l.v1.p);
+	}
+
+	private ui static double Span(Line l) { return l.delta.Length(); }
+
+	private ui static int Longer(double least)
+	{
+		int n = 0;
+
+		for(int i = 0; i < Level.Lines.Size(); i++)
+			if(Known(Level.Lines[i]) && Span(Level.Lines[i]) >= least) n++;
+
+		return n;
+	}
+
+	private void Build()
+	{
+		ready = true;
+
+		// The length that leaves WALLS of them.
+		double least = 0.0;
+
+		if(Longer(0) > WALLS)
+		{
+			double most = 4096.0;
+
+			for(int i = 0; i < 12; i++)
+			{
+				double at = (least + most) * 0.5;
+
+				if(Longer(at) > WALLS) least = at;
+				else                   most = at;
+			}
+
+			least = most;
+		}
+
+		double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, z = 0;
+
+		for(int i = 0; i < Level.Lines.Size(); i++)
+		{
+			let l = Level.Lines[i];
+			if(!Known(l) || Span(l) < least) continue;
+
+			double f = l.frontsector.floorplane.ZAtPoint(l.v1.p);
+			double c = l.backsector ? l.backsector.floorplane.ZAtPoint(l.v1.p)
+									: l.frontsector.ceilingplane.ZAtPoint(l.v1.p);
+
+			ax.Push(l.v1.p.x);
+			ay.Push(l.v1.p.y);
+			bx.Push(l.v2.p.x);
+			by.Push(l.v2.p.y);
+			lo.Push(min(f, c));
+
+			// A sky is drawn at a room's height.
+			hi.Push(min(max(f, c), min(f, c) + 256.0));
+			solid.Push(!l.backsector);
+
+			x0 = min(x0, l.v1.p.x, l.v2.p.x);
+			x1 = max(x1, l.v1.p.x, l.v2.p.x);
+			y0 = min(y0, l.v1.p.y, l.v2.p.y);
+			y1 = max(y1, l.v1.p.y, l.v2.p.y);
+			z += f;
+		}
+
+		if(ax.Size() == 0) return;
+
+		mx = (x0 + x1) * 0.5;
+		my = (y0 + y1) * 0.5;
+		mz = z / ax.Size();
+		radius = max(256.0, sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)) * 0.5);
+	}
+
+	// A map point on the screen, and its nearness: 1 in front, 0 behind.
+	private double, double, double At(double x, double y, double z) const
+	{
+		double dx = x - mx, dy = y - my;
+		double rx = dx * cosT - dy * sinT, ry = dx * sinT + dy * cosT;
+
+		z = (z - mz) * TALL;
+
+		double s = zoom / max(radius * 0.2, radius * AWAY + ry * cosP - z * sinP);
+
+		return ox + rx * s, oy - (z * cosP + ry * sinP) * s, 0.5 - 0.5 * ry / radius;
+	}
+
+	// A menu holds the game still, so the map is read once.
+	void Draw(PDA_Rect box, double u, PDA_Skin sk)
+	{
+		let mo = PDA_Bridge.RunPawn();
+		if(!mo) return;
+
+		if(!ready) Build();
+		if(ax.Size() == 0) return;
+
+		double turned = SPIN * MSTimeF() / 1000.0 % 360.0;
+
+		cosT = cos(turned);
+		sinT = sin(turned);
+		cosP = cos(PITCH);
+		sinP = sin(PITCH);
+		ox = box.x + box.w * 0.5;
+		oy = box.y + box.h * 0.48;
+		zoom = box.h * FILL * AWAY;
+
+		int cx, cy, cw, ch;
+		[cx, cy, cw, ch] = PDA_Clip.Push(box.x, box.y, box.w, box.h);
+
+		for(int i = 0; i < ax.Size(); i++)
+		{
+			double x0, y0, n0, x1, y1, n1, x2, y2, n2, x3, y3, n3;
+			[x0, y0, n0] = At(ax[i], ay[i], lo[i]);
+			[x1, y1, n1] = At(bx[i], by[i], lo[i]);
+			[x2, y2, n2] = At(ax[i], ay[i], hi[i]);
+			[x3, y3, n3] = At(bx[i], by[i], hi[i]);
+
+			int a = int(255 * sk.wireAlpha * clamp(0.25 + 0.75 * (n0 + n1) * 0.5, 0.1, 1.0));
+			double t = max(1.0, u);
+
+			PDA_Clip.Line(x0, y0, x1, y1, t, sk.wire, a);
+			PDA_Clip.Line(x2, y2, x3, y3, t, sk.wire, a);
+			if(solid[i]) PDA_Clip.Line(x0, y0, x2, y2, t, sk.wire, a / 2);
+		}
+
+		DrawYou(mo, u, sk);
+
+		PDA_Clip.Pop(cx, cy, cw, ch);
+	}
+
+	// A beam up from the player, and a ring of dashes that closes on them.
+	private void DrawYou(Actor mo, double u, PDA_Skin sk)
+	{
+		double x0, y0, n0, x1, y1, n1;
+		[x0, y0, n0] = At(mo.pos.x, mo.pos.y, mo.pos.z);
+		[x1, y1, n1] = At(mo.pos.x, mo.pos.y, mo.pos.z + radius * 0.22);
+
+		int a = int(255 * min(1.0, sk.wireAlpha * 1.4));
+		double beat = (MSTime() % 1400) / 1400.0;
+		double r = (46.0 - 30.0 * beat) * u;
+
+		PDA_Clip.Line(x0, y0, x1, y1, max(1.0, 1.5 * u), sk.accent, a);
+
+		for(int i = 0; i < 8; i++)
+		{
+			double g = i * 45.0;
+
+			PDA_Clip.Line(x0 + cos(g) * r, y0 + sin(g) * r * 0.5, x0 + cos(g + 24) * r, y0 + sin(g + 24) * r * 0.5,
+						  max(1.0, 1.5 * u), sk.accent, int(a * (0.3 + 0.7 * beat)));
+		}
+	}
+}

@@ -3,6 +3,10 @@
 // Passed per page (ZScript has no mutable statics). Helpers draw nothing for a null skin.
 class PDA_Skin ui
 {
+	// DTA_Color values, which the glyph's own colour is multiplied by: text's outline, and no change.
+	const OUTLINE = 0xFF000000;
+	const AS_IS   = 0xFFFFFFFF;
+
 	// The built-in base this skin was made from, as Base() spells it; "" is Default.
 	String baseName;
 
@@ -121,6 +125,87 @@ class PDA_Skin ui
 	// design-unit height (PDA_Text.Scale).
 	Font face;
 
+	// Typeface of headings: PText at PDA_Page.HEAD_SCL and larger or asked for one, the guide's
+	// headings, and the wheel's names. Null
+	// keeps the device's. White and grey headings draw in the glyphs' colours. Drawn at face's
+	// scale, so a taller face makes larger headings.
+	Font headFace;
+
+	// Size of all text, and of the navigation's names over that. A face whose capitals are short for
+	// its height needs more.
+	double textScale;
+	double wheelText;
+
+	// Font units to one pixel of `face` and `headFace`, both drawn in pixels; 0 is a face that
+	// takes any size. Text then draws at sizes that keep its pixels even.
+	int textPixel;
+
+	// Font colours, from TEXTCOLO, for the white, grey, dark grey and gold the device's text is
+	// written in; -1 keeps the engine's.
+	int whiteText, grayText, dimText, goldText;
+
+	// The navigation's names but the open one, in headFace; -1 is the face's own colours, faded.
+	int restText;
+
+	// Headings type themselves out when a destination opens.
+	bool typeOn;
+
+	// Headings and the navigation draw "NEW GAME" as "New Game": headFace's small letters are small
+	// capitals, or its capitals alone are hard to read.
+	bool smallCaps;
+
+	// The navigation, PDA_Page.ENav, unless pda_nav picks another.
+	int nav;
+
+	// The edge it is on, PDA_Layout.ENavEdge.
+	int navEdge;
+
+	// The most destinations the wheel shows at once; 0 is all of them.
+	int wheelShows;
+
+	// The title bar.
+	bool header;
+
+	// Side rules, corner brackets and the rules above and below the content.
+	bool frameRules;
+
+	// Sound of a destination change; "" keeps the page's.
+	String cue;
+
+	// Images, each invalid for none (PDA_SkinService.ArtSlot). One pixel is a design unit.
+	TextureID groundArt;	// fills the screen, over `ground`
+	TextureID cornerArt;	// the top-left corner, mirrored into the other three: of the screen, or
+							// of the page beside a rail
+	TextureID bleedArt, leafArt, meltArt, shatterArt, rotArt, rotArt2;	// between destinations, in place of the seeker lines (PDA_Turn)
+	TextureID barArt;		// repeats along the foot of the screen, as tall as the footer's band
+	TextureID cursorArt, cursorArt2;	// the list's cursor (PDA_List), and the frame it blinks to
+	TextureID footArt;		// repeats along the rule above the footer
+	TextureID lifeArt;		// rides footArt, at the player's health
+
+	// The wheel's (PDA_Wheel)
+	TextureID wheelArt;		// still, its left edge at the screen's
+	TextureID wheelHubArt;	// turns, centred on the wheel
+	TextureID wheelRimArt;	// as wheelHubArt, over it
+	TextureID seatArt, seatOnArt;	// under an icon, and under the open destination's
+	TextureID pointerArt;
+
+	// The player's face, health and armor on barArt, under the navigation.
+	bool barStats;
+
+	// Health and armor there as gauges, filled from the left; invalid draws percentages. faceArt is
+	// the frame of the face.
+	TextureID gaugeArt, gaugeArt2, faceArt;
+
+	// The explored map as a wireframe, turning behind the page (PDA_Wire); opacity 0 is off.
+	Color wire;
+	double wireAlpha;
+
+	// Destinations decode from figures, in place of the seeker lines (PDA_Turn).
+	bool decode;
+
+	// Degrees a second the emblem turns, anticlockwise.
+	double emblemSpin;
+
 	// Icon set suffix: the rail tries `<stem><suffix>.png` first, then the declared path.
 	String iconSuffix;
 
@@ -152,6 +237,28 @@ class PDA_Skin ui
 	// replaces the whole plate (fill, emboss, diagonal).
 	PDA_NineSlice panelArt;
 	PDA_NineSlice plateArt;
+
+	// A button, and the one under the pointer or cursor; null draws PDA_Chrome.Plate's own.
+	PDA_NineSlice buttonArt, buttonOnArt;
+
+	// Under the open destination's name in a list (PDA_List).
+	PDA_NineSlice rowArt;
+
+	// "path,left,top,right,bottom", the form the panelArt and plateArt roles take. Null when it
+	// has another form or the image is missing.
+	ui static PDA_NineSlice Slice(String spec)
+	{
+		Array<String> p;
+		spec.Split(p, ",");
+
+		if(p.Size() != 5) return null;
+
+		for(int i = 1; i < 5; i++)
+			if(!PDA_Text.IsNumber(p[i])) return null;
+
+		return PDA_NineSlice.Make(p[0], p[1].ToDouble(), p[2].ToDouble(), p[3].ToDouble(),
+								  p[4].ToDouble());
+	}
 
 	// Insets are in the art's own pixels.
 	void SetPanelArt(String path, double l, double t, double r, double b)
@@ -199,7 +306,7 @@ class PDA_Skin ui
 		emblemBiasX = biasX;
 	}
 
-	// Default: instrument blue on near-black.
+	// The base of every skin: instrument blue on near-black.
 	ui static PDA_Skin Default()
 	{
 		let s = new("PDA_Skin");
@@ -243,6 +350,14 @@ class PDA_Skin ui
 		s.headerInk   = 0;
 		s.headerSplit = 0.0;
 		s.ringScale   = 1.0;
+		s.textScale   = 1.0;
+		s.wheelText   = 1.0;
+		s.nav         = PDA_Page.NAV_RAIL;
+		s.whiteText   = -1;
+		s.grayText    = -1;
+		s.dimText     = -1;
+		s.goldText    = -1;
+		s.restText    = -1;
 		s.deviceName  = "";
 		s.statusText  = "";
 		s.statusInk   = Color(255, 120, 230, 150);
@@ -255,6 +370,8 @@ class PDA_Skin ui
 		s.cornerCut   = 0.0;
 
 		s.face        = null;
+		s.header      = true;
+		s.frameRules  = true;
 		s.iconSuffix  = "";
 		s.edgeGround  = 0.0;
 		s.railIconsOnly = false;
@@ -275,102 +392,23 @@ class PDA_Skin ui
 		s.emblemFrac  = EMBLEM_FRAC;
 		s.emblemBiasX = EMBLEM_BIAS_X;
 
-		return s;
-
-	}
-
-	// Project Brutality palette, sampled from project_brutality-PB_Staging-11-1-26.pk3:
-	//   cyan        HUD AmmoGeneric (0,224,224), Health (0,192,224)
-	//   gunmetal    VISOR/Off (80,64,48), (128,112,80)
-	//   ground      VISOR/Dark, mostly pure black
-	//   pale cyan   VISOR (160,208,208)
-	//   red         LOWHEALTH (144,0,0), DDwheel_bg (192,64,64)
-	//   amber       Ammo3 (240,144,0), Ammo1 (208,160,32)
-	//   bone white  (252,252,252)
-	// Text: cyan normal, white selected (gb_text_*_color, PB CVARINFO).
-	// References no PB asset or class.
-	ui static PDA_Skin Brutal()
-	{
-		// From Default() so roles added later inherit nonzero defaults.
-		let s = Default();
-		s.baseName = NAME_BRUTAL;
-
-		s.ground    = Color(0, 0, 0);
-		s.chassis   = Color(40, 34, 28);
-		s.glass     = Color(10, 22, 28);
-		s.glassEdge = Color(140, 196, 204);
-		s.well      = Color(6, 8, 10);
-
-		s.rule      = Color(128, 112, 80);
-		s.divider   = Color(90, 78, 58);
-		s.scan      = Color(0, 208, 224);
-
-		s.accent    = Color(0, 216, 224);
-		s.accentDim = Color(0, 96, 112);
-		s.select    = Color(14, 46, 60);
-		s.hover     = Color(10, 32, 42);
-
-		s.glow      = Color(0, 120, 200);
-		s.seek      = Color(0, 224, 224);
-		s.flash     = Color(200, 250, 255);
-		s.flare     = Color(240, 160, 32);
-
-		s.ink       = Color(244, 244, 240);
-		s.inkDim    = Color(150, 144, 132);
-		s.cursor    = Color(224, 32, 32);
-		s.absent    = Color(80, 70, 58);
-
-		// PB's PDA hover glyphs, CR_RED (PBPDA.zc).
-		s.inkHover  = Color(255, 224, 32, 32);
-
-		s.scanAlpha   = 0.13;
-
-		// PB's grid (drawn at alpha 0.5 over the raw screen) is too bright over dimmed
-		// glass, so the grid is off and the bottom wash carries the look.
-		s.grid        = Color(0, 208, 224);
-		s.gridAlpha   = 0.0;
-		s.gridDiv     = 20;
-
-		s.wash        = Color(0, 180, 200);
-		s.washAlpha   = 0.16;
-		s.washFromTop = false;
-
-		s.ruleWeight = 3.0;
-		s.cornerCut  = 0.0;
-		s.panelFill  = 0.92;
-		s.edgeGround = 0.0;
+		s.wire        = s.grid;
 
 		return s;
 
 	}
 
-	// pda_palette values, 0 being Default; MENUDEF's PDA_Palette option lists the same numbers.
-	const SKIN_BRUTAL  = 1;
+	// pda_palette values; MENUDEF's PDA_Palette option lists the same numbers.
 	const SKIN_PLAIN   = 2;
 	const SKIN_STATION = 3;
 
 	// Base names: skin.base and pick.skin spell a base this way.
-	const NAME_BRUTAL  = "brutal";
 	const NAME_PLAIN   = "plain";
 	const NAME_STATION = "station";
-
-	// pda_palette index as a base name.
-	clearscope static String PaletteName(int which)
-	{
-		switch(which)
-		{
-			case SKIN_BRUTAL:  return NAME_BRUTAL;
-			case SKIN_PLAIN:   return NAME_PLAIN;
-			case SKIN_STATION: return NAME_STATION;
-		}
-
-		return "";
-	}
 
 	// Built-in base by name (skin.base); any other name is Default.
 	ui static PDA_Skin Base(String n)
 	{
-		if(n == NAME_BRUTAL)  return Brutal();
 		if(n == NAME_PLAIN)   return Plain();
 		if(n == NAME_STATION) return Station();
 
@@ -383,9 +421,10 @@ class PDA_Skin ui
 		return clamp(pda_dim * max(0.0, gain), 0.0, 1.0);
 	}
 
+	// The skin pda_palette names; a number of none is UAC Station.
 	ui static PDA_Skin ByIndex(int which)
 	{
-		return Base(PaletteName(which));
+		return which == SKIN_PLAIN ? Plain() : Station();
 	}
 
 	// UAC Station: slate, square 28-cell grid, hairline rules, no wash or scanlines.
@@ -461,9 +500,18 @@ class PDA_Skin ui
 
 		s.cornerCut   = 14.0;
 
-		// PDAMONO: tools/make_mono_font.py, at PDAFACE's 65-unit height (PDA_Page.FaceK).
-		let mono = Font.FindFont("PDAMONO");
-		if (mono) s.face = mono;
+		// tools/make_fontuac.py: one family, condensed for text and expanded for headings.
+		s.face      = Font.FindFont("UACTEXT");
+		s.headFace  = Font.FindFont("UACHEAD");
+		s.textScale = 1.25;
+		s.wheelText = 1.3;
+		s.typeOn    = true;
+
+		// Cool text, and the amber of the status lamp for what stands out.
+		s.whiteText = Font.FindFontColor('PDAIce');
+		s.grayText  = Font.FindFontColor('PDASteel');
+		s.dimText   = Font.FindFontColor('PDASlate');
+		s.goldText  = Font.FindFontColor('PDAAmber');
 
 		s.SetEmblem("Graphics/pdaui/pda_emblem.png");
 
@@ -473,12 +521,11 @@ class PDA_Skin ui
 
 		s.edgeGround    = 0.55;
 
-		// 1-bit icon set; a missing `_r` icon falls back to the declared art, still unlabelled.
+		// 1-bit icon set; a missing `_r` icon falls back to the declared art.
 		s.iconSuffix    = "_r";
-		s.railIconsOnly = true;
 
 		s.grid        = Color(90, 120, 128);
-		s.gridAlpha   = 0.34;
+		s.gridAlpha   = 0.17;
 		s.gridDiv     = 28;
 		s.gridSquare  = true;
 

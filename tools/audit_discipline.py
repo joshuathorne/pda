@@ -21,7 +21,7 @@ COLOUR_OK = {"keycap.txt", "skinservice.txt", "tabmap.txt", "equipment.txt"}
 
 # Files that resolve a face: skin, PageFont() (page, resultspage),
 # ReadFace() (guide), and headless overlays (mapoverlay, temporal).
-FONT_OK = {"skin.txt", "page.txt", "guide.txt", "resultspage.txt",
+FONT_OK = {"skinservice.txt", "skin.txt", "page.txt", "guide.txt", "resultspage.txt",
            "mapoverlay.txt", "statscreen.txt", "temporal.zs", "caps.txt"}
 
 CANVAS_OK = {"layout.txt"}

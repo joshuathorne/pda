@@ -481,7 +481,7 @@ class PDA_SavePanel ui
 
 		// Capped at LIST_W so the selection bar stays list-width on wide screens.
 		lw = clamp(px - gap - left, 120 * u, LIST_W * u);
-		lh = max(ROW_H * u, floorY - top - NOTE_GAP * u - max(NOTE_PX * u, PDA_Text.MIN_TEXT_PX));
+		lh = max(ROW_H * u, floorY - top - NOTE_GAP * u - PDA_Text.Tall(NOTE_PX, u));
 
 		list.Layout(lx, lx + lw, ly, ly + lh, u, mgr.SavegameCount());
 

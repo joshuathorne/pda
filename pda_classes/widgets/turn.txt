@@ -1,0 +1,645 @@
+// PDA_Turn: the pictures a skin puts between destinations, in place of PDA_Chrome.Transition's
+// seeker lines. Both run under the navigation and over the page.
+//   bleed   a sheet runs down the screen, covers it, and runs off its foot (PDA_Skin.bleedArt)
+//   decode  figures fill the page and go out one by one, and its text turns from figures into
+//           letters (PDA_Skin.decode)
+//   melt    the page is a sheet (PDA_Skin.meltArt) whose columns slide off the screen, each after
+//           its neighbour, as Doom's f_wipe.c does
+//   rot     the page is a plate (PDA_Skin.rotArt) that is eaten through in patches, down to what lies
+//           under it (rotArt2), and that after it
+//   shatter the page is a window (PDA_Skin.shatterArt) that lights, cracks from one point and falls
+//           out of the screen in pieces
+//   leaf    the page lifts by its lower corner and turns over, off the destination already under
+//           it (PDA_Skin.leafArt)
+class PDA_Turn ui
+{
+	// Durations, tics.
+	const BLEED_TICS = 38.0;
+	const LEAF_TICS  = 30.0;
+	const MELT_TICS  = 24.0;
+	const CODE_TICS  = 17.0;
+	const SHATTER_TICS = 34.0;
+	const ROT_TICS     = 32.0;
+
+	// The decode: a figure's height, design units; the part of the time before the first goes out;
+	// and the tics a letter takes to settle, with the most one waits after its neighbour.
+	const CODE_PX   = 44.0;
+	const CODE_HOLD = 0.12;
+	const CODE_LAG  = 0.55;
+
+	// The rot: cells across and down, how far the plate goes ahead of what is under it, over the
+	// whole time, and where its shadow falls, design units.
+	const ROT_X     = 72;
+	const ROT_Y     = 40;
+	const ROT_N     = (ROT_X + 1) * (ROT_Y + 1);
+	const ROT_AHEAD = 0.20;
+	const ROT_CAST  = 5.0;
+
+	// The shatter. The window lights over LIT tics and breaks at CRACK; a crack crosses the screen in
+	// SPREAD tics, and a piece hangs for up to HANG tics after it passes. FADE tics end it.
+	const LIT    = 4.0;
+	const CRACK  = 7.0;
+	const SPREAD = 7.0;
+	const HANG   = 5.0;
+	const FADE   = 7.0;
+
+	// Pieces: round the point of impact, and out from it. The lead each shows round its edge, over
+	// its size; and the fall, in screen heights a tic, a tic.
+	const SPOKES  = 18;
+	const RINGS   = 7;
+	const CAME    = 0.05;
+	const GRAVITY = 0.0072;
+
+	// The melt, in f_wipe.c's terms: columns across the screen, the most tics one waits, and the
+	// tics its 200 rows take. MELT_TICS plays them all.
+	const MELT_COLS = 160;
+	const MELT_WAIT = 16;
+	const MELT_ALL  = 42.0;
+	const MELT_ROWS = 200.0;
+
+	// The bleed, in screen heights: its sheet's length, and how far that falls in all. The sheet
+	// is opaque between BODY_TOP and BODY_END of its length, which covers the screen at COVER of
+	// the way through.
+	const SHEET_LEN = 2.6;
+	const FALL     = 3.6;
+	const BODY_TOP = 0.22;
+	const BODY_END = 0.74;
+	const COVER    = 0.5;
+
+	// Columns the sheet is drawn in, each falling a little ahead of or behind its neighbours, and
+	// the most it strays, in screen heights.
+	const COLUMNS = 96;
+	const STRAY   = 0.075;
+
+	// The leaf: rows it is drawn in; how far its lower corner leads, how wide its underside
+	// shows, and its shadows' width, over the page's width.
+	const ROWS   = 14;
+	const LEAD   = 0.30;
+	const UNDER  = 0.36;
+	const SHADOW = 0.10;
+
+	const SHADE_ART = "graphics/pdaui/turn_shade.png";
+
+	// One each, since the engine draws a shape's last vertices.
+	private Shape2D sheet, face, rolled, castOn, castOff, melting, panes, cames, plate, plateCast, flesh, fleshCast;
+
+	// When each corner of the rot's cells goes, 0 to 1, and the seed they came from.
+	private double rotAt[ROT_N];
+	private int rotSeed;
+	private int cutN;		// vertices in the shape Cut is making
+
+	// Tics each column waits, and the seed they came from.
+	private int waits[MELT_COLS];
+	private int waitSeed;
+	private TextureID shade;
+
+	ui static PDA_Turn Create()
+	{
+		let t = new("PDA_Turn");
+
+		t.sheet   = new("Shape2D");
+		t.face    = new("Shape2D");
+		t.rolled  = new("Shape2D");
+		t.castOn  = new("Shape2D");
+		t.castOff = new("Shape2D");
+		t.melting = new("Shape2D");
+		t.panes   = new("Shape2D");
+		t.plate     = new("Shape2D");
+		t.plateCast = new("Shape2D");
+		t.flesh     = new("Shape2D");
+		t.fleshCast = new("Shape2D");
+		t.rotSeed = -1;
+		t.cames   = new("Shape2D");
+		t.waitSeed = -1;
+		t.shade   = TexMan.CheckForTexture(SHADE_ART, TexMan.Type_Any);
+
+		return t;
+	}
+
+	// Whether the skin has a picture of its own.
+	ui static bool Has(PDA_Skin sk) { return sk && (sk.decode || sk.bleedArt.IsValid() || sk.meltArt.IsValid() || sk.rotArt.IsValid() || sk.shatterArt.IsValid() || sk.leafArt.IsValid()); }
+
+	// Whether it is still running `age` tics after the change.
+	ui static bool Running(double age, PDA_Skin sk)
+	{
+		return age >= 0 && age < (sk.decode ? CODE_TICS : sk.bleedArt.IsValid() ? BLEED_TICS : sk.meltArt.IsValid() ? MELT_TICS
+						   : sk.rotArt.IsValid() ? ROT_TICS : sk.shatterArt.IsValid() ? SHATTER_TICS : LEAF_TICS);
+	}
+
+	// Whether the new destination waits: a bleed has yet to cover the page, or a window to light.
+	ui static bool Veils(double age, PDA_Skin sk)
+	{
+		if(sk.decode || age < 0) return false;
+		if(sk.bleedArt.IsValid()) return age < BLEED_TICS * COVER;
+
+		return !sk.meltArt.IsValid() && !sk.rotArt.IsValid() && sk.shatterArt.IsValid() && age < LIT;
+	}
+
+	// `seed` varies it from one change to the next.
+	void Draw(PDA_Rect box, double age, int seed, Font f, double u, PDA_Skin sk)
+	{
+		if(sk.decode)             Code(box, age, seed, f, u, sk);
+		else if(sk.bleedArt.IsValid()) Bleed(box, age / BLEED_TICS, seed, sk.bleedArt);
+		else if(sk.meltArt.IsValid()) Melt(box, age * MELT_ALL / MELT_TICS, seed, sk.meltArt);
+		else if(sk.rotArt.IsValid()) Rot(box, age / ROT_TICS, seed, u, sk);
+		else if(sk.shatterArt.IsValid()) Shatter(box, age, seed, sk);
+		else                      Leaf(box, age / LEAF_TICS, sk);
+	}
+
+	// A settled scramble of three numbers.
+	private clearscope static int Hash(int a, int b, int c)
+	{
+		int h = a * 73856093 ^ b * 19349663 ^ c * 83492791;
+		h ^= h >> 13;
+		h *= 1540483477;
+		h ^= h >> 15;
+
+		return h & int.Max;
+	}
+
+	private void Code(PDA_Rect b, double age, int seed, Font f, double u, PDA_Skin sk)
+	{
+		double p = clamp(age / CODE_TICS, 0.0, 1.0);
+
+		// The page shows through as the figures thin out.
+		PDA_Clip.Fill(sk.ground, clamp(1.0 - p * 1.6, 0.0, 1.0), int(b.x), int(b.y), int(b.w), int(b.h));
+
+		double scl = PDA_Text.Scale(f, CODE_PX, u);
+		double cw = f.StringWidth("0") * scl * 1.5, ch = f.GetHeight() * scl * 1.1;
+
+		if(cw < 4 || ch < 4) return;
+
+		int cols = int(b.w / cw) + 1, rows = int(b.h / ch) + 1, beat = int(age);
+		double vw = Screen.GetWidth() / scl, vh = Screen.GetHeight() / scl;
+
+		for(int r = 0; r < rows; r++)
+			for(int c = 0; c < cols; c++)
+			{
+				int h = Hash(seed, r, c);
+
+				// Out at a time of its own, the left a little before the right.
+				double out1 = CODE_HOLD + (1.0 - CODE_HOLD) * (0.7 * (h % 997) / 997.0 + 0.3 * c / cols);
+				if(p >= out1 || (h >> 10) % 3 == 0) continue;
+
+				Screen.DrawChar(f, Font.CR_UNTRANSLATED, (b.x + c * cw) / scl, (b.y + r * ch) / scl,
+								48 + Hash(h, beat, 3) % 10,
+								DTA_VirtualWidthF, vw, DTA_VirtualHeightF, vh, DTA_KeepRatio, true,
+								DTA_Color, sk.seek, DTA_Alpha, 0.15 + 0.6 * ((h >> 4) % 100) / 100.0);
+			}
+	}
+
+	// `s` as it reads `age` tics into a decode: letters that have yet to settle are figures. Plain
+	// ASCII only.
+	clearscope static String Decoded(String s, double age)
+	{
+		int len = s.Length();
+
+		if(age < 0 || age >= CODE_TICS || len == 0) return s;
+
+		for(int i = 0; i < len; i++)
+		{
+			int c = s.ByteAt(i);
+			if(c < 32 || c > 126) return s;
+		}
+
+		String res;
+		double lag = min(CODE_LAG, (CODE_TICS - 6.0) / len);
+
+		for(int i = 0; i < len; i++)
+		{
+			int c = s.ByteAt(i);
+			bool settled = c == 32 || age > 4.0 + i * lag + Hash(i, c, 7) % 20 * 0.1;
+
+			res.AppendCharacter(settled ? c : 48 + Hash(i, int(age), c) % 10);
+		}
+
+		return res;
+	}
+
+	// `tic` counts f_wipe.c's tics, with fractions.
+	// 0 to 1, the same each time for the same numbers.
+	private clearscope static double Chance(int a, int b, int c) { return (Hash(a, b, c) % 4096) / 4095.0; }
+
+	private void Rot(PDA_Rect b, double t, int seed, double u, PDA_Skin sk)
+	{
+		if(rotSeed != seed) Corrode(seed);
+
+		// Slow to start, then all at once.
+		double p = t * t * (2.2 - 1.2 * t);
+		double at = -ROT_AHEAD + p * (1.02 + ROT_AHEAD);
+		double c = ROT_CAST * u;
+
+		int kx, ky, kw, kh;
+		[kx, ky, kw, kh] = PDA_Clip.Push(b.x, b.y, b.w, b.h);
+
+		if(sk.rotArt2.IsValid())
+		{
+			Cut(fleshCast, at, b, c, c * 1.3);
+			Cut(flesh, at, b, 0, 0);
+
+			Screen.DrawShape(sk.rotArt2, false, fleshCast, DTA_FillColor, 0, DTA_Alpha, 0.5);
+			Screen.DrawShape(sk.rotArt2, false, flesh);
+		}
+
+		Cut(plateCast, at + ROT_AHEAD, b, c, c * 1.3);
+		Cut(plate, at + ROT_AHEAD, b, 0, 0);
+
+		Screen.DrawShape(sk.rotArt, false, plateCast, DTA_FillColor, 0, DTA_Alpha, 0.65);
+		Screen.DrawShape(sk.rotArt, false, plate);
+
+		PDA_Clip.Pop(kx, ky, kw, kh);
+	}
+
+	// Fills rotAt: patches within patches, spread evenly over the time.
+	private void Corrode(int seed)
+	{
+		double lo = 9.0, hi = -9.0;
+
+		for(int j = 0; j <= ROT_Y; j++)
+			for(int i = 0; i <= ROT_X; i++)
+			{
+				double v = Cloud(i / 13.0, j / 13.0, seed) + 0.55 * Cloud(i / 5.5, j / 7.0, seed + 1)
+						 + 0.28 * Cloud(i / 2.4, j / 2.8, seed + 2);
+
+				rotAt[j * (ROT_X + 1) + i] = v;
+				lo = min(lo, v);
+				hi = max(hi, v);
+			}
+
+		for(int k = 0; k < ROT_N; k++)
+		{
+			// Most values lie near the middle.
+			double v = (rotAt[k] - lo) / max(0.001, hi - lo);
+			rotAt[k] = clamp(0.5 + (v - 0.5) * 1.35, 0.0, 1.0);
+		}
+
+		rotSeed = seed;
+	}
+
+	// Smooth noise, 0 to 1, one hill to a unit.
+	private clearscope static double Cloud(double x, double y, int seed)
+	{
+		int ix = int(x), iy = int(y);
+		double fx = x - ix, fy = y - iy;
+
+		fx *= fx * (3.0 - 2.0 * fx);
+		fy *= fy * (3.0 - 2.0 * fy);
+
+		double top = Chance(seed, ix, iy) * (1.0 - fx) + Chance(seed, ix + 1, iy) * fx;
+		double bot = Chance(seed, ix, iy + 1) * (1.0 - fx) + Chance(seed, ix + 1, iy + 1) * fx;
+
+		return top * (1.0 - fy) + bot * fy;
+	}
+
+	// The part of the page that goes at `at` or later, moved by (dx, dy), as a shape.
+	private void Cut(Shape2D s, double at, PDA_Rect b, double dx, double dy)
+	{
+		s.Clear();
+		cutN = 0;
+
+		for(int j = 0; j < ROT_Y; j++)
+		{
+			int from = -1, row = j * (ROT_X + 1);
+
+			for(int i = 0; i <= ROT_X; i++)
+			{
+				// Corners that stay, of four; whole cells in a run are one.
+				int kept = 0;
+
+				if(i < ROT_X)
+				{
+					int k = row + i;
+					kept = (rotAt[k] >= at) + (rotAt[k + 1] >= at) + (rotAt[k + ROT_X + 1] >= at) + (rotAt[k + ROT_X + 2] >= at);
+				}
+
+				if(kept == 4) { if(from < 0) from = i; continue; }
+
+				if(from >= 0)
+				{
+					int n = cutN;
+					Vert(s, from, j, b, dx, dy);
+					Vert(s, i, j, b, dx, dy);
+					Vert(s, i, j + 1, b, dx, dy);
+					Vert(s, from, j + 1, b, dx, dy);
+					s.PushTriangle(n, n + 1, n + 2);
+					s.PushTriangle(n, n + 2, n + 3);
+					from = -1;
+				}
+
+				if(kept > 0)
+				{
+					Part(s, at, i, j, i + 1, j, i + 1, j + 1, b, dx, dy);
+					Part(s, at, i, j, i + 1, j + 1, i, j + 1, b, dx, dy);
+				}
+			}
+		}
+	}
+
+	private void Vert(Shape2D s, double i, double j, PDA_Rect b, double dx, double dy)
+	{
+		double px = b.x + b.w * i / ROT_X, py = b.y + b.h * j / ROT_Y;
+
+		s.PushVertex((px + dx, py + dy));
+		s.PushCoord((px / max(1, Screen.GetWidth()), py / max(1, Screen.GetHeight())));
+		cutN++;
+	}
+
+	// The part of one triangle of a cell that stays.
+	private void Part(Shape2D s, double at, int i0, int j0, int i1, int j1, int i2, int j2, PDA_Rect b, double dx, double dy)
+	{
+		int pi[3], pj[3];
+		pi[0] = i0; pj[0] = j0;
+		pi[1] = i1; pj[1] = j1;
+		pi[2] = i2; pj[2] = j2;
+
+		int n = cutN;
+
+		for(int k = 0; k < 3; k++)
+		{
+			int m = (k + 1) % 3;
+			double v0 = rotAt[pj[k] * (ROT_X + 1) + pi[k]] - at, v1 = rotAt[pj[m] * (ROT_X + 1) + pi[m]] - at;
+
+			if(v0 >= 0) Vert(s, pi[k], pj[k], b, dx, dy);
+
+			if((v0 >= 0) != (v1 >= 0))
+			{
+				double f = v0 / (v0 - v1);
+				Vert(s, pi[k] + (pi[m] - pi[k]) * f, pj[k] + (pj[m] - pj[k]) * f, b, dx, dy);
+			}
+		}
+
+		for(int k = 2; k < cutN - n; k++) s.PushTriangle(n, n + k - 1, n + k);
+	}
+
+	private void Shatter(PDA_Rect b, double age, int seed, PDA_Skin sk)
+	{
+		int kx, ky, kw, kh;
+		[kx, ky, kw, kh] = PDA_Clip.Push(b.x, b.y, b.w, b.h);
+
+		// The point of impact, and the furthest a crack runs.
+		double ox = b.x + b.w * (0.45 + 0.3 * Chance(seed, 1, 5)), oy = b.y + b.h * (0.3 + 0.35 * Chance(seed, 2, 5));
+		double far = sqrt(b.w * b.w + b.h * b.h);
+
+		panes.Clear();
+		cames.Clear();
+		int n = 0;
+
+		for(int r = 0; r < RINGS; r++)
+			for(int s = 0; s < SPOKES; s++)
+				n = Pane(n, r, s, ox, oy, far, b.h, age - CRACK, seed);
+
+		// It lights as a tube does, and goes out as it falls.
+		double a = age < LIT ? (Hash(int(age * 2), seed, 11) % 3 == 0 ? 0.35 : 0.65 + 0.35 * age / LIT)
+							 : clamp((SHATTER_TICS - age) / FADE, 0.0, 1.0);
+
+		if(n > 0)
+		{
+			// A filled shape swaps red and blue (CLAUDE.md, Engine facts).
+			if(age > CRACK) Screen.DrawShape(sk.shatterArt, false, cames, DTA_FillColor, int(Color(sk.seek.b, sk.seek.g, sk.seek.r)), DTA_Alpha, 0.8 * a * a);
+			Screen.DrawShape(sk.shatterArt, false, panes, DTA_Alpha, a);
+		}
+
+		PDA_Clip.Pop(kx, ky, kw, kh);
+	}
+
+	// A corner of a piece, from the point of impact: rings widen outward, and no two spokes or
+	// rings are even.
+	private clearscope static Vector2 Corner(int r, int s, double far, int seed)
+	{
+		s = s % SPOKES;
+		if(r == 0) return (0, 0);
+
+		double away = r == RINGS ? 1.0 : (double(r) / RINGS) ** 1.9 * (0.8 + 0.4 * Chance(seed, r * 31 + s, 3));
+		double ang = (s + 0.8 * Chance(seed, s, 4) + (r < RINGS ? 0.25 * Chance(seed, r * 17 + s, 6) : 0.0)) * 360.0 / SPOKES;
+
+		return (cos(ang), sin(ang)) * away * far;
+	}
+
+	// Adds one piece to the shapes, as it is `since` tics after the break. Returns the vertices so far.
+	private int Pane(int n, int r, int s, double ox, double oy, double far, double tall, double since, int seed)
+	{
+		Vector2 c[4];
+		c[0] = Corner(r, s, far, seed);
+		c[1] = Corner(r, s + 1, far, seed);
+		c[2] = Corner(r + 1, s + 1, far, seed);
+		c[3] = Corner(r + 1, s, far, seed);
+
+		Vector2 mid = (c[0] + c[1] + c[2] + c[3]) * 0.25;
+		double dist = mid.Length() / far;
+
+		bool cracked = since > dist * SPREAD;
+		double fell = max(0.0, since - dist * SPREAD - HANG * Chance(seed, r * 41 + s, 8));
+
+		// Thrown out a little, then down; tumbling.
+		double push = tall * 0.004 * (0.4 + Chance(seed, r * 13 + s, 9));
+		Vector2 way = dist > 0.001 ? mid.Unit() : (0, 0);
+		Vector2 at = (ox, oy) + mid + way * push * fell + (0, 1) * tall * GRAVITY * 0.5 * fell * fell * (0.75 + 0.5 * Chance(seed, r * 7 + s, 2));
+
+		double spin = fell * (Chance(seed, r * 19 + s, 1) - 0.5) * 9.0;
+		double flip = cos(min(80.0, fell * fell * 0.35 * Chance(seed, r * 23 + s, 7)));
+		double cs = cos(spin), sn = sin(spin);
+
+		double W = max(1, Screen.GetWidth()), H = max(1, Screen.GetHeight());
+		if(at.y - far * 0.3 > H && fell > 0) return n;
+
+		for(int i = 0; i < 4; i++)
+		{
+			Vector2 d = c[i] - mid;
+			Vector2 from = ((ox, oy) + c[i]);
+
+			d = (d.x * cs - d.y * sn * flip, d.x * sn + d.y * cs * flip);
+
+			cames.PushVertex(at + d);
+			cames.PushCoord((from.x / W, from.y / H));
+
+			panes.PushVertex(at + d * (cracked ? 1.0 - CAME : 1.0));
+			panes.PushCoord((from.x / W, from.y / H));
+		}
+
+		panes.PushTriangle(n, n + 1, n + 2);
+		panes.PushTriangle(n, n + 2, n + 3);
+		cames.PushTriangle(n, n + 1, n + 2);
+		cames.PushTriangle(n, n + 2, n + 3);
+
+		return n + 4;
+	}
+
+	private void Melt(PDA_Rect b, double tic, int seed, TextureID art)
+	{
+		if(waitSeed != seed)
+		{
+			// Each column waits as long as its neighbour, a tic more, or a tic less.
+			int r = seed * 7919 + 17;
+			int wait = abs(r) % MELT_WAIT;
+
+			for(int i = 0; i < MELT_COLS; i++)
+			{
+				r = r * 1103515245 + 12345;
+				wait = clamp(wait + ((r >> 16) & 0x7fff) % 3 - 1, 0, MELT_WAIT - 1);
+				waits[i] = wait;
+			}
+
+			waitSeed = seed;
+		}
+
+		double W = max(1, Screen.GetWidth()), H = max(1, Screen.GetHeight());
+
+		melting.Clear();
+		int n = 0;
+
+		for(int i = 0; i < MELT_COLS; i++)
+		{
+			double x0 = max(b.x, floor(W * i / MELT_COLS)), x1 = min(b.x + b.w, floor(W * (i + 1) / MELT_COLS));
+			double y = b.y + b.h * Melted(tic - waits[i]) / MELT_ROWS;
+
+			if(x1 <= x0 || y >= b.y + b.h) continue;
+
+			double foot = (b.h - (y - b.y)) / H;
+
+			melting.PushVertex((x0, y));
+			melting.PushCoord((x0 / W, 0));
+			melting.PushVertex((x1, y));
+			melting.PushCoord((x1 / W, 0));
+			melting.PushVertex((x0, b.y + b.h));
+			melting.PushCoord((x0 / W, foot));
+			melting.PushVertex((x1, b.y + b.h));
+			melting.PushCoord((x1 / W, foot));
+
+			melting.PushTriangle(n, n + 2, n + 1);
+			melting.PushTriangle(n + 1, n + 2, n + 3);
+			n += 4;
+		}
+
+		if(n > 0) Screen.DrawShape(art, false, melting);
+	}
+
+	// Rows a column has slid after `k` tics: it doubles up to 31, then goes 8 a tic.
+	private clearscope static double Melted(double k)
+	{
+		if(k <= 0) return 0;
+		if(k <= 5) return 2.0 ** k - 1.0;
+
+		return 31.0 + (k - 5.0) * 8.0;
+	}
+
+	private void Bleed(PDA_Rect b, double t, int seed, TextureID art)
+	{
+		// Quick on, slow through the middle, quick off.
+		double head = FALL * (t + sin(t * 360.0) * 0.055);
+
+		sheet.Clear();
+
+		for(int i = 0; i <= COLUMNS; i++)
+		{
+			double f = double(i) / COLUMNS;
+
+			// Three waves across.
+			double stray = sin(f * 720.0 + seed * 47) * 0.5 + sin(f * 1800.0 + seed * 91) * 0.3
+						 + sin(f * 3960.0 + seed * 13) * 0.2;
+
+			double x = b.x + b.w * f;
+			double y = b.y + b.h * (head - SHEET_LEN + stray * STRAY * (0.4 + t));
+
+			sheet.PushVertex((x, y));
+			sheet.PushCoord((f, 0));
+			sheet.PushVertex((x, y + b.h * SHEET_LEN));
+			sheet.PushCoord((f, 1));
+		}
+
+		Faces(sheet, COLUMNS);
+
+		Screen.DrawShape(art, false, sheet);
+	}
+
+	// The leaf's fold is a curve across the page, its foot ahead of its head. Left of it the leaf
+	// still lies flat; its underside is folded back over that; right of it the new page shows.
+	private void Leaf(PDA_Rect b, double t, PDA_Skin sk)
+	{
+		double p = t * t * (3.0 - 2.0 * t);
+
+		Array<double> fold, back;
+
+		for(int i = 0; i <= ROWS; i++)
+		{
+			double v = double(i) / ROWS;
+
+			// 0 at the head, 1 at the foot.
+			double lead = LEAD * (v ** 1.7) * (1.0 - p * 0.5);
+			double fx = b.x + b.w * (1.0 - p * 1.02 - lead * min(1.0, p * 5.0));
+
+			// Lifted as much again as it has folded, until it is rolled.
+			double lift = clamp((b.x + b.w - fx) * 0.55, 0.0, b.w * UNDER);
+
+			fold.Push(fx);
+			back.Push(fx - lift);
+		}
+
+		double sh = b.w * SHADOW;
+
+		Strip(castOn, b, fold, fold, 0, sh, 0, 1);
+		Screen.DrawShape(shade, false, castOn, DTA_Alpha, 0.85 * (1.0 - p));
+
+		// The flat of the leaf is the page itself.
+		Lie(b, fold);
+		if(sk.groundArt.IsValid()) Screen.DrawShape(sk.groundArt, false, face);
+
+		Strip(castOff, b, back, back, -sh, 0, 1, 0);
+		Screen.DrawShape(shade, false, castOff, DTA_Alpha, 0.75);
+
+		Strip(rolled, b, back, fold, 0, 0, 0, 1);
+		Screen.DrawShape(sk.leafArt, false, rolled);
+	}
+
+	// Between two curves down the page, each moved across by so many pixels; the texture runs from
+	// u0 to u1 across it.
+	private void Strip(Shape2D s, PDA_Rect b, in Array<double> l, in Array<double> r, double dl, double dr,
+					   double u0, double u1)
+	{
+		s.Clear();
+
+		for(int i = 0; i <= ROWS; i++)
+		{
+			double v = double(i) / ROWS;
+
+			s.PushVertex((l[i] + dl, b.y + b.h * v));
+			s.PushCoord((u0, v));
+			s.PushVertex((r[i] + dr, b.y + b.h * v));
+			s.PushCoord((u1, v));
+		}
+
+		Faces(s, ROWS);
+	}
+
+	// From the page's left edge to the fold, with the texture where PDA_Chrome.Ground has it.
+	private void Lie(PDA_Rect b, in Array<double> r)
+	{
+		double W = max(1, Screen.GetWidth()), H = max(1, Screen.GetHeight());
+
+		face.Clear();
+
+		for(int i = 0; i <= ROWS; i++)
+		{
+			double y = b.y + b.h * i / ROWS;
+			double x = clamp(r[i], b.x, b.x + b.w);
+
+			face.PushVertex((b.x, y));
+			face.PushCoord((b.x / W, y / H));
+			face.PushVertex((x, y));
+			face.PushCoord((x / W, y / H));
+		}
+
+		Faces(face, ROWS);
+	}
+
+	// Pairs of vertices, joined into a band.
+	private void Faces(Shape2D s, int pairs)
+	{
+		for(int i = 0; i < pairs; i++)
+		{
+			int k = i * 2;
+
+			s.PushTriangle(k, k + 1, k + 2);
+			s.PushTriangle(k + 1, k + 3, k + 2);
+		}
+	}
+}

@@ -52,6 +52,9 @@ class PDA_Page : GenericMenu
 
 	// Page tic of the last destination change; -1 = never.
 	int viewFlareTic;
+	private double viewFlareMS;		// MSTimeF of it
+	private PDA_Turn turn;
+	private PDA_Wire wire;
 
 	// PDA_Input's counters outlive the page, so Init seeds these; Rearm zeroes viewSeq,
 	// which seenView follows from 0.
@@ -66,12 +69,16 @@ class PDA_Page : GenericMenu
 	// REG_CONTENT's bottom edge, the floor every tab body stops at.
 	double u, left, right, cx, top, bottom, glassX;
 
+	// Top of the key hint under a destination, on the footer button's line.
+	double hintY;
+
 	// Footer label height, design units (FootScale).
 	const FOOT_PX = 19.5;
 	// Footer button width beyond its label, design units.
 	const FOOT_PAD = 56.0;
-	// A tab's title heading, PText raw scale per u.
+	// A tab's title heading, PText raw scale per u; and the least that is a heading without asking.
 	const TITLE_SCL = 0.44;
+	const HEAD_SCL  = 0.41;
 	// Confirmation box (DrawAsk): text as a PText raw scale per u; padding and
 	// minimum width in design units.
 	const ASK_SCL = 0.30;
@@ -126,11 +133,51 @@ class PDA_Page : GenericMenu
 	// The automap overlay and the range picker resolve without a page and never see it.
 	virtual PDA_Skin MakeSkin() { return PDA_Skin.ByIndex(pda_palette); }
 
-	// Single skin build path for Init and the live rebuild.
+	// Single build path of the skin and what it decides, for Init and the live rebuild.
 	private void BuildSkin()
 	{
 		skin = PDA_SkinService.Resolve(MakeSkin());
 		resolveStamp = PDA_SkinService.Stamp();
+
+		lay = MakeLayout();
+		if(!lay) lay = PDA_Layout.Default();
+
+		lay.header = lay.header && skin.header;
+
+		// Content, and the hints under it, stop above the foot rule's art.
+		if(skin.footArt.IsValid())
+		{
+			Vector2 sz = TexMan.GetScaledSize(skin.footArt);
+			lay.footGap += sz.y;
+		}
+
+		rail = MakeRail();
+		if(!rail) return;
+
+		// The wheel's names read along spokes from a side edge, and the list's are stacked.
+		bool side = skin.navEdge == PDA_Layout.NAV_LEFT || skin.navEdge == PDA_Layout.NAV_RIGHT;
+
+		lay.navEdge = side || !(rail is "PDA_Wheel" || rail is "PDA_List") ? skin.navEdge : PDA_Layout.NAV_LEFT;
+		rail.edge = lay.navEdge;
+
+		for(int i = 0; i < tabs.Size(); i++)
+		{
+			String ico = IconFor(tabs[i]);
+			if(ico.Length() == 0) ico = tabs[i].Icon();
+
+			rail.Push(tabs[i].Label(), ico);
+		}
+
+		rail.active = active;
+	}
+
+	// pda_nav; MENUDEF's PDA_Nav lists the same numbers.
+	enum ENav
+	{
+		NAV_SKIN,
+		NAV_RAIL,
+		NAV_WHEEL,
+		NAV_LIST,
 	}
 
 	// Icon for a framework tab (SAVE, LOAD, SETTINGS), which ship no art and
@@ -141,7 +188,17 @@ class PDA_Page : GenericMenu
 	virtual PDA_Layout MakeLayout() { return PDA_Layout.Default(); }
 
 	// Override to replace the rail with a PDA_Tabs subclass.
-	virtual PDA_Tabs MakeRail() { return PDA_Tabs.Create(); }
+	virtual PDA_Tabs MakeRail()
+	{
+		int kind = pda_nav == NAV_SKIN ? skin.nav : pda_nav;
+
+		if(kind == NAV_WHEEL) return PDA_Wheel.MakeWheel(skin.wheelShows);
+		if(kind == NAV_LIST)  return PDA_List.MakeList();
+
+		if(skin.navEdge == PDA_Layout.NAV_TOP || skin.navEdge == PDA_Layout.NAV_BOTTOM) return PDA_Bar.MakeBar();
+
+		return PDA_Tabs.Create();
+	}
 
 	// The face a surface draws in: the skin's own, else PDAFACE, else BigFont.
 	// PDAFACE is 65 units tall (fontdefs.txt); every raw text scale is tuned to it.
@@ -280,11 +337,6 @@ class PDA_Page : GenericMenu
 		ownedByScreen = br && br.pageOwned;
 		standIn = br && br.mainMenuTakeover;
 
-		BuildSkin();
-
-		lay = MakeLayout();
-		if(!lay) lay = PDA_Layout.Default();
-
 		pageTic = 0;
 		pageSpan = 0;
 		revealAt = 0;
@@ -298,17 +350,7 @@ class PDA_Page : GenericMenu
 		tabs.Clear();
 		Discover();
 
-		rail = MakeRail();
-		if(rail)
-		{
-			for(int i = 0; i < tabs.Size(); i++)
-			{
-				String ico = IconFor(tabs[i]);
-				if(ico.Length() == 0) ico = tabs[i].Icon();
-
-				rail.Push(tabs[i].Label(), ico);
-			}
-		}
+		BuildSkin();
 
 		let inp = PDA_Input.Get();
 		seenMove  = inp ? inp.moveSeq  : 0;
@@ -446,13 +488,20 @@ class PDA_Page : GenericMenu
 		return clamp(double(pageTic - at) / CountTics(), 0.0, 1.0);
 	}
 
+	// Tics since the last destination change, with fractions; -1 = never.
+	private double TurnAge() const
+	{
+		return viewFlareTic < 0 ? -1.0 : (MSTimeF() - viewFlareMS) * TICRATE / 1000.0;
+	}
+
 	// Content opacity during a destination-change transition. Applied through
 	// LabelAlpha, so all content fades together.
 	double ContentAlpha() const
 	{
-		if(!Chrome() || viewFlareTic < 0) return 1.0;
+		// The skin's own transition shows the destination whole.
+		if(!Chrome() || PDA_Turn.Has(skin)) return 1.0;
 
-		return PDA_Chrome.ContentAlpha(pageTic - viewFlareTic);
+		return PDA_Chrome.ContentAlpha(TurnAge());
 	}
 
 	// Labels appear before their numbers finish counting, and dip with content
@@ -504,14 +553,59 @@ class PDA_Page : GenericMenu
 	}
 
 	// Outlined text for every PDA surface. `tint` overlays a colour;
-	// 0 = none. FaceK() rescales raw scales tuned to the
+	// 0 = none. `head` draws a heading, as HEAD_SCL and larger always do. FaceK() rescales raw scales tuned to the
 	// 65-unit face when a skin swaps the face. Sites sized in design units call PDA_Text.Draw
 	// directly; routing them here scales them twice. See PDA_Text.Scale.
 	void PText(Font f, String s, double x, double y, int col, double scl,
-			   bool center, double alpha, Color tint = 0)
+			   bool center, double alpha, Color tint = 0, bool head = false)
 	{
-		PDA_Text.Draw(f, s, x, y, col, PScale(f, scl), center, alpha, tint,
+		Font hf = HeadFace(f, scl, head);
+		s = HeadText(f, s, scl, head);
+
+		if(skin && skin.decode && Chrome()) s = PDA_Turn.Decoded(s, TurnAge());
+
+		double drawn = PScale(f, scl), age = TurnAge();
+
+		// Letter by letter, after a cursor.
+		if(hf != f && skin.typeOn && Chrome() && age >= 0 && age < TYPE_TICS)
+		{
+			if(center) x -= hf.StringWidth(s) * drawn * 0.5;
+			center = false;
+
+			s = PDA_Text.Head(s, int(age * s.CodePointCount() / TYPE_TICS));
+
+			double high = hf.GetHeight() * drawn;
+			PDA_Clip.Fill(skin.accent, 0.9 * alpha, int(x + hf.StringWidth(s) * drawn + 2 * u), int(y + high * 0.16),
+						  max(1, int(high * 0.34)), max(1, int(high * 0.64)));
+		}
+
+		// Thin heading strokes are lost in dark grey.
+		if(hf != f)
+		{
+			if(col == Font.CR_WHITE || col == Font.CR_GRAY) col = Font.CR_UNTRANSLATED;
+			else if(col == Font.CR_DARKGRAY)                col = Font.CR_GRAY;
+		}
+
+		PDA_Text.Draw(hf, s, x, y, col, drawn, center, alpha, tint,
 					  skin ? skin.ringScale : 1.0);
+	}
+
+	// Tics a heading takes to type out (PDA_Skin.typeOn).
+	const TYPE_TICS = 14.0;
+
+	// The face PText draws `f` in at raw scale `scl`: the skin's heading face for a heading in the
+	// device face.
+	private Font HeadFace(Font f, double scl, bool head) const
+	{
+		if(!skin || !skin.headFace || f != skin.face) return f;
+
+		return (head || scl >= HEAD_SCL * u) ? skin.headFace : f;
+	}
+
+	// `s` as a heading in that face spells it.
+	private String HeadText(Font f, String s, double scl, bool head) const
+	{
+		return skin && skin.smallCaps && HeadFace(f, scl, head) != f ? PDA_Text.Capitals(s) : s;
 	}
 
 	// The draw scale PText uses for a raw scale, floored like PDA_Text.Scale;
@@ -519,23 +613,26 @@ class PDA_Page : GenericMenu
 	double PScale(Font f, double scl) const { return PDA_Text.Resize(f, scl, FaceK()); }
 
 	// Width of `s` as PText draws it at raw scale `scl`.
-	double PWidth(Font f, String s, double scl) const
+	double PWidth(Font f, String s, double scl, bool head = false) const
 	{
-		return f ? f.StringWidth(s) * PScale(f, scl) : 0;
+		return f ? HeadFace(f, scl, head).StringWidth(HeadText(f, s, scl, head)) * PScale(f, scl) : 0;
 	}
 
 	// Line height as PText draws it at raw scale `scl`.
-	double PHeight(Font f, double scl) const
+	double PHeight(Font f, double scl, bool head = false) const
 	{
-		return f ? f.GetHeight() * PScale(f, scl) : 0;
+		return f ? HeadFace(f, scl, head).GetHeight() * PScale(f, scl) : 0;
 	}
 
 	// `scl`, reduced where PText would draw `s` wider than `room` pixels.
-	double PShrink(Font f, String s, double scl, double room) const
+	double PShrink(Font f, String s, double scl, double room, bool head = false) const
 	{
-		double w = PWidth(f, s, scl);
+		double w = PWidth(f, s, scl, head);
 
-		return (room > 0 && w > room) ? scl * room / w : scl;
+		if(room <= 0 || w <= room) return scl;
+
+		// The raw scale that PScale makes the next size down.
+		return PDA_Text.Snap(PScale(f, scl) * room / w, true) / max(0.001, FaceK());
 	}
 
 	// Face for text that may contain lowercase: `f` if it has real lowercase,
@@ -548,13 +645,13 @@ class PDA_Page : GenericMenu
 		return NewSmallFont ? NewSmallFont : f;
 	}
 
-	// Multiplier for raw scales when the skin swaps the face; 1.0 otherwise.
+	// Multiplier for raw scales: the skin's text size, and its face's height against the page's.
 	double FaceK() const
 	{
-		if(!skin || !skin.face) return 1.0;
+		if(!skin) return 1.0;
+		if(!skin.face) return skin.textScale;
 
-		return double(PageFont().GetHeight())
-			   / max(1, skin.face.GetHeight());
+		return skin.textScale * PageFont().GetHeight() / max(1, skin.face.GetHeight());
 	}
 
 	// Navigation
@@ -656,6 +753,7 @@ class PDA_Page : GenericMenu
 		active = i;
 		rail.active = i;
 		viewFlareTic = pageTic;
+		viewFlareMS = MSTimeF();
 
 		let now = ActiveTab();
 		if(now) now.OnEnter();
@@ -1145,7 +1243,7 @@ class PDA_Page : GenericMenu
 
 		int wheel = p.wheelNet - seenWheel;
 		seenWheel = p.wheelNet;
-		if(t && wheel != 0) t.Wheel(wheel);
+		if(wheel != 0 && !(RailAt(p) >= 0 && rail.Roll(wheel)) && t) t.Wheel(wheel);
 
 		bool moved = (p.moveSeq != seenMove);
 		seenMove = p.moveSeq;
@@ -1365,11 +1463,23 @@ class PDA_Page : GenericMenu
 		right  = content.Right();
 		top    = content.y;
 		bottom = content.Bottom();
+		hintY  = glass.Bottom() - PDA_Layout.FOOT_INSET * u;
 		cx     = glass.MidX();
 
 		if(!bare)
+		{
 			Screen.Dim(skin.ground, clamp(skin.dim, 0.0, 1.0), 0, 0,
 					   int(W), int(H));
+
+			PDA_Chrome.Ground(W, H, skin);
+
+			// The map destination draws the map itself.
+			if(skin.wireAlpha > 0.0 && Chrome() && !(ActiveTab() is "PDA_TabMap"))
+			{
+				if(!wire) wire = new("PDA_Wire");
+				wire.Draw(glass, u, skin);
+			}
+		}
 
 		double revealA = RevealAlpha(Reveal(ROW_STEP));
 
@@ -1387,8 +1497,13 @@ class PDA_Page : GenericMenu
 		// After the chrome so scanlines stop at the rail edge.
 		if(!bare)
 		{
+			DrawBar(f, revealA);
 			DrawRail(f, revealA);
 			DrawHeader(f, revealA);
+
+			let box = NavBox();
+
+			if(Chrome()) PDA_Chrome.Corners(box.x, box.y, box.w, box.h, u, skin, revealA);
 		}
 
 		// The layout cannot measure the footer string, so pass its width. An empty
@@ -1406,13 +1521,29 @@ class PDA_Page : GenericMenu
 
 		let t = ActiveTab();
 
-		// Bodies may return early, so the shared tail stays outside.
-		if(t) t.Draw(f, left, right, top, u);
+		bool turning = !bare && Chrome();
+		double turnAge = TurnAge();
 
-		// Transition lines draw over everything.
-		if(!bare && Chrome() && viewFlareTic >= 0)
-			PDA_Chrome.Transition(glassX, 0, glassW, H, u,
-								  pageTic - viewFlareTic, skin);
+		// Bodies may return early, so the shared tail stays outside.
+		if(t && !(turning && PDA_Turn.Veils(turnAge, skin))) t.Draw(f, left, right, top, u);
+
+		// Transition lines draw over everything; the skin's own runs under the navigation.
+		if(turning && !PDA_Turn.Has(skin))
+			PDA_Chrome.Transition(glass.x, glass.y, glass.w, glass.h, u, turnAge, skin);
+		else if(turning && PDA_Turn.Running(turnAge, skin))
+		{
+			let box = NavBox();
+
+			if(!turn) turn = PDA_Turn.Create();
+
+			turn.Draw(box, turnAge, viewFlareTic, f, u, skin);
+			DrawBar(f, revealA);
+
+			// A rail is beside the transition's box.
+			if(rail && !rail.Strip()) DrawRail(f, revealA);
+
+			PDA_Chrome.Corners(box.x, box.y, box.w, box.h, u, skin, revealA);
+		}
 
 		if(pageFull && !bare) DrawFooter(f);
 
@@ -1423,6 +1554,13 @@ class PDA_Page : GenericMenu
 
 		// Reveal length depends on what the body drew.
 		pageSpan = revealAt;
+	}
+
+	// What the navigation leaves: a rail's entries reach the screen's corners; the wheel leaves
+	// them clear.
+	private PDA_Rect NavBox() const
+	{
+		return lay.Region(rail && rail.Strip() ? PDA_Layout.REG_GLASS : PDA_Layout.REG_SCREEN);
 	}
 
 	// Centred on the glass region.
@@ -1497,7 +1635,7 @@ class PDA_Page : GenericMenu
 		if(!rail) return;
 
 		// Full-height rail strip; PDA_Tabs knows only its entry box. 0 = none.
-		if(skin.edgeGround > 0.0)
+		if(skin.edgeGround > 0.0 && rail.Strip())
 		{
 			let rr = lay.Region(PDA_Layout.REG_RAIL);
 
@@ -1507,6 +1645,14 @@ class PDA_Page : GenericMenu
 		}
 
 		rail.Draw(f, skin, alpha);
+	}
+
+	// The skin's bar along the foot of the screen.
+	private void DrawBar(Font f, double alpha)
+	{
+		if(!Chrome() || !skin.barArt.IsValid()) return;
+
+		PDA_Chrome.Bar(f, lay.Region(PDA_Layout.REG_GLASS), lay.bandBot, rail && rail.Footed(), u, skin, alpha);
 	}
 
 	// Asked before layout resolves; content starts below it.
@@ -1581,6 +1727,12 @@ class PDA_Page : GenericMenu
 
 		String msg = FooterLabel();
 		double scl = FootScale(f);
+
+		if(skin.buttonArt)
+		{
+			PDA_Chrome.Plate(f, skin, msg, r.x, r.y, r.w, r.h, u, footHot, scl);
+			return;
+		}
 
 		PDA_Chrome.Panel(r.x, r.y, r.w, r.h, u, skin, 1.0);
 

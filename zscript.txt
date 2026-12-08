@@ -61,10 +61,15 @@ version "4.12"
 #include "pda_classes/widgets/spriteframe.txt"
 #include "pda_classes/shell/monsters.txt"
 #include "pda_classes/widgets/tabs.txt"
+#include "pda_classes/widgets/wheel.txt"
+#include "pda_classes/widgets/bar.txt"
+#include "pda_classes/widgets/list.txt"
 
 // Bounded horizontal icon-and-label row, e.g. fire modes.
 #include "pda_classes/widgets/strip.txt"
 #include "pda_classes/widgets/chrome.txt"
+#include "pda_classes/widgets/turn.txt"
+#include "pda_classes/widgets/wire.txt"
 
 // Animated actor preview.
 #include "pda_classes/widgets/spriteview.txt"
@@ -118,6 +123,7 @@ version "4.12"
 // borrowedmenus.txt holds the engine menus used to finish key binds and
 // command rows.
 #include "pda_classes/widgets/wordslider.txt"
+#include "pda_classes/widgets/listrow.txt"
 #include "pda_classes/screens/borrowedmenus.txt"
 #include "pda_classes/screens/tabsettings.txt"
 
@@ -165,12 +171,18 @@ version "4.12"
 
 #include "pda_classes/integrations/corruptioncards.txt"
 
+// Themes, each a Service.
+#include "pda_classes/shell/doom93.txt"
+#include "pda_classes/shell/ghost.txt"
+
 // Training range: setup runner, sparring roster, picker, Service hook.
 #include "pda_classes/range/range.zs"
 #include "pda_classes/range/rangemenu.zs"
 #include "pda_classes/range/rangepicker.zs"
 #include "pda_classes/range/rangeservice.zs"
 
-// Autosave: play-side handler (registered in mapinfo.txt) and its SKILLS page.
+// Autosave: play-side handler (registered in mapinfo.txt).
 #include "pda_classes/temporal/temporal.zs"
-#include "pda_classes/temporal/temporal_guide.zs"
+
+// The PDA's SKILLS pages.
+#include "pda_classes/screens/pdapages.txt"

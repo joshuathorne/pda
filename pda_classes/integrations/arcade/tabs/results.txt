@@ -88,7 +88,6 @@ class CSH_TabResults : CSH_Tab
 			return;
 		}
 
-		double H = Screen.GetHeight();
 		double cx = page.cx;
 		double y = top;
 
@@ -143,7 +142,7 @@ class CSH_TabResults : CSH_Tab
 		String set = MapsetContext();
 
 		if(set.Length() > 0)
-			page.PText(f, set, left, H - PDA_Layout.FOOT_INSET * u, Font.CR_DARKGRAY, 0.26 * u,
+			page.PText(f, set, left, page.hintY, Font.CR_DARKGRAY, 0.26 * u,
 					   false, 1.0);
 	}
 

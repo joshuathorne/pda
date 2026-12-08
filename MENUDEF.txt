@@ -1,6 +1,4 @@
 // Device settings. PDA_TabSettings shows any menu reachable from OptionsMenu.
-// pda_skin is console-only: OptionValues has no mutator (VkDoom menu.zs:49-55), so
-// contributed skin names cannot populate a row.
 AddOptionMenu "OptionsMenu"
 {
 	Submenu "$PDA_SETTINGS", "PDA_Options"
@@ -25,17 +23,25 @@ OptionValue "PDA_MapStyle"
 // Values are PDA_Skin.SKIN_*.
 OptionValue "PDA_Palette"
 {
-	0, "$PDA_PAL_CONSOLE"
-	1, "$PDA_PAL_BRUTAL"
 	2, "$PDA_PAL_PLAIN"
 	3, "$PDA_PAL_STATION"
+}
+
+// Values are PDA_Page.ENav.
+OptionValue "PDA_Nav"
+{
+	0, "$PDA_NAV_SKIN"
+	1, "$PDA_NAV_RAIL"
+	2, "$PDA_NAV_WHEEL"
+	3, "$PDA_NAV_LIST"
 }
 
 OptionMenu "PDA_Options"
 {
 	Title "$PDA_TITLE"
 
-	Option     "$PDA_PALETTE",		"pda_palette",		"PDA_Palette"
+	PDASkinRow "$PDA_PALETTE",		"pda_palette"
+	Option     "$PDA_NAV",			"pda_nav",			"PDA_Nav"
 	Option     "$PDA_CHROME",		"pda_chrome_on",	"OnOff"
 	Slider     "$PDA_DIM",			"pda_dim",	0.0, 1.0, 0.02, 2
 	StaticText "$PDA_DIM_NOTE", "gray"

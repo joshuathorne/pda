@@ -302,10 +302,11 @@ class PDA_CapsPortable
 	clearscope static String ContainerName(int c) { return ""; }
 
 	// Two glyphs show as a difference in width, height or offset; a case-folding font has
-	// none (font.cpp:785-790). These three faces draw both cases in equal cells.
+	// none (font.cpp:785-790). These faces draw both cases in equal cells.
 	clearscope static bool HasLowercase(Font f)
 	{
-		if(f == NewSmallFont || f == NewConsoleFont || f == Font.FindFont("PDAMONO")) return true;
+		if(f == NewSmallFont || f == NewConsoleFont || f == Font.FindFont("GHOTEXT")
+		   || f == Font.FindFont("D93TEXT")) return true;
 
 		return f.GetCharWidth(0x61) != f.GetCharWidth(0x41)
 			|| f.GetGlyphHeight(0x61) != f.GetGlyphHeight(0x41)

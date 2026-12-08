@@ -174,7 +174,6 @@ class CSH_TabProgress : CSH_Tab
 			return;
 		}
 
-		double H = Screen.GetHeight();
 		double cx = page.cx;
 		double y = top;
 
@@ -203,7 +202,7 @@ class CSH_TabProgress : CSH_Tab
 		String keys = "LEFT RIGHT - MAPS   UP DOWN - KILLS";
 		if(scroll && scroll.Scrollable()) keys = keys .. "   WHEEL - SCROLL";
 
-		page.PText(f, keys, left, H - PDA_Layout.FOOT_INSET * u, Font.CR_DARKGRAY, TAG_SCL * u, false,
+		page.PText(f, keys, left, page.hintY, Font.CR_DARKGRAY, TAG_SCL * u, false,
 				   1.0);
 	}
 

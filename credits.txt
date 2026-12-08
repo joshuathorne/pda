@@ -8,19 +8,34 @@ the IWAD name table (`make_iwadnames.py`) and the compiled ACS (`acc` over
 `acs_source/`). What follows is everything else.
 
 
-Typefaces — the two device faces
+Typefaces — the device faces
 -----------------------------------------------------------------
 
-Both faces are bitmaps that `tools/` rasterises from fonts installed with
-Windows. The typefaces belong to their owners:
+PDAFACE is a bitmap that `tools/` rasterises from a font installed with
+Windows. The typeface belongs to its owner:
 
   PDAFACE (graphics/pdafont)   Impact, designed by Geoffrey Lee.
                                (c) 2011 The Monotype Corporation; Impact is a
                                trademark of Stephenson Blake (Holdings) Ltd.
                                Rasterised by `make_font.py`.
-  PDAMONO (graphics/pdamono)   Consolas Bold, designed by Luc(as) de Groot.
-                               (c) 2018 Microsoft Corporation.
-                               Rasterised by `make_mono_font.py`.
+
+UACTEXT and UACHEAD (graphics/pdauac/font) are drawn by `make_fontuac.py` from
+Saira, (c) 2016 The Saira Project Authors
+(https://github.com/Omnibus-Type/Saira), SIL Open Font License 1.1
+(https://openfontlicense.org).
+
+The faces of the DOOM 1993 and GHOST themes (graphics/pda93/font,
+graphics/pdaghost/font) are drawn by `make_font93.py` and `make_fontghost.py`
+and are the mod's own, as is the themes' art. DOOM 1993's menu cursor and the
+face on the bar are the player's own IWAD's, resolved at draw time.
+
+
+Clips and the autosave notice
+-----------------------------------------------------------------
+
+`clips/` are recordings of the game being played, and show its owners' art.
+`graphics/tt_spin*.png`, the autosave notice, is cut from a GIF of Doom's art
+(`make_notice.py`), which is id Software's.
 
 
 Font Awesome 6 Free Solid — the icons

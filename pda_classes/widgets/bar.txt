@@ -1,0 +1,84 @@
+// PDA_Bar: the rail along the top or bottom edge, its entries side by side: icon over name.
+class PDA_Bar : PDA_Tabs
+{
+	// Design units.
+	const CELL_MAX = 150.0;
+	const PAD      =   7.0;		// above the icon, and below the name
+	const NAME_GAP =   4.0;
+
+	private double cell, startX;	// screen pixels
+
+	ui static PDA_Bar MakeBar()
+	{
+		let t = new("PDA_Bar");
+		t.hover = -1;
+		return t;
+	}
+
+	private double IconSize(double unit, PDA_Skin sk) const { return (sk && sk.railIconsOnly ? ICON_SM : ICON) * unit; }
+
+	// Its thickness: the page asks the rail how far it reaches in from its edge.
+	override double Width(double unit, PDA_Skin sk) const
+	{
+		double t = PAD * 2 * unit + IconSize(unit, sk);
+
+		return sk && sk.railIconsOnly ? t : t + NAME_GAP * unit + PDA_Text.Tall(LABEL_PX, unit);
+	}
+
+	override void Layout(double lx, double top, double unit, PDA_Skin sk)
+	{
+		u = unit;
+		x = lx;
+		y = top;
+		w = Screen.GetWidth();
+		h = Width(unit, sk);
+
+		int n = max(1, labels.Size());
+
+		cell = min(CELL_MAX * u, w / n);
+		startX = x + (w - cell * n) * 0.5;
+	}
+
+	override int TabAt(double mx, double my) const
+	{
+		if(labels.Size() == 0 || cell <= 0 || my < y || my >= y + h || mx < startX) return -1;
+
+		int i = int((mx - startX) / cell);
+
+		return i < labels.Size() ? i : -1;
+	}
+
+	override void Draw(Font f, PDA_Skin sk, double alpha)
+	{
+		if(!sk || labels.Size() == 0 || alpha <= 0.0) return;
+
+		double ico = IconSize(u, sk);
+		double scl = PDA_Text.Scale(f, LABEL_PX, u);
+		double mt = max(1.0, 3 * u);
+
+		for(int i = 0; i < labels.Size(); i++)
+		{
+			double cx = startX + i * cell;
+			bool on = i == active, hot = i == hover;
+
+			if(on || hot)
+				PDA_Clip.Fill(on ? sk.select : sk.hover, (on ? 0.92 : 0.75) * alpha,
+							  int(cx), int(y), max(1, int(cell - 3 * u)), max(1, int(h)));
+
+			// Active marker on the edge facing the content.
+			PDA_Clip.Fill(on ? sk.accent : sk.accentDim, (on ? 0.95 : 0.30) * alpha,
+						  int(cx), int(edge == PDA_Layout.NAV_TOP ? y + h - mt : y),
+						  max(1, int(cell - 3 * u)), max(1, int(mt)));
+
+			double mid = cx + (cell - 3 * u) * 0.5;
+
+			PDA_Viewport.DrawFitted(PDA_Rect.Make(mid - ico * 0.5, y + PAD * u, ico, ico),
+									sk.ResolveIcon(icons[i]), (on ? 1.0 : 0.55) * alpha);
+
+			if(!sk.railIconsOnly)
+				PDA_Text.Draw(f, PDA_Text.Fit(f, labels[i], cell - 6 * u, scl), mid,
+							  y + (PAD + NAME_GAP) * u + ico, on ? Font.CR_WHITE : Font.CR_DARKGRAY,
+							  scl, true, (on ? 1.0 : 0.7) * alpha);
+		}
+	}
+}
