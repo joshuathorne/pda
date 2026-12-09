@@ -114,7 +114,7 @@ Options > PDA Settings.
 | Map Style | Lights | Lights: you, monsters and keys glow and light the walls. Diorama: monsters, keys and you stand on the map as figures. Classic: markers and an arrow. In Lights and Diorama, red monsters are awake, amber ones asleep, and locked doors show their key's colour. From A Mod: the style another mod adds, chosen with the STYLE button; Lights until there is one |
 | Map Marker Size | 1.0 | Size of the map's markers and figures, 0.4 to 3.0 |
 | Count Up On Open | On | Numbers count up when the device opens at the end of a level |
-| Read The Corruption Cards Deck | On | Shown with Corruption Cards. Reads the active Corruption Cards deck. Turn off if a Corruption Cards update breaks the CARDS tab |
+| Read The Corruption Cards Deck | On | Shown with Corruption Cards. Reads the active Corruption Cards deck. Turn off if a Corruption Cards update breaks the CORRUPTION CARDS tab |
 | Quiet Other HUDs Off-Map | On | Shown with the minimap or GloryKills. Hides the minimap and GloryKill's HUD while no map is being played, and restores them in a level |
 
 Console-only settings:

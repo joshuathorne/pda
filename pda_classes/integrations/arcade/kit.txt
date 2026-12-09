@@ -384,7 +384,7 @@ class CSH_Kit ui
 	}
 
 	// Seconds left on an effect, or ACTIVE when it never runs out: PowerStrength counts up, and Powerup.Tick counts
-	// down only a positive EffectTics (powerups.zs). Shared with CARDS.
+	// down only a positive EffectTics (powerups.zs). Shared with CORRUPTION CARDS.
 	clearscope static String TimeLeft(Powerup pw)
 	{
 		if(pw is 'PowerStrength' || pw.EffectTics <= 0 || pw.EffectTics > PERMANENT) return "ACTIVE";

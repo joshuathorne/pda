@@ -519,7 +519,7 @@ Equip state in `PDA_NewGameGrants`:
 
 ## Corruption Cards
 
-- CARDS (`integrations/corruptioncards.txt`, order 850) is listed only with Corruption Cards (`PDA_Presence.Cards`).
+- CORRUPTION CARDS (`integrations/corruptioncards.txt`, order 850) is listed only with Corruption Cards (`PDA_Presence.Cards`).
 - The `ccards_*` rule cvars apply only to a custom game, so the tab draws them only in CUSTOM mode (`DrawCustom`). PERMANENT CARDS there is `ccards_permaprogression + 1` levels; below zero is NEVER.
 - `Lasts` derives PERMANENT and THIS LEVEL from deck order. It marks nothing with the Joker in the deck, or in a CUSTOM game's temporary level. A map that deals no card (a revisit, or one Corruption Cards bans) shows its last permanent card as THIS LEVEL.
 - `pda_cc_deck` separates cards with byte 30 and fields with byte 31; `pda_cc_state` uses byte 31 (`acs_source/pda_ccb.acs`).
@@ -622,6 +622,6 @@ Shipping: the user often has the game open. Check `tasklist` for an engine; pack
 - Keyboard injection never reaches the engine. Call `MenuEvent(mkey, true)` for `MKEY_*`; set `PDA_Input.curX/curY/wheelNet` every tic; click with `Hover(x,y,true)` then `Activate()` in one `UiTick`. Open a destination with `Menu.SetMenu('CSH_ResultsPage')` then call `PDA_Page.Focus(index)`.
 - Run a control for every measurement; require a control difference under 0.05% of the frame.
 - Pass `-nomonsters` on the command line; a cfg cannot set it. Set `use_mouse false`.
-- Leave Corruption Cards out of unattended runs. Seed the CARDS tab with `pda_cc_deck`/`pda_cc_state` (`E:/tmp/hud_seed_cards.cfg`).
+- Leave Corruption Cards out of unattended runs. Seed the CORRUPTION CARDS tab with `pda_cc_deck`/`pda_cc_state` (`E:/tmp/hud_seed_cards.cfg`).
 - PROGRESS needs rows for the current `csh_setkey`; seed `csh_score_table` (`E:/tmp/hud_seed.cfg`) with `sv_cheats 1`.
 - Isolate PB's HUD by diffing `screenblocks 11` against `12`.

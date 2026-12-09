@@ -125,7 +125,7 @@ Rail orders in use (ties sort by label, then class name):
 | 72 | ENCOUNTERS (Service, `FuckableMonsters`) |
 | 74 | COMPENDIUM catalogue (Service; `RECIPES` in `tools/build_catalog.py`) |
 | 76 | COMPENDIONIUM catalogue (Service; `RECIPES` in `tools/build_catalog.py`) |
-| 800, 850-990 | SETTINGS, CARDS, AUTOSAVE, SAVE, LOAD, REPLACE UI, QUIT |
+| 800, 850-990 | SETTINGS, CORRUPTION CARDS, AUTOSAVE, SAVE, LOAD, REPLACE UI, QUIT |
 | 820 | HUD MAP (drawn tab, `hud_arranger`) |
 
 Pick an order that no other mod uses: 56 to 799 for a Service, 56 to 990 for a tab you draw yourself. The rail shows 17 labelled rows (`TAB_H` 62 in a 1080 design height) or 31 with the skin role `railIconsOnly` at full height; with more, every row shrinks to fit (`widgets/tabs.txt`, `Layout`).

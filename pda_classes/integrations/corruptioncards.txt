@@ -7,7 +7,7 @@
 // as its parent (menu.cpp:532), so Esc returns here.
 class PDA_TabCorruptionCards : PDA_SharedTab
 {
-	override String Label() { return "CARDS"; }
+	override String Label() { return "CORRUPTION CARDS"; }
 
 	// Rail art ships with the framework so consumers need not draw it. A path
 	// with extension: the engine names textures by an 8-char shortName
@@ -163,7 +163,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 		if(PDA_Report.On())
 			PDA_Report.Note(String.Format(
-				"CARDS: %d of %d unlocked, %d active, %d state fields",
+				"CORRUPTION CARDS: %d of %d unlocked, %d active, %d state fields",
 				got, total, deck.Size(), run.Size()));
 	}
 
