@@ -19,7 +19,7 @@ PDA runs services that allow any mod to hook in and define a
 - Custom theme
 - custom tab/tabs
 - Entries in the skills (tutorials) tab that includes video clip support.
-Mod authors adding a tab, guide page or skin: read [DEVELOPING.md](DEVELOPING.md).
+Mod authors adding a tab or guide page: read [DEVELOPING.md](DEVELOPING.md). Adding a theme: read the guide in [pda_themes](https://github.com/joshuathorne/pda_themes).
 
 ## Requirements
 
