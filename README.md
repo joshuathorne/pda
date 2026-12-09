@@ -13,13 +13,10 @@
 - Load/Save/Exit
 - Enhanced save data with suggested WAD/Map save names, and record of mod stack used.
 - Autosave with configurable criteria
+- Fully compatible Vanilla, with Bloom, Hexen or Heretic
 
 # For Developers
-PDA runs services that allow any mod to hook in and define a 
-- Custom theme
-- custom tab/tabs
-- Entries in the skills (tutorials) tab that includes video clip support.
-Mod authors adding a tab or guide page: read [DEVELOPING.md](DEVELOPING.md). Adding a theme: read the guide in [pda_themes](https://github.com/joshuathorne/pda_themes).
+Any mod can add themes, tabs, and SKILLS (tutorial) pages with video clips. The guides and working examples are in [pda_themes](https://github.com/joshuathorne/pda_themes).
 
 ## Requirements
 

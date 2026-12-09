@@ -1,7 +1,7 @@
 # PDA maintainer instructions
 
 Scope: editing the PDA itself (`Addons/CUSTOM/pda`, shipped as `Addons/GAMEPLAY/pda.pk3`).
-Contributor protocols for other mods are in `DEVELOPING.md`, themes and map styles in `../pda_themes/DEVELOPING.md`; reference material is in `README.md`.
+Contributor protocols for other mods are in `../pda_themes/DEVELOPING.md` and `../pda_themes/docs/`; reference material is in `README.md`.
 
 Sections Pre-implementation gate through Working principles are shared by the CLAUDE.md files of `joshs_arcade_doom`, `parry`, `pda`, `satans_recall` and `thermal`; change them in all five.
 
@@ -111,7 +111,7 @@ Environment:
 
 Proof readouts: `pda_dev 1` and `temporal_dev 1`.
 
-Single archive: the `-norun` command, exit codes and error strings are in DEVELOPING.md Checks.
+Single archive: the Compile loop command.
 
 Full player profile:
 
@@ -120,7 +120,7 @@ powershell -File E:\tmp\sr_pda_zdl_compile.ps1 -Zdl "E:\M.Doom\roms\Project Brut
 ```
 
 - `-Log` is mandatory and must be under `E:\tmp`.
-- A class failure prints no "Script error"; `E:/tmp/pda_compile.ps1` greps the log for every error string in DEVELOPING.md Checks.
+- A class failure prints no "Script error"; `E:/tmp/pda_compile.ps1` greps the log for every error string in `../pda_themes/DEVELOPING.md` Checks.
 
 | Script (`E:/tmp`) | Use |
 |---|---|
@@ -142,7 +142,7 @@ python Addons/CUSTOM/pda/tools/pack.py Addons/CUSTOM/pda Addons/GAMEPLAY/pda.pk3
 
 - Diff the `.new` against the live pk3, back up the live one, then rename over it.
 - Never pack while the engine might launch.
-- `pack.py` skips `.git`, `tools/`, `__pycache__`, `.gitignore`, `.gitattributes`, and every `.md` except `README.md` and `DEVELOPING.md` (`tools/pack.py`, `SKIP_DIRS`, `SKIP_FILES`, `KEEP_DOCS`). `credits.txt` ships; it carries the Font Awesome attribution.
+- `pack.py` skips `.git`, `tools/`, `__pycache__`, `.gitignore`, `.gitattributes`, and every `.md` except `README.md`, `DEVELOPING.md` and those in `docs/` (`tools/pack.py`, `SKIP_DIRS`, `SKIP_FILES`, `KEEP_DOCS`). `credits.txt` ships; it carries the Font Awesome attribution.
 - If a compile error appears in a file you did not edit, check its mtime: another session may be editing the tree. Then pack only your files with `E:/tmp/pylibs/ship_mine.py`.
 
 ## Audits
@@ -152,7 +152,7 @@ Run from `Addons/CUSTOM/pda`. All must exit 0 before shipping.
 | Command | Enforces |
 |---|---|
 | `python tools/audit_discipline.py [script dir]` | The house rules below: colour, font, canvas, clip, fill. Also a scope qualifier on every static outside an Actor class, and a statnum on every `ThinkerIterator`. A new engine base class must be filed in `ENGINE_ACTOR` or `ENGINE_OBJECT`. `--selftest` seeds each colour and font form. |
-| `python tools/audit_docs.py` | Every `PDA_X.Member(` and bound-local `.Member(` in the ```` ```zscript ```` blocks of `DEVELOPING.md` and `README.md`, and anywhere in `example_service.txt`, exists and takes no extra arguments. Missing required arguments go undetected. Fails if any of the three files is missing. |
+| `python tools/audit_docs.py` | Every `PDA_X.Member(` and bound-local `.Member(` in the ```` ```zscript ```` blocks of `../pda_themes/DEVELOPING.md` and `../pda_themes/docs/` exists and takes no extra arguments. Missing required arguments go undetected. Fails if a guide is missing. |
 | `python tools/audit_case_collisions.py [roots...]` | No identifiers in one class that differ only in case (`Attempt to redefine`), and no local that shadows a parameter of its method. Default root `pda_classes/`; pass `../yourmod` to check a consumer. |
 | `python tools/audit_enginechrome.py [script dir]` | The engine back button never draws over the device; bans `OpenTextEnter`/`StartMessage` and the engine menus and commands that open a message box (`PROMPT_MENUS`, `PROMPT_CMDS`); no PDA menu chains `Super.Drawer()` |
 | `python tools/audit_art_names.py [mod dir]` | Every art reference is a full path, so 8-char lump-name collisions are inert |
@@ -183,7 +183,7 @@ Cross-mod gates live in `joshs_arcade_doom/tools`; run them from `Addons/CUSTOM/
 
 Further rules:
 
-- Rules shared with mod authors are in DEVELOPING.md: art paths (Art paths), text sizing and `PText` (Sizes), class lookup through a variable (Services), EventHandler registration (Services), clipping (Geometry and clipping). In `../pda_themes/DEVELOPING.md`: face height and luminosity (Typeface), tint alpha (Value formats).
+- Rules shared with mod authors are in `../pda_themes`: class lookup through a variable and EventHandler registration (`DEVELOPING.md` Services), art paths, text sizing and `PText` (`docs/classes.md` Art paths, Sizes), clipping (`docs/widgets.md` Geometry and clipping), face height and luminosity, tint alpha (`docs/themes.md` Typeface, Value formats).
 - Derive line advance from `f.GetHeight()*scl`.
 - Draw structural marks (chevrons, toggles) as geometry. Fonts are for labels.
 - Never hand the screen to an engine menu for text entry or yes/no. Use `PDA_Page.OpenEntry`/`Confirm`; `OpenTextEnter` and `StartMessage` are banned (`tools/audit_enginechrome.py`, `BANNED`).
@@ -212,7 +212,6 @@ Further rules:
 | `maps/`, `TEXTURES.txt`, `rangemon.txt` | Training range map, textures, monster roster |
 | `filter/` | Lumps for one game or IWAD: the range's music for Doom 1, its sky flat for Hexen |
 | `pda_iwadnames.txt`, `pda_loadout_tree.txt`, `pda_loadout_forbidden.txt`, `pda_weapon_art.txt` | Data lumps |
-| `example_service.txt` | Reference Service; excluded from `zscript.txt` |
 | `tools/` | Pack, audits, generators |
 
 ## Framework
@@ -226,7 +225,7 @@ Further rules:
 - On UZDoom 5 a click is latched at the end of one frame and performed at the top of the next `Drawer`; console commands queue through `DeferCommand` for the same place. Other engines act inside the input event (Engine requirement).
 - An open entry or prompt is modal. `Focus` aborts both.
 - `PDA_Page.Drawer` draws the footer, transition and prompt after the tab body, because a body may return early.
-- `PDA_Page.OnDestroy` calls `OnLeave` on every tab; release engine resources there. Take video frames from `PDA_ClipShelf` (DEVELOPING.md Lifecycle and drawing).
+- `PDA_Page.OnDestroy` calls `OnLeave` on every tab; release engine resources there. Take video frames from `PDA_ClipShelf` (`../pda_themes/docs/classes.md` Lifecycle and drawing).
 - The menu rebuilds every tab on each open. Data that costs a lump walk lives on a static handler: map lists and titles in `PDA_MapData` (`shell/mapname.txt`), save records and the mod stamp in `PDA_SaveStampHandler` (`screens/savestamp.txt`).
 - `PDA_Bridge.LevelIsRun` and `RunPawn` exclude the title map and demos, which raise every game event.
 - Play code keyed on `consoleplayer` or a `nosave` cvar differs per machine, so it returns when `multiplayer`: the run kit, the range and the autosave. NEW GAME and `map:` refuse a netgame with `PDA_Page.NetRefusal`.
@@ -292,7 +291,7 @@ Pillow lives at `E:/tmp/pylibs`. Set `PYTHONPATH=E:/tmp/pylibs` and run from a c
 | `make_rangelist.py` | `rangemon.txt`, the range's PB partners, from PB, GK and monster-pack pk3s; rerun when monster packs change |
 | `make_iwadnames.py` | `pda_iwadnames.txt` |
 | `make_loadout_tree.py [pb.pk3]` | `pda_loadout_tree.txt` |
-| `build_catalog.py` | Map-collection catalogues inside their own pk3s (DEVELOPING.md) |
+| `build_catalog.py` | Map-collection catalogues inside their own pk3s (Map catalogues) |
 
 New rail icons need a Font Awesome line in `credits.txt`.
 
@@ -304,9 +303,9 @@ New rail icons need a Font Awesome line in `credits.txt`.
 | Add a destination | Subclass `CSH_Tab`. Build its rows from engine classes and show Arcade Doom's data as extra figures; gate `Listed()` on `PDA_Presence.Arcade()` only when every row is arcade data (THIS MAP, PROGRESS) | `integrations/arcade/tabs/` |
 | Give a framework tab an icon | `CSH_ResultsPage.IconFor` (SAVE, LOAD, exact `PDA_TabSettings`); the page's answer wins over the tab's | `integrations/arcade/resultspage.txt`, `shell/page.txt` |
 | Read another mod's state | Cvars by name; `ServiceIterator.Find("<Service>")` | `integrations/` |
-| Change a member that other mods' tabs call | DEVELOPING.md Stable members; compile `hud_arranger` with the PDA in the same change | `shell/`, `widgets/chrome.txt` |
+| Change a member that other mods' tabs call | `../pda_themes/docs/classes.md` Stable members; compile `hud_arranger` with the PDA in the same change | `shell/`, `widgets/chrome.txt` |
 | Choose a colour | A `PDA_Skin` role | `shell/skin.txt` |
-| Add a skin role | A `PDA_Skin` field with its default in `Default()`, a line in `PDA_SkinService.Set` or `ArtSlot`, a row in `../pda_themes/DEVELOPING.md` Roles or Art roles | `shell/skin.txt`, `shell/skinservice.txt` |
+| Add a skin role | A `PDA_Skin` field with its default in `Default()`, a line in `PDA_SkinService.Set` or `ArtSlot`, a row in `../pda_themes/docs/themes.md` Roles or Art roles | `shell/skin.txt`, `shell/skinservice.txt` |
 | Change the navigation | `PDA_Tabs` (rail), `PDA_Bar`, `PDA_Wheel`, `PDA_List`; `PDA_Page.MakeRail` picks by `pda_nav` and the skin | `widgets/tabs.txt`, `bar.txt`, `wheel.txt`, `list.txt` |
 | Change a theme of the PDA's | A `PDA_Skin` constructor, or a Service of roles: DOOM 1993, GHOST | `shell/skin.txt`, `shell/doom93.txt`, `shell/ghost.txt` |
 | List or set the theme | `PDA_SkinService.Themes`, `Theme`, `SetTheme` | `shell/skinservice.txt` |
@@ -322,13 +321,13 @@ New rail icons need a Font Awesome line in `credits.txt`.
 | Run a console command | `PDA_Page.DeferCommand` | `shell/page.txt`, `DeferCommand` |
 | Resolve the skin without a page | `PDA_SkinService.Resolve`; rebuild when `Stamp` changes | `shell/skinservice.txt` |
 | Resolve the face without a page | `PDA_Page.DeviceFace(skin)` | `shell/page.txt`, `DeviceFace` |
-| Change how the map draws actors | `PDA_TabMap.EMapLook` (`pda_map_style`); a value a mod may set is a `PDA_MapTheme` role (`../pda_themes/DEVELOPING.md` Map styles, `shell/maptheme.txt`); `pda_dev 1` prints the cost of lines and figures | `screens/tabmap.txt`, `widgets/mapfigure.txt` |
+| Change how the map draws actors | `PDA_TabMap.EMapLook` (`pda_map_style`); a value a mod may set is a `PDA_MapTheme` role (`../pda_themes/docs/maps.md`, `shell/maptheme.txt`); `pda_dev 1` prints the cost of lines and figures | `screens/tabmap.txt`, `widgets/mapfigure.txt` |
 | Name a map, list the stack's maps | `PDA_MapName`, `PDA_MapData.Get` | `shell/mapname.txt` |
 | Show a slider's value as words | Subclass `PDA_WordSlider` as `OptionMenuItem<X>`; override `Words` | `widgets/wordslider.txt` |
 | Host an engine option row | `PDA_TabSettings` (`BeginBind`, `RunCommand`, `BeginField`) | `screens/tabsettings.txt`, `screens/borrowedmenus.txt` |
 | Add a settings-backed tab | Subclass `PDA_TabSettings`; override `RootMenu`, `Searchable`, `RowHelp` | `screens/tabautosave.txt` |
 | Report a rejected contribution | `PDA_Report` (prints under `pda_dev 1`) | `shell/report.txt` |
-| Stamp saves for a mod | DEVELOPING.md Save stamps | `screens/savestamp.txt`, `integrations/arcade/stamp.txt` |
+| Stamp saves for a mod | `../pda_themes/docs/classes.md` Save stamps | `screens/savestamp.txt`, `integrations/arcade/stamp.txt` |
 | Annotate a save | `PDA_SaveStamp.Annotate` | `screens/savestamp.txt`, `Annotate` |
 | Test whether another mod is loaded | `PDA_Presence`; add a method there for a new mod, over a class name or `PDA_Declared.Has` on a cvar it declares as int, bool, float or color | `shell/presence.txt` |
 | Read an arcade cvar | `PDA_ArcData.Str`/`Int`/`Flag`, empty without the arcade | `integrations/arcade/data.txt` |
@@ -343,7 +342,7 @@ New rail icons need a Font Awesome line in `credits.txt`.
 
 ## Load order
 
-The order and its rules are in README.md Load order; consumer load errors are in DEVELOPING.md Load order.
+The order and its rules are in README.md Load order; consumer load errors are in `../pda_themes/DEVELOPING.md` Load order.
 
 - The end-of-level tally draws Doom's layout in Doom and Chex Quest and `RavenStatusScreen`'s in the other games (`DrawRaven`, in `PDA_StatusScreen` and the arcade's `CSH_ResultsScreen`).
 - `statscreen_single`: last archive wins (`gi.cpp:477`; read at `wi_stuff.cpp:1168`). The PDA names `CSH_StatusScreen`; the arcade names its device-free `CSH_ResultsScreen`.
@@ -416,7 +415,7 @@ ZScript:
 
 Menus:
 
-- `GenericMenu.Init` is virtual (`menu.zs:381-386`); see DEVELOPING.md Opener.
+- `GenericMenu.Init` is virtual (`menu.zs:381-386`); see `../pda_themes/docs/pickers.md` Opener.
 - `MOUSE_Click` fires on button down (`menu.zs:230`). `MOUSE_Release` arrives only while `mMouseCapture` is set.
 - Any engine menu without its own `OnUIEvent` sets `BackbuttonTime` on mouse move, making the top-left corner a live `MKEY_Back` target (`menu.zs:196-262`). `PDA_Page.Drawer` zeroes `BackbuttonTime`/`BackbuttonAlpha` (`shell/page.txt`, `Drawer`).
 - Freeing an engine resource inside a `Drawer` crashes natively with no VM error; act on clicks from `Ticker`.
@@ -526,16 +525,45 @@ Equip state in `PDA_NewGameGrants`:
 - `PDA_CCBridge` refreshes every 35 tics (`integrations/ccbridge.txt`, `EVERY`) and empties the cached deck on every map load and while `pda_cc_bridge` is off.
 - `pda_cc_bridge` is a player setting: it turns the deck reading off, the player's way out when a Corruption Cards update renames an accessor, since `ScriptCall` to a missing function is an `I_Error` (VkDoom `p_acs.cpp:5219`).
 
+## Rail orders
+
+The public list in `../pda_themes/docs/tabs.md` names only the PDA's rows and `pda_themes`'.
+
+| Order | Destination |
+|---|---|
+| 5, 6 | NEW GAME, LOADOUT |
+| 10-55 | THIS MAP, PROGRESS, BESTIARY, ARMORY, EQUIPMENT, SKILLS, MAP |
+| 57, 58, 59 | RELICS, CHRONICLE, DEMO (Services, `pda_themes`; DEMO while `pda_dev` is 1) |
+| 71 | SATAN'S RECALL (Service, `satans_recall`) |
+| 72 | ENCOUNTERS (Service, `FuckableMonsters`) |
+| 74 | COMPENDIUM catalogue (Service; `RECIPES` in `tools/build_catalog.py`) |
+| 76 | COMPENDIONIUM catalogue (Service; `RECIPES` in `tools/build_catalog.py`) |
+| 800, 850-990 | SETTINGS, CORRUPTION CARDS, AUTOSAVE, SAVE, LOAD, REPLACE UI, QUIT |
+| 820 | HUD MAP (drawn tab, `hud_arranger`) |
+
+## Map catalogues
+
+The `SET=` form is produced by `tools/build_catalog.py`, whose `TEMPLATE` (`OpenOf`) is generated into each map collection's own pk3. A change to the grammar means editing `TEMPLATE` and rebuilding every producer:
+
+| Producer | Archive | Build |
+|---|---|---|
+| `Compendium_PDACatalog` (`zscript/compendium.zs`) | `Addons/CUSTOM/Compendium/Compendium-v1a.pk3` | `python tools/build_catalog.py compendium --stage E:/tmp/cat_comp --pack E:/tmp/Compendium-v1a.pk3` |
+| `Compendium_PDACatalog` (`zscript/compendium.zs`) | `Addons/MAPLIB/Compendium/Compendium-v1a.pk3` | `python tools/build_catalog.py compendium --archive E:/M.Doom/Addons/MAPLIB/Compendium/Compendium-v1a.pk3 --stage E:/tmp/cat_comp_maplib --pack E:/tmp/maplib/Compendium-v1a.pk3` |
+| `Compendionium_PDACatalog` (`zscript/compendionium.zs`) | `Addons/CUSTOM/compendionium/Compendionium_C.pk3` | `python tools/build_catalog.py compendionium --stage E:/tmp/cat_cc --pack E:/tmp/Compendionium_C.pk3` |
+
+Each build needs its own `--stage` and `--pack`: the tool empties a stage it made and refuses any other non-empty directory. `--pack` writes a copy; install it over the archive while no engine holds it. The same build writes the catalogue lump `pdacat/<name>.txt`, which `shell/mapname.txt` (`PDA_MapData.ReadCatalogues`) also reads for mapset titles.
+
 ## Open defects
 
 - `PDA_ArcData` hand-copies the arcade's zones, elements and rank ladder with no diff audit (`integrations/arcade/data.txt`).
 
 ## Themes
 
-`Addons/CUSTOM/pda_themes` (`Addons/GAMEPLAY/pda_themes.pk3`) holds the themes that are not the PDA's own, and the guide to making one, `DEVELOPING.md`.
+`Addons/CUSTOM/pda_themes` (`Addons/GAMEPLAY/pda_themes.pk3`) holds the themes that are not the PDA's own, the guides for authors of other mods (`DEVELOPING.md`, `docs/`), and their examples.
 
-- A skin or map role added here gets its row in that guide, in the same change.
-- Its repository is public and this one is private. Keep working notes, quotations, paths and links to this repository out of it.
+- A skin or map role, a Service request or a stable member changed here changes in those guides, in the same change.
+- `demo.zs` (DEMO tab) and `demoskills.zs` (SKILLS DEMO pages) show every Service answer while `pda_dev` is 1. A new layout, `pda.open` answer or page block gets a row or page there.
+- Its repository is public and this one is private. Keep working notes, quotations, paths, names of unpublished mods and links to this repository out of it.
 - No file of it names a PDA class. Every class begins `PDAThemes_`, and every include, sound and cvar `pda_themes`.
 
 Unheard by ear: the sounds of `pda_themes`' `tools/make_sound.py`.

@@ -1,4 +1,4 @@
-// Contract: pda_themes DEVELOPING.md, Requests and Value formats.
+// Contract: pda_themes docs/themes.md, Requests and Value formats.
 class PDA_SkinService ui
 {
 	// Limits of textScale and wheelText.
@@ -502,6 +502,6 @@ class PDA_SkinService ui
 		if(k == "emblemFrac")   { if(okD) s.emblemFrac = d;      return eD; }
 		if(k == "emblemBiasX")  { if(okD) s.emblemBiasX = d;     return eD; }
 
-		return String.Format("no role called \"%s\". See the Roles table in pda_themes DEVELOPING.md.", k);
+		return String.Format("no role called \"%s\". See Roles in pda_themes docs/themes.md.", k);
 	}
 }

@@ -9,21 +9,21 @@ SKIP_FILES = {'.gitignore', '.gitattributes'}
 
 
 
-# Any .md outside KEEP_DOCS is a working document and stays out of the pk3.
+# Any .md outside KEEP_DOCS and docs/ is a working document and stays out of the pk3.
 KEEP_DOCS = {'README.md', 'DEVELOPING.md'}
 
 
-def is_working_doc(name):
-    return name.lower().endswith('.md') and name not in KEEP_DOCS
+def is_working_doc(rel):
+    return rel.lower().endswith('.md') and not rel.startswith('docs/') and os.path.basename(rel) not in KEEP_DOCS
 
 files = []
 for root, dirs, fs in os.walk(src):
     dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
     for f in fs:
-        if f in SKIP_FILES or is_working_doc(f):
-            continue
         full = os.path.join(root, f)
         rel = os.path.relpath(full, src).replace(os.sep, '/')
+        if f in SKIP_FILES or is_working_doc(rel):
+            continue
         files.append((full, rel))
 files.sort(key=lambda t: t[1])
 

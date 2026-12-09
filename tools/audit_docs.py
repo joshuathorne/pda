@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fail when a PDA_*.Member( call in the docs' zscript samples names no declared member or passes too many args.
+"""Fail when a PDA_*.Member( call in the guides' zscript samples (../pda_themes) names no declared member or
+passes too many args.
 
 Run: python tools/audit_docs.py. Exit 1 on a mismatch, 0 otherwise.
 """
@@ -11,8 +12,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 ZS = os.path.join(ROOT, "pda_classes")
-# .md files: ```zscript blocks only. .txt files: checked whole.
-DOCS = ["DEVELOPING.md", "README.md", "example_service.txt"]
+GUIDES = pathlib.Path(ROOT, "..", "pda_themes")
+# ```zscript blocks only.
+DOCS = [GUIDES / "DEVELOPING.md"] + [GUIDES / "docs" / (n + ".md") for n in
+        ("classes", "maps", "pickers", "skills", "tabs", "themes", "widgets")]
 
 
 def sources():
@@ -62,23 +65,15 @@ def main(argv):
 
     blocks = []
 
-    for name in DOCS:
-        p = os.path.join(ROOT, name)
-
-        if not os.path.exists(p):
-            print("FAIL: %s is missing, and the docs point readers at it"
-                  % name)
+    for p in DOCS:
+        if not p.exists():
+            print("FAIL: %s is missing" % p)
             return 1
 
-        doc = open(p, encoding="utf-8").read()
-
-        if name.endswith(".txt"):
-            blocks.append(doc)
-        else:
-            blocks += re.findall(r"```zscript\n(.*?)```", doc, re.S)
+        blocks += re.findall(r"```zscript\n(.*?)```", p.read_text(encoding="utf-8"), re.S)
 
     if not blocks:
-        print("FAIL: no zscript samples found in %s" % ", ".join(DOCS))
+        print("FAIL: no zscript samples found in %s" % GUIDES)
         return 1
 
     bad = []

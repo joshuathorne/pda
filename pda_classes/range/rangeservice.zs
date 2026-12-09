@@ -86,7 +86,7 @@ class ParryRange_Service : Service
 		return table;
 	}
 
-	// Contract: DEVELOPING.md "Sparring modes".
+	// Contract: pda_themes docs/pickers.md "Sparring modes".
 	private ui String SparringModes(bool report = false)
 	{
 		String packed = "";

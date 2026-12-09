@@ -7,7 +7,7 @@ class PDA_MapMark ui
 	TextureID art;		// invalid is unset
 }
 
-// PDA_MapTheme: the map style in use. Contract: pda_themes DEVELOPING.md, Map styles.
+// PDA_MapTheme: the map style in use. Contract: pda_themes docs/maps.md.
 class PDA_MapTheme ui
 {
 	String label;		// a contributed style's name; "" for a built-in one
@@ -299,7 +299,7 @@ class PDA_MapTheme ui
 		if(k == "baseArt")     return TakeArt(v, baseArt);
 		if(k == "glowArt")     return TakeArt(v, glowArt);
 
-		return String.Format("no map role called \"%s\". See Map styles in pda_themes DEVELOPING.md.", k);
+		return String.Format("no map role called \"%s\". See pda_themes docs/maps.md.", k);
 	}
 
 	private ui static String TakeColor(String v, out Color c)
