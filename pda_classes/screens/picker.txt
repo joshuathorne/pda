@@ -147,6 +147,7 @@ class PDA_Picker : GenericMenu
 
 		String base = mod.GetStringUI("pick.skin");
 		skin = base.Length() > 0 ? PDA_Skin.Base(base) : PDA_SkinService.Resolve();
+		PDA_SkinService.Publish(skin);
 
 		// Modes
 		String ms = mod.GetStringUI("pick.modes");

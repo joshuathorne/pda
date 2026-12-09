@@ -9,7 +9,8 @@ class PDA_Pages : Service
 
 		if(request == "guide.entries")
 			return "PDA;pda|AUTOSAVE;pda.autosave;pda|LOADOUTS;pda.loadouts;pda|SAVES;pda.saves;pda"
-				.. "|MAP;pda.map;pda|SETTINGS;pda.settings;pda|UNLOCKS;pda.unlocks;pda";
+				.. "|MAP;pda.map;pda|SETTINGS;pda.settings;pda|UNLOCKS;pda.unlocks;pda"
+				.. "|DEVELOPERS;pda.developers;pda";
 
 		if(request != "guide.page") return "";
 
@@ -55,6 +56,15 @@ class PDA_Pages : Service
 			return "HEAD;UNLOCKS"
 				.. "|TEXT;Bestiary, Armory and Equipment entries are gated on first discovery or pickup."
 				.. Clip("unlocks");
+
+		if(s == "pda.developers")
+			return "HEAD;DEVELOPERS"
+				.. "|TEXT;Any mod can define:"
+				.. "|TEXT;- Themes"
+				.. "|TEXT;- Custom tabs"
+				.. "|TEXT;- Skills (tutorials)"
+				.. "|TEXT;Download pda_themes from ModDB for example code."
+				.. Clip("developers");
 
 		return "";
 	}

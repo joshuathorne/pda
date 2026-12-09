@@ -442,11 +442,11 @@ class CSH_TabArmory : CSH_Tab
 		String nm = rack.HeldAt(shown) ? rack.NameAt(shown) : "UNRECORDED";
 
 		double fit = title.w - 80 * u;
-		double ns = page.PShrink(f, nm, 0.42 * u, fit);
+		double ns = page.PShrink(f, nm, 0.42 * u, fit, true);
 
 		FitText(f, nm, title.x, title.y,
 				rack.HeldAt(shown) ? Font.CR_GOLD : Font.CR_DARKGRAY,
-				ns, fit, false, a);
+				ns, fit, false, a, true);
 
 		String sl = String.Format("SLOT %d", rack.SlotAt(shown));
 

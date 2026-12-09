@@ -151,8 +151,14 @@ class PDA_Page : GenericMenu
 			lay.footGap += sz.y;
 		}
 
+		let was = PDA_Wheel(rail);
+
 		rail = MakeRail();
 		if(!rail) return;
+
+		// A colour or a size that changes while it shows leaves the wheel where it was.
+		let wheel = PDA_Wheel(rail);
+		if(wheel && was) wheel.Carry(was);
 
 		// The wheel's names read along spokes from a side edge, and the list's are stacked.
 		bool side = skin.navEdge == PDA_Layout.NAV_LEFT || skin.navEdge == PDA_Layout.NAV_RIGHT;
@@ -633,6 +639,12 @@ class PDA_Page : GenericMenu
 
 		// The raw scale that PScale makes the next size down.
 		return PDA_Text.Snap(PScale(f, scl) * room / w, true) / max(0.001, FaceK());
+	}
+
+	// `s`, cut with ".." where PText would draw it past `room` pixels at raw scale `scl`.
+	String PFit(Font f, String s, double scl, double room, bool head = false) const
+	{
+		return f ? PDA_Text.Fit(HeadFace(f, scl, head), HeadText(f, s, scl, head), room, PScale(f, scl)) : s;
 	}
 
 	// Face for text that may contain lowercase: `f` if it has real lowercase,

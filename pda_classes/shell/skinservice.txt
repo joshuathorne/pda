@@ -138,7 +138,14 @@ class PDA_SkinService ui
 
 		Apply(sk, pda_skin_roles, null, "pda_skin_roles");
 
-		// PDA_Text.Scale is static and has no skin.
+		Publish(sk);
+
+		return sk;
+	}
+
+	// Sets the text settings of the skin about to draw: PDA_Text.Scale is static and has no skin.
+	ui static void Publish(PDA_Skin sk)
+	{
 		CVar.GetCVar('pda_text_gain').SetFloat(sk.textScale);
 		CVar.GetCVar('pda_text_white').SetInt(sk.whiteText);
 		CVar.GetCVar('pda_text_gray').SetInt(sk.grayText);
@@ -147,8 +154,6 @@ class PDA_SkinService ui
 		CVar.GetCVar('pda_text_ring').SetBool(sk.ringScale > 0.0);
 		CVar.GetCVar('pda_text_pixel').SetInt(sk.face ? sk.textPixel : 0);
 		CVar.GetCVar('pda_text_face').SetInt(sk.face && sk.textPixel > 0 ? sk.face.GetHeight() : 0);
-
-		return sk;
 	}
 
 	// Changes whenever Resolve would answer differently for the same `palette`.

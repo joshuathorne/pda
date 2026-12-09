@@ -957,7 +957,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		double hs = page.PShrink(f, head, HEAD_SCL * u, room, true);
 
 		// Bottom-aligned to the rule, for a heading face taller than the band.
-		page.PText(f, PDA_Text.Fit(f, head, room, page.PScale(f, hs)), inner.x,
+		page.PText(f, page.PFit(f, head, hs, room, true), inner.x,
 				   min(inner.y, hy - page.PHeight(f, hs, true)),
 				   (c == focus && !btnZone) ? Font.CR_GOLD : Font.CR_DARKGRAY, hs, false, a, 0, true);
 	}

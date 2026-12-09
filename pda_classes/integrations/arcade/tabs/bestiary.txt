@@ -380,10 +380,10 @@ class CSH_TabBestiary : CSH_Tab
 		double lh = page.PHeight(f, scl) + 7 * u;
 		double cy = box.y;
 
-		double nameScl = page.PShrink(f, p[F_NAME], 0.52 * u, box.w);
+		double nameScl = page.PShrink(f, p[F_NAME], 0.52 * u, box.w, true);
 
-		FitText(f, p[F_NAME], lx, cy, Font.CR_GOLD, nameScl, box.w, false, 1.0);
-		cy += page.PHeight(f, nameScl) + 3 * u;
+		FitText(f, p[F_NAME], lx, cy, Font.CR_GOLD, nameScl, box.w, false, 1.0, true);
+		cy += page.PHeight(f, nameScl, true) + 3 * u;
 
 		String caption = Caption(p[F_NAME]);
 

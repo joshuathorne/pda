@@ -35,12 +35,12 @@ class PDA_Wire ui
 
 	private ui static double Span(Line l) { return l.delta.Length(); }
 
-	private ui static int Longer(double least)
+	private ui static int Longer(in Array<double> spans, double least)
 	{
 		int n = 0;
 
-		for(int i = 0; i < Level.Lines.Size(); i++)
-			if(Known(Level.Lines[i]) && Span(Level.Lines[i]) >= least) n++;
+		for(int i = 0; i < spans.Size(); i++)
+			if(spans[i] >= least) n++;
 
 		return n;
 	}
@@ -49,10 +49,21 @@ class PDA_Wire ui
 	{
 		ready = true;
 
+		Array<int> kept;
+		Array<double> spans;
+
+		for(int i = 0; i < Level.Lines.Size(); i++)
+		{
+			if(!Known(Level.Lines[i])) continue;
+
+			kept.Push(i);
+			spans.Push(Span(Level.Lines[i]));
+		}
+
 		// The length that leaves WALLS of them.
 		double least = 0.0;
 
-		if(Longer(0) > WALLS)
+		if(kept.Size() > WALLS)
 		{
 			double most = 4096.0;
 
@@ -60,7 +71,7 @@ class PDA_Wire ui
 			{
 				double at = (least + most) * 0.5;
 
-				if(Longer(at) > WALLS) least = at;
+				if(Longer(spans, at) > WALLS) least = at;
 				else                   most = at;
 			}
 
@@ -69,10 +80,11 @@ class PDA_Wire ui
 
 		double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, z = 0;
 
-		for(int i = 0; i < Level.Lines.Size(); i++)
+		for(int i = 0; i < kept.Size(); i++)
 		{
-			let l = Level.Lines[i];
-			if(!Known(l) || Span(l) < least) continue;
+			if(spans[i] < least) continue;
+
+			let l = Level.Lines[kept[i]];
 
 			double f = l.frontsector.floorplane.ZAtPoint(l.v1.p);
 			double c = l.backsector ? l.backsector.floorplane.ZAtPoint(l.v1.p)

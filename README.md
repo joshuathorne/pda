@@ -79,7 +79,7 @@ Listed in rail order.
 | BESTIARY | The monsters of the stack, each greyed until you kill one | |
 | ARMORY | The stack's weapons and upgrades, each weapon greyed until you draw it | |
 | EQUIPMENT | PB's equipment, or without it your items, ammo, armor and keys; and every powerup, greyed until you pick one up, with the time left on those running | |
-| SKILLS | Guide pages from every loaded mod that offers them, including the autosave's AUTOSAVE page | Read text, key binds, pictures and video |
+| SKILLS | Guide pages, the PDA's own and those of every loaded mod that offers them | Read text, key binds, pictures and video |
 | MAP | The automap, flat or 3D (in a level and at the end of one) | Drag to orbit (3D) or pan (flat); turn the orbit with the corner dial; pan with WASD; change the style with M or the STYLE button; toggle layers with the chips under the map. Monsters, items and keys show only in rooms you have explored |
 | SETTINGS | The whole Options menu, drawn by the device | Search by typing; change any setting; type a number into a slider with Enter; watch a setting change over the game with Shift+Enter or pad Y |
 | HUD MAP | Boxes for other mods' HUD elements (HUD Arranger; in a level or at the title) | Drag or nudge a box to move that element; PLACE lines a box up with the real one when they differ; Del undoes it |

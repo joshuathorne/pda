@@ -392,10 +392,10 @@ class CSH_Tab : PDA_Tab
 	// PText of `s` at raw scale `scl`, cut with ".." past `w` pixels: PText's size floor can
 	// leave a PShrink scale too wide. Half a pixel of slack absorbs PShrink's rounding.
 	protected void FitText(Font f, String s, double x, double y, int col, double scl,
-						   double w, bool center, double alpha)
+						   double w, bool center, double alpha, bool head = false)
 	{
-		page.PText(f, PDA_Text.Fit(f, s, w + 0.5, page.PScale(f, scl)), x, y, col, scl,
-				   center, alpha);
+		page.PText(f, page.PFit(f, s, scl, w + 0.5, head), x, y, col, scl,
+				   center, alpha, 0, head);
 	}
 
 	// The player has not unlocked the cell's species, so it draws as a silhouette.

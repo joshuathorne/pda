@@ -216,7 +216,6 @@ class PDA_Turn ui
 		return res;
 	}
 
-	// `tic` counts f_wipe.c's tics, with fractions.
 	// 0 to 1, the same each time for the same numbers.
 	private clearscope static double Chance(int a, int b, int c) { return (Hash(a, b, c) % 4096) / 4095.0; }
 
@@ -464,6 +463,7 @@ class PDA_Turn ui
 		return n + 4;
 	}
 
+	// `tic` counts f_wipe.c's tics, with fractions.
 	private void Melt(PDA_Rect b, double tic, int seed, TextureID art)
 	{
 		if(waitSeed != seed)

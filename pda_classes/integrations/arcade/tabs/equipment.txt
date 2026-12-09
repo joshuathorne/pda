@@ -384,9 +384,9 @@ class CSH_TabEquipment : CSH_Tab
 		String nm = kit.NameAt(shown);
 
 		double fit = title.w - 120 * u;
-		double ns = page.PShrink(f, nm, 0.42 * u, fit);
+		double ns = page.PShrink(f, nm, 0.42 * u, fit, true);
 
-		FitText(f, nm, title.x, title.y, Font.CR_GOLD, ns, fit, false, a);
+		FitText(f, nm, title.x, title.y, Font.CR_GOLD, ns, fit, false, a, true);
 
 		String ct = CSH_Kit.CatLabel(kit.CatAt(shown));
 

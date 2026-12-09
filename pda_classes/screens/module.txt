@@ -1209,9 +1209,9 @@ class PDA_ModuleTab : PDA_SharedTab
 		double room = box.w - (sub.Length() > 0
 							   ? page.PWidth(f, sub, subScl) + 24 * u : 0);
 
-		scl = page.PShrink(f, nm, scl, room);
+		scl = page.PShrink(f, nm, scl, room, true);
 
-		page.PText(f, nm, box.x, box.y, Font.CR_GOLD, scl, false, a);
+		page.PText(f, nm, box.x, box.y, Font.CR_GOLD, scl, false, a, 0, true);
 
 		if (sub.Length() > 0)
 		{

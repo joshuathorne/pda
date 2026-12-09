@@ -72,6 +72,17 @@ class PDA_Wheel : PDA_Tabs
 
 	override bool Strip() const { return false; }
 
+	// Takes up where another wheel of the same destinations was.
+	void Carry(PDA_Wheel w)
+	{
+		turn      = w.turn;
+		turnTo    = w.turnTo;
+		wasActive = w.wasActive;
+		wasMS     = w.wasMS;
+		rolledMS  = w.rolledMS;
+		opened    = w.opened;
+	}
+
 	override double Width(double unit, PDA_Skin sk) const { return REACH * unit; }
 
 	override void Layout(double lx, double top, double unit, PDA_Skin sk)
@@ -288,6 +299,9 @@ class PDA_Wheel : PDA_Tabs
 
 		// From the hub, or from the screen's edge where the spoke runs off it.
 		double room = (LABEL_OUT - max(LABEL_IN, (SIDE_GAP - CENTRE) / max(0.1, c))) * u;
+
+		// A steep spoke leaves the screen before its name starts.
+		if(room <= 0) return;
 
 		if(wide > room)
 		{
