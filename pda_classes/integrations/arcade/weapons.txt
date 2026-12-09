@@ -26,7 +26,8 @@ class CSH_Armoury ui
 	// Subject travel and frame count per chain; short travelling chains are toggles (see ViewReturnsAt).
 	private Array<int> cropTravel, cropFrames;
 
-	// Pickup model angle sheets from joshs_arcade_doom/tools/make_weapon_models.py; ZScript cannot render a model in a menu.
+	// Pickup model angle sheets PB ships in GRAPHICS/voxel-sprite-renders, listed by joshs_arcade_doom/tools/make_weapon_models.py;
+	// ZScript cannot render a model in a menu.
 	// PB ships 52 pickup models (97 MODELDEF bindings, zscript/PBVP/PBVP.zc, cvar V5_MODELS). A weapon without a row draws its sprite.
 	private Array<String> mdlCls, mdlSheet;
 	private Array<int> mdlFrames, mdlCols, mdlCell;
