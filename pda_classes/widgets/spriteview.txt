@@ -84,6 +84,9 @@ class PDA_SpriteView ui
 	// Missing chains are dropped by Add. PDA_WeaponView overrides with labels.
 	virtual void CollectChains(class<Actor> cls, readonly<Actor> def)
 	{
+		// The engine never draws this class; its frames are stand-ins.
+		if (PDA_SpriteFrame.Unseen(cls)) return;
+
 		Add(def.SpawnState, "IDLE");
 		Add(def.SeeState, "MOVING");
 		Add(def.MissileState, "ATTACKING");
@@ -506,6 +509,9 @@ class PDA_SpriteView ui
 		TextureID tex;
 		bool flip;
 		[tex, flip] = cur.GetSpriteTexture(rotation);
+
+		// A frame under 2x2 (TNT1, Total Chaos's 1x1 "0000") stretches into a solid box.
+		if (!PDA_SpriteFrame.Paints(tex)) return none, false, (0, 0);
 
 		// Fitting the box divided by the scale fits the scaled sprite.
 		vector2 d = PDA_Viewport.FitSize(tex, w / sprScale.x, h / sprScale.y);

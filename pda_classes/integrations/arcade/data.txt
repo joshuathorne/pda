@@ -41,6 +41,43 @@ class PDA_ArcData
 		return Flag('csh_unlock_all');
 	}
 
+	// The arcade's theme choices in its menu order ("Auto", "Doom", then every offered theme), from
+	// CSH_Service's "themes" answer (the arcade's csh_classes/service.txt). Empty without the arcade.
+	ui static void ArcadeThemes(out Array<String> names)
+	{
+		names.Clear();
+		if(!PDA_Presence.Arcade()) return;
+
+		let it = ServiceIterator.Find("CSH_Service");
+		let s = it ? it.Next() : null;
+		if(!s) return;
+
+		s.GetStringUI("themes").Split(names, "|", TOK_SKIPEMPTY);
+	}
+
+	// The index in ArcadeThemes of the choice the arcade holds: csh_theme_choice by name, "" for Auto (0).
+	ui static int ArcadeThemeChosen(Array<String> names)
+	{
+		String now = Str('csh_theme_choice');
+		for(int i = 1; i < names.Size(); i++)
+			if(names[i] ~== now) return i;
+		return 0;
+	}
+
+	// Wears an arcade theme by its choice index; the arcade publishes its roles on its next tic.
+	ui static void SetArcadeTheme(Array<String> names, int i)
+	{
+		let c = Find('csh_theme_choice');
+		if(c && i >= 0 && i < names.Size()) c.SetString(i == 0 ? "" : names[i]);
+	}
+
+	// The arcade's one-line help for its theme setting; "" when its LANGUAGE lacks the key.
+	ui static String ArcadeThemeHelp()
+	{
+		String t = StringTable.Localize("$CSH_ARCADE_THEME_HELP");
+		return (t.Length() == 0 || t == "CSH_ARCADE_THEME_HELP") ? "" : t;
+	}
+
 	// csh_last_summary and a set's SUMMARY column: one "|"-joined record, fields in the order
 	// score.txt CSH_ScoreHandler.CaptureResults writes them. Fields are append-only.
 	enum ESummary

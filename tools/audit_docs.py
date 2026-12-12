@@ -15,7 +15,7 @@ ZS = os.path.join(ROOT, "pda_classes")
 GUIDES = pathlib.Path(ROOT, "..", "pda_themes")
 # ```zscript blocks only.
 DOCS = [GUIDES / "DEVELOPING.md"] + [GUIDES / "docs" / (n + ".md") for n in
-        ("classes", "maps", "pickers", "skills", "tabs", "themes", "widgets")]
+        ("classes", "maps", "skills", "tabs", "themes", "widgets")]
 
 
 def sources():

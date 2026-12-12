@@ -1,0 +1,18 @@
+// Hexen's weapon slots for a player class other than Hexen's three (Project Brutality's marine), copied from the
+// Fighter's, Cleric's and Mage's Player.WeaponSlot lists (fighterplayer.zs, clericplayer.zs, mageplayer.zs).
+// addslotdefault adds only a weapon that no slot holds (a_weapons.cpp:236-249), so each Hexen class's slots also
+// gain the two other classes' weapons. That class can never pick them up (baseweapons.zs:9-27): a list built
+// from the slot table skips weapons the player class may not pick up (Inventory.CanPickup's lists).
+// The PDA and Josh's Arcade Doom carry this same lump; with both loaded, the second add finds each weapon slotted.
+addslotdefault 1 FWeapFist
+addslotdefault 1 CWeapMace
+addslotdefault 1 MWeapWand
+addslotdefault 2 FWeapAxe
+addslotdefault 2 CWeapStaff
+addslotdefault 2 MWeapFrost
+addslotdefault 3 FWeapHammer
+addslotdefault 3 CWeapFlame
+addslotdefault 3 MWeapLightning
+addslotdefault 4 FWeapQuietus
+addslotdefault 4 CWeapWraithverge
+addslotdefault 4 MWeapBloodscourge

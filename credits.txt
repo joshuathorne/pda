@@ -2,10 +2,8 @@ The PDA — credits
 =================================================================
 
 Almost everything this archive ships is written into it by its own `tools/`
-and is the mod's to give away: the training range map (`make_range.py`), that
-room's surfaces (`make_rangetex.py`), its monster table (`make_rangelist.py`),
-the IWAD name table (`make_iwadnames.py`) and the compiled ACS (`acc` over
-`acs_source/`). What follows is everything else.
+and is the mod's to give away: the IWAD name table (`make_iwadnames.py`) and
+the compiled ACS (`acc` over `acs_source/`). What follows is everything else.
 
 
 Typefaces — the device faces
@@ -24,10 +22,10 @@ Saira, (c) 2016 The Saira Project Authors
 (https://github.com/Omnibus-Type/Saira), SIL Open Font License 1.1
 (https://openfontlicense.org).
 
-The faces of the DOOM 1993 and GHOST themes (graphics/pda93/font,
-graphics/pdaghost/font) are drawn by `make_font93.py` and `make_fontghost.py`
-and are the mod's own, as is the themes' art. DOOM 1993's menu cursor and the
-face on the bar are the player's own IWAD's, resolved at draw time.
+The GHOST theme's faces (graphics/pdaghost/font) are drawn by
+`make_fontghost.py` and are the mod's own, as is the themes' art. DOOM 1993's
+fonts are the engine's own (NewSmallFont, BigFont), and its menu cursor and the
+face on the bar are the player's own game's, resolved at draw time.
 
 
 Clips and the autosave notice
@@ -64,7 +62,6 @@ the UAC Station skin asks for through `PDA_Skin.iconSuffix`, and
   pdaicon/pda_tab_map              U+F14E  compass          U+F279  map
   pdaicon/pda_tab_newgame          U+F144  circle-play      U+F04B  play
   pdaicon/pda_tab_replaceui        U+F362  arrow-right-arrow-left  (both frames)
-  pdaicon/pda_tab_autosave         U+F1DA  clock-rotate-left       (both frames)
 
   graphics/<stem>                  <stem>.png
   pdaicon/csh_el_fire              U+F06D  fire
@@ -92,12 +89,6 @@ own string table (`HUSTR`, `HHUSTR`, `PHUSTR`, `THUSTR`) rather than from any
 IWAD: Doom, Doom II, No Rest for the Living, Plutonia, TNT, Heretic and Chex
 Quest.
 
-`rangemon.txt` — class name, projectile, speed and sprite prefix for 148
-monsters of Project Brutality and the GK monster packs, measured off those
-archives by `make_rangelist.py` so the training range can place what you
-actually fight. Identifiers and numbers; the file's own header names the four
-archives it was built from. `range.zs` skips any class that is not loaded.
-
 
 Mods this device reads, and ships nothing of
 -----------------------------------------------------------------
@@ -117,8 +108,8 @@ archive.
   Project Brutality  the turning UAC badge in the header is PB's own 40-frame
                      set, named `uac_00p`..`uac_39p` under its `HIRES/PDA`
                      and resolved a frame at a time by `PDA_Mark`. NEW GAME's
-                     loadout and the training range name PB classes the same
-                     way, and skip the ones a stack has not loaded.
+                     loadout names PB classes the same way, and skips the
+                     ones a stack has not loaded.
 
 Their names appear here as strings — a class to look up, a cvar to read, a
 texture to resolve — which is what keeps the reading optional in both

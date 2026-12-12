@@ -31,41 +31,27 @@ nosave string pda_monsters_found = "";
 nosave string pda_weapons_found  = "";
 nosave string pda_powerups_found = "";
 
-// Training range (pda_classes/range).
-nosave bool  parryrange_drill       = true;
-nosave float parryrange_speed       = 12.0;  // map units per tic
-nosave float parryrange_distance    = 384.0; // spawn distance, map units
-nosave int   parryrange_interval    = 70;    // tics between shots (70 = 2s)
-// Ranged pen monsters: class names, comma separated, each NAME or NAME*COUNT
-// ("PB_KnightGK*20, PB_MancubusGK*10"). Editor numbers reroll under monster
-// packs. Names absent from the stack are skipped and reported.
-nosave string parryrange_monsters = "";
-// Melee pen monsters for cancel practice, same syntax, kept at full health.
-nosave string parryrange_melee = "";
-// Partner class on the firing line; any class in the stack. Empty takes the
-// first rangemon.txt row in the stack (tools/make_rangelist.py).
-nosave string parryrange_partner = "";
-// The partner without Project Brutality: one of the game's own monsters.
-nosave string parryrange_partner_vanilla = "";
-// Places the partner in melee reach for cancel practice; the cancel window
-// comes from Arcade Doom.
-nosave bool  parryrange_cancel     = false;
-// Clears other monsters when a partner is placed; a bystander's countdown is
-// otherwise reported as the partner's (measured at 664 units).
-nosave bool  parryrange_solo        = true;
+// A weapon is found only when it arrives within pda_find_grace tics of a pickup leaving the world within
+// pda_find_reach map units of the player, or is a start item at a new game (PDA_FindWatch.Track).
+nosave noarchive int pda_find_reach = 96;
+nosave noarchive int pda_find_grace = 2;
+
 // Console readout: contribution rejections, adoption counts and tab diagnostics. See PDA_Report.
 // nosave: a `user` read with no player returns the master copy
 // (c_cvars.cpp:1430-1445).
 nosave noarchive bool pda_dev = false;
 
-// Contributed skin, matched against skin.name. Empty keeps the page's choice.
+// The theme, by name (PDA_SkinService.Themes): PLAIN, UAC STATION or a skin.name. Empty is the
+// page's own, UAC Station.
 nosave string pda_skin = "";
 
 // The skin's textScale, published by PDA_SkinService.Resolve.
 nosave noarchive float pda_text_gain = 1.0;
 
-// Its textPixel, and its face's height where textPixel is set. Published with pda_text_gain.
+// Its textPixel, whether that face also stands at half steps (textHalf), and its face's height where
+// textPixel is set. Published with pda_text_gain.
 nosave noarchive int pda_text_pixel = 0;
+nosave noarchive bool pda_text_half = false;
 nosave noarchive int pda_text_face = 0;
 
 // Whether such a face is drawn with an outline: ringScale is not 0.
@@ -103,23 +89,13 @@ nosave noarchive string pda_map_title = "";	// the map's own name, or ""
 
 // Device appearance and behaviour on every page.
 
-// Built-in palette. pda_skin overrides it when set.
-nosave int  pda_palette  = 3;	// PDA_Skin.SKIN_*; 3 is UAC Station
-
-// Frame, graticule and header plate. The `_on` suffix avoids a case-insensitive
-// clash with class PDA_Chrome.
+// Theme effects: page transitions, text effects, frame, graticule, header plate and
+// status bar. The `_on` suffix avoids a case-insensitive clash with class PDA_Chrome.
 nosave bool pda_chrome_on   = true;
 
 // Device replaces the stock main menu. nosave: a `server` write lands a tic
 // late and the menu reads the old value.
 nosave bool pda_mainmenu = false;
-
-// Backdrop darkening, 0 none to 1 opaque. See PDA_Skin.Backdrop.
-nosave float pda_dim     = 0.72;
-
-// Extra darkening multiplier for the UAC Station skin; 1.0 disables. Measured
-// over a 255 highlight at pda_dim 0.72: 93 at 1.0, 63 at 1.18, 31 at 1.32.
-nosave noarchive float pda_station_dim_gain = 1.32;
 
 // Count-up animation when a page opens.
 nosave bool  pda_reveal       = true;
@@ -152,6 +128,12 @@ nosave int		pda_map_overlay_view	= 1;
 // Draws the device map over the engine automap.
 nosave bool		pda_map_overlay			= true;
 
+// ARMORY view strip: a chain whose subject ends at least pda_view_return percent of its box from its start,
+// in at most pda_view_return_frames frames, is a toggle and plays back to its start (CSH_Armoury.ViewReturnsAt).
+// Selects 7 of the 107 chains in pda_weapon_crops.txt.
+nosave noarchive int	pda_view_return			= 12;
+nosave noarchive int	pda_view_return_frames	= 8;
+
 // Player class chosen in NEW GAME, by class name; empty takes the first.
 nosave string	pda_newgame_class = "";
 
@@ -174,61 +156,67 @@ nosave string	pda_loadout_sets = "";
 // archived ucm_hide while parked; off leaves every HUD alone.
 nosave bool pda_title_quiet = true;
 
-// Autosave (pda_classes/temporal/). Rows are TT_Options in MENUDEF.txt.
+// Autosave (pda_classes/temporal/). The player's one setting; the numbers below are its presets.
 // Play reads them per machine; Temporal_Handler.Attempt refuses multiplayer before saving.
 
-// disableautosave 2 blocks this; 1 permits it.
-nosave bool temporal_enabled = true;
+// 0 off, 1 rarely, 2 normal, 3 often (TT_Frequency). disableautosave 2 blocks it; 1 permits it.
+nosave int temporal_autosave = 2;
 
-// Saves at new-game start; the engine skips that save (G_InitNew,
-// g_level.cpp:659).
-nosave bool temporal_at_start = true;
+// Progress points a save needs, per preset (rarely, normal, often).
+nosave noarchive int temporal_threshold_rarely = 200;
+nosave noarchive int temporal_threshold_normal = 100;
+nosave noarchive int temporal_threshold_often  = 50;
 
-// Progress points; a save is due at temporal_threshold.
-nosave int temporal_threshold = 100;
+// Least seconds between two saves in one map, per preset.
+nosave noarchive int temporal_cooldown_rarely = 360;
+nosave noarchive int temporal_cooldown_normal = 180;
+nosave noarchive int temporal_cooldown_often  = 90;
 
-// Per secret found, per weapon class first held this level, and per kill of a
+// Tics of quiet before saving is allowed, per preset. Arcade's combo window treats kills
+// 50-210 tics apart as one fight.
+nosave noarchive int temporal_dwell_rarely = 105;
+nosave noarchive int temporal_dwell_normal = 70;
+nosave noarchive int temporal_dwell_often  = 70;
+
+// Least health percent to save, per preset.
+nosave noarchive int temporal_health_floor_rarely = 40;
+nosave noarchive int temporal_health_floor_normal = 30;
+nosave noarchive int temporal_health_floor_often  = 20;
+
+// Tics saving stays blocked after a key pickup, or a line special set off by the player or by a
+// shot at them (Temporal_Handler.WorldLineActivated), per preset.
+nosave noarchive int temporal_lockout_rarely = 140;
+nosave noarchive int temporal_lockout_normal = 105;
+nosave noarchive int temporal_lockout_often  = 70;
+
+// Saves at new-game start; the engine skips that save (G_InitNew, g_level.cpp:659).
+nosave noarchive bool temporal_at_start = true;
+
+// Progress points per secret found, per weapon class first held this level, and per kill of a
 // monster flagged BOSS (Cyberdemon and Spider Mastermind tier).
-nosave int temporal_w_secret = 100;
-nosave int temporal_w_weapon = 100;
-nosave int temporal_w_boss   = 120;
+nosave noarchive int temporal_w_secret = 100;
+nosave noarchive int temporal_w_weapon = 100;
+nosave noarchive int temporal_w_boss   = 120;
 
 // Per newly entered sector.
-nosave int temporal_w_area = 15;
+nosave noarchive int temporal_w_area = 15;
 
 // Per second alive.
-nosave int temporal_w_clock = 1;
+nosave noarchive int temporal_w_clock = 1;
 
-// Keys award no points; pickups often trigger ambushes (see temporal_lockout).
-
-// Tics of quiet before saving is allowed. Arcade's combo window treats kills
-// 50-210 tics apart as one fight.
-nosave int temporal_dwell = 70;
+// Keys award no points; pickups often trigger ambushes (see the lockout).
 
 // Awake hostile monsters within this many map units block saving.
-nosave int temporal_threat_range = 1280;
+nosave noarchive int temporal_threat_range = 1280;
 
 // Dormant monsters with line of sight within temporal_latent_range block saving.
 // `threshold` latches only on awake monsters (p_interaction.cpp:906).
-nosave bool temporal_latent = true;
-nosave int  temporal_latent_range = 512;
+nosave noarchive bool temporal_latent = true;
+nosave noarchive int  temporal_latent_range = 512;
 
-// Minimum health percent to save.
-nosave int temporal_health_floor = 30;
-
-// Tics saving stays blocked after a key pickup, or a line special set off by the
-// player or by a shot at them (Temporal_Handler.WorldLineActivated).
-nosave int temporal_lockout = 105;
-
-// Minimum seconds between saves. The engine has no rate limit: ten requests on
-// ten consecutive tics write ten saves.
-nosave int temporal_cooldown = 180;
-
-// "AUTOSAVING" notice.
-nosave bool temporal_notify = true;
-
-// Notice duration, tics.
-nosave int temporal_notify_tics = 70;
+// The "AUTOSAVING" notice, and its duration in tics.
+nosave noarchive bool temporal_notify = true;
+nosave noarchive int temporal_notify_tics = 70;
 
 // Console diagnostics: 0 off, 1 gate state, 2 threat terms, 3 gate printed
 // once per second.

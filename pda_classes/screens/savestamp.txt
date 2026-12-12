@@ -1,14 +1,5 @@
 // Records the mod stack and a note with each save, in nosave cvars readable before a load: a
 // savegame names only the IWAD and map wad (G_CheckSaveGameWads, g_game.cpp:1937).
-class PDA_StampSource
-{
-	// Short and stable across runs of the same stack; compared verbatim.
-	clearscope virtual String Stamp() const { return ""; }
-
-	// True when the stamp only says which files are loaded: a list of them replaces it.
-	clearscope virtual bool Files() const { return false; }
-}
-
 // Facade over the two record sets the LOAD list reads.
 class PDA_SaveStamp ui
 {
@@ -30,16 +21,14 @@ class PDA_SaveStamp ui
 		if(!h || h.composed) return h;
 
 		h.composed = true;
-		h.current = Compose(true);
-
-		String names = PDA_ModList.Read();
-		h.mods = names.Length() > 0 ? PDA_ModList.Join(names, PDA_SaveRecords.Clean(Compose(false))) : "";
+		h.current = Codes();
+		h.mods = PDA_ModList.Read();
 		h.modKey = PDA_ModList.Key(h.mods);
 
 		return h;
 	}
 
-	// The stamp a save made now gets: the key of the mod list, or without one the sources' codes.
+	// The stamp a save made now gets: the key of the mod list, or without one the codes.
 	ui static String Current()
 	{
 		let h = Now();
@@ -48,27 +37,32 @@ class PDA_SaveStamp ui
 		return h.modKey.Length() > 0 ? h.modKey : h.current;
 	}
 
-	// The sources' stamps joined, in AllClasses order; `files` takes in those a mod list replaces.
-	private ui static String Compose(bool files)
+	// The stack where the engine cannot name its files (PDA_ModList), compared verbatim: marker lumps,
+	// each unique to its mod on a path it owns and tested for presence alone, and monster counts in
+	// buckets of 25, which a monster pack changes.
+	private ui static String Codes()
 	{
 		String s = "";
 
-		for(int i = 0; i < AllClasses.Size(); i++)
+		if(PDA_Presence.Brutality()) s = s .. "PB ";
+		if(Wads.CheckNumForFullName("GLORYKILL.txt") >= 0) s = s .. "GK ";
+		if(PDA_Presence.Arcade()) s = s .. "ARC ";
+		if(Wads.CheckNumForFullName("parry_classes/parry.zs") >= 0) s = s .. "PRY ";
+		if(Wads.CheckNumForFullName("thv_classes/thermal_handler.zs") >= 0) s = s .. "THV ";
+		if(Wads.CheckNumForFullName("pda_iwadnames.txt") >= 0) s = s .. "PDA ";
+
+		int kill = 0, hazard = 0;
+
+		for(int i = 0; i < AllActorClasses.Size(); i++)
 		{
-			class<PDA_StampSource> c = (class<PDA_StampSource>)(AllClasses[i]);
-			if(!c) continue;
+			let d = GetDefaultByType(AllActorClasses[i]);
+			if(!d || !d.bISMONSTER) continue;
 
-			let src = PDA_StampSource(new(c));
-			if(!src || (!files && src.Files())) continue;
-
-			String one = src.Stamp();
-			if(one.Length() == 0) continue;
-
-			if(s.Length() > 0) s = s .. " ";
-			s = s .. one;
+			if(d.bCOUNTKILL) kill++;
+			else hazard++;
 		}
 
-		return s;
+		return s .. String.Format(" k%dh%d", kill / 25, hazard / 25);
 	}
 
 	// The handler with both record sets created; null before it registers. Claims left unresolved
@@ -143,6 +137,8 @@ class PDA_SaveStamp ui
 		return PDA_ModList.IsKey(was) ? h.modKey.Length() > 0 && was != h.modKey : was != h.current;
 	}
 
+	const REORDERED = "SAME MODS, LOADED IN ANOTHER ORDER";
+
 	// How the mods of save `n` differ from those loaded, a line each way. `sep` joins the lines.
 	ui static String Changes(SaveGameNode n, String sep)
 	{
@@ -159,21 +155,47 @@ class PDA_SaveStamp ui
 		String gone = PDA_ModList.Lacking(list, h.mods);
 		String extra = PDA_ModList.Lacking(h.mods, list);
 
-		if(gone.Length() == 0 && extra.Length() == 0) return "LOAD ORDER CHANGED";
+		if(gone.Length() == 0 && extra.Length() == 0) return REORDERED;
 
-		String s = gone.Length() > 0 ? "MISSING  " .. gone : "";
-		if(extra.Length() > 0) s = (s.Length() > 0 ? s .. sep : "") .. "ADDED  " .. extra;
+		String s = gone.Length() > 0 ? "NOT LOADED NOW  " .. gone : "";
+		if(extra.Length() > 0) s = (s.Length() > 0 ? s .. sep : "") .. "ADDED SINCE THIS SAVE  " .. extra;
 
 		return s;
 	}
 
-	// The mods of save `n`, when they match: a count, or the codes.
-	ui static String Same(SaveGameNode n)
+	// The mod files save `n` was made with, in load order, joined by PDA_ModList.SEP; "" without a
+	// recorded list.
+	ui static String ModsOf(SaveGameNode n)
 	{
 		String was = StampFor(n);
 		let h = Now();
+		if(!h || !PDA_ModList.IsKey(was)) return "";
 
-		return h && PDA_ModList.IsKey(was) ? String.Format("%d MODS", PDA_ModList.Count(h.mods)) : was;
+		return was == h.modKey ? h.mods : PDA_ModLists.Named(was);
+	}
+
+	// The mod files loaded now, joined by PDA_ModList.SEP; "" where the engine cannot name them.
+	ui static String ModsNow()
+	{
+		let h = Now();
+		return h ? h.mods : "";
+	}
+
+	// What save `n` was made with: the same mods as now, a count where they differ or the loaded
+	// files have no names, or the codes. "" without a record.
+	ui static String Summary(SaveGameNode n)
+	{
+		String was = StampFor(n);
+		let h = Now();
+		if(!h || was.Length() == 0) return "";
+
+		if(!PDA_ModList.IsKey(was)) return "SAVED WITH  " .. was;
+
+		int count = PDA_ModList.Count(ModsOf(n));
+		if(count == 0) return "";
+
+		return was == h.modKey ? String.Format("SAVED WITH THE SAME %d MODS", count)
+							   : String.Format("SAVED WITH %d MODS", count);
 	}
 
 	// Drops the records for `n` when its creation time differs from theirs. `comment` is
@@ -637,8 +659,8 @@ class PDA_SaveRecords ui
 class PDA_SaveStampHandler : StaticEventHandler
 {
 	// ZScript has no static fields; PDA_SaveStamp keeps its session state here.
-	ui String current;		// the sources' codes
-	ui String mods;			// PDA_ModList.Read and the other sources' stamps; "" without a list
+	ui String current;		// PDA_SaveStamp.Codes
+	ui String mods;			// PDA_ModList.Read; "" without a list
 	ui String modKey;
 	ui bool composed;
 	ui Array<PDA_SaveRecords> sets;
@@ -711,11 +733,6 @@ class PDA_SaveStampHandler : StaticEventHandler
 	private ui void Failed()
 	{
 		Console.MidPrint(null, String.Format("SAVE FAILED\n%s", title), true);
-
-		Console.Printf("\cg[PDA] The engine did not write the save \"%s\".\c-",
-					   title);
-		Console.Printf("  Check free space and whether the save folder is "
-					   "writable: `opensaves` opens it.");
 	}
 
 	private ui void Disarm()

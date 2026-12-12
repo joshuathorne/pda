@@ -116,12 +116,16 @@ class PDA_Turn ui
 		return t;
 	}
 
+	// The skin's turnPace, 1 when unset: ages are scaled by it, so 2 plays twice as fast.
+	ui static double Pace(PDA_Skin sk) { return sk.turnPace > 0 ? sk.turnPace : 1.0; }
+
 	// Whether the skin has a picture of its own.
 	ui static bool Has(PDA_Skin sk) { return sk && (sk.decode || sk.bleedArt.IsValid() || sk.meltArt.IsValid() || sk.rotArt.IsValid() || sk.shatterArt.IsValid() || sk.leafArt.IsValid()); }
 
 	// Whether it is still running `age` tics after the change.
 	ui static bool Running(double age, PDA_Skin sk)
 	{
+		age *= Pace(sk);
 		return age >= 0 && age < (sk.decode ? CODE_TICS : sk.bleedArt.IsValid() ? BLEED_TICS : sk.meltArt.IsValid() ? MELT_TICS
 						   : sk.rotArt.IsValid() ? ROT_TICS : sk.shatterArt.IsValid() ? SHATTER_TICS : LEAF_TICS);
 	}
@@ -129,6 +133,7 @@ class PDA_Turn ui
 	// Whether the new destination waits: a bleed has yet to cover the page, or a window to light.
 	ui static bool Veils(double age, PDA_Skin sk)
 	{
+		age *= Pace(sk);
 		if(sk.decode || age < 0) return false;
 		if(sk.bleedArt.IsValid()) return age < BLEED_TICS * COVER;
 
@@ -138,6 +143,7 @@ class PDA_Turn ui
 	// `seed` varies it from one change to the next.
 	void Draw(PDA_Rect box, double age, int seed, Font f, double u, PDA_Skin sk)
 	{
+		age *= Pace(sk);
 		if(sk.decode)             Code(box, age, seed, f, u, sk);
 		else if(sk.bleedArt.IsValid()) Bleed(box, age / BLEED_TICS, seed, sk.bleedArt);
 		else if(sk.meltArt.IsValid()) Melt(box, age * MELT_ALL / MELT_TICS, seed, sk.meltArt);

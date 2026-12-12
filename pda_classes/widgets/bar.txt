@@ -5,6 +5,7 @@ class PDA_Bar : PDA_Tabs
 	const CELL_MAX = 150.0;
 	const PAD      =   7.0;		// above the icon, and below the name
 	const NAME_GAP =   4.0;
+	const RING     =   1.5;		// iconRingArt over the icon's size
 
 	private double cell, startX;	// screen pixels
 
@@ -15,6 +16,9 @@ class PDA_Bar : PDA_Tabs
 		return t;
 	}
 
+	// The skin's barText: its names' size over LABEL_PX, 1 when unset.
+	private ui static double Big(PDA_Skin sk) { return sk && sk.barText > 0 ? sk.barText : 1.0; }
+
 	private double IconSize(double unit, PDA_Skin sk) const { return (sk && sk.railIconsOnly ? ICON_SM : ICON) * unit; }
 
 	// Its thickness: the page asks the rail how far it reaches in from its edge.
@@ -22,7 +26,7 @@ class PDA_Bar : PDA_Tabs
 	{
 		double t = PAD * 2 * unit + IconSize(unit, sk);
 
-		return sk && sk.railIconsOnly ? t : t + NAME_GAP * unit + PDA_Text.Tall(LABEL_PX, unit);
+		return sk && sk.railIconsOnly ? t : t + NAME_GAP * unit + PDA_Text.Tall(LABEL_PX * Big(sk), unit);
 	}
 
 	override void Layout(double lx, double top, double unit, PDA_Skin sk)
@@ -53,8 +57,11 @@ class PDA_Bar : PDA_Tabs
 		if(!sk || labels.Size() == 0 || alpha <= 0.0) return;
 
 		double ico = IconSize(u, sk);
-		double scl = PDA_Text.Scale(f, LABEL_PX, u);
+		double scl = PDA_Text.Scale(f, LABEL_PX * Big(sk), u);
 		double mt = max(1.0, 3 * u);
+
+		// The strip the bar stands on.
+		if(sk.navArt) sk.navArt.Draw(int(x), int(y), int(w), int(h), u, alpha);
 
 		for(int i = 0; i < labels.Size(); i++)
 		{
@@ -72,12 +79,20 @@ class PDA_Bar : PDA_Tabs
 
 			double mid = cx + (cell - 3 * u) * 0.5;
 
+			// The skin's ring round the icon, a little larger than it; lit when open.
+			if(sk.iconRingArt.IsValid())
+			{
+				double rs = ico * RING;
+				PDA_Viewport.DrawFitted(PDA_Rect.Make(mid - rs * 0.5, y + PAD * u + (ico - rs) * 0.5, rs, rs),
+										sk.iconRingArt, (on ? 1.0 : hot ? 0.75 : 0.45) * alpha);
+			}
+
 			PDA_Viewport.DrawFitted(PDA_Rect.Make(mid - ico * 0.5, y + PAD * u, ico, ico),
 									sk.ResolveIcon(icons[i]), (on ? 1.0 : 0.55) * alpha);
 
 			if(!sk.railIconsOnly)
 				PDA_Text.Draw(f, PDA_Text.Fit(f, labels[i], cell - 6 * u, scl), mid,
-							  y + (PAD + NAME_GAP) * u + ico, on ? Font.CR_WHITE : Font.CR_DARKGRAY,
+							  y + (PAD + NAME_GAP) * u + ico, on ? Font.CR_WHITE : sk.barText > 0 ? Font.CR_GRAY : Font.CR_DARKGRAY,
 							  scl, true, (on ? 1.0 : 0.7) * alpha);
 		}
 	}

@@ -1,0 +1,88 @@
+// PDA_TabSkills: SKILLS manual. Entries come from PDA_Guide.Discover; protocol
+// in pda_themes docs/skills.md.
+class PDA_TabSkills : PDA_GridTab
+{
+	override String Label() { return "SKILLS"; }
+	override String Icon() { return "Graphics/pdaicon/csh_tab_skills.png"; }
+	override int Order() { return 50; }
+
+	override int Contexts() { return PDA_Page.CTX_ALL; }
+
+	private PDA_Guide guide;
+
+	// Last pointer x, which Wheel routes by.
+	private double ptrX;
+
+	override void OnAttach()
+	{
+		Super.OnAttach();
+
+		guide = PDA_Guide.Create();
+	}
+
+	// Rebuilt per visit: a Service can register late.
+	override void OnEnter()
+	{
+		Super.OnEnter();
+
+		guide.Clear();
+		guide.Discover("skills");
+	}
+
+	// Input. These skip Super: the base drives the cell grid, which this tab
+	// lacks.
+
+	override void Nav(int dx, int dy)
+	{
+		if(guide && guide.Nav(dx, dy)) PDA_GridTab.Tick_();
+	}
+
+	override void Wheel(int step)
+	{
+		if(guide) guide.Wheel(step, ptrX);
+	}
+
+	override void Hover(double mx, double my, bool moved)
+	{
+		ptrX = mx;
+
+		if(guide) guide.Hover(mx, my);
+	}
+
+	override void Activate()
+	{
+		if(!guide) return;
+
+		// guide.Activate() also returns true when it only moves the cursor to
+		// the hovered row; tick only on a selection change.
+		int was = guide.Selected();
+		bool moved = guide.Activate();
+
+		if(moved && guide.Selected() != was) PDA_GridTab.Tick_();
+	}
+
+	// Esc scrolls to the top before leaving (PDA_Pager.Home() contract).
+	override bool Back()
+	{
+		return guide ? guide.Home() : false;
+	}
+
+	// Draw
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page || !guide) return;
+
+		double y = DrawTitle(f, top, u, Label()) + 14 * u;
+
+		Screen.Dim(Sk().divider, 0.5, int(left), int(y),
+				   int(right - left), max(1, int(2 * u)));
+		y += 16 * u;
+
+		guide.Draw(f, Sk(), left, right, y, page.bottom, u);
+
+		Array<String> what, keys;
+		guide.LegendKeys(what, keys);
+		page.DrawLegend(f, what, keys, left);
+	}
+}

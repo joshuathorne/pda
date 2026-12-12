@@ -1,4 +1,4 @@
-// CSH_Kit: EQUIPMENT data. KIT rows come from the generated csh_equipment.txt (joshs_arcade_doom/tools/make_equipment.py),
+// CSH_Kit: EQUIPMENT data. KIT rows come from the generated pda_equipment.txt (tools/make_equipment.py),
 // resolved by name at runtime; POWERUPS are PDA_Powerups.List, then any other effect running on the player. Ammo shows beside its consumer.
 // When none of the lump's rows resolves, the game's own inventory-bar items, ammo, armor and keys take their place.
 // PB ammo pools have no Spawn sprite: PB_SetAmmoSprite assigns it in PostBeginPlay from a switch ZScript cannot read, so @ammoart supplies it.
@@ -219,7 +219,7 @@ class CSH_Kit ui
 			class<Inventory> ac = (class<Inventory>)(an);
 			if(!ac) continue;
 
-			String tag = CSH_Tab.TextOr(f[1], CSH_Tab.NameOf(ac));
+			String tag = PDA_GridTab.TextOr(f[1], PDA_GridTab.NameOf(ac));
 			String icon = f[5];
 
 			if(icon.Length() > 0
@@ -240,7 +240,7 @@ class CSH_Kit ui
 
 			// MaxAmount 0 is used on pickup (PowerupGiver); an untagged item is a mod's internal token.
 			if(c && GetDefaultByType(c).bInvBar && GetDefaultByType(c).MaxAmount > 0
-			   && CSH_Tab.TagOf(c.GetClassName()).Length() > 0
+			   && PDA_GridTab.TagOf(c.GetClassName()).Length() > 0
 			   && !(c is 'Weapon') && !(c is 'Ammo') && !(c is 'Key') && !PDA_Powerups.Listed(c))
 				PushBase(CAT_KIT, c);
 		}
@@ -270,18 +270,21 @@ class CSH_Kit ui
 		if(!c || invs.Find(c) < invs.Size() || !PDA_Powerups.Spawns(c)) return;
 
 		String art = PDA_Powerups.ArtOf(c);
-		bool tagged = cat == CAT_AMMO && CSH_Tab.TagOf(c.GetClassName()).Length() > 0;
+		bool tagged = cat == CAT_AMMO && PDA_GridTab.TagOf(c.GetClassName()).Length() > 0;
 
-		if(art.Length() > 0 || tagged) Push(cat, PDA_Monsters.NameOf(c), c, art);
+		if(art.Length() > 0 || tagged) Push(cat, PDA_Monsters.ItemNameOf(c), c, art);
 	}
 
 	// One row for the armor worn, pictured by the first pickup of the most protective kind. Hexen's
-	// pieces are worn together, so each has a row.
+	// pieces are worn together, so each has a row. Of the bonuses only the one in ArmorBonus's place sets
+	// the cap: Brutal Doom Platinum's scripts give GiveArmor, MaxSaveAmount 9999 (DECORATE/ITEMS/Health2.txt).
 	private void AddArmor()
 	{
 		String art;
 		int best;
 		armorCap = 0;
+
+		class<Inventory> bonus = PDA_Powerups.Placed('ArmorBonus');
 
 		for(int i = 0; i < AllActorClasses.Size(); i++)
 		{
@@ -293,7 +296,7 @@ class CSH_Kit ui
 			if(!p && !b) continue;
 
 			let c = (class<Inventory>)(AllActorClasses[i]);
-			if(!PDA_Powerups.Spawns(c) || PDA_Powerups.ArtOf(c).Length() == 0) continue;
+			if(!PDA_Powerups.Spawns(c) || PDA_Powerups.ArtOf(c).Length() == 0 || (b && c != bonus)) continue;
 
 			int most = p ? GetDefaultByType(p).SaveAmount : GetDefaultByType(b).MaxSaveAmount;
 			if(p && most > best) { best = most; art = PDA_Powerups.ArtOf(c); }
@@ -392,16 +395,17 @@ class CSH_Kit ui
 		return String.Format("%d S LEFT", (pw.EffectTics + TICRATE - 1) / TICRATE);
 	}
 
-	// The carried item's MaxAmount wins: PB raises backpack capacity on the instance.
+	// The carried item's MaxAmount wins: PB raises backpack capacity on the instance. A MaxAmount of
+	// UNCAPPED or more is a counter with no capacity (Siren's gold is 2147483647), shown without one.
+	const UNCAPPED = 1000000;
+
 	private clearscope static int MaxOf(Actor pm, class<Inventory> c)
 	{
 		let have = pm.FindInventory(c);
-
-		if(have && have.MaxAmount > 0) return have.MaxAmount;
-
 		let def = GetDefaultByType(c);
 
-		return def ? def.MaxAmount : 0;
+		int most = (have && have.MaxAmount > 0) ? have.MaxAmount : def ? def.MaxAmount : 0;
+		return most >= UNCAPPED ? 0 : most;
 	}
 
 	// Amount and capacity start at 0 until Refresh.
@@ -493,7 +497,7 @@ class CSH_Effects
 	{
 		if(PDA_Powerups.Listed(c)) return PDA_Monsters.NameOf(c);
 
-		String tag = CSH_Tab.TagOf(c.GetClassName());
+		String tag = PDA_GridTab.TagOf(c.GetClassName());
 
 		if(tag.Length() > 0 || PDA_Presence.Brutality() || PDA_Powerups.ArtOf(c).Length() == 0) return tag;
 

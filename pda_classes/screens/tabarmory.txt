@@ -1,0 +1,818 @@
+// ARMORY tab. RACK: weapon shelf and detail panel. SOURCES: lifetime kills per damage source.
+// The chip and the S key swap views.
+// Sources key on damage type, which maps many-to-many onto weapons, so the two views stay separate.
+class PDA_TabArmory : PDA_GridTab
+{
+	override String Label() { return "ARMORY"; }
+	override String Icon() { return "Graphics/pdaicon/csh_tab_armory.png"; }
+	override int Order() { return 40; }
+	override int Contexts() { return PDA_Page.CTX_ALL; }
+
+	// Arcade Doom adds kills and SOURCES.
+	private bool arcade;
+
+	enum EArmMode
+	{
+		MODE_RACK,
+		MODE_SOURCES,
+	}
+
+	private int mode;
+
+	// Armoury index the panel describes; follows the grid cursor.
+	private int shown;
+
+	// Panel view: 0 = pickup, 1..n = animated chains, upView = upgrade. See BuildViews.
+	private int viewIdx;
+
+	// The upgrade's page, or -1 when this weapon has none.
+	private int upView;
+
+	// Below FACTS_MIN + ART_MIN the panel stacks (DrawPanel).
+	const FACTS_MIN  = 300.0;
+	const ART_MIN    = 300.0;
+
+	// Fire-mode row icon size, design units.
+	const MODE_ICON  = 64.0;
+
+	// Tics per model angle; 4 x 24 frames = one turn per 96 tics (~2.7 s).
+	const SPIN_TICS  = 4;
+
+	// The ammo pickup shown beside the AMMO figure.
+	const AMMO_ART   = 34.0;
+
+	// Fraction of the panel body the spec figures take, under the picture.
+	const SPEC_FRAC  = 0.34;
+
+	private CSH_Armoury rack;
+	private class<PlayerPawn> rackFor;
+	private CSH_ArmoryPanel sources;
+
+	// Weapon animator: weapon chains are state labels, monster chains are actor fields (see PDA_WeaponView).
+	// The view index is `viewIdx` because `view` is a base-class field and redeclaring it is an error.
+	private PDA_WeaponView gun;
+
+	// Pager over the panel's views: the pickup, then one page per chain.
+	private PDA_Pager views;
+
+	// SOURCES chip bounds in screen pixels, set by DrawSourceChip.
+	private double srcX, srcW, srcY, srcH;
+	private bool srcHot;
+
+	override void OnAttach()
+	{
+		Super.OnAttach();
+
+		arcade = PDA_Presence.Arcade();
+		NewRack();
+		sources = CSH_ArmoryPanel.Create();
+
+		gun = PDA_WeaponView.CreateWeapon();
+		views = PDA_Pager.Create();
+
+		mode = MODE_RACK;
+	}
+
+	private void NewRack()
+	{
+		rack = CSH_Armoury.Create();
+		rackFor = PDA_LoadoutRoster.PlayerType();
+		shown = -1;
+		viewIdx = 0;
+	}
+
+	// Re-reads the gate on entry: play writes it.
+	override void OnEnter()
+	{
+		Super.OnEnter();
+
+		// NEW GAME chooses the class at the title.
+		if(rackFor != PDA_LoadoutRoster.PlayerType()) NewRack();
+
+		if(rack)
+		{
+			rack.Sync();
+			rack.RefreshGate();
+
+			if(PDA_Report.On()) rack.Report();
+		}
+	}
+
+	// Animates on the page clock, which runs while the engine is paused.
+	override void Tick()
+	{
+		Super.Tick();
+
+		if(gun) gun.Tick();
+	}
+
+	// Input
+
+	// SOURCES hands the grid to its panel; otherwise the shelf owns it.
+	override PDA_Grid NavGrid()
+	{
+		return (mode == MODE_SOURCES && sources) ? sources.list : grid;
+	}
+
+	override void HitTest(double mx, double my)
+	{
+		// The chip is live in both views.
+		srcHot = SourceChipAt(mx, my);
+
+		if(mode == MODE_SOURCES) { if(sources) sources.Hover(mx, my); return; }
+
+		Super.HitTest(mx, my);
+
+		if(views) views.hover = views.PageAt(mx, my);
+	}
+
+	// 4 px slop on each edge.
+	private bool SourceChipAt(double mx, double my) const
+	{
+		if(srcW <= 0 || srcH <= 0) return false;
+		if(my < srcY - 4 || my > srcY + srcH + 4) return false;
+
+		return mx >= srcX - 4 && mx <= srcX + srcW + 4;
+	}
+
+	// Shared by the chip click and the S key.
+	private void SwapMode()
+	{
+		mode = (mode == MODE_SOURCES) ? MODE_RACK : MODE_SOURCES;
+		PDA_GridTab.Tick_();
+	}
+
+	// Click priority: chip, view pager, then the hovered list cell; the panel takes no clicks.
+	override void Activate()
+	{
+		if(ByPointer() && srcHot) { SwapMode(); return; }
+
+		// The view pager exists only in RACK.
+		if(ByPointer() && mode == MODE_RACK && views
+		   && (views.hover >= 0 || views.hoverPrev || views.hoverNext))
+		{
+			bool moved = views.hoverPrev ? views.Move(-1)
+					   : views.hoverNext ? views.Move(1)
+										 : views.Go(views.hover);
+
+			if(moved) { ApplyView(); PDA_GridTab.Tick_(); }
+			return;
+		}
+
+		// Commits the clicked cell via NavGrid(), so one call serves both views.
+		Super.Activate();
+	}
+
+	// The keyboard route to the chip (S) and the view pager (V): the arrows drive the list.
+	override bool TypedChar(int ch)
+	{
+		switch(ch)
+		{
+			case 83:	// S
+			case 115:	// s
+				if(!arcade) return false;
+				SwapMode();
+				return true;
+
+			case 86:	// V
+			case 118:	// v
+				CycleView(1);
+				return true;
+		}
+
+		return false;
+	}
+
+	// PDA_Pager wraps by default.
+	private void CycleView(int step)
+	{
+		if(mode != MODE_RACK || !views || views.count < 2) return;
+		if(!views.Move(step)) return;
+
+		ApplyView();
+		PDA_GridTab.Tick_();
+	}
+
+	override bool Back()
+	{
+		// Esc leaves SOURCES before leaving the tab.
+		if(mode == MODE_SOURCES) { mode = MODE_RACK; return true; }
+
+		// Esc resets a changed view before leaving the tab.
+		if(viewIdx != 0 && views) { views.Home(); ApplyView(); return true; }
+
+		return false;
+	}
+
+	// Points the panel at the shelf cursor. Runs every frame because nav, pointer and scroll all move it.
+	private void Follow()
+	{
+		// Shelf cell N is armoury index N.
+		int i = grid.cursor;
+		if(i == shown) return;
+
+		shown = i;
+
+		if(gun) gun.Show(rack.TypeAt(i));
+
+		BuildViews(i);
+	}
+
+	// Pin the animation to the chosen chain, or let it cycle on the pickup.
+	private void ApplyView()
+	{
+		viewIdx = views ? views.page : 0;
+
+		if(!gun) return;
+
+		// View 0 (pickup) and upView (upgrade) draw no chain; the animator keeps cycling undrawn.
+		if(viewIdx <= 0 || viewIdx == upView) { gun.Resume(); return; }
+
+		gun.SetPhase(viewIdx - 1);
+
+		// After SetPhase, which selects the chain. Toggle chains play back to their start.
+		gun.SetPingPong(rack.ViewReturnsAt(shown, gun.PhaseName()));
+	}
+
+	// Draw
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page) return;
+
+		if(rack) rack.Sync();
+
+		double y = top;
+
+		// Drawn before the empty-rack return: the sources board reads from config and works with no pawn.
+		if(arcade)
+			DrawSourceChip(f, right, y, u,
+						   page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
+
+		if(mode == MODE_RACK && (!rack || rack.Size() == 0))
+		{
+			DrawEmpty(f, left, right, y + 40 * u, u,
+					  "THIS GAME HAS NO WEAPONS");
+
+			DrawKeys(f, left);
+			return;
+		}
+
+		y = DrawHeading(f, y, u, Label()) + 20 * u;
+
+		Screen.Dim(Sk().divider, 0.5,
+				   int(left), int(y), int(right - left), max(1, int(2 * u)));
+		y += 20 * u;
+
+		if(mode == MODE_SOURCES) DrawSources(f, left, right, y, u);
+		else                     DrawRack(f, left, right, y, u,
+										  page.bottom);
+
+		DrawKeys(f, left);
+	}
+
+	// Toggle chip, right-aligned on the title row.
+	private void DrawSourceChip(Font f, double right, double y, double u,
+								double a)
+	{
+		String lab = "S  DAMAGE SOURCES";
+
+		double scl = 0.26 * u;
+		double bw = 18 * u;			// the state box
+		double gap = 7 * u;
+
+		srcW = bw + gap + page.PWidth(f, lab, scl);
+		srcX = right - srcW;
+		srcH = max(page.PHeight(f, scl), bw);
+
+		// Vertically centred on the heading line.
+		srcY = y + (page.PHeight(f, PDA_Page.TITLE_SCL * u) - srcH) * 0.5;
+
+		bool on = (mode == MODE_SOURCES);
+
+		if(srcHot)
+			Screen.Dim(Sk().hover, 0.35 * a, int(srcX - 4 * u),
+					   int(srcY - 3 * u), max(1, int(srcW + 8 * u)),
+					   max(1, int(srcH + 6 * u)));
+
+		double bh = max(2.0, srcH * 0.62);
+		double by = srcY + srcH * 0.5 - bh * 0.5;
+
+		Color bc = on ? Sk().accent : Sk().rule;
+		double ba = (on ? 0.95 : 0.35) * a;
+
+		// Filled when on, outlined when off.
+		if(on)
+			Screen.Dim(bc, 0.35 * a, int(srcX), int(by), max(1, int(bw)),
+					   max(1, int(bh)));
+
+		Outline(srcX, by, bw, bh, 1.6 * u, bc, ba);
+
+		page.PText(f, lab, srcX + bw + gap, srcY,
+				   on ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
+				   (on ? 1.0 : 0.55) * a,
+				   srcHot ? Sk().inkHover : 0);		// 0 is PText's "no tint"
+	}
+
+	override String HeadFigure(double p)
+	{
+		return page.Count(mode == MODE_SOURCES ? (sources ? sources.Total() : 0)
+											   : rack.HeldCount(), p);
+	}
+
+	override String HeadSub(double p)
+	{
+		if(mode == MODE_SOURCES)
+			return "LIFETIME KILLS   "
+				   .. page.Count(sources ? sources.Rows() : 0, p) .. " SOURCES";
+
+		// The headline counts weapons handled; this line gives the roster total.
+		return String.Format("OF %d WEAPONS", rack.Size());
+	}
+
+	private void DrawKeys(Font f, double left)
+	{
+		Array<String> what, keys;
+
+		if(mode == MODE_SOURCES || (rack && rack.Size() > 0)) { what.Push("Pick"); keys.Push("Arrows"); }
+
+		if(mode == MODE_SOURCES)
+		{
+			what.Push("Weapon rack");	keys.Push("S");
+		}
+		else
+		{
+			// V turns pages of views only when there is more than one.
+			if(views && views.count > 1) { what.Push("View"); keys.Push("V"); }
+
+			if(arcade) { what.Push("Damage sources"); keys.Push("S"); }
+		}
+
+		page.DrawLegend(f, what, keys, left);
+	}
+
+	// Rack: shelf on the right (PDA_Layout.SHELF_FRAC), selected-weapon panel on the left. Bands come from PDA_Rect splitters.
+	private void DrawRack(Font f, double left, double right, double y,
+						  double u, double floorY)
+	{
+		let box = PDA_Rect.Make(left, y, right - left, max(0.0, floorY - y));
+
+		PDA_Rect panel, shelf;
+		[shelf, panel] = box.SplitRight(box.w * PDA_Layout.SHELF_FRAC);
+
+		DrawShelf(f, shelf.Inset(6 * u), u, rack.Size());
+
+		Follow();
+
+		DrawPanel(f, panel, u);
+	}
+
+	override bool ShelfCarried(int cell) { return rack.CarriedAt(cell); }
+
+	// One shelf cell: the weapon's pickup sprite. A never-held weapon draws as a silhouette labelled ???.
+	override void DrawShelfCell(Font f, double cx, double cy, double u, int cell,
+								double a)
+	{
+		double cw = grid.cellW;
+		double chh = grid.cellH;
+
+		bool known = rack.HeldAt(cell);
+
+		double artH = chh * 0.62;
+		double midX = cx + (cw - SHELF_GAP * u) * 0.5;
+
+		// An unheld weapon draws as the PDA_GridTab.DrawArt silhouette.
+		String art = rack.SpriteAt(cell);
+
+		// An empty name is invalid (texturemanager.cpp:164-167).
+		TextureID tex = TexMan.CheckForTexture(art, TexMan.Type_Any);
+
+		double aw = cw - 16 * u;
+		let r = PDA_Viewport.FitIn(PDA_Rect.Make(midX - aw * 0.5, cy + 8 * u, aw, artH), tex);
+		bool drew = r != null;
+
+		if(drew) DrawArt(tex, r.x, r.y, r.w, r.h, a, !known);
+
+		// Grey box only when no usable frame exists.
+		if(!drew)
+			Screen.Dim(Sk().absent, 0.22 * a,
+					   int(midX - artH * 0.3), int(cy + 8 * u + artH * 0.2),
+					   max(1, int(artH * 0.6)), max(1, int(artH * 0.6)));
+
+		String lab = known ? rack.NameAt(cell) : "???";
+
+		double fit = cw - 12 * u;
+		double ls = page.PShrink(f, lab, 0.20 * u, fit);
+
+		FitText(f, lab, midX, cy + chh - 22 * u,
+				known ? Font.CR_WHITE : Font.CR_DARKGRAY, ls, fit, true, a);
+	}
+
+	// The left-hand panel: the selected weapon, large, and what it is.
+	private void DrawPanel(Font f, PDA_Rect box, double u)
+	{
+		if(!box || box.Empty() || shown < 0 || shown >= rack.Size()) return;
+
+		let inner = box.Inset(8 * u);
+		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
+
+		PDA_Rect title, rest;
+		[title, rest] = inner.SplitTop(CARD_TITLE * u);
+
+		// Two columns (art left, facts right) when rest.w >= FACTS_MIN + ART_MIN; otherwise the facts stack under the art.
+		bool twoCol = rest.w >= (FACTS_MIN + ART_MIN) * u;
+
+		PDA_Rect art, facts;
+
+		if(twoCol)
+			[facts, art] = rest.SplitRight(max(FACTS_MIN * u,
+											   rest.w * (1.0 - PDA_Layout.ART_FRAC)));
+		else
+			[facts, art] = rest.SplitBottom(rest.h * SPEC_FRAC);
+
+		String nm = rack.HeldAt(shown) ? rack.NameAt(shown) : "UNRECORDED";
+
+		double fit = title.w - 80 * u;
+		double ns = page.PShrink(f, nm, 0.42 * u, fit, true);
+
+		FitText(f, nm, title.x, title.y,
+				rack.HeldAt(shown) ? Font.CR_GOLD : Font.CR_DARKGRAY,
+				ns, fit, false, a, true);
+
+		String sl = String.Format("SLOT %d", rack.SlotAt(shown));
+
+		page.PText(f, sl, title.Right() - page.PWidth(f, sl, 0.26 * u),
+				   title.y + 4 * u, Font.CR_DARKGRAY, 0.26 * u, false, a);
+
+		Screen.Dim(Sk().divider, 0.5 * a, int(title.x),
+				   int(title.Bottom() - 2 * u), max(1, int(title.w)),
+				   max(1, int(2 * u)));
+
+		// The art keeps a band at its foot for the pager and the caption.
+		double footH = (views && views.count > 1) ? ViewPips(f, u) + views.Tall(f, u) : 0;
+
+		PDA_Rect foot, canvas;
+		[foot, canvas] = art.SplitBottom(footH);
+
+		DrawHero(f, canvas, u, a);
+
+		if(footH > 0) DrawViewPager(f, foot, u, a);
+
+		if(rack.HeldAt(shown)) DrawFacts(f, facts.Inset(6 * u), u, a);
+	}
+
+	// The pager and the name of what it is showing, under the art.
+	private void DrawViewPager(Font f, PDA_Rect box, double u, double a)
+	{
+		String nm = ViewName();
+
+		if(nm.Length() > 0)
+			page.PText(f, nm, box.MidX(), box.y + VIEW_GAP * u, Font.CR_WHITE, VIEW_SCL * u,
+					   true, a);
+
+		views.Layout(box.MidX(), box.y + ViewPips(f, u), u);
+		views.Draw(f, Sk(), a);
+	}
+
+	// From the art's foot to the pager's pips: the name, then room for the buttons, taller than the pips.
+	private double ViewPips(Font f, double u) const
+	{
+		return (VIEW_GAP + (PDA_Pager.CARET_H - PDA_Pager.PIP_H) * 0.5) * u + page.PHeight(f, VIEW_SCL * u);
+	}
+
+	const VIEW_GAP = 6.0;		// the art to the name
+	const VIEW_SCL = 0.26;
+
+	// The right-hand column: the figures, then the fire modes.
+	private void DrawFacts(Font f, PDA_Rect box, double u, double a)
+	{
+		if(!box || box.Empty()) return;
+
+		double yy = DrawSpec(f, box, u);
+
+		if(rack.ModeCount(shown) <= 0) return;
+
+		yy += 10 * u;
+
+		Screen.Dim(Sk().divider, 0.5 * a, int(box.x), int(yy),
+				   max(1, int(box.w)), max(1, int(2 * u)));
+		yy += 12 * u;
+
+		DrawModes(f, box, yy, u, a);
+	}
+
+	// Fire modes, read-only; the in-game wheel is the control. Locked modes draw as silhouettes with their unlock item.
+	private void DrawModes(Font f, PDA_Rect box, double yy, double u,
+						   double a)
+	{
+		page.PText(f, "FIRE MODES", box.x, yy, Font.CR_GRAY, 0.24 * u,
+				   false, a);
+		yy += page.PHeight(f, 0.24 * u) + 8 * u;
+
+		double icon = MODE_ICON * u;
+
+		for(int m = 0; m < rack.ModeCount(shown); m++)
+		{
+			if(yy + icon > box.Bottom()) break;
+
+			bool open = rack.ModeHeldAt(shown, m);
+
+			String ip = rack.ModeIconAt(shown, m);
+
+			if(ip.Length() > 0)
+			{
+				TextureID t = TexMan.CheckForTexture(ip, TexMan.Type_Any);
+				let r = PDA_Viewport.FitIn(PDA_Rect.Make(box.x, yy, icon, icon), t);
+
+				if(r) DrawArt(t, r.x, r.y, r.w, r.h, a, !open);
+			}
+
+			String nm = rack.ModeNameAt(shown, m);
+
+			double tx = box.x + icon + 8 * u;
+			double fit = box.Right() - tx;
+			double ls = page.PShrink(f, nm, 0.28 * u, fit);
+
+			double ny = yy + icon * 0.5 - page.PHeight(f, ls) * 0.5;
+
+			String needs = open ? "" : NeedLine(m);
+
+			double ds = page.PShrink(f, needs, 0.21 * u, fit);
+
+			// Name and unlock centred as a block on the icon.
+			if(needs.Length() > 0)
+				ny -= (page.PHeight(f, ds) + 3 * u) * 0.5;
+
+			FitText(f, nm, tx, ny, open ? Font.CR_WHITE : Font.CR_DARKGRAY, ls, fit,
+					false, open ? a : a * 0.75);
+
+			FitText(f, needs, tx, ny + page.PHeight(f, ls) + 3 * u, Font.CR_DARKGRAY, ds,
+					fit, false, a * 0.85);
+
+			yy += icon + 10 * u;
+		}
+	}
+
+	// What a locked mode of the shown weapon waits for: its upgrade pickup, by tag.
+	private String NeedLine(int m) const
+	{
+		String tag = TagOf(rack.ModeUpgradeAt(shown, m));
+
+		return "NEEDS " .. (tag.Length() > 0 ? tag : "ITS UPGRADE");
+	}
+
+	// Hero picture, in order: pickup model angle sheet (PB's GRAPHICS/voxel-sprite-renders),
+	// floor pickup sprite, then first-person art cropped through PDA_Viewport.
+	private void DrawHero(Font f, PDA_Rect box, double u, double a)
+	{
+		if(!box || box.Empty()) return;
+
+		PDA_Chrome.Panel(box.x, box.y, box.w, box.h, u, Sk(),
+						 0.9 * max(a, 0.01));
+
+		if(!rack.HeldAt(shown))
+		{
+			page.PText(f, rack.CarriedAt(shown) ? "DRAW IT TO RECORD IT" : "PICK IT UP TO RECORD IT", box.MidX(), box.MidY(),
+					   Font.CR_DARKGRAY, 0.28 * u, true, a);
+			return;
+		}
+
+		let inner = box.Inset(10 * u);
+		double capY = box.Bottom() - 24 * u;
+
+		// Upgrade view: the upgrade pickup, as a silhouette until found.
+		if(viewIdx == upView && upView >= 0)
+		{
+			String uc = rack.UpgradeClassAt(shown);
+			bool on = rack.UpgradeHeldAt(shown);
+
+			if(DrawModelOf(uc, inner, u, a, !on)
+			   || DrawSpriteOf(rack.UpgradeSpriteAt(shown), inner, u, a, !on))
+			{
+
+				page.PText(f, on ? "FITTED" : "NOT FOUND YET",
+						   inner.MidX(), capY,
+						   on ? Font.CR_GREEN : Font.CR_DARKGRAY,
+						   0.26 * u, true, a);
+				return;
+			}
+
+			page.PText(f, "NO PREVIEW", inner.MidX(), inner.MidY(),
+					   Font.CR_DARKGRAY, 0.28 * u, true, a);
+			return;
+		}
+
+		// View 0: the pickup model, else its sprite. Other views are cropped chains (pda_weapon_crops.txt, make_weapon_crops.py).
+		if(viewIdx <= 0)
+		{
+			// A fitted upgrade replaces the weapon, so the upgrade's art is shown.
+			if(rack.UpgradeHeldAt(shown))
+			{
+				String uc = rack.UpgradeClassAt(shown);
+
+				if(DrawModelOf(uc, inner, u, a)) return;
+				if(DrawSpriteOf(rack.UpgradeSpriteAt(shown), inner, u, a))
+					return;
+			}
+
+			if(DrawModel(inner, u, a)) return;
+			if(DrawPickup(inner, u, a)) return;
+		}
+
+		// A chain with no crop row draws whole; `pda_dev 1` prints each READY crop row (CSH_Armoury.Report).
+		PDA_Rect crop = rack.CropAt(shown, gun ? gun.PhaseName() : "");
+
+		bool drew = PDA_Viewport.DrawView(inner, gun, crop, a);
+
+		if(!drew)
+		{
+			page.PText(f, "NO PREVIEW", inner.MidX(), inner.MidY(),
+					   Font.CR_DARKGRAY, 0.28 * u, true, a);
+			return;
+		}
+
+		// Chain views are named by the pager; the fallback chain plays under its PICKUP label.
+		if(gun && viewIdx <= 0)
+			page.PText(f, gun.PhaseName(), inner.MidX(), capY, Font.CR_WHITE,
+					   0.26 * u, true, a);
+	}
+
+	// Pickup model: one angle-sheet cell per SPIN_TICS on the page clock. DTA_Src* sets the source rect,
+	// normalised to the texture's display size (v_draw.cpp:1120-1131).
+	private bool DrawModel(PDA_Rect box, double u, double a)
+	{
+		return DrawModelOf(rack.ClassAt(shown), box, u, a);
+	}
+
+	// By class name, so upgrade sheets share this path.
+	private bool DrawModelOf(String cls, PDA_Rect box, double u, double a,
+							 bool hide = false)
+	{
+		if(!box || box.Empty() || cls.Length() == 0) return false;
+
+		String sheet;
+		int frames, cols, cell;
+
+		[sheet, frames, cols, cell] = rack.ModelFor(cls);
+
+		if(sheet.Length() == 0 || frames <= 0 || cols <= 0 || cell <= 0)
+			return false;
+
+		TextureID tex = TexMan.CheckForTexture(sheet, TexMan.Type_Any);
+		if(!tex.IsValid()) return false;
+
+		int f = (frames > 1 && page)
+			  ? (page.pageTic / SPIN_TICS) % frames : 0;
+
+		double fit = min(box.w, box.h);
+
+		// One angle cell of the sheet, so a hidden upgrade turns as a silhouette.
+		DrawArt(tex, box.MidX() - fit * 0.5, box.MidY() - fit * 0.5, fit, fit,
+				a, hide, cell * (f % cols), cell * (f / cols), cell, cell);
+
+		return true;
+	}
+
+	// Floor pickup, fitted; false when there is none. The FloorArtAt gate matters: SpriteAt can return
+	// a first-person frame, which needs the cropped draw.
+	private bool DrawPickup(PDA_Rect box, double u, double a)
+	{
+		if(!rack.FloorArtAt(shown)) return false;
+
+		return DrawSpriteOf(rack.SpriteAt(shown), box, u, a);
+	}
+
+	// One named frame, fitted; `hide` draws it as a silhouette.
+	private bool DrawSpriteOf(String art, PDA_Rect box, double u, double a,
+							  bool hide = false)
+	{
+		if(!box || box.Empty() || art.Length() == 0) return false;
+
+		TextureID tex = TexMan.CheckForTexture(art, TexMan.Type_Any);
+
+		let r = PDA_Viewport.FitIn(box, tex);
+		if(!r) return false;
+
+		DrawArt(tex, r.x, r.y, r.w, r.h, a, hide);
+
+		return true;
+	}
+
+	// Spec sheet in the shared two-column figure format. Returns the y where it ended.
+	private double DrawSpec(Font f, PDA_Rect box, double u)
+	{
+		if(!box || box.Empty()) return 0;
+
+		double scl = 0.26 * u;
+		double lh = page.PHeight(f, scl) + 5 * u;
+		double yy = box.y + 6 * u;
+
+		double p = page.Reveal(PDA_GridTab.CELL_STEP);
+
+		String ammo = rack.Ammo1At(shown);
+		String aart = rack.AmmoArtAt(shown);
+
+		if(aart.Length() > 0)
+		{
+			TextureID at = TexMan.CheckForTexture(aart, TexMan.Type_Any);
+			double bx = AMMO_ART * u;
+
+			PDA_Viewport.DrawFitted(PDA_Rect.Make(box.Right() - bx, yy + bx * 0.4 - bx * 0.5,
+												  bx, bx), at, page.LabelAlpha(p));
+		}
+
+		yy = Fig(f, box.x,
+				 box.Right() - (aart.Length() > 0 ? AMMO_ART * u + 6 * u : 0),
+				 yy, lh, scl, "AMMO",
+				 ammo.Length() > 0 ? ammo : "NONE", Font.CR_WHITE, p);
+
+		// A real second ammo type, when there is one.
+		String ammo2 = rack.Ammo2At(shown);
+
+		if(ammo2.Length() > 0 && ammo2 != ammo)
+			yy = Fig(f, box.x, box.Right(), yy, lh, scl, "ALT AMMO",
+					 ammo2, Font.CR_WHITE, p);
+
+		// Otherwise AmmoType2 is the magazine; show its capacity.
+		if(rack.MagCapAt(shown) > 0)
+			yy = Fig(f, box.x, box.Right(), yy, lh, scl, "MAGAZINE",
+					 String.Format("%d", rack.MagCapAt(shown)),
+					 Font.CR_WHITE, p);
+
+		if(rack.Use1At(shown) > 0)
+			yy = Fig(f, box.x, box.Right(), yy, lh, scl, "PER SHOT",
+					 String.Format("%d", rack.Use1At(shown)),
+					 Font.CR_WHITE, p);
+
+		// How hard a hit pushes the target, against the game's standard gun; shown only off the
+		// standard (ApplyKickback, interaction.zs:4-17).
+		int kick = rack.KickAt(shown);
+		int norm = gameinfo.defKickback;
+
+		if(norm > 0 && kick != norm)
+			yy = Fig(f, box.x, box.Right(), yy, lh, scl, "KNOCKBACK",
+					 kick > 0 ? String.Format("%d%%", kick * 100 / norm) : "NONE",
+					 Font.CR_WHITE, p);
+
+		if(arcade)
+			yy = Fig(f, box.x, box.Right(), yy, lh, scl, "KILLS",
+					 String.Format("%d", rack.KillsAt(shown)), Font.CR_GOLD, p);
+
+		String fl = rack.FlagsAt(shown);
+
+		if(fl.Length() > 0)
+		{
+			page.PText(f, fl, box.x, yy + 2 * u, Font.CR_DARKGRAY, 0.22 * u,
+					   false, page.LabelAlpha(p));
+
+			yy += page.PHeight(f, 0.22 * u) + 4 * u;
+		}
+
+		return yy;
+	}
+
+	// Pager pages: 0 pickup, 1..n chains, upgrade last.
+	private void BuildViews(int i)
+	{
+		if(!views) return;
+
+		upView = (rack && rack.HasUpgradeAt(i))
+			   ? 1 + (gun ? gun.PhaseCount() : 0) : -1;
+
+		views.SetCount(1 + (gun ? gun.PhaseCount() : 0)
+						 + (upView >= 0 ? 1 : 0));
+		views.Go(0);
+
+		viewIdx = 0;
+
+		if(gun) gun.Resume();
+	}
+
+	// What the current page is called, for the caption under the art.
+	private String ViewName() const
+	{
+		if(viewIdx <= 0) return "PICKUP";
+		if(viewIdx == upView) return "UPGRADE";
+
+		return gun ? gun.LabelAt(viewIdx - 1) : "";
+	}
+
+	// SOURCES: the damage-source board
+	private void DrawSources(Font f, double left, double right, double y,
+							 double u)
+	{
+		if(!sources) return;
+
+		sources.Sync();
+
+		if(sources.Rows() == 0)
+		{
+			DrawEmpty(f, left, right, y + 20 * u, u,
+					  "NO WEAPON HISTORY RECORDED YET");
+			return;
+		}
+
+		sources.Layout(left, right, y, page.bottom, u);
+		sources.Draw(f, Sk(), page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
+	}
+}

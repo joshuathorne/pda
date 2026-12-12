@@ -1,0 +1,114 @@
+// PDA_TabQuit: rail action that leaves the game after the device's own yes/no.
+// The device replaces the main menu at the title, so it carries the QUIT row.
+// A rail click (IsAction), Enter, or a click on the panel asks; a click elsewhere
+// does nothing.
+class PDA_TabQuit : PDA_GridTab
+{
+	override String Label() { return "QUIT"; }
+	override String Icon() { return "Graphics/pdaicon/csh_tab_quit.png"; }
+
+	// Last on the rail, after SETTINGS 800, SAVE 900 and LOAD 910
+	// (screens/tabsettings.txt, screens/tabsave.txt).
+	override int Order() { return 990; }
+
+	override int Contexts() { return PDA_Page.CTX_ALL; }
+
+	override bool IsAction() { return true; }
+
+	// Prompt panel width and its padding above the title and below the legend, design units.
+	const BOX_W   = 640.0;
+	const BOX_PAD = 34.0;
+
+	// The divider's gaps above and below, design units.
+	const RULE_GAP = 8.0;
+	const ACT_GAP  = 22.0;
+
+	// The panel last drawn, pixels, and whether the pointer is on it.
+	private PDA_Rect box;
+	private bool boxHot;
+
+	override void Nav(int dx, int dy) {}
+
+	override void Hover(double mx, double my, bool moved)
+	{
+		boxHot = box && box.Contains(mx, my);
+	}
+
+	const LOSS_NOTE = "NOTHING IS SAVED ON THE WAY OUT.";
+
+	// m_quickexit skips the question, as the engine's menu_quit does
+	// (messagebox.cpp:45, doommenu.cpp:381-384).
+	override void Activate()
+	{
+		if(!page) return;
+
+		// rail.hover still holds the click's entry: PDA_Page performs a click before it
+		// hit-tests the rail again.
+		int me = page.tabs.Find(self);
+
+		if(ByPointer() && !boxHot && page.rail.hover != me) return;
+
+		PDA_GridTab.Tick_();
+
+		let quick = CVar.FindCVar('m_quickexit');
+
+		if(quick && quick.GetBool())
+		{
+			Confirmed();
+			return;
+		}
+
+		// YES reaches only the active tab (PDA_Page.CloseAsk), so a rail click
+		// takes focus before asking.
+		page.Focus(me);
+
+		page.Confirm("QUIT THE GAME?\n\n" .. LOSS_NOTE .. "\n\n"
+					 .. Stringtable.Localize("$PRESSYN"));
+	}
+
+	// `quit` throws CExitEvent (c_enginecmds.cpp:60-63), skipping ENDOOM and the quit sound that
+	// menu_quit plays (doommenu.cpp:364-371, 404-413). Runs through PDA_Page.DeferCommand.
+	override void Confirmed()
+	{
+		if(page) page.DeferCommand("quit");
+	}
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page) return;
+
+		double cx = page.cx;
+
+		double boxW = min(right - left, BOX_W * u);
+		double boxH = (2 * BOX_PAD + RULE_GAP + ACT_GAP) * u
+					+ page.PHeight(f, PDA_Page.TITLE_SCL * u) + PDA_Legend.Height(u);
+		double boxX = cx - boxW * 0.5;
+		double boxY = top + max(0.0, (page.lay.Region(PDA_Layout.REG_CONTENT)
+									  .Bottom() - top - boxH) * 0.40);
+
+		box = PDA_Rect.Make(boxX, boxY, boxW, boxH);
+
+		PDA_Chrome.Panel(boxX, boxY, boxW, boxH, u, Sk(), 0.95);
+
+		if(boxHot)
+			Screen.Dim(Sk().hover, 0.35, int(boxX), int(boxY), int(boxW), int(boxH));
+
+		double y = boxY + BOX_PAD * u;
+
+		y = DrawTitle(f, y, u, Label(), Font.CR_GOLD) + RULE_GAP * u;
+
+		Screen.Dim(Sk().divider, 0.5, int(boxX + 28 * u), int(y),
+				   max(1, int(boxW - 56 * u)), max(1, int(2 * u)));
+		y += ACT_GAP * u;
+
+		double p = page.Reveal(PDA_Page.ROW_STEP * 2);
+
+		Array<String> what, keys;
+		what.Push("Quit");
+		keys.Push("Enter");
+
+		double w = PDA_Legend.PairWidth(f, what[0], keys[0], u);
+
+		PDA_Legend.Draw(f, Sk(), what, keys, cx - w * 0.5, y, boxX + boxW, u, page.LabelAlpha(p));
+	}
+}

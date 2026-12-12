@@ -20,25 +20,10 @@ class PDA_MenuRows : StaticEventHandler
 			Drop('PDA_Options', "$PDA_TITLE_QUIET");
 			Drop('PDA_Options', "$PDA_TITLE_QUIET_NOTE");
 		}
-
-		if(!PDA_Presence.Arcade()) Drop('ParryRangeMenu', "$RANGE_MODE");
-
-		if(!PDA_Presence.Parry())
-		{
-			Drop('ParryRangeMenu', "$RANGE_PARTNER_ATTACK");
-			Drop('ParryRangeMenu', "$RANGE_AUTO_FIRE_AT_YOU");
-			Drop('ParryRangeMenu', "$RANGE_SHOT_SPEED");
-			Drop('ParryRangeMenu', "$RANGE_FIRING_DISTANCE");
-			Drop('ParryRangeMenu', "$RANGE_TIME_BETWEEN_SHOTS");
-		}
-
-		// The pen help's example names a monster this stack has.
-		Drop('ParryRangeMenu', PDA_Presence.MonsterPack() ? "$RANGE_PEN_SYNTAX"
-														  : "$RANGE_PEN_SYNTAX_PACK");
 	}
 
-	// Removes the row, then a blank line left beside another or at the end.
-	private ui void Drop(Name menuName, String label)
+	// Removes the row, then a blank line left beside another or at the end. Other mods call it for their own menus.
+	ui static void Drop(Name menuName, String label)
 	{
 		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(menuName));
 		if(!om) return;

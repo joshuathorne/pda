@@ -83,8 +83,65 @@ class PDA_LoadoutRoster ui
 
 		guns.Clear();
 
+		if(ScriptSlots(guns, at)) return;
 		if(who == LiveType()) LiveSlots(guns, at);
 		if(guns.Size() == 0) ClassSlots(guns, at, who);
+	}
+
+	// A game whose scripts hand out weapons that sit in no slot (Total Chaos) has them published by Arcade
+	// Doom as csh_game_weapons, "Class:slot:WORD|..."; "" otherwise. Such a game offers no loadouts: its scripts
+	// own the inventory.
+	clearscope static String ScriptWeapons()
+	{
+		if(!PDA_Presence.Arcade()) return "";
+
+		let c = CVar.FindCVar('csh_game_weapons');
+		return c ? c.GetString() : "";
+	}
+
+	private clearscope static bool ScriptSlots(out Array<class<Weapon> > guns, out Array<int> at)
+	{
+		String list = ScriptWeapons();
+		if(list.Length() == 0) return false;
+
+		at.Clear();
+		Array<String> parts;
+		list.Split(parts, "|", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < parts.Size(); i++)
+		{
+			Array<String> f;
+			parts[i].Split(f, ":");
+
+			class<Weapon> w = f[0];
+			if(!w) continue;
+
+			guns.Push(w);
+			at.Push(f.Size() > 1 ? f[1].ToInt() : 0);
+		}
+		return guns.Size() > 0;
+	}
+
+	// The game's own word for a script-given weapon, "" for any other.
+	clearscope static String ScriptWeaponName(class<Weapon> w)
+	{
+		String list = ScriptWeapons();
+		if(list.Length() == 0 || !w) return "";
+
+		String want = String.Format("%s:", w.GetClassName());
+		Array<String> parts;
+		list.Split(parts, "|", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < parts.Size(); i++)
+		{
+			if(parts[i].Left(want.Length()) ~== want)
+			{
+				Array<String> f;
+				parts[i].Split(f, ":");
+				return f.Size() > 2 ? f[2] : "";
+			}
+		}
+		return "";
 	}
 
 	// The class the console player plays in a run, else the one NEW GAME starts; null when the
@@ -149,7 +206,27 @@ class PDA_LoadoutRoster ui
 	// A slotted weapon the player can meet here. PB lists every weapon with art.
 	private clearscope static bool Usable(class<Weapon> w, class<PlayerPawn> who)
 	{
-		return HasArt(w) && (PDA_Presence.Brutality() || !Replaced(w)) && !Gag(w, who);
+		return HasArt(w) && (PDA_Presence.Brutality() || !Replaced(w)) && !Gag(w, who) && Pickable(w, who);
+	}
+
+	// The class may pick the weapon up, by the lists Inventory.CanPickup reads (inventory.zs:609-630). KEYCONF
+	// slots every Hexen class's weapons for a foreign player class (filter/game-hexen/keyconf.slots), so each
+	// Hexen class's slots also hold the two others' weapons.
+	private clearscope static bool Pickable(class<Weapon> w, class<PlayerPawn> who)
+	{
+		if(!who) return true;
+
+		let wd = GetDefaultByType(w);
+		int only = wd.RestrictedToPlayerClass.Size();
+
+		for(int i = 0; i < only; i++)
+			if(Descends(who, wd.RestrictedToPlayerClass[i].GetClassName())) return true;
+		if(only > 0) return false;
+
+		for(int i = 0; i < wd.ForbiddenToPlayerClass.Size(); i++)
+			if(Descends(who, wd.ForbiddenToPlayerClass[i].GetClassName())) return false;
+
+		return true;
 	}
 
 	// A weapon `give weapons` skips (+WEAPON.CHEATNOTWEAPON, player_cheat.zs) that only its own
@@ -346,7 +423,8 @@ class PDA_LoadoutRoster ui
 		}
 	}
 
-	// Extreme SelectionOrder in a slot; ties keep the earlier entry.
+	// Extreme SelectionOrder in a slot, among the class's start items there when it has any; ties keep the earlier
+	// entry. Brutal Doom Platinum starts with BrutalPistol, whose slot also holds MP40 at a lower SelectionOrder.
 	private clearscope static String Pick(class<PlayerPawn> who, int sl, bool highest)
 	{
 		String best;
@@ -357,23 +435,30 @@ class PDA_LoadoutRoster ui
 		Array<int> at;
 		SlotTable(guns, at, who);
 
-		for(int k = 0; k < guns.Size(); k++)
-		{
-			if(at[k] != sl) continue;
+		Array<String> start;
+		StartGuns(start, who ? who : PlayerType());
 
-			let w = guns[k];
-			let wd = Weapon(GetDefaultByType(w));
-			if(!wd) continue;
-
-			double o = wd.SelectionOrder;
-
-			if(!got || (highest ? o > bestOrder : o < bestOrder))
+		for(int pass = 0; pass < 2 && !got; pass++)
+			for(int k = 0; k < guns.Size(); k++)
 			{
-				got = true;
-				bestOrder = o;
-				best = String.Format("%s", w.GetClassName());
+				if(at[k] != sl) continue;
+
+				let w = guns[k];
+				let wd = Weapon(GetDefaultByType(w));
+				if(!wd) continue;
+
+				String cn = w.GetClassName();
+				if(pass == 0 && IndexOf(start, cn) < 0) continue;
+
+				double o = wd.SelectionOrder;
+
+				if(!got || (highest ? o > bestOrder : o < bestOrder))
+				{
+					got = true;
+					bestOrder = o;
+					best = cn;
+				}
 			}
-		}
 
 		return best;
 	}
@@ -673,14 +758,10 @@ class PDA_LoadoutRoster ui
 		return c ? TagOf(c) : cn;
 	}
 
-	// Class default Tag, else the class name.
+	// Class default Tag, else the class name in words (PDA_Monsters.NameOf).
 	private clearscope static String TagOf(class<Actor> c)
 	{
-		let d = GetDefaultByType(c);
-		if(!d) return String.Format("%s", c.GetClassName());
-
-		String t = d.GetTag("");
-		return t.Length() > 0 ? t : String.Format("%s", c.GetClassName());
+		return PDA_Monsters.NameOf(c);
 	}
 
 	// By name, walking parents, so no PB class is named at compile time.

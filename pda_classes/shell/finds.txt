@@ -1,6 +1,6 @@
-// PDA_Finds: what the player has found, one cvar per kind, as keys joined by ','. A key is GAME:CLASS, or
-// GAME:CLASS@SIZE for a class that DEHACKED patches of that size edit. GAME is the first player class, so games and
-// mods that share an ini keep their own. A powerup's key may also be a bare CLASS, or pb:CLASS with PB.
+// PDA_Finds: what the player has found, one cvar per kind, as keys joined by ','. A key is the CLASS, or
+// CLASS@SIZE for a class that DEHACKED patches of that size edit. One find per monster type: a class found in any
+// game of an ini section counts wherever it is loaded (the engine keeps one section per game family).
 class PDA_Finds
 {
 	const SEP = ",";
@@ -8,13 +8,12 @@ class PDA_Finds
 	// What is found here counts.
 	clearscope static bool Counts()
 	{
-		return PDA_Bridge.LevelIsRun() && !ParryRange_Handler.OnRangeMap();
+		return PDA_Bridge.LevelIsRun() && !PDA_Bridge.Practice();
 	}
 
 	clearscope static bool Has(String have, class<Actor> c)
 	{
-		return Holds(have, KeyOf(c))
-			|| Holds(have, String.Format("%s%s", PDA_Presence.Brutality() ? "pb:" : "", c.GetClassName()));
+		return Holds(have, KeyOf(c));
 	}
 
 	play static void Add(Name cv, class<Actor> c)
@@ -26,7 +25,7 @@ class PDA_Finds
 		store.SetString(have.Length() > 0 ? have .. SEP .. KeyOf(c) : KeyOf(c));
 	}
 
-	// The classes this game has recorded, of those loaded.
+	// The recorded classes that are loaded.
 	clearscope static void List(String have, out Array<class<Actor> > list)
 	{
 		list.Clear();
@@ -36,12 +35,38 @@ class PDA_Finds
 
 		for(int i = 0; i < keys.Size(); i++)
 		{
-			int from = keys[i].IndexOf(":") + 1, to = keys[i].IndexOf("@");
+			int to = keys[i].IndexOf("@");
 			if(to < 0) to = keys[i].Length();
 
-			class<Actor> c = keys[i].Mid(from, to - from);
+			class<Actor> c = keys[i].Left(to);
 			if(c && KeyOf(c) ~== keys[i]) list.Push(c);
 		}
+	}
+
+	// Empties every store of one kind: `kind` is K_MONSTERS, K_WEAPONS or K_POWERUPS. Arcade Doom's
+	// records of the same finds go too: csh_bestiary (kills per species) and csh_weapons (kills per weapon).
+	// Its store keeps no cached copy (joshs_arcade_doom csh_classes/store.txt, CSH_Table).
+	enum EKind
+	{
+		K_MONSTERS = 1,
+		K_WEAPONS,
+		K_POWERUPS,
+	}
+
+	clearscope static void Forget(int kind)
+	{
+		switch(kind)
+		{
+			case K_MONSTERS: Clear('pda_monsters_found'); Clear('csh_bestiary'); break;
+			case K_WEAPONS:  Clear('pda_weapons_found');  Clear('csh_weapons');  break;
+			case K_POWERUPS: Clear('pda_powerups_found'); break;
+		}
+	}
+
+	private clearscope static void Clear(Name cv)
+	{
+		let c = CVar.FindCVar(cv);
+		if(c) c.SetString("");
 	}
 
 	// Case is ignored: a class name's is that of its first mention in any loaded mod.
@@ -52,7 +77,7 @@ class PDA_Finds
 
 	private clearscope static String KeyOf(class<Actor> c)
 	{
-		String key = String.Format("%s:%s", PlayerClasses[0].Type.GetClassName(), c.GetClassName());
+		String key = c.GetClassName();
 
 		int size = PDA_FindWatch.PatchSize(c.GetClassName());
 		if(size > 0) key.AppendFormat("@%d", size);
@@ -139,6 +164,81 @@ class PDA_Dehacked
 	}
 }
 
+// PDA_WeaponFinds: what of a loadout the player may take. A weapon opens once found, and a start item of the player
+// class always; an upgrade opens with the weapon pda_loadout_tree.txt hangs it under, or at once when the tree names
+// none. LOADOUT, NEW GAME and its grants read it.
+class PDA_WeaponFinds
+{
+	private Array<String> base, child, kind;
+	private Array<Name> start;
+
+	clearscope static PDA_WeaponFinds Create()
+	{
+		let g = new('PDA_WeaponFinds');
+		PDA_LoadoutRoster.ReadTree(g.base, g.child, g.kind);
+
+		let who = PDA_LoadoutRoster.PlayerType();
+		if(who)
+			for(let di = GetDefaultByType(who).GetDropItems(); di; di = di.Next) g.start.Push(di.Name);
+
+		return g;
+	}
+
+	clearscope static bool Found(class<Actor> c)
+	{
+		return c && PDA_Finds.Has(pda_weapons_found, c);
+	}
+
+	bool Open(String cls) const
+	{
+		class<Actor> c = cls;
+		if(!c) return false;
+		if(c is 'Weapon') return Found(c) || start.Find(c.GetClassName()) != start.Size();
+
+		String gun = PDA_LoadoutRoster.TreeBase(base, child, cls);
+		if(gun.Length() == 0) return true;
+
+		class<Actor> g = gun;
+		return Found(g);
+	}
+}
+
+// PDA_Unearned: the weapon classes this run gained with no pickup (a cheat, a loadout, a script). STAT_STATIC keeps it
+// across map changes and in saves; G_InitNew destroys it (g_level.cpp:588). A weapon of these classes is no find.
+class PDA_Unearned : Thinker
+{
+	Array<Name> classes;
+
+	clearscope static bool Holds(class<Actor> c)
+	{
+		let it = ThinkerIterator.Create('PDA_Unearned', STAT_STATIC);
+		let u = PDA_Unearned(it.Next());
+
+		return u && c && u.classes.Find(c.GetClassName()) != u.classes.Size();
+	}
+
+	play static void Mark(class<Actor> c, bool unearned)
+	{
+		let it = ThinkerIterator.Create('PDA_Unearned', STAT_STATIC);
+		let u = PDA_Unearned(it.Next());
+
+		if(!u)
+		{
+			if(!unearned) return;
+
+			u = new('PDA_Unearned');
+			u.ChangeStatNum(STAT_STATIC);
+		}
+
+		Name cn = c.GetClassName();
+		int at = u.classes.Find(cn);
+		bool has = at != u.classes.Size();
+
+		if(unearned && !has) u.classes.Push(cn);
+		if(!unearned && has) u.classes.Delete(at);
+	}
+}
+
 // Records the monsters the console player kills and the weapons they draw.
 class PDA_FindWatch : StaticEventHandler
 {
@@ -152,6 +252,17 @@ class PDA_FindWatch : StaticEventHandler
 
 	private Weapon drawn;
 
+	// Weapon classes the pawn held last tic; pickups within reach last tic; the tic one left the world, or -1.
+	private Array<class<Weapon> > held;
+	private Array<Inventory> near;
+	private int tookTic;
+
+	// Track takes a fresh inventory as it is on its next tic, judging it when a new game began.
+	private bool settle, fresh;
+
+	// Store lengths last tic: a shorter one was forgotten (PDA_Finds.Forget).
+	private int monLen, gunLen;
+
 	override void OnRegister()
 	{
 		patches = PDA_Dehacked.Read();
@@ -164,14 +275,43 @@ class PDA_FindWatch : StaticEventHandler
 		return w && w.patches ? w.patches.SizeFor(cn) : 0;
 	}
 
+	// The SETTINGS rows RESET BESTIARY, ARMORY and EQUIPMENT run `event pda_forget_<kind>`, which reaches
+	// ConsoleProcess with or without a game (events.cpp:1318-1333, 527-533).
+	override void ConsoleProcess(ConsoleEvent e)
+	{
+		if(e.Name ~== "pda_forget_monsters")      PDA_Finds.Forget(PDA_Finds.K_MONSTERS);
+		else if(e.Name ~== "pda_forget_weapons")  PDA_Finds.Forget(PDA_Finds.K_WEAPONS);
+		else if(e.Name ~== "pda_forget_powerups") PDA_Finds.Forget(PDA_Finds.K_POWERUPS);
+	}
+
+	// G_InitNew raises it for every game it starts (g_level.cpp:563), a level-restart death included.
+	override void NewGame()
+	{
+		fresh = true;
+	}
+
 	override void WorldLoaded(WorldEvent e)
 	{
 		done.Clear();
 		drawn = null;
+		held.Clear();
+		near.Clear();
+		tookTic = -1;
+		settle = true;
+		if(e.IsSaveGame) fresh = false;
 	}
 
 	override void WorldTick()
 	{
+		int mon = pda_monsters_found.Length(), gun = pda_weapons_found.Length();
+		if(mon < monLen) done.Clear();
+		if(gun < gunLen) drawn = null;
+		monLen = mon;
+		gunLen = gun;
+
+		let pm = players[consoleplayer].mo;
+		if(pm && !multiplayer) Track(pm);
+
 		let w = players[consoleplayer].ReadyWeapon;
 		if(w == drawn || !PDA_Finds.Counts()) return;
 
@@ -180,7 +320,75 @@ class PDA_FindWatch : StaticEventHandler
 		// A Tome of Power swaps the weapon for its sister.
 		if(w && w.bPowered_Up && w.SisterWeapon) w = w.SisterWeapon;
 
-		if(w) PDA_Finds.Add('pda_weapons_found', w.GetClass());
+		if(w && !PDA_Unearned.Holds(w.GetClass())) PDA_Finds.Add('pda_weapons_found', w.GetClass());
+	}
+
+	// Judges each weapon class new to the pawn. `give` runs PlayerPawn.CheatGive between tics (player_cheat.zs:51),
+	// before this tic's WorldTick (p_tick.cpp:170-173), with no pickup leaving the world. A new game's start items
+	// are earned; anything else it began with came from a loadout or a grant.
+	private void Track(PlayerPawn pm)
+	{
+		if(PickupTaken(pm)) tookTic = level.maptime;
+
+		Array<class<Weapon> > now;
+		for(Inventory it = pm.Inv; it; it = it.Inv)
+		{
+			let w = Weapon(it);
+			if(w && !w.bPowered_Up && now.Find(w.GetClass()) == now.Size()) now.Push(w.GetClass());
+		}
+
+		if(settle)
+		{
+			settle = false;
+
+			if(fresh)
+				for(int i = 0; i < now.Size(); i++)
+					PDA_Unearned.Mark(now[i], !StartItem(pm, now[i]));
+
+			fresh = false;
+			held.Move(now);
+			return;
+		}
+
+		bool earned = tookTic >= 0 && level.maptime - tookTic <= max(0, pda_find_grace);
+
+		for(int i = 0; i < now.Size(); i++)
+			if(held.Find(now[i]) == held.Size()) PDA_Unearned.Mark(now[i], !earned);
+
+		held.Move(now);
+	}
+
+	// True when a pickup within reach last tic has since been taken: gone, owned, or hidden (Inventory.GoAway).
+	private bool PickupTaken(PlayerPawn pm)
+	{
+		bool took = false;
+
+		for(int i = 0; i < near.Size() && !took; i++)
+		{
+			let it = near[i];
+			took = !it || it.owner || !it.bSpecial;
+		}
+
+		near.Clear();
+
+		double reach = max(0, pda_find_reach);
+		let bi = BlockThingsIterator.Create(pm, reach);
+
+		while(bi.Next())
+		{
+			let it = Inventory(bi.thing);
+			if(it && !it.owner && it.bSpecial && pm.Distance2D(it) <= reach + it.radius) near.Push(it);
+		}
+
+		return took;
+	}
+
+	private clearscope static bool StartItem(PlayerPawn pm, class<Weapon> w)
+	{
+		for(let di = pm.GetDropItems(); di; di = di.Next)
+			if(di.Name == w.GetClassName()) return true;
+
+		return false;
 	}
 
 	override void WorldThingDamaged(WorldEvent e)

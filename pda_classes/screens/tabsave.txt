@@ -61,6 +61,10 @@ class PDA_TabSaveBase : PDA_SharedTab
 
 		// Fallback face for titles the device face cannot draw; see PDA_SavePanel.FaceFor.
 		panel.Draw(f, PDA_Page.ReadFace(f), a);
+
+		Array<String> what, keys;
+		panel.LegendKeys(what, keys);
+		page.DrawLegend(f, what, keys, left, a);
 	}
 
 	// Input
@@ -72,7 +76,7 @@ class PDA_TabSaveBase : PDA_SharedTab
 
 	override void Wheel(int step)
 	{
-		if(panel) panel.list.ScrollView(step);
+		if(panel && !panel.WheelMods(step)) panel.list.ScrollView(step);
 	}
 
 	override void Hover(double mx, double my, bool moved)
@@ -80,11 +84,36 @@ class PDA_TabSaveBase : PDA_SharedTab
 		if(panel) panel.Hover(mx, my);
 	}
 
+	// PDA_SavePanel.MODS_KEY, either case.
+	override bool TypedChar(int ch)
+	{
+		String typed = String.Format("%c", ch);
+		if(typed.MakeUpper() != PDA_SavePanel.MODS_KEY) return false;
+
+		ToggleMods();
+		return true;
+	}
+
+	// Shift+Enter or pad Y.
+	override void Toggled()
+	{
+		ToggleMods();
+	}
+
+	private void ToggleMods()
+	{
+		if(!panel) return;
+
+		Menu.MenuSound(panel.ToggleMods() ? "menu/change" : "menu/invalid");
+	}
+
 	// Enter or click. The panel returns an action; the page performs it,
 	// since each needs a Menu.
 	override void Activate()
 	{
 		if(!panel || !page) return;
+
+		if(ByPointer() && panel.OnToggle()) { ToggleMods(); return; }
 
 		int row = ActTarget(panel.list.hover, panel.list.cursor);
 		if(row < 0) return;
@@ -181,6 +210,77 @@ class PDA_TabSave : PDA_TabSaveBase
 
 	// G_SaveGame refuses outside GS_LEVEL (g_game.cpp:2193-2217).
 	override int Contexts() { return PDA_Page.CTX_LEVEL; }
+
+	// The autosave choice on the title row: temporal_autosave 0-3, the values of MENUDEF's
+	// TT_Frequency. Left and right step it; a click picks a segment. Design units.
+	const AUTO_W   = 400.0;
+	const AUTO_H   = 30.0;
+	const AUTO_SCL = 0.22;
+	const AUTO_GAP = 14.0;
+	const AUTO_N   = 4;
+
+	private double autoX, autoY, autoW, autoH;	// screen pixels
+	private int autoHover;
+
+	override void OnAttach()
+	{
+		Super.OnAttach();
+		autoHover = -1;
+	}
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		Super.Draw(f, left, right, top, u);
+		if(!page) return;
+
+		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
+		double rowH = page.PHeight(f, PDA_Page.TITLE_SCL * u);
+		double ls = AUTO_SCL * u;
+
+		autoW = min(AUTO_W * u, (right - left) * 0.5);
+		autoH = AUTO_H * u;
+		autoX = right - autoW;
+		autoY = top + (rowH - autoH) * 0.5;
+
+		Array<String> labels;
+		labels.Push("OFF");
+		labels.Push("RARELY");
+		labels.Push("NORMAL");
+		labels.Push("OFTEN");
+
+		PDA_Chrome.Segments(f, autoX, autoY, autoW, autoH, page.skin, labels,
+							clamp(temporal_autosave, 0, AUTO_N - 1), false, page.PScale(f, ls), u, a);
+
+		page.PText(f, "AUTOSAVE", autoX - AUTO_GAP * u - page.PWidth(f, "AUTOSAVE", ls),
+				   top + (rowH - page.PHeight(f, ls)) * 0.5, Font.CR_GRAY, ls, false, a);
+	}
+
+	override void Nav(int dx, int dy)
+	{
+		if(dx != 0) { SetAutosave(clamp(temporal_autosave, 0, AUTO_N - 1) + dx); return; }
+		Super.Nav(dx, dy);
+	}
+
+	override void Hover(double mx, double my, bool moved)
+	{
+		autoHover = (my >= autoY && my < autoY + autoH) ? PDA_Chrome.SegmentAt(autoX, autoW, AUTO_N, mx) : -1;
+		Super.Hover(mx, my, moved);
+	}
+
+	override void Activate()
+	{
+		if(ByPointer() && autoHover >= 0) { SetAutosave(autoHover); return; }
+		Super.Activate();
+	}
+
+	private void SetAutosave(int v)
+	{
+		v = clamp(v, 0, AUTO_N - 1);
+		if(v == temporal_autosave) return;
+
+		CVar.FindCVar('temporal_autosave').SetInt(v);
+		Menu.MenuSound("menu/change");
+	}
 }
 
 class PDA_TabLoad : PDA_TabSaveBase

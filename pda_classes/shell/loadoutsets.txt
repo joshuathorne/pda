@@ -26,6 +26,9 @@ class PDA_LoadoutSets
 	private Array<Name> stock;
 	private class<PlayerPawn> who;
 
+	// What of a set the player has found; null in Chosen(), whose record holds only found entries.
+	private PDA_WeaponFinds gate;
+
 	// Open
 
 	// The parsed string, compared by Refresh.
@@ -36,6 +39,7 @@ class PDA_LoadoutSets
 	{
 		let t = new("PDA_LoadoutSets");
 		t.who = who ? who : PDA_LoadoutRoster.PlayerType();
+		t.gate = PDA_WeaponFinds.Create();
 		t.Parse(Raw());
 		return t;
 	}
@@ -144,16 +148,26 @@ class PDA_LoadoutSets
 		return PDA_LoadoutRoster.Loaded(BareName(entry), stock);
 	}
 
-	// True for an empty set and for one with an entry this stack can give.
+	// A loaded entry the player has found (PDA_WeaponFinds.Open); a launch gives only these.
+	bool OpenEntry(String entry) const
+	{
+		return LoadedEntry(entry) && (!gate || gate.Open(BareName(entry)));
+	}
+
+	// True for an empty set, a set of the player's with an open entry, and a built-in set whose entries are all
+	// open: a built-in set is named for its weapons.
 	bool UsableAt(int i) const
 	{
 		Array<String> p;
 		ListAt(i).Split(p, ",", TOK_SKIPEMPTY);
 
+		int open = 0;
 		for(int k = 0; k < p.Size(); k++)
-			if(LoadedEntry(p[k])) return true;
+			if(OpenEntry(p[k])) open++;
 
-		return p.Size() == 0;
+		if(BuiltinAt(i)) return open > 0 && open == p.Size();
+
+		return open > 0 || p.Size() == 0;
 	}
 
 	// True when a run on this set starts with only its weapons: play strips only once a
@@ -169,10 +183,12 @@ class PDA_LoadoutSets
 
 		for(int k = 0; k < p.Size(); k++)
 		{
+			if(!OpenEntry(p[k])) continue;
+
 			let inv = LoadedEntry(p[k]);
 
 			if((class<Weapon>)(inv)) return true;
-			if(inv) ups.Push(BareName(p[k]));
+			ups.Push(BareName(p[k]));
 		}
 
 		if(ups.Size() == 0) return false;
@@ -242,13 +258,14 @@ class PDA_LoadoutSets
 		Array<String> p;
 		ListAt(i).Split(p, ",", TOK_SKIPEMPTY);
 
-		int guns, ups, gone;
+		int guns, ups, gone, locked;
 
 		for(int k = 0; k < p.Size(); k++)
 		{
 			let inv = LoadedEntry(p[k]);
 
 			if(!inv) gone++;
+			else if(!OpenEntry(p[k])) locked++;
 			else if((class<Weapon>)(inv)) guns++;
 			else ups++;
 		}
@@ -259,6 +276,8 @@ class PDA_LoadoutSets
 		if(ups > 0)
 			what = what .. String.Format("%s%d %s", what.Length() > 0 ? " + " : "",
 										 ups, ups == 1 ? "UPGRADE" : "UPGRADES");
+		if(locked > 0)
+			what = what .. String.Format("%s%d LOCKED", what.Length() > 0 ? " + " : "", locked);
 		if(gone > 0)
 			what = what .. String.Format("%s%d NOT LOADED", what.Length() > 0 ? " + " : "", gone);
 
@@ -434,7 +453,7 @@ class PDA_LoadoutSets
 		CVar.FindCVar('pda_loadout_chosen').SetString(LaunchRecordAt(i));
 	}
 
-	// RecordAt with the entries this stack lacks left out.
+	// RecordAt with only its open entries: this stack's, found by the player.
 	private String LaunchRecordAt(int i) const
 	{
 		Array<String> p;
@@ -442,7 +461,7 @@ class PDA_LoadoutSets
 
 		String loaded;
 		for(int k = 0; k < p.Size(); k++)
-			if(LoadedEntry(p[k])) loaded = loaded .. (loaded.Length() > 0 ? "," : "") .. p[k];
+			if(OpenEntry(p[k])) loaded = loaded .. (loaded.Length() > 0 ? "," : "") .. p[k];
 
 		return Pack(i, loaded);
 	}

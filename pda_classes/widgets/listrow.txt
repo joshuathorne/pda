@@ -30,12 +30,12 @@ class PDA_ListRow : OptionMenuItemOptionBase abstract
 	}
 }
 
-// The device's theme (PDA_SkinService.Themes). MENUDEF names pda_palette.
+// The device's theme (PDA_SkinService.Themes). MENUDEF names pda_skin.
 class OptionMenuItemPDASkinRow : PDA_ListRow
 {
 	OptionMenuItemPDASkinRow Init(String label, Name command)
 	{
-		Super.Init(label, command, 'PDA_Palette', null, 0);
+		Super.Init(label, command, 'None', null, 0);
 		return self;
 	}
 

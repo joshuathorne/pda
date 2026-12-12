@@ -91,7 +91,19 @@ class PDA_List : PDA_Tabs
 		Font nf = sk.headFace ? sk.headFace : f;
 		double full = NameScale(nf, sk);
 		double nx = x + (EDGE_GAP + MARK_W) * u;
+
+		// listIcons: a framed icon before each name, in the cursor's place.
+		double box = h * ICON_FILL;
+		if(sk.listIcons) nx = x + EDGE_GAP * u + box + ICON_GAP * u;
+
 		double room = x + w - nx;
+
+		// The box the list stands in.
+		if(sk.navArt)
+		{
+			double pad = NAV_PAD * u;
+			sk.navArt.Draw(int(x - pad * 0.5), int(y - pad), int(w + pad), int(min(rows, labels.Size() - firstRow) * h + pad * 2), u, alpha);
+		}
 
 		for(int k = 0; k < rows; k++)
 		{
@@ -111,7 +123,8 @@ class PDA_List : PDA_Tabs
 						  sk.headFace ? (on || hot || sk.restText < 0 ? Font.CR_UNTRANSLATED : sk.restText) : on ? Font.CR_WHITE : Font.CR_GRAY,
 						  scl, false, (on ? 1.0 : hot ? 0.9 : sk.restText < 0 ? RESTING : 1.0) * alpha, 0, sk.ringScale);
 
-			if(on) DrawMark(sk, mid, full, alpha);
+			if(sk.listIcons) DrawIcon(sk, i, x + EDGE_GAP * u, mid - box * 0.5, box, on, hot, alpha);
+			else if(on) DrawMark(sk, mid, full, alpha);
 		}
 
 		// More above and below.
@@ -123,6 +136,43 @@ class PDA_List : PDA_Tabs
 
 	// Opacity of a name at rest.
 	const RESTING = 0.68;
+
+	// listIcons: the box's side over a line's height, and the gap after it, design units; navArt's margin.
+	const ICON_FILL = 0.86;
+	const ICON_GAP  = 14.0;
+	const NAV_PAD   = 18.0;
+
+	// A destination's icon in its frame: iconFrameArt, else the skin's well edged in its rule. The icon is
+	// a stencil, in `cursor` when open and `inkDim` at rest.
+	private void DrawIcon(PDA_Skin sk, int i, double bx, double by, double box, bool on, bool hot, double alpha)
+	{
+		if(sk.iconFrameArt) sk.iconFrameArt.Draw(int(bx), int(by), int(box), int(box), u, alpha);
+		else
+		{
+			double t = max(1.0, 2 * u);
+			Color edge = on ? sk.cursor : sk.rule;
+			PDA_Clip.Fill(sk.well, 0.9 * alpha, int(bx), int(by), int(box), int(box));
+			PDA_Clip.Fill(edge, alpha, int(bx), int(by), int(box), int(t));
+			PDA_Clip.Fill(edge, alpha, int(bx), int(by + box - t), int(box), int(t));
+			PDA_Clip.Fill(edge, alpha, int(bx), int(by), int(t), int(box));
+			PDA_Clip.Fill(edge, alpha, int(bx + box - t), int(by), int(t), int(box));
+		}
+
+		if(i < 0 || i >= icons.Size() || icons[i].Length() == 0) return;
+
+		TextureID ic = sk.ResolveIcon(icons[i]);
+		if(!ic.IsValid()) return;
+
+		double inset = box * 0.2;
+		let r = PDA_Viewport.FitIn(PDA_Rect.Make(bx + inset, by + inset, box - inset * 2, box - inset * 2), ic,
+								   PDA_Viewport.FIT_BOTTOM);
+		if(!r) return;
+
+		Color ink = on ? sk.cursor : hot ? sk.inkHover : sk.inkDim;
+		int stencil = int(ink) & ~(255 << 24);
+		Screen.DrawTexture(ic, false, r.x, r.y, DTA_DestWidthF, r.w, DTA_DestHeightF, r.h, DTA_TopLeft, true,
+						   DTA_FillColor, stencil, DTA_Alpha, alpha);
+	}
 
 	private void DrawMark(PDA_Skin sk, double mid, double scl, double alpha)
 	{

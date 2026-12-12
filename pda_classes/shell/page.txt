@@ -40,6 +40,9 @@ class PDA_Page : GenericMenu
 	Array<PDA_Tab> tabs;
 	int active;
 
+	// The destination left at the last change: the light PDA_Chrome.Lighting fades from.
+	int washFrom;
+
 	// Tab this open landed on. Back returns here before leaving.
 	int homeTab;
 
@@ -71,6 +74,11 @@ class PDA_Page : GenericMenu
 
 	// Top of the key hint under a destination, on the footer button's line.
 	double hintY;
+
+	// Text on the hint line, PText raw scale per u; DrawLegend centres on it.
+	const HINT_SCL = 0.26;
+	// Hint legend to the footer button, design units.
+	const LEGEND_GAP = 24.0;
 
 	// Footer label height, design units (FootScale).
 	const FOOT_PX = 19.5;
@@ -129,9 +137,9 @@ class PDA_Page : GenericMenu
 	virtual bool Chrome() { return pda_chrome_on; }
 	virtual bool Animate() { return pda_reveal; }
 
-	// The page's base palette, under pda_skin and pda_skin_roles (PDA_SkinService.Resolve).
-	// The automap overlay and the range picker resolve without a page and never see it.
-	virtual PDA_Skin MakeSkin() { return PDA_Skin.ByIndex(pda_palette); }
+	// The page's own skin, worn while pda_skin names no loaded theme; null wears the default theme
+	// (PDA_SkinService.Resolve). The automap overlay resolves without a page and never sees it.
+	virtual PDA_Skin MakeSkin() { return null; }
 
 	// Single build path of the skin and what it decides, for Init and the live rebuild.
 	private void BuildSkin()
@@ -605,6 +613,9 @@ class PDA_Page : GenericMenu
 	{
 		if(!skin || !skin.headFace || f != skin.face) return f;
 
+		// A heading face that cannot be read small (one drawn in pixels) gives way under headLeast.
+		if(skin.headLeast > 0 && scl < skin.headLeast * u) return f;
+
 		return (head || scl >= HEAD_SCL * u) ? skin.headFace : f;
 	}
 
@@ -637,8 +648,9 @@ class PDA_Page : GenericMenu
 
 		if(room <= 0 || w <= room) return scl;
 
-		// The raw scale that PScale makes the next size down.
-		return PDA_Text.Snap(PScale(f, scl) * room / w, true) / max(0.001, FaceK());
+		// The raw scale that PScale makes the next size down. A face drawn in pixels stops at its least pixel
+		// (PDA_Text.Snap), which can stand above `scl`: never grow, or the text crosses HEAD_SCL into headFace.
+		return min(scl, PDA_Text.Snap(PScale(f, scl) * room / w, true) / max(0.001, FaceK()));
 	}
 
 	// `s`, cut with ".." where PText would draw it past `room` pixels at raw scale `scl`.
@@ -762,6 +774,7 @@ class PDA_Page : GenericMenu
 		let was = ActiveTab();
 		if(was) was.OnLeave();
 
+		washFrom = active;
 		active = i;
 		rail.active = i;
 		viewFlareTic = pageTic;
@@ -1484,6 +1497,7 @@ class PDA_Page : GenericMenu
 					   int(W), int(H));
 
 			PDA_Chrome.Ground(W, H, skin);
+			PDA_Chrome.Lighting(W, H, skin, washFrom, active, TurnAge());
 
 			// The map destination draws the map itself.
 			if(skin.wireAlpha > 0.0 && Chrome() && !(ActiveTab() is "PDA_TabMap"))
@@ -1730,6 +1744,16 @@ class PDA_Page : GenericMenu
 	double FootScale(Font f) const
 	{
 		return PDA_Text.Scale(f, FOOT_PX, u);
+	}
+
+	// A destination's key legend (PDA_Legend) on the hint line, from x to the footer button.
+	void DrawLegend(Font f, in Array<String> what, in Array<String> keys, double x, double alpha = 1.0)
+	{
+		let r = lay.Region(PDA_Layout.REG_FOOTER);
+		double edge = (r && r.w > 0 && r.x > x) ? r.x - LEGEND_GAP * u : right;
+		double y = hintY + (PHeight(f, HINT_SCL * u) - PDA_Legend.Height(u)) * 0.5;
+
+		PDA_Legend.Draw(f, skin, what, keys, x, y, edge, u, alpha);
 	}
 
 	protected virtual void DrawFooter(Font f)

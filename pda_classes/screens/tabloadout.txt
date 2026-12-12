@@ -9,6 +9,9 @@ class PDA_TabLoadout : PDA_SharedTab
 	override String Icon() { return "graphics/pdaicon/pda_tab_loadout.png"; }
 	override int Order() { return 6; }
 
+	// A game whose scripts own the inventory (PDA_LoadoutRoster.ScriptWeapons) offers no loadouts.
+	override bool Listed() { return PDA_LoadoutRoster.ScriptWeapons().Length() == 0; }
+
 	// The roster reads the player class's slots, readable at the title screen.
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
@@ -28,6 +31,9 @@ class PDA_TabLoadout : PDA_SharedTab
 	private PDA_LoadoutSets sets;
 
 	private PDA_LoadoutRoster roster;
+
+	// Which roster rows the player has found (PDA_WeaponFinds.Open).
+	private PDA_WeaponFinds gate;
 
 	// Set being edited: the sets cursor, or -1 on the NEW SET row. Sync is its only writer and keeps
 	// the cursor off built-in sets, so every edit tests only `editing < 0`.
@@ -68,6 +74,7 @@ class PDA_TabLoadout : PDA_SharedTab
 	{
 		roster = PDA_LoadoutRoster.Create();
 		sets = PDA_LoadoutSets.Open();
+		gate = PDA_WeaponFinds.Create();
 
 		col.Clear();
 		col.Push(PDA_Grid.CreateList(ROW_H));
@@ -166,8 +173,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		DrawSets(f, top, floorY, u, a);
 		DrawItems(f, top, floorY, u, a);
 
-		page.PText(f, KeyHint(), left, page.hintY,
-				   Font.CR_DARKGRAY, HEAD_SCL * u, false, a);
+		DrawKeys(f, left, a);
 
 		// pda_dev 1: logs column focus and scroll state, on change only.
 		if(PDA_Report.On())
@@ -185,19 +191,44 @@ class PDA_TabLoadout : PDA_SharedTab
 		}
 	}
 
-	private String KeyHint() const
+	private void DrawKeys(Font f, double left, double a)
 	{
-		if(page.Entering()) return "TYPE A NAME   ENTER - KEEP IT   ESC - CANCEL";
+		Array<String> what, keys;
 
-		if(focus == COL_SETS)
-			return (editing < 0 ? "ENTER - NAME A NEW SET"
-								: "ENTER - RENAME   DEL - DELETE   RIGHT - ITS WEAPONS")
-				.. (sets.FirstCustom() > 0 ? "   THE BUILT IN SETS CANNOT BE CHANGED" : "");
+		if(page.Entering())
+		{
+			what.Push("Done");		keys.Push("Enter");
+			what.Push("Cancel");	keys.Push("Esc");
+		}
+		else if(focus == COL_SETS)
+		{
+			if(editing < 0)
+			{
+				what.Push("New set");	keys.Push("Enter");
+			}
+			else
+			{
+				what.Push("Rename");	keys.Push("Enter");
+				what.Push("Delete");	keys.Push("Del");
+				what.Push("Weapons");	keys.Push(">");
+			}
+		}
+		else
+		{
+			int k = col[COL_ITEMS].cursor - RULE_ROWS;
 
-		if(onX2) return "ENTER - CARRY ONE OR TWO   LEFT - BACK";
+			// A locked row turns off only.
+			if(onX2)                                       { what.Push("One or two"); keys.Push("Enter"); }
+			else if(!Shut(k))                              { what.Push("Change");     keys.Push("Enter"); }
+			else if(sets.HasAt(editing, roster.ClassAt(k))) { what.Push("Turn off");   keys.Push("Enter"); }
 
-		return String.Format("ENTER - TURN ON OR OFF%s   LEFT - SETS",
-							 CursorDual() ? "   RIGHT - CARRY TWO" : "");
+			if(!onX2 && !Shut(k) && CursorDual()) { what.Push("Carry two"); keys.Push(">"); }
+
+			what.Push(onX2 ? "Back" : "Sets");
+			keys.Push("<");
+		}
+
+		page.DrawLegend(f, what, keys, left, a);
 	}
 
 	// Last diagnostic line logged.
@@ -326,11 +357,11 @@ class PDA_TabLoadout : PDA_SharedTab
 										  : sets.HardAt(editing);
 
 				PDA_Chrome.Radio(lx + 8 * u, cy + 8 * u, 14 * u, Sk(),
-								 on, false, a);
+								 on, false, a, u);
 
 				String lab = (i == MODE_ROW) ? "ONLY THESE WEAPONS" : "NO NEW WEAPONS";
 				String what = (i == MODE_ROW)
-					? "DON'T INCLUDE DEFAULT LOADOUT (" .. sets.NormalName() .. ")"
+					? "REPLACES YOUR DEFAULT WEAPONS (" .. sets.NormalName() .. ")"
 					: "NO PICKUPS, NO DROPS. ENEMIES WITH YOUR WEAPONS STILL DROP AMMO.";
 
 				int ink = on ? Font.CR_WHITE : Font.CR_DARKGRAY;
@@ -352,11 +383,19 @@ class PDA_TabLoadout : PDA_SharedTab
 					   HEAD_SCL * u, true, a);
 	}
 
+	// A roster row the player has not found. A set may still hold it; it can be turned off, never on.
+	private bool Shut(int k) const
+	{
+		return roster.Valid(k) && !roster.HeadingAt(k) && !gate.Open(roster.ClassAt(k));
+	}
+
 	// One roster row: radio, sprite, name, side label. Upgrades indent one level with an elbow.
+	// A locked row draws its sprite as a silhouette, and its name only when the set holds it.
 	private void DrawItemRow(Font f, int k, double lx, double rx, double cy,
 							 double cellH, double u, double a, bool divider)
 	{
 		bool on = sets.HasAt(editing, roster.ClassAt(k));
+		bool shut = Shut(k);
 		int depth = roster.DepthAt(k);
 		double x = lx + 8 * u + depth * INDENT * u;
 		double mid = cy + cellH * 0.5;
@@ -390,19 +429,23 @@ class PDA_TabLoadout : PDA_SharedTab
 					   max(1, int(x - ex - 4 * u)), int(lineT));
 		}
 
-		PDA_Chrome.Radio(x, mid - 7 * u, 14 * u, Sk(), on, false, a);
+		PDA_Chrome.Radio(x, mid - 7 * u, 14 * u, Sk(), on, shut, a, u);
 
-		// Pickup sprite in a fixed box so names align.
+		// Pickup sprite in a fixed box so names align. The stencil's alpha byte is clear: a white fill
+		// would equal the unset sentinel ~0u (v_draw.cpp:1080-1083).
 		double ix = x + 22 * u;
 		let box = PDA_Rect.Make(ix, cy + 4 * u, ICON_W * u, cellH - 8 * u);
-		PDA_Viewport.Draw(box, roster.IconAt(k), null, (on ? 1.0 : 0.55) * a);
+		PDA_Viewport.Draw(box, roster.IconAt(k), null, (shut ? 0.75 : on ? 1.0 : 0.55) * a, false,
+						  shut ? int(Sk().absent) & ~(255 << 24) : -1);
 
 		double ty = mid - page.PHeight(f, NAME_SCL * u) * 0.5;
 
-		page.PText(f, roster.TagAt(k).MakeUpper(), ix + (ICON_W + 10) * u, ty,
-				   on ? Font.CR_WHITE : Font.CR_GRAY, NAME_SCL * u, false, a);
+		String nm = (shut && !on) ? "???" : roster.TagAt(k).MakeUpper();
 
-		String side = SideFor(k);
+		page.PText(f, nm, ix + (ICON_W + 10) * u, ty,
+				   shut ? Font.CR_DARKGRAY : on ? Font.CR_WHITE : Font.CR_GRAY, NAME_SCL * u, false, a);
+
+		String side = shut ? "LOCKED" : SideFor(k);
 		double sy = mid - page.PHeight(f, HEAD_SCL * u) * 0.5;
 
 		// Dual-wield x2 box, fixed column.
@@ -419,7 +462,7 @@ class PDA_TabLoadout : PDA_SharedTab
 				Screen.Dim(Sk().select, 0.9 * a, int(x2L - 6 * u), int(cy + 3 * u),
 						   int(x2R - x2L + 6 * u), max(1, int(cellH - 6 * u)));
 
-			PDA_Chrome.Radio(x2L, mid - 7 * u, 14 * u, Sk(), dbl, !on, a);
+			PDA_Chrome.Radio(x2L, mid - 7 * u, 14 * u, Sk(), dbl, !on || shut, a, u);
 			page.PText(f, "X2", x2L + 20 * u, sy,
 					   dbl ? Font.CR_WHITE : Font.CR_DARKGRAY, HEAD_SCL * u,
 					   false, a);
@@ -652,13 +695,22 @@ class PDA_TabLoadout : PDA_SharedTab
 			sets.SetStripAt(editing, !sets.StripAt(editing));
 		else if(g.cursor == HARD_ROW)
 			sets.SetHardAt(editing, !sets.HardAt(editing));
-		else if(onX2 && CursorDual())
-		{
-			String cn = roster.ClassAt(g.cursor - RULE_ROWS);
-			sets.SetDoubleAt(editing, cn, !sets.DoubleAt(editing, cn));
-		}
 		else
-			sets.ToggleAt(editing, roster.ClassAt(g.cursor - RULE_ROWS));
+		{
+			int k = g.cursor - RULE_ROWS;
+			String cn = roster.ClassAt(k);
+			bool x2 = onX2 && CursorDual();
+
+			// A locked row only turns off.
+			if(Shut(k) && !(x2 ? sets.DoubleAt(editing, cn) : sets.HasAt(editing, cn)))
+			{
+				Menu.MenuSound("menu/invalid");
+				return;
+			}
+
+			if(x2) sets.SetDoubleAt(editing, cn, !sets.DoubleAt(editing, cn));
+			else   sets.ToggleAt(editing, cn);
+		}
 
 		sets.Save();
 		Menu.MenuSound("intermission/tick");

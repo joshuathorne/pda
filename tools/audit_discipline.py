@@ -17,7 +17,7 @@ ZS = PDA
 
 # Colours with fixed meaning: controller buttons (keycap), the colour parser
 # (skinservice), automap legend (tabmap), low-ammo thresholds (equipment).
-COLOUR_OK = {"keycap.txt", "skinservice.txt", "tabmap.txt", "equipment.txt"}
+COLOUR_OK = {"keycap.txt", "skinservice.txt", "tabmap.txt", "tabequipment.txt"}
 
 # Files that resolve a face: skin, PageFont() (page, resultspage),
 # ReadFace() (guide), and headless overlays (mapoverlay, temporal).
@@ -27,8 +27,8 @@ FONT_OK = {"skinservice.txt", "skin.txt", "page.txt", "guide.txt", "resultspage.
 CANVAS_OK = {"layout.txt"}
 CLIP_OK = {"layout.txt"}
 
-# Draws inside a subclass's PDA_Scroll (CSH_Tab.RosterUnbounded) without naming one.
-SCROLLED = {"integrations/arcade/tabs/base.txt"}
+# Draws inside a subclass's PDA_Scroll (PDA_GridTab.RosterUnbounded) without naming one.
+SCROLLED = {"shell/gridtab.txt"}
 
 FONTS = r"\b(smallfont|bigfont|newsmallfont|newconsolefont|confont|" \
         r"intermissionfont|alterbigfont|originalsmallfont)\b|\bFont\s*\.\s*(FindFont|GetFont)\s*\("

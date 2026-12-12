@@ -9,6 +9,11 @@ version "4.12"
 
 // Rotating UAC badge from PB's frames.
 #include "pda_classes/widgets/mark.txt"
+#include "pda_classes/widgets/modelindex.txt"
+#include "pda_classes/widgets/outline.txt"
+
+// Worded slider; tabmap.txt and the settings menus subclass it.
+#include "pda_classes/widgets/wordslider.txt"
 
 // Contribution failure reports; every protocol below uses it.
 #include "pda_classes/shell/declared.txt"
@@ -68,6 +73,7 @@ version "4.12"
 // Bounded horizontal icon-and-label row, e.g. fire modes.
 #include "pda_classes/widgets/strip.txt"
 #include "pda_classes/widgets/chrome.txt"
+#include "pda_classes/widgets/legend.txt"
 #include "pda_classes/widgets/turn.txt"
 #include "pda_classes/widgets/wire.txt"
 
@@ -105,11 +111,8 @@ version "4.12"
 // Extends PDA_SharedTab from tab.txt.
 #include "pda_classes/screens/module.txt"
 
-// Session-long video players for the picker and guide panes.
+// Session-long video players for the guide panes.
 #include "pda_classes/screens/clipshelf.txt"
-
-// Modal picker contributed over Service; returns a result.
-#include "pda_classes/screens/picker.txt"
 
 // Guide entries and pages; modules can add entries over Service.
 #include "pda_classes/screens/guide.txt"
@@ -122,14 +125,9 @@ version "4.12"
 // Settings tab: engine option rows borrowed from MENUDEF, with search.
 // borrowedmenus.txt holds the engine menus used to finish key binds and
 // command rows.
-#include "pda_classes/widgets/wordslider.txt"
 #include "pda_classes/widgets/listrow.txt"
 #include "pda_classes/screens/borrowedmenus.txt"
 #include "pda_classes/screens/tabsettings.txt"
-
-// Autosave settings. Extends PDA_TabSettings; temporal_words.zs holds its value text.
-#include "pda_classes/temporal/temporal_words.zs"
-#include "pda_classes/screens/tabautosave.txt"
 
 // End-of-level screen base.
 #include "pda_classes/shell/statscreen.txt"
@@ -148,18 +146,16 @@ version "4.12"
 #include "pda_classes/integrations/arcade/weapons.txt"
 #include "pda_classes/integrations/arcade/kit.txt"
 
-// Loaded-stack description for the save stamp, found via AllClasses.
-#include "pda_classes/integrations/arcade/stamp.txt"
-
-// Arcade tabs. base.txt owns the sprite-grid renderer.
-#include "pda_classes/integrations/arcade/tabs/base.txt"
+// Grid destinations. gridtab.txt owns the sprite-grid renderer; THIS MAP and PROGRESS show
+// Arcade Doom's data only.
+#include "pda_classes/shell/gridtab.txt"
 #include "pda_classes/integrations/arcade/tabs/results.txt"
 #include "pda_classes/integrations/arcade/tabs/progress.txt"
-#include "pda_classes/integrations/arcade/tabs/armory.txt"
-#include "pda_classes/integrations/arcade/tabs/equipment.txt"
-#include "pda_classes/integrations/arcade/tabs/bestiary.txt"
-#include "pda_classes/integrations/arcade/tabs/skills.txt"
-#include "pda_classes/integrations/arcade/tabs/quit.txt"
+#include "pda_classes/screens/tabarmory.txt"
+#include "pda_classes/screens/tabequipment.txt"
+#include "pda_classes/screens/tabbestiary.txt"
+#include "pda_classes/screens/tabskills.txt"
+#include "pda_classes/screens/tabquit.txt"
 
 #include "pda_classes/integrations/arcade/resultspage.txt"
 
@@ -174,12 +170,6 @@ version "4.12"
 // Themes, each a Service.
 #include "pda_classes/shell/doom93.txt"
 #include "pda_classes/shell/ghost.txt"
-
-// Training range: setup runner, sparring roster, picker, Service hook.
-#include "pda_classes/range/range.zs"
-#include "pda_classes/range/rangemenu.zs"
-#include "pda_classes/range/rangepicker.zs"
-#include "pda_classes/range/rangeservice.zs"
 
 // Autosave: play-side handler (registered in mapinfo.txt).
 #include "pda_classes/temporal/temporal.zs"

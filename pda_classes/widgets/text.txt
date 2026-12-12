@@ -165,7 +165,8 @@ class PDA_Text ui
 
 	// The nearest draw scale that gives every pixel of the skin's face a whole number of screen
 	// pixels, where it is drawn in pixels (PDA_Skin.textPixel). `most` never goes over `scl`, and
-	// stops at a half where the whole number below would lose too much; a half stays a half.
+	// stops at a half where the whole number below would lose too much; a half stays a half. With
+	// PDA_Skin.textHalf the steps are halves.
 	clearscope static double Snap(double scl, bool most = false)
 	{
 		if(pda_text_pixel <= 0) return scl;
@@ -174,6 +175,8 @@ class PDA_Text ui
 		double half = floor(px) + 0.5;
 
 		if(half > LeastPixel() && (most ? px >= half : abs(px - half) < HALF_SLACK)) return half / pda_text_pixel;
+
+		if(pda_text_half) return max(LeastPixel(), int(px * 2 + (most ? 0.001 : SNAP_UP)) * 0.5) / pda_text_pixel;
 
 		return max(LeastPixel(), int(px + (most ? 0.001 : SNAP_UP))) / double(pda_text_pixel);
 	}

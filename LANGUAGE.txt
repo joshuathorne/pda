@@ -3,74 +3,26 @@
 // Device settings
 PDA_SETTINGS  = "PDA Settings...";
 PDA_TITLE     = "THE PDA";
-PDA_PALETTE   = "Theme";
+PDA_THEME     = "Theme";
 PDA_NAV       = "Navigation";
 PDA_NAV_SKIN  = "Theme's Own";
 PDA_NAV_RAIL  = "Rail";
 PDA_NAV_WHEEL = "Wheel";
 PDA_NAV_LIST  = "Menu";
-PDA_PAL_PLAIN   = "Plain";
-PDA_PAL_STATION = "UAC Station";
-PDA_CHROME    = "Console Look";
-PDA_DIM       = "Darken The Backdrop";
-PDA_DIM_NOTE  = "0 leaves what is behind the device alone; 1 is a black card.";
+PDA_CHROME    = "Theme Effects";
 PDA_MAINMENU  = "PDA Replaces Main Menu";
 PDA_REVEAL    = "Count Up On Open";
 PDA_CC_BRIDGE = "Read The Corruption Cards Deck";
 PDA_CC_NOTE   = "Lets the CORRUPTION CARDS screen show your deck. If a Corruption Cards update makes the game stop with an \"ACS call to unknown ...\" error naming CCards, turn this off.";
-PDA_TITLE_QUIET      = "Quiet Other HUDs Off-Map";
-PDA_TITLE_QUIET_NOTE = "Parks the minimap and GloryKill's HUD while no map is running.";
-
-// Training range
-// The range's music lump without its D_ prefix (mapinfo.txt PARRYRNG).
-RANGE_MUSIC = "RUNNIN";
-RANGE_SETTINGS = "Training Range Settings...";
-RANGE_MODE_PARRY = "Parry - ranged, on the firing line";
-RANGE_TITLE = "TRAINING RANGE";
-RANGE_ENTER_SHORT = "Enter The Range";
-RANGE_ENTER_PROMPT = "Starts a new game on the training range. Anything unsaved in the current game is lost.";
-RANGE_LEAVE = "Training range. To leave, open the menu and load a game or start a new one.";
-RANGE_NO_DEATH_HERE = "You cannot die in the range.";
-RANGE_SINGLE_PLAYER = "The training range is single-player only: its drills do not run in a multiplayer game.";
-RANGE_USE_PEDESTAL = "Press Use on the pedestal to pick a partner.";
-RANGE_ROSTER_MISSING = "The partner list is missing from this copy of the PDA.";
-RANGE_NAME = "Training Range";
-RANGE_ROSTER_COUNT = "%d sparring partners, %d with a parryable shot";
-RANGE_ROSTER_TOTAL = "%d sparring partners";
-RANGE_SOLO_SKIPS_PEN = "One On One is on, so the pen monsters are not spawned.";
-RANGE_SOLO_REMOVES = "One On One is on: anything the partner summons is removed as it appears.";
-RANGE_PARTNER_FIRING_LINE = "%s on the firing line";
-RANGE_PARTNER_CANCEL = "%s in melee reach for cancel practice";
-RANGE_NO_SUCH_MONSTER = "no monster '%s' in the loaded mods";
-RANGE_WOULD_NOT_SPAWN = "'%s' would not spawn";
-RANGE_PEN_COUNT = "%d partners in the pen";
-RANGE_MELEE_COUNT = "%d melee partners";
-RANGE_NO_OPEN_SPACE = "no open space %.0f units ahead - turn to face down the lane";
-RANGE_PERFECT = "PERFECT";
-RANGE_CAUGHT = "CAUGHT";
-RANGE_MISSED = "MISSED";
-RANGE_CATCH_LINE = "at %.0f units  -  %d of %d, streak %d (best %d)";
-RANGE_MISS_LINE = "-  %d of %d";
-
-// Training range menu
-RANGE_CANCEL_MELEE_IN_YOUR_FACE    = "Cancel - melee, in your face";
-RANGE_SPARRING                     = "Sparring";
-RANGE_MODE                         = "Mode";
-RANGE_PARTNER_ATTACK               = "The Partner's Attack";
-RANGE_ONE_ON_ONE                   = "One On One";
-// tools/make_range.py fails when these distances differ from its BAND_AT.
-RANGE_FLOOR_BANDS                  = "The floor is banded at 128, 256 and 384 units.";
-RANGE_AUTO_FIRE_AT_YOU             = "Auto-fire At You";
-RANGE_SHOT_SPEED                   = "Shot Speed (Imp Fireball 10, Rocket 20)";
-RANGE_FIRING_DISTANCE              = "Firing Distance (Map Units)";
-RANGE_TIME_BETWEEN_SHOTS           = "Time Between Shots";
-RANGE_RESPAWN_THE_PARTNER          = "Respawn The Partner";
-RANGE_CHOOSE_PARTNER               = "Choose Partner...";
-RANGE_PEN                          = "The Pens";
-RANGE_PEN_RANGED                   = "Ranged Pen";
-RANGE_PEN_MELEE                    = "Melee Pen";
-RANGE_PEN_SYNTAX                   = "Monsters to place, separated by commas; add *N for several, as in HellKnight*20. Placed as you enter the range while One On One is off.";
-RANGE_PEN_SYNTAX_PACK              = "Monsters to place, separated by commas; add *N for several, as in PB_KnightGK*20. Placed as you enter the range while One On One is off.";
+PDA_TITLE_QUIET      = "Hide Other HUDs On Title Screen";
+PDA_TITLE_QUIET_NOTE = "Minimap and GloryKills HUD.";
+PDA_RESET_BESTIARY      = "Reset Bestiary";
+PDA_RESET_ARMORY        = "Reset Armory";
+PDA_RESET_EQUIPMENT     = "Reset Equipment";
+PDA_RESET_BESTIARY_ASK  = "Lock every monster again and clear its kill counts?";
+PDA_RESET_ARMORY_ASK    = "Lock every weapon again, in ARMORY and LOADOUT, and clear their kill counts?";
+PDA_RESET_EQUIPMENT_ASK = "Lock every powerup again?";
+PDA_RESET_NOTE          = "Entries unlock again as you find them. Weapons count when picked up, never from cheats or loadouts.";
 
 // Map
 PDA_MAP_VIEW_FLAT = "Flat";
@@ -81,11 +33,10 @@ PDA_MAP_STYLE_LIGHTS = "Lights";
 PDA_MAP_STYLE_DIORAMA = "Diorama";
 PDA_MAP_STYLE_CLASSIC = "Classic";
 PDA_MAP_STYLE_MOD = "From A Mod";
-PDA_MAP_STYLE_NOTE = "Classic draws the least. From A Mod is Lights until a mod adds a style.";
+PDA_MAP_STYLE_NOTE = "From A Mod: a style another mod adds.";
 PDA_MAP_OVERLAY = "PDA Map Replaces Automap";
 PDA_MAP_OVERLAY_VIEW = "Automap Opens In";
 PDA_MAP_MARKSCALE = "Map Marker Size";
-PDA_MAP_MARKSCALE_NOTE = "Scales the map's markers and figures; 1 is the standard size.";
 PDA_KEY_MAP_KEYS = "Map: Toggle Keys";
 PDA_KEY_MAP_MONSTERS = "Map: Toggle Monsters";
 PDA_KEY_MAP_ITEMS = "Map: Toggle Items";
@@ -94,9 +45,6 @@ PDA_KEY_MAP_STYLE = "Map: Style";
 PDA_KEY_MAP_ZOOMIN = "Map: Zoom In";
 PDA_KEY_MAP_ZOOMOUT = "Map: Zoom Out";
 PDA_KEY_MAP_FIT = "Map: Fit";
-RANGE_KEY_NEXT = "Range: Next Partner";
-RANGE_KEY_PREV = "Range: Previous Partner";
-RANGE_KEY_RESPAWN = "Range: Respawn The Partner";
 
 // PDA_EmptyPickup
 PDA_EMPTY_PICKUP = "No new weapons in this run.";
@@ -104,43 +52,12 @@ PDA_EMPTY_PICKUP = "No new weapons in this run.";
 // Main menu entry
 CSH_PDA_ENTRY = "PDA";
 
-// Autosave
-// Values are worded by Temporal_Words and help lines by PDA_TabAutosave.
-TT_TITLE     = "Autosave";
-TT_ENABLED   = "Autosave";
-TT_AT_START  = "Save at game start";
-
-TT_H_PRESET  = "PRESET";
-TT_P_OFTEN   = "Save often";
-TT_P_NORMAL  = "Balanced";
-TT_P_RARE    = "Save rarely";
-
-TT_H_OFTEN   = "HOW OFTEN";
-TT_COOLDOWN  = "Time between saves";
-TT_THRESHOLD = "Progress per save";
-
-TT_H_WORTH   = "WHAT COUNTS";
-TT_W_SECRET  = "Secret found";
-TT_W_WEAPON  = "New weapon";
-TT_W_BOSS    = "Boss killed";
-TT_W_AREA    = "New area";
-TT_W_CLOCK   = "Time alive";
-
-TT_H_SAFE    = "WHEN IT IS SAFE";
-TT_DWELL     = "Calm first";
-TT_FLOOR     = "Lowest health";
-TT_LOCKOUT   = "Wait after keys, switches";
-TT_LATENT    = "Wait for sleeping monsters";
-TT_LATENT_R  = "Sleeping monsters within";
-TT_THREAT_R  = "Awake monsters within";
-
-TT_H_NOTICE  = "NOTICE";
-TT_NOTIFY    = "Show AUTOSAVING";
-TT_NOTIFY_SECS = "Shown for";
-
-TT_H_ENGINE  = "ENGINE";
-TT_ENGINE    = "Engine autosave";
-TT_SLOTS     = "Autosave slots";
+// Autosave: one setting and its presets (TT_Frequency).
+TT_AUTOSAVE = "Autosave";
+TT_OFF      = "Off";
+TT_RARELY   = "Rarely";
+TT_NORMAL   = "Normal";
+TT_OFTEN    = "Often";
 
 // On-screen notice; Temporal_Handler.DrawNotice adds the dots.
 TT_SAVING = "AUTOSAVING";

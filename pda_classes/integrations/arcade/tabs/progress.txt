@@ -2,7 +2,7 @@
 // clear meters, kill roster). LEFT/RIGHT page maps; UP/DOWN walk the roster.
 // Every figure describes the record-holding run: the arcade writes csh_score_table and
 // csh_map_tally together (score.txt SaveProgress), read by CSH_SetRecords.
-class CSH_TabProgress : CSH_Tab
+class CSH_TabProgress : PDA_GridTab
 {
 	override String Label() { return "PROGRESS"; }
 	override String Icon() { return "Graphics/pdaicon/csh_tab_progress.png"; }
@@ -27,7 +27,7 @@ class CSH_TabProgress : CSH_Tab
 	const RANK_SCL       = 0.70;
 	const CLOCK_SCL      = 0.34;
 	const CAPTION_SCL    = 0.24;	// SCORE, GRADE, DETAIL, NOT RECORDED
-	const TAG_SCL        = 0.26;	// CURRENT MAP, TIME, the key line, strip entries
+	const TAG_SCL        = 0.26;	// CURRENT MAP, TIME, strip entries
 	const FIGURE_SCL     = 0.28;	// meter labels and counts, par and gap
 	const STRIP_HEAD_SCL = 0.22;
 	const DETAIL_SCL     = 0.30;
@@ -58,14 +58,14 @@ class CSH_TabProgress : CSH_Tab
 	override PDA_Grid NavGrid() { return grid; }
 
 	// The roster draws every row; the enclosing scroll region owns the only
-	// scrollbar (see CSH_Tab.RosterUnbounded, PDA_Scroll header on nesting).
+	// scrollbar (see PDA_GridTab.RosterUnbounded, PDA_Scroll header on nesting).
 	override bool RosterUnbounded() { return true; }
 
 	override void Nav(int dx, int dy)
 	{
 		if(dx != 0)
 		{
-			if(pager && pager.Move(dx)) CSH_Tab.Tick_();
+			if(pager && pager.Move(dx)) PDA_GridTab.Tick_();
 			return;
 		}
 
@@ -121,7 +121,7 @@ class CSH_TabProgress : CSH_Tab
 	{
 		if(ByPointer() && pager && pager.hover >= 0)
 		{
-			if(pager.Go(pager.hover)) CSH_Tab.Tick_();
+			if(pager.Go(pager.hover)) PDA_GridTab.Tick_();
 			return;
 		}
 
@@ -199,11 +199,14 @@ class CSH_TabProgress : CSH_Tab
 		pager.Layout(cx, stripY, u);
 		pager.Draw(f, Sk(), page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
 
-		String keys = "LEFT RIGHT - MAPS   UP DOWN - KILLS";
-		if(scroll && scroll.Scrollable()) keys = keys .. "   WHEEL - SCROLL";
+		Array<String> what, keys;
 
-		page.PText(f, keys, left, page.hintY, Font.CR_DARKGRAY, TAG_SCL * u, false,
-				   1.0);
+		what.Push("Maps");	keys.Push("<>");
+		what.Push("Kills");	keys.Push("Up+Down");
+
+		if(scroll && scroll.Scrollable()) { what.Push("Scroll"); keys.Push("Wheel"); }
+
+		page.DrawLegend(f, what, keys, left);
 	}
 
 	override String HeadFigure(double p) { return page.Count(set.Total(), p); }

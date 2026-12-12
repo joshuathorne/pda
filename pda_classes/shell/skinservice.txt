@@ -10,7 +10,11 @@ class PDA_SkinService ui
 	// Longest skin name a settings row fits.
 	const NAME_MAX = 24;
 
-	// Contributed skins: names and services, index-aligned.
+	// The PDA's own theme by the name pda_skin holds, and the theme an empty or unknown pda_skin wears.
+	const STATION = "UAC STATION";
+	const DEFAULT_THEME = PDA_Doom93.THEME;
+
+	// Contributed skins, sorted by name: names and services, index-aligned.
 	private ui static void Collect(out Array<String> names, out Array<Service> mods, bool tell = true)
 	{
 		names.Clear();
@@ -39,8 +43,17 @@ class PDA_SkinService ui
 				continue;
 			}
 
-			names.Push(n);
-			mods.Push(s);
+			if(n ~== STATION)
+			{
+				if(tell) PDA_Report.Bad(s, "skin.name", n, "a theme of the PDA's own has this name.");
+				continue;
+			}
+
+			String key = n.MakeUpper();
+			int at = 0;
+			while(at < names.Size() && names[at].MakeUpper() < key) at++;
+			names.Insert(at, n);
+			mods.Insert(at, s);
 		}
 
 		if(tell) PDA_Report.Found("skins (skin.*)", names.Size(), offered);
@@ -73,47 +86,35 @@ class PDA_SkinService ui
 		}
 	}
 
-	// Themes the player can choose: PDA_Palette's, then the contributed ones. Theme
-	// and SetTheme count in this order.
+	// Themes the player can choose: the PDA's own, then the contributed ones. Theme and
+	// SetTheme count in this order.
 	ui static void Themes(out Array<String> themes)
 	{
 		Names(themes);
 
-		for(int i = OptionValues.GetCount('PDA_Palette') - 1; i >= 0; i--)
-			themes.Insert(0, StringTable.Localize(OptionValues.GetText('PDA_Palette', i)));
+		themes.Insert(0, STATION);
 	}
 
+	// The theme pda_skin names; DEFAULT_THEME for "" and for a theme not loaded.
 	ui static int Theme()
 	{
-		int own = OptionValues.GetCount('PDA_Palette');
-
-		Array<String> names;
-		Names(names);
-
-		int at = names.Find(Chosen());
-		if(at < names.Size()) return own + at;
-
-		// PDA_Palette's values are not 0 up.
-		for(int i = 0; i < own; i++)
-			if(int(OptionValues.GetValue('PDA_Palette', i)) == pda_palette) return i;
-
-		return own - 1;
-	}
-
-	// A contributed theme leaves pda_palette as it was.
-	ui static void SetTheme(int i)
-	{
-		int own = OptionValues.GetCount('PDA_Palette');
-
 		Array<String> themes;
 		Themes(themes);
 
-		if(i < 0 || i >= themes.Size()) return;
+		int at = themes.Find(Chosen());
+		if(at < themes.Size()) return at;
+
+		at = themes.Find(DEFAULT_THEME);
+		return at < themes.Size() ? at : themes.Find(STATION);
+	}
+
+	ui static void SetTheme(int i)
+	{
+		Array<String> themes;
+		Themes(themes);
 
 		// By name: see Chosen.
-		CVar.GetCVar('pda_skin').SetString(i < own ? "" : themes[i]);
-
-		if(i < own) CVar.GetCVar('pda_palette').SetInt(int(OptionValues.GetValue('PDA_Palette', i)));
+		if(i >= 0 && i < themes.Size()) CVar.GetCVar('pda_skin').SetString(themes[i]);
 	}
 
 	// The skin a mod describes.
@@ -126,15 +127,34 @@ class PDA_SkinService ui
 		return sk;
 	}
 
-	// The device's skin: the contributed skin named by pda_skin, else `palette`, else
-	// the pda_palette base; pda_skin_roles applies last. The device, the picker and
-	// the automap overlay resolve through here.
+	// The PDA's own theme named `n`, or null.
+	private ui static PDA_Skin BuiltIn(String n)
+	{
+		if(n == STATION) return PDA_Skin.Station();
+
+		return null;
+	}
+
+	// The device's skin: the theme pda_skin names, else `palette`, else DEFAULT_THEME, else UAC Station;
+	// pda_skin_roles applies last. The device, the picker and the automap overlay
+	// resolve through here.
 	ui static PDA_Skin Resolve(PDA_Skin palette = null)
 	{
-		let mod = Contributor();
-		let sk = mod ? Build(mod) : null;
+		let sk = BuiltIn(Chosen());
 
-		if(!sk) sk = palette ? palette : PDA_Skin.ByIndex(pda_palette);
+		if(!sk)
+		{
+			let mod = Contributor();
+			if(mod) sk = Build(mod);
+		}
+
+		if(!sk) sk = palette;
+
+		if(!sk)
+		{
+			let mod = Named(DEFAULT_THEME);
+			sk = mod ? Build(mod) : PDA_Skin.Station();
+		}
 
 		Apply(sk, pda_skin_roles, null, "pda_skin_roles");
 
@@ -153,14 +173,14 @@ class PDA_SkinService ui
 		CVar.GetCVar('pda_text_gold').SetInt(sk.goldText);
 		CVar.GetCVar('pda_text_ring').SetBool(sk.ringScale > 0.0);
 		CVar.GetCVar('pda_text_pixel').SetInt(sk.face ? sk.textPixel : 0);
+		CVar.GetCVar('pda_text_half').SetBool(sk.face && sk.textPixel > 0 && sk.textHalf);
 		CVar.GetCVar('pda_text_face').SetInt(sk.face && sk.textPixel > 0 ? sk.face.GetHeight() : 0);
 	}
 
 	// Changes whenever Resolve would answer differently for the same `palette`.
 	clearscope static String Stamp()
 	{
-		return String.Format("%d|%f|%f|%d|%s|%s", pda_palette, pda_dim,
-							 pda_station_dim_gain, pda_nav, Chosen(), pda_skin_roles);
+		return String.Format("%d|%s|%s", pda_nav, Chosen(), pda_skin_roles);
 	}
 
 	// pda_skin, read by name: the bare identifier resolves to the class PDA_Skin, since
@@ -173,7 +193,12 @@ class PDA_SkinService ui
 	// The Service behind the contributed skin in use, or null.
 	ui static Service Contributor()
 	{
-		String want = Chosen();
+		return Named(Chosen());
+	}
+
+	// The Service of the contributed skin named `want`, or null.
+	private ui static Service Named(String want)
+	{
 		if(want.Length() == 0) return null;
 
 		Array<String> names;
@@ -297,6 +322,8 @@ class PDA_SkinService ui
 		found = ReadArt(v, t);
 
 		if(k == "groundArt")        s.groundArt = t;
+		else if(k == "washArt")     s.washArt = t;
+		else if(k == "iconRingArt") s.iconRingArt = t;
 		else if(k == "cornerArt")   s.cornerArt = t;
 		else if(k == "bleedArt")    s.bleedArt = t;
 		else if(k == "leafArt")     s.leafArt = t;
@@ -375,6 +402,27 @@ class PDA_SkinService ui
 		if(k == "dim")          { if(okD) s.dim = d;             return eD; }
 		if(k == "scanAlpha")    { if(okD) s.scanAlpha = d;       return eD; }
 
+		// Pace of the picture between destinations
+		if(k == "turnPace")     { if(okD) s.turnPace = clamp(d, 0.5, 2.5); return eD; }
+		if(k == "headLeast")    { if(okD) s.headLeast = clamp(d, 0.0, 1.0); return eD; }
+		if(k == "barText")      { if(okD) s.barText = clamp(d, 0.5, 2.5); return eD; }
+
+		// The lights of the destinations: "rrggbb,rrggbb,..."
+		if(k == "washes")
+		{
+			Array<String> hx;
+			v.Split(hx, ",", TOK_SKIPEMPTY);
+			s.washes.Clear();
+			for(int i = 0; i < hx.Size(); i++)
+			{
+				String one = hx[i];
+				one.StripLeftRight();
+				if(one.Length() != 6) return "washes is colours as rrggbb, joined by commas.";
+				s.washes.Push(Color(255, one.Left(2).ToInt(16), one.Mid(2, 2).ToInt(16), one.Mid(4, 2).ToInt(16)));
+			}
+			return "";
+		}
+
 		// Graticule
 		if(k == "grid")         { if(okC) s.grid = c;            return eC; }
 		if(k == "gridAlpha")    { if(okD) s.gridAlpha = d;       return eD; }
@@ -411,6 +459,7 @@ class PDA_SkinService ui
 
 		if(k == "textPixel")    { if(okI) s.textPixel = clamp(n, 0, TEXT_PIXEL_MOST); return eI; }
 		if(k == "smallCaps")    { if(b >= 0) s.smallCaps = (b == 1);  return eB; }
+		if(k == "textHalf")     { if(b >= 0) s.textHalf = (b == 1);   return eB; }
 		if(k == "wheelText")    { if(okD) s.wheelText = clamp(d, TEXT_LEAST, TEXT_MOST); return eD; }
 
 		// Plate
@@ -433,6 +482,7 @@ class PDA_SkinService ui
 
 		// Rail
 		if(k == "railIconsOnly"){ if(b >= 0) s.railIconsOnly = (b == 1); return eB; }
+		if(k == "listIcons")    { if(b >= 0) s.listIcons = (b == 1); return eB; }
 		if(k == "iconSuffix")   { s.iconSuffix = v;              return ""; }
 
 		// Navigation
@@ -458,6 +508,17 @@ class PDA_SkinService ui
 			return "";
 		}
 
+		if(k == "controlForm")
+		{
+			int form = v == "flat" ? PDA_Skin.FORM_FLAT : v == "cut" ? PDA_Skin.FORM_CUT
+					 : v == "pixel" ? PDA_Skin.FORM_PIXEL : v == "bevel" ? PDA_Skin.FORM_BEVEL : -1;
+
+			if(form < 0) return "controlForm is flat, cut, pixel or bevel.";
+
+			s.controlForm = form;
+			return "";
+		}
+
 		if(k == "wheelShows")   { if(okI) s.wheelShows = max(0, n);   return eI; }
 		if(k == "decode")       { if(b >= 0) s.decode = (b == 1);     return eB; }
 		if(k == "barStats")     { if(b >= 0) s.barStats = (b == 1);   return eB; }
@@ -479,7 +540,7 @@ class PDA_SkinService ui
 
 		// Art
 		if(k == "panelArt" || k == "plateArt" || k == "buttonArt" || k == "buttonOnArt"
-		   || k == "rowArt")
+		   || k == "rowArt" || k == "navArt" || k == "iconFrameArt" || k == "chipArt" || k == "chipOnArt")
 		{
 			let art = PDA_Skin.Slice(v);
 			if(!art) return "nine-slice art is path,left,top,right,bottom: a full path and four insets.";
@@ -488,6 +549,10 @@ class PDA_SkinService ui
 			else if(k == "plateArt")  s.plateArt = art;
 			else if(k == "buttonArt") s.buttonArt = art;
 			else if(k == "rowArt")    s.rowArt = art;
+			else if(k == "navArt")    s.navArt = art;
+			else if(k == "iconFrameArt") s.iconFrameArt = art;
+			else if(k == "chipArt")  s.chipArt = art;
+			else if(k == "chipOnArt") s.chipOnArt = art;
 			else                      s.buttonOnArt = art;
 
 			return "";

@@ -9,10 +9,11 @@ class PDA_Viewport ui
 	// `tex`      the frame
 	// `crop`     source window in scaled pixels from the sprite's anchor: the texture's
 	//            top-left is at -offset. Zero size = whole
+	// `fill`     DTA_FillColor stencil, alpha byte clear; -1 draws the texture's own colours
 	//
 	// Returns false when nothing was drawn.
 	ui static bool Draw(PDA_Rect box, TextureID tex, PDA_Rect crop, double alpha,
-					 bool flip = false)
+					 bool flip = false, int fill = -1)
 	{
 		if (!box || box.Empty() || alpha <= 0.01) return false;
 		if (!tex.IsValid()) return false;
@@ -65,6 +66,7 @@ class PDA_Viewport ui
 						   DTA_DestHeight, max(1, int(drawH)),
 						   DTA_TopLeft, true,
 						   DTA_FlipX, flip,
+						   DTA_FillColor, fill,
 						   DTA_Alpha, alpha);
 
 		PDA_Clip.Pop(oldX, oldY, oldW, oldH);

@@ -10,7 +10,7 @@
 //
 // Intermission only: elsewhere csh_last_summary is the previous map and PDA_Bridge is stale.
 // PDA_Page.Discover calls Label() before assigning `page`, so Label() cannot read the context.
-class CSH_TabResults : CSH_Tab
+class CSH_TabResults : PDA_GridTab
 {
 	override String Label() { return "THIS MAP"; }
 	override String Icon() { return "Graphics/pdaicon/csh_tab_results.png"; }

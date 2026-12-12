@@ -1,10 +1,10 @@
 // CSH_ResultsPage - the arcade's PDA page: icons, cues, landing tab, leave rules.
 // Every method is an override; mechanism belongs in the framework or a PDA_Tab.
-// Destinations: CSH_Tab subclasses, the framework's PDA_SharedTabs and Service modules.
+// Destinations: PDA_GridTab subclasses, the framework's PDA_SharedTabs and Service modules.
 class CSH_ResultsPage : PDA_Page
 {
 	// The page's own tabs; the rail also carries every PDA_SharedTab (PDA_Page.Discover).
-	override class<PDA_Tab> TabBase() { return "CSH_Tab"; }
+	override class<PDA_Tab> TabBase() { return "PDA_GridTab"; }
 
 	// Arcade icons for the framework's tabs, matched by class.
 	override String IconFor(PDA_Tab t)
@@ -118,7 +118,7 @@ class CSH_ResultsPage : PDA_Page
 	}
 
 	// Standing in for the main menu at the title, the device holds Esc. Exits are
-	// NEW GAME, LOAD and the QUIT tab (tabs/quit.txt). Any other page closes to the menu beneath.
+	// NEW GAME, LOAD and the QUIT tab (screens/tabquit.txt). Any other page closes to the menu beneath.
 	// An episode intro is CTX_TITLE but starts a run (g_level.cpp:282-299): Esc closes to it.
 	override bool Leave()
 	{
@@ -134,16 +134,20 @@ class CSH_ResultsPage : PDA_Page
 		return context != PDA_Page.CTX_TITLE ? "CONTINUE" : Super.FooterLabel();
 	}
 
-	// Map line in the footer band PDA_Layout reserves (24 design units; text is 14).
+	// Map line in the footer band PDA_Layout reserves (24 design units; text is 14). A skin with no header
+	// bar shows its status legend here, at the line's right, as the header shows it beside the context.
 	override void DrawFooter(Font f)
 	{
 		Super.DrawFooter(f);
 
-		String line = MapLine();
-		if(line.Length() == 0) return;
-
 		let r = lay.Region(PDA_Layout.REG_FOOTER);
 		if(!r || r.Empty()) return;
+
+		String line = MapLine();
+		bool lamp = !skin.header;
+		bool live = context == PDA_Page.CTX_LEVEL;
+
+		if(line.Length() == 0 && !lamp) return;
 
 		double scl = 0.22 * u;
 		double w = PWidth(f, line, scl);
@@ -154,15 +158,32 @@ class CSH_ResultsPage : PDA_Page
 		{
 			scl = 0.26 * u;
 			h = PHeight(f, scl);
-			line = PDA_Text.Fit(f, line, r.x - left - 12 * u, PScale(f, scl));
-			PText(f, line, left, r.MidY() - h * 0.5, Font.CR_GRAY, scl, false, 1.0);
+
+			double ty = r.MidY() - h * 0.5;
+			double end = lamp ? PDA_Chrome.Status(f, skin, live, r.x - 16 * u, ty, u, PScale(f, scl)) : r.x;
+
+			line = PDA_Text.Fit(f, line, end - left - 12 * u, PScale(f, scl));
+			PText(f, line, left, ty, Font.CR_GRAY, scl, false, 1.0);
 			return;
 		}
 
-		// Right-aligned so it clears the button at narrow aspects.
+		// Above the button, right-aligned so it clears it at narrow aspects. Taller than the band (a face
+		// drawn in pixels), it stands beside the button instead, cut to the room left of it.
+		if(h > r.y - lay.bandBot)
+		{
+			double ty = r.MidY() - h * 0.5;
+			double end = lamp ? PDA_Chrome.Status(f, skin, live, r.x - 12 * u, ty, u, PScale(f, scl)) : r.x;
+
+			line = PFit(f, line, scl, end - 12 * u - left);
+			w = PWidth(f, line, scl);
+			PText(f, line, end - 12 * u - w, ty, Font.CR_DARKGRAY, scl, false, 1.0);
+			return;
+		}
+
 		double y = max(lay.bandBot, lay.bandBot + (r.y - lay.bandBot - h) * 0.5);
+
+		if(lamp) PDA_Chrome.Status(f, skin, live, r.Right() - w - (w > 0 ? 16 * u : 0), y, u, PScale(f, scl));
 
 		PText(f, line, r.Right() - w, y, Font.CR_DARKGRAY, scl, false, 1.0);
 	}
-
 }

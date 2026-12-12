@@ -20,13 +20,6 @@ OptionValue "PDA_MapStyle"
 	3, "$PDA_MAP_STYLE_MOD"
 }
 
-// Values are PDA_Skin.SKIN_*.
-OptionValue "PDA_Palette"
-{
-	2, "$PDA_PAL_PLAIN"
-	3, "$PDA_PAL_STATION"
-}
-
 // Values are PDA_Page.ENav.
 OptionValue "PDA_Nav"
 {
@@ -36,24 +29,31 @@ OptionValue "PDA_Nav"
 	3, "$PDA_NAV_LIST"
 }
 
+// Autosave presets (Temporal_Handler.Preset).
+OptionValue "TT_Frequency"
+{
+	0, "$TT_OFF"
+	1, "$TT_RARELY"
+	2, "$TT_NORMAL"
+	3, "$TT_OFTEN"
+}
+
 OptionMenu "PDA_Options"
 {
 	Title "$PDA_TITLE"
 
-	PDASkinRow "$PDA_PALETTE",		"pda_palette"
+	PDASkinRow "$PDA_THEME",		"pda_skin"
 	Option     "$PDA_NAV",			"pda_nav",			"PDA_Nav"
 	Option     "$PDA_CHROME",		"pda_chrome_on",	"OnOff"
-	Slider     "$PDA_DIM",			"pda_dim",	0.0, 1.0, 0.02, 2
-	StaticText "$PDA_DIM_NOTE", "gray"
 	StaticText " "
 	Option     "$PDA_MAINMENU",		"pda_mainmenu",		"OnOff"
+	Option     "$TT_AUTOSAVE",		"temporal_autosave",	"TT_Frequency"
 	StaticText " "
 	Option     "$PDA_MAP_OVERLAY",		"pda_map_overlay",	"OnOff"
 	Option     "$PDA_MAP_OVERLAY_VIEW",	"pda_map_overlay_view",	"PDA_MapView"
 	Option     "$PDA_MAP_STYLE",		"pda_map_style",	"PDA_MapStyle"
 	StaticText "$PDA_MAP_STYLE_NOTE", "gray"
 	PDAMarkScaleSlider "$PDA_MAP_MARKSCALE",	"pda_map_markscale"
-	StaticText "$PDA_MAP_MARKSCALE_NOTE", "gray"
 	Option     "$PDA_REVEAL",		"pda_reveal",		"OnOff"
 	StaticText " "
 	Option     "$PDA_CC_BRIDGE",	"pda_cc_bridge",	"OnOff"
@@ -61,51 +61,11 @@ OptionMenu "PDA_Options"
 	StaticText " "
 	Option     "$PDA_TITLE_QUIET",	"pda_title_quiet",	"OnOff"
 	StaticText "$PDA_TITLE_QUIET_NOTE", "gray"
-}
-
-// Training range menus, linked from OptionsMenu.
-AddOptionMenu "OptionsMenu"
-{
-	Submenu "$RANGE_SETTINGS", "ParryRangeMenu"
-}
-
-OptionValue "ParryRangeMode"
-{
-	0.0, "$RANGE_MODE_PARRY"
-	1.0, "$RANGE_CANCEL_MELEE_IN_YOUR_FACE"
-}
-
-OptionMenu "ParryRangeMenu"
-{
-	Title "$RANGE_TITLE"
-
-	StaticText "$RANGE_SPARRING", 1
-	Option      "$RANGE_MODE",                 "parryrange_cancel", "ParryRangeMode"
-	Option      "$RANGE_ONE_ON_ONE",           "parryrange_solo",    "OnOff"
-	StaticText  ""
-	StaticText "$RANGE_PARTNER_ATTACK", 1
-	Option      "$RANGE_AUTO_FIRE_AT_YOU",     "parryrange_drill",   "OnOff"
-	ParryRangeSlider "$RANGE_SHOT_SPEED",         "parryrange_speed"
-	ParryRangeSlider "$RANGE_FIRING_DISTANCE",    "parryrange_distance"
-	ParryRangeSlider "$RANGE_TIME_BETWEEN_SHOTS", "parryrange_interval"
-	StaticText "$RANGE_FLOOR_BANDS", "gray"
-	StaticText "$RANGE_NO_DEATH_HERE", "gray"
-	StaticText  ""
-	// `map` starts a new game with no arrival autosave (VkDoom g_level.cpp:659) and refuses a netgame
-	// (:310-315); closemenu clears the stack (menu.cpp:973-976). PARRYRNG is ParryRange_Handler.RANGE_MAP.
-	SafeCommand "$RANGE_ENTER_SHORT",      "map PARRYRNG; closemenu", "$RANGE_ENTER_PROMPT"
-	StaticText "$RANGE_SINGLE_PLAYER", "gray"
-	Command     "$RANGE_RESPAWN_THE_PARTNER",  "netevent parryrange_respawn"
-	StaticText  ""
-	StaticText "$RANGE_PEN", 1
-	TextField   "$RANGE_PEN_RANGED",           "parryrange_monsters"
-	TextField   "$RANGE_PEN_MELEE",            "parryrange_melee"
-	// PDA_MenuRows keeps one.
-	StaticText "$RANGE_PEN_SYNTAX", "gray"
-	StaticText "$RANGE_PEN_SYNTAX_PACK", "gray"
-	StaticText  ""
-	// Class name; see ParryRange_Picker.
-	Submenu     "$RANGE_CHOOSE_PARTNER",    "ParryRange_Picker"
+	StaticText " "
+	SafeCommand "$PDA_RESET_BESTIARY",	"event pda_forget_monsters",	"$PDA_RESET_BESTIARY_ASK"
+	SafeCommand "$PDA_RESET_ARMORY",	"event pda_forget_weapons",		"$PDA_RESET_ARMORY_ASK"
+	SafeCommand "$PDA_RESET_EQUIPMENT",	"event pda_forget_powerups",	"$PDA_RESET_EQUIPMENT_ASK"
+	StaticText "$PDA_RESET_NOTE", "gray"
 }
 
 // Main menu entry. The action is a class name: with no descriptor, M_SetMenu
@@ -129,64 +89,3 @@ AddListMenu "MainMenuTextOnly"
 	Class "CSH_MainMenu"
 	}
 
-// Autosave menu (pda_classes/temporal/), drawn by PDA_TabAutosave.RootMenu.
-// Engine cvar rows come from MiscOptions; play scope aborts writing them.
-AddOptionMenu "OptionsMenu"
-{
-	Submenu "$TT_TITLE", "TT_Options"
-}
-
-OptionMenu "TT_Options"
-{
-	Title "$TT_TITLE"
-
-	Option  "$TT_ENABLED",   temporal_enabled,  "OnOff"
-	Option  "$TT_AT_START",  temporal_at_start, "OnOff"
-
-	// Presets. PDA_TabAutosave parses each command to mark the active one.
-	// tools/audit_temporal.py checks each sets every dial and that the normal
-	// preset matches cvarinfo.txt.
-	StaticText ""
-	StaticText "$TT_H_PRESET", 1
-	Command "$TT_P_OFTEN",  "set temporal_cooldown 90; set temporal_threshold 50; set temporal_dwell 70; set temporal_health_floor 20; set temporal_lockout 70; set temporal_w_secret 100; set temporal_w_weapon 100; set temporal_w_boss 120; set temporal_w_area 15; set temporal_w_clock 1; set temporal_latent 1; set temporal_latent_range 512; set temporal_threat_range 1280"
-	Command "$TT_P_NORMAL", "set temporal_cooldown 180; set temporal_threshold 100; set temporal_dwell 70; set temporal_health_floor 30; set temporal_lockout 105; set temporal_w_secret 100; set temporal_w_weapon 100; set temporal_w_boss 120; set temporal_w_area 15; set temporal_w_clock 1; set temporal_latent 1; set temporal_latent_range 512; set temporal_threat_range 1280"
-	Command "$TT_P_RARE",   "set temporal_cooldown 360; set temporal_threshold 200; set temporal_dwell 105; set temporal_health_floor 40; set temporal_lockout 140; set temporal_w_secret 100; set temporal_w_weapon 100; set temporal_w_boss 120; set temporal_w_area 15; set temporal_w_clock 1; set temporal_latent 1; set temporal_latent_range 512; set temporal_threat_range 1280"
-
-	StaticText ""
-	StaticText "$TT_H_OFTEN", 1
-
-	// Seconds.
-	TemporalSlider "$TT_COOLDOWN",   temporal_cooldown,  30, 900, 30, 0
-
-	// Step 10 matches the 100-120 discovery weights.
-	TemporalSlider "$TT_THRESHOLD",  temporal_threshold, 20, 400, 10, 0
-
-	StaticText ""
-	StaticText "$TT_H_WORTH", 1
-	TemporalSlider "$TT_W_SECRET",   temporal_w_secret,   0, 400, 10, 0
-	TemporalSlider "$TT_W_WEAPON",   temporal_w_weapon,   0, 400, 10, 0
-	TemporalSlider "$TT_W_BOSS",     temporal_w_boss,     0, 400, 10, 0
-	TemporalSlider "$TT_W_AREA",     temporal_w_area,     0,  60,  1, 0
-	TemporalSlider "$TT_W_CLOCK",    temporal_w_clock,    0,  20,  1, 0
-
-	StaticText ""
-	StaticText "$TT_H_SAFE", 1
-
-	// Tics; step 7 = 0.2 s.
-	TemporalSlider "$TT_DWELL",      temporal_dwell,        0, 210,  7, 0
-	TemporalSlider "$TT_FLOOR",      temporal_health_floor, 0,  90,  5, 0
-	TemporalSlider "$TT_LOCKOUT",    temporal_lockout,      0, 350, 35, 0
-	Option  "$TT_LATENT",     temporal_latent, "OnOff"
-	TemporalSlider "$TT_LATENT_R",   temporal_latent_range, 128, 1024,  64, 0
-	TemporalSlider "$TT_THREAT_R",   temporal_threat_range, 256, 2048, 128, 0
-
-	StaticText ""
-	StaticText "$TT_H_NOTICE", 1
-	Option  "$TT_NOTIFY",      temporal_notify, "OnOff"
-	TemporalSlider "$TT_NOTIFY_SECS", temporal_notify_tics, 20, 210, 5, 0
-
-	StaticText ""
-	StaticText "$TT_H_ENGINE", 1
-	Option  "$TT_ENGINE", "disableautosave", "Autosave"
-	TemporalSlider "$TT_SLOTS",  "autosavecount", 1, 20, 1, 0
-}

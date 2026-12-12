@@ -16,7 +16,7 @@ class PDA_Pages : Service
 
 		if(s == "pda.autosave")
 			return "HEAD;AUTOSAVE" .. AutosaveOff()
-				.. "|TEXT;Saves according to configurable rules."
+				.. "|TEXT;Saves after you make progress. Set Off, Rarely, Normal or Often on the SAVE tab."
 				.. "|TEXT;Never saves if enemies are near, you are near death, falling, firing, standing in"
 				.. " lava or about to be ambushed."
 				.. Clip("autosave");
@@ -32,6 +32,7 @@ class PDA_Pages : Service
 			return "HEAD;SAVES"
 				.. "|TEXT;New saves are named after the mapset."
 				.. "|TEXT;Warns before loading a save made with different mods."
+				.. "|TEXT;M: every mod a save was made with."
 				.. "|NOTE;Quicksaves are not checked."
 				.. Clip("saves");
 
@@ -63,7 +64,7 @@ class PDA_Pages : Service
 				.. "|TEXT;- Themes"
 				.. "|TEXT;- Custom tabs"
 				.. "|TEXT;- Skills (tutorials)"
-				.. "|TEXT;Download pda_themes from ModDB for the guide and examples."
+				.. "|TEXT;Download pda_themes from GitHub for the guide and examples."
 				.. Clip("developers");
 
 		return "";
@@ -75,9 +76,9 @@ class PDA_Pages : Service
 	// disableautosave is an engine cvar (VkDoom g_game.cpp:2228-2230).
 	private ui static String AutosaveOff()
 	{
-		if(!temporal_enabled)               return "|NOTE;Switched off. AUTOSAVE tab, Autosave.";
-		if(disableautosave >= 2)            return "|NOTE;The engine's autosave is off. AUTOSAVE tab, Engine autosave.";
-		if(Temporal_Handler.NoSlots())      return "|NOTE;No autosave slots. AUTOSAVE tab, Autosave slots.";
+		if(temporal_autosave <= 0)          return "|NOTE;Switched off. SAVE tab, Autosave.";
+		if(disableautosave >= 2)            return "|NOTE;The engine's autosave is off. SETTINGS, search: autosave.";
+		if(Temporal_Handler.NoSlots())      return "|NOTE;No autosave slots. SETTINGS, search: autosave.";
 
 		return "";
 	}

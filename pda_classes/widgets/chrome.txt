@@ -74,6 +74,27 @@ class PDA_Chrome ui
 						   DTA_SrcWidth, sw, DTA_SrcHeight, sh);
 	}
 
+	// The skin's washArt in the light of destination `to`, faded in over WASH_TICS from that of `from`.
+	const WASH_TICS = 12.0;
+
+	ui static void Lighting(double W, double H, PDA_Skin sk, int from, int to, double age)
+	{
+		int n = sk.washes.Size();
+		if(!sk.washArt.IsValid() || n == 0 || to < 0) return;
+
+		double t = (age < 0 || from < 0 || from == to) ? 1.0 : clamp(age / WASH_TICS, 0.0, 1.0);
+
+		if(t < 1.0) LightOne(W, H, sk, sk.washes[from % n], 1.0 - t);
+		LightOne(W, H, sk, sk.washes[to % n], t);
+	}
+
+	private ui static void LightOne(double W, double H, PDA_Skin sk, Color c, double alpha)
+	{
+		int stencil = int(c) & ~(255 << 24);
+		Screen.DrawTexture(sk.washArt, false, 0, 0, DTA_DestWidthF, W, DTA_DestHeightF, H, DTA_TopLeft, true,
+						   DTA_FillColor, stencil, DTA_Alpha, alpha);
+	}
+
 	// The skin's cornerArt in a box's corners.
 	ui static void Corners(double x, double y, double w, double h, double u, PDA_Skin sk, double alpha)
 	{
@@ -667,49 +688,193 @@ class PDA_Chrome ui
 	// Form controls. Marks are geometry only, since a consumer font may lack
 	// the glyph; a Font parameter is for the caller's labels.
 
-	// Two-state toggle; knob position shows the state.
+	// Share of a body's short side a FORM_CUT chamfer takes, and a FORM_PIXEL step in design units.
+	const CUT_FRAC = 0.26;
+	const STEP_PX  = 4.0;
+	// A bevel's edges over a flat edge's thickness.
+	const BEVEL_T  = 2.0;
+
+	// A control's body in the skin's form (PDA_Skin.controlForm): `fill` at fillA, 0 for none, and edges t
+	// pixels thick, 0 for a design unit, in `edge` at edgeA. `sunk` shades a bevel from the top: a track,
+	// a chosen chip.
+	ui static void Body(double x, double y, double w, double h, double u, PDA_Skin sk, Color fill, double fillA,
+						Color edge, double edgeA, bool sunk = false, double t = 0)
+	{
+		if(!sk || w < 1 || h < 1) return;
+
+		if(t <= 0) t = max(1.0, 1.0 * u);
+
+		int form = sk.controlForm;
+
+		if(form == PDA_Skin.FORM_CUT)
+		{
+			CutBody(x, y, w, h, t, fill, fillA, edge, edgeA);
+			return;
+		}
+
+		if(form == PDA_Skin.FORM_PIXEL)
+		{
+			PixelBody(x, y, w, h, t, max(2.0, floor(STEP_PX * u)), fill, fillA, edge, edgeA);
+			return;
+		}
+
+		if(fillA > 0) PDA_Clip.Fill(fill, fillA, int(x), int(y), max(1, int(w)), max(1, int(h)));
+
+		if(edgeA <= 0) return;
+
+		if(form != PDA_Skin.FORM_BEVEL)
+		{
+			Edges(x, y, w, h, t, edge, edgeA, edgeA);
+			return;
+		}
+
+		// Lit above and left, shaded below and right; sunk swaps them.
+		int ix = int(x), iy = int(y), iw = max(1, int(w)), ih = max(1, int(h));
+		int it = max(1, int(t * BEVEL_T));
+		Color lit = sunk ? sk.well : edge;
+		Color shade = sunk ? edge : sk.well;
+
+		PDA_Clip.Fill(lit, edgeA, ix, iy, iw, it);
+		PDA_Clip.Fill(lit, edgeA, ix, iy, it, ih);
+		PDA_Clip.Fill(shade, edgeA, ix, iy + ih - it, iw, it);
+		PDA_Clip.Fill(shade, edgeA, ix + iw - it, iy, it, ih);
+	}
+
+	// Top-left and bottom-right corners cut, as Panel cuts them. The fill steps a pixel a row under the
+	// diagonal, which the edge covers.
+	private ui static void CutBody(double x, double y, double w, double h, double t, Color fill, double fillA,
+								   Color edge, double edgeA)
+	{
+		int ix = int(x), iy = int(y), iw = max(1, int(w)), ih = max(1, int(h));
+		int c = int(min(iw, ih) * CUT_FRAC);
+
+		if(fillA > 0)
+		{
+			for(int r = 0; r < c; r++)
+			{
+				PDA_Clip.Fill(fill, fillA, ix + c - r, iy + r, iw - c + r, 1);
+				PDA_Clip.Fill(fill, fillA, ix, iy + ih - 1 - r, iw - c + r, 1);
+			}
+
+			PDA_Clip.Fill(fill, fillA, ix, iy + c, iw, max(1, ih - c * 2));
+		}
+
+		if(edgeA <= 0) return;
+
+		int it = max(1, int(t));
+
+		PDA_Clip.Fill(edge, edgeA, ix + c, iy, iw - c, it);
+		PDA_Clip.Fill(edge, edgeA, ix, iy + ih - it, iw - c, it);
+		PDA_Clip.Fill(edge, edgeA, ix, iy + c, it, ih - c);
+		PDA_Clip.Fill(edge, edgeA, ix + iw - it, iy, it, ih - c);
+
+		if(c < 1) return;
+
+		int a = int(clamp(edgeA, 0.0, 1.0) * 255);
+
+		PDA_Clip.Line(ix, iy + c, ix + c, iy, it * DIAG_WEIGHT, edge, a);
+		PDA_Clip.Line(ix + iw - c, iy + ih, ix + iw, iy + ih - c, it * DIAG_WEIGHT, edge, a);
+	}
+
+	// Every corner notched by a `step` pixel square, as a pixel-drawn box.
+	private ui static void PixelBody(double x, double y, double w, double h, double t, double step, Color fill,
+									 double fillA, Color edge, double edgeA)
+	{
+		int ix = int(x), iy = int(y), iw = max(1, int(w)), ih = max(1, int(h));
+		int b = int(min(step, min(iw, ih) / 3));
+
+		if(fillA > 0)
+		{
+			PDA_Clip.Fill(fill, fillA, ix + b, iy, iw - b * 2, b);
+			PDA_Clip.Fill(fill, fillA, ix, iy + b, iw, max(1, ih - b * 2));
+			PDA_Clip.Fill(fill, fillA, ix + b, iy + ih - b, iw - b * 2, b);
+		}
+
+		if(edgeA <= 0) return;
+
+		int it = max(1, int(t));
+
+		PDA_Clip.Fill(edge, edgeA, ix + b, iy, iw - b * 2, it);
+		PDA_Clip.Fill(edge, edgeA, ix + b, iy + ih - it, iw - b * 2, it);
+		PDA_Clip.Fill(edge, edgeA, ix, iy + b, it, ih - b * 2);
+		PDA_Clip.Fill(edge, edgeA, ix + iw - it, iy + b, it, ih - b * 2);
+
+		if(b <= it) return;
+
+		// Each notch's two inner sides.
+		PDA_Clip.Fill(edge, edgeA, ix, iy + b - it, b, it);
+		PDA_Clip.Fill(edge, edgeA, ix + b - it, iy, it, b);
+		PDA_Clip.Fill(edge, edgeA, ix + iw - b, iy + b - it, b, it);
+		PDA_Clip.Fill(edge, edgeA, ix + iw - b, iy, it, b);
+		PDA_Clip.Fill(edge, edgeA, ix, iy + ih - b, b, it);
+		PDA_Clip.Fill(edge, edgeA, ix + b - it, iy + ih - b, it, b);
+		PDA_Clip.Fill(edge, edgeA, ix + iw - b, iy + ih - b, b, it);
+		PDA_Clip.Fill(edge, edgeA, ix + iw - b, iy + ih - b, it, b);
+	}
+
+	// Two-state toggle. The state is the knob's side and fill, never a hue: a theme's accent may be red
+	// or green. With chip art the track wears chipArt and the knob when on chipOnArt.
 	ui static void Toggle(double x, double y, double w, double h, PDA_Skin sk,
-					   bool on, bool grey, double alpha = 1.0)
+					   bool on, bool grey, double alpha = 1.0, double u = 0)
 	{
 		if(!sk || w <= 0 || h <= 0 || alpha <= 0.01) return;
 
+		// A caller without u gets one from the toggle's height, which design units fix.
+		if(u <= 0) u = h / TOGGLE_H;
+
 		double pad = max(1.0, h * 0.16);
 		double kw  = w * 0.5 - pad;
+		double t = max(1.0, floor(h * 0.06));
+		double ga = grey ? 0.5 : 1.0;
 
-		PDA_Clip.Fill(sk.inkDim, 0.30 * alpha,
-				      int(x), int(y), max(1, int(w)), max(1, int(h)));
-
-		if(on && !grey)
-			PDA_Clip.Fill(sk.accent, 0.35 * alpha,
-					      int(x), int(y), max(1, int(w)), max(1, int(h)));
+		if(sk.chipArt) sk.chipArt.Draw(x, y, w, h, u * clamp(h / (CHIP_H * u), 0.5, 1.0), alpha * ga);
+		else Body(x, y, w, h, u, sk, sk.well, 0.85 * alpha, grey ? sk.rule : sk.inkDim, 0.8 * alpha, true, t);
 
 		double kx = on ? x + w - kw - pad : x + pad;
+		double ky = y + pad;
+		double kh = h - pad * 2;
 
-		PDA_Clip.Fill(grey ? sk.rule : (on ? sk.accent : sk.inkDim),
-				      0.95 * alpha, int(kx), int(y + pad),
-				      max(1, int(kw)), max(1, int(h - pad * 2)));
+		if(on && sk.chipOnArt) sk.chipOnArt.Draw(kx, ky, kw, kh, u * clamp(kh / (CHIP_H * u), 0.4, 1.0), alpha * ga);
+		else if(on) Body(kx, ky, kw, kh, u, sk, grey ? sk.rule : sk.ink, 0.95 * alpha, grey ? sk.rule : sk.ink, 0.95 * alpha, false, t);
+		else Body(kx, ky, kw, kh, u, sk, sk.well, 0.0, grey ? sk.rule : sk.inkDim, 0.9 * alpha, false, t);
 	}
+
+	// The width a chip's art takes at each end, pixels: its wider side inset, at a chip's height.
+	ui static double ChipEnd(PDA_Skin sk, double u)
+	{
+		if(!sk || !sk.chipArt) return 0;
+
+		return max(sk.chipArt.left, sk.chipArt.right) * u;
+	}
+
+	// A toggle's and a chip's height the art is made for, design units.
+	const TOGGLE_H = 30.0;
+	const CHIP_H   = 34.0;
 
 	// One radio mark, for a group laid out in rows. A one-row group is Segments.
 	ui static void Radio(double x, double y, double d, PDA_Skin sk, bool on,
-					  bool grey, double alpha = 1.0)
+					  bool grey, double alpha = 1.0, double u = 0)
 	{
 		if(!sk || d <= 0 || alpha <= 0.01) return;
+
+		if(u <= 0) u = d / RADIO_D;
 
 		double t = max(1.0, d * 0.12);
 		Color edge = grey ? sk.rule : (on ? sk.accent : sk.inkDim);
 
-		Edges(x, y, d, d, t, edge, 0.9 * alpha, 0.9 * alpha);
+		Body(x, y, d, d, u, sk, sk.well, 0.0, edge, 0.9 * alpha, true, t);
 
 		if(!on) return;
 
 		// `in` is a parameter qualifier and fails as a local name.
 		double core = d * 0.3;
+		Color mark = grey ? sk.rule : sk.accent;
 
-		PDA_Clip.Fill(grey ? sk.rule : sk.accent, 0.95 * alpha,
-				      int(x + core), int(y + core),
-				      max(1, int(d - core * 2)), max(1, int(d - core * 2)));
+		Body(x + core, y + core, d - core * 2, d - core * 2, u * 0.5, sk, mark, 0.95 * alpha, mark, 0.95 * alpha);
 	}
+
+	// The radio mark's usual size, design units.
+	const RADIO_D = 14.0;
 
 	// One-row radio group. Hit-testing is SegmentAt over the same rectangle.
 	// `scl` is the draw scale, the one SegmentsFit tested.
@@ -722,8 +887,7 @@ class PDA_Chrome ui
 		int n = labels.Size();
 		if(n <= 0) return;
 
-		PDA_Clip.Fill(sk.inkDim, 0.25 * alpha,
-				      int(x), int(y), max(1, int(w)), max(1, int(h)));
+		Body(x, y, w, h, u, sk, sk.inkDim, 0.25 * alpha, sk.inkDim, 0.0, true);
 
 		double sw = w / n;
 
@@ -733,8 +897,10 @@ class PDA_Chrome ui
 			bool on = (i == active);
 
 			if(on)
-				PDA_Clip.Fill(grey ? sk.rule : sk.accent, 0.55 * alpha,
-						      int(sx), int(y), max(1, int(sw)), max(1, int(h)));
+			{
+				Color lit = grey ? sk.rule : sk.accent;
+				Body(sx, y, sw, h, u, sk, lit, 0.55 * alpha, lit, 0.0, true);
+			}
 
 			if(i > 0)
 				PDA_Clip.Fill(sk.rule, 0.5 * alpha, int(sx), int(y + h * 0.2),
@@ -793,8 +959,7 @@ class PDA_Chrome ui
 	{
 		if(!sk || !f || w <= 0 || h <= 0 || alpha <= 0.01) return;
 
-		PDA_Clip.Fill(sk.inkDim, 0.25 * alpha,
-				      int(x), int(y), max(1, int(w)), max(1, int(h)));
+		Body(x, y, w, h, u, sk, sk.inkDim, 0.25 * alpha, sk.inkDim, 0.0, true);
 
 		double mark = h * 0.5;
 
@@ -813,6 +978,38 @@ class PDA_Chrome ui
 		// scale draws a ~30px blob).
 		Chevron(x + w - mark * 1.2, y + (h - mark) * 0.5, mark,
 				grey ? sk.rule : sk.accent, (grey ? 0.5 : 0.9) * alpha, u, false, true);
+	}
+
+	// One value of a list that shows every value: a framed label, filled when selected. The caller lays
+	// chips out and hit-tests their rectangles. `scl` is the label's draw scale.
+	ui static void Chip(Font f, double x, double y, double w, double h, PDA_Skin sk, String label,
+					 bool on, bool grey, double scl, double u, double alpha = 1.0)
+	{
+		if(!sk || !f || w <= 0 || h <= 0 || alpha <= 0.01) return;
+
+		let art = on && sk.chipOnArt ? sk.chipOnArt : sk.chipArt;
+
+		if(art) art.Draw(x, y, w, h, u * clamp(h / (CHIP_H * u), 0.5, 1.0), alpha * (grey ? 0.5 : 1.0));
+		else
+		{
+			Color edge = grey ? sk.rule : (on ? sk.accent : sk.inkDim);
+
+			Body(x, y, w, h, u, sk, edge, (on ? 0.40 : 0.0) * alpha, edge, (on ? 0.95 : 0.6) * alpha, on);
+		}
+
+		// No outline ring: on a filled chip it reads as a muddy halo.
+		PDA_Text.Draw(f, label, x + w * 0.5, y + (h - f.GetHeight() * scl) * 0.5,
+					  grey ? Font.CR_DARKGRAY : (on ? Font.CR_WHITE : Font.CR_GRAY), scl, true, alpha, 0, 0);
+	}
+
+	// An x as two strokes filling the d by d box at x, y.
+	ui static void XMark(double x, double y, double d, Color col, double alpha, double u)
+	{
+		double t = max(1.0, 2.0 * u);
+		int a = int(clamp(alpha, 0.0, 1.0) * 255);
+
+		PDA_Clip.Line(int(x), int(y), int(x + d), int(y + d), t, col, a);
+		PDA_Clip.Line(int(x + d), int(y), int(x), int(y + d), t, col, a);
 	}
 
 	// Chevron drawn as lines, since a consumer face may lack angle brackets.
@@ -1055,6 +1252,41 @@ class PDA_Chrome ui
 					  hot ? Font.CR_WHITE : Font.CR_GRAY, scl, true, alpha, 0,
 					  sk.ringScale);
 	}
+
+	// The status legend as a readout, for a page with no header bar: a sunk box in the skin's control form, a
+	// lamp in statusInk (statusLiveInk in a level), and the legend in the skin's grey (its gold in a level).
+	// Right-aligned to `right` and centred on a text line whose top is ty; ts is the text's draw scale. Returns
+	// the box's left edge, `right` when the skin has no legend.
+	ui static double Status(Font f, PDA_Skin sk, bool live, double right, double ty, double u, double ts,
+							double alpha = 1.0)
+	{
+		if(!f || !sk) return right;
+
+		bool lit = live && sk.statusLive.Length() > 0;
+		String legend = lit ? sk.statusLive : sk.statusText;
+		if(legend.Length() == 0) return right;
+
+		Color ink = lit ? sk.statusLiveInk : sk.statusInk;
+		double th = f.GetHeight() * ts;
+		double pad = STATUS_PAD * u;
+		double lamp = max(2.0, floor(th * 0.4));
+		double w = pad + lamp + pad * 0.75 + f.StringWidth(legend) * ts + pad;
+		double h = th + STATUS_AIR * u * 2;
+		double x = right - w;
+
+		Body(x, ty - STATUS_AIR * u, w, h, u, sk, sk.well, 0.7 * alpha, ink, 0.6 * alpha, true);
+		PDA_Clip.Fill(ink, 0.95 * alpha, int(x + pad), int(ty + (th - lamp) * 0.5), int(lamp), int(lamp));
+
+		// No outline: on a filled box a ring smears a pixel face.
+		PDA_Text.Draw(f, legend, x + pad + lamp + pad * 0.75, ty, lit ? Font.CR_GOLD : Font.CR_GRAY, ts, false,
+					  alpha, 0, 0);
+
+		return x;
+	}
+
+	// Status's padding beside its lamp and legend, and above and below its text, design units.
+	const STATUS_PAD = 12.0;
+	const STATUS_AIR = 5.0;
 
 	// Status legend in a parallelogram tab, slanted the same way as Panel's
 	// chamfer. Anchored by its right edge; returns its left edge. Draws nothing

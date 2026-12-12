@@ -120,7 +120,7 @@ class PDA_MapName
 
 		// Catalogue title, else the file name.
 		String set = d.SetTitle(map);
-		if(set.Length() == 0 && c >= 0) set = FileTitle(PDA_EngineCaps.ContainerName(c));
+		if(set.Length() == 0 && c >= 0) set = ContainerTitle(c);
 
 		// Keep the game name before the colon.
 		int colon = iwad.IndexOf(":");
@@ -132,6 +132,44 @@ class PDA_MapName
 		if(set.Length() == 0) return iwad;
 
 		return iwad .. ": " .. set;
+	}
+
+	// A mapset's title from its archive: the file name, unless that is one run-together word
+	// ("totalchaos", "Ashes2063Enriched2_23", "D64UnseenEvil-v1.0.3") and the archive's GAMEINFO
+	// gives a STARTUPTITLE. A colon in it becomes a dash, as the pack line puts one after the game.
+	clearscope static String ContainerTitle(int c)
+	{
+		String file = BaseName(PDA_EngineCaps.ContainerName(c));
+		String title = file.IndexOf(" ") < 0 ? StartupTitle(c) : "";
+
+		if(title.Length() == 0) return FileTitle(file);
+
+		title.Replace(":", " -");
+		return title.MakeUpper();
+	}
+
+	// STARTUPTITLE of the GAMEINFO in container c, or "".
+	private clearscope static String StartupTitle(int c)
+	{
+		for(int lump = Wads.FindLump("GAMEINFO"); lump >= 0; lump = Wads.FindLump("GAMEINFO", lump + 1))
+		{
+			if(PDA_EngineCaps.ContainerOf(lump) != c) continue;
+
+			String text = Wads.ReadLump(lump);
+			int at = text.MakeLower().IndexOf("startuptitle");
+			if(at < 0) return "";
+
+			int open = text.IndexOf("\"", at);
+			int close = open < 0 ? -1 : text.IndexOf("\"", open + 1);
+			int eol = text.IndexOf("\n", at);
+			if(close < 0 || (eol >= 0 && open > eol)) return "";
+
+			String t = text.Mid(open + 1, close - open - 1);
+			t.StripLeftRight();
+			return t;
+		}
+
+		return "";
 	}
 
 	// Directory containers report a full path with a trailing slash

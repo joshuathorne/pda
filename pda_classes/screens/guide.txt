@@ -243,16 +243,6 @@ class PDA_Guide ui
 		return (row >= 0 && row < vis.Size()) ? vis[row] : -1;
 	}
 
-	// Page count; groups are excluded.
-	int Size() const
-	{
-		int n = 0;
-		for(int i = 0; i < kids.Size(); i++)
-			if(kids[i] <= 0) n++;
-
-		return n;
-	}
-
 	int Selected() const { return list ? list.cursor : 0; }
 
 	// Input
@@ -360,33 +350,37 @@ class PDA_Guide ui
 		double paneX = lx + listW + GUTTER * u;
 		double paneW = rx - paneX;
 
-		// Empty state.
-		if(titles.Size() == 0)
-		{
-			PDA_Text.Draw(f, "NOTHING INSTALLED", (lx + rx) * 0.5,
-						  top + (floorY - top) * 0.4, Font.CR_DARKGRAY,
-						  PDA_Text.Scale(f, HEAD_PX, u), true, 1.0);
-
-			return floorY;
-		}
-
-		// Two note lines stay free under the list: the position, then the page's keys.
+		// A note line stays free under the list for the position.
 		double noteH = f.GetHeight() * PDA_Text.Scale(f, NOTE_PX, u) + NOTE_GAP * u;
 
-		list.Layout(lx, lx + listW, top, floorY - noteH * 2, u, vis.Size());
+		list.Layout(lx, lx + listW, top, floorY - noteH, u, vis.Size());
 
 		DrawList(f, sk, u);
 
 		if(list.Scrollable())
 			Note(f, String.Format("%d / %d", list.cursor + 1, vis.Size()),
-				 floorY - noteH * 2 + NOTE_GAP * u, u);
+				 floorY - noteH + NOTE_GAP * u, u);
 
 		DrawPane(f, sk, paneX, top, paneW, floorY - top, u);
 
-		if(body.Scrollable())
-			Note(f, "LEFT RIGHT - SCROLL", floorY - noteH + NOTE_GAP * u, u);
-
 		return floorY;
+	}
+
+	// The keys for the owner's legend.
+	void LegendKeys(out Array<String> what, out Array<String> caps)
+	{
+		what.Clear();
+		caps.Clear();
+
+		if(!list || !body) return;
+
+		if(vis.Size() > 1) { what.Push("Choose"); caps.Push("Up+Down"); }
+
+		int e = EntryAt(list.cursor);
+
+		if(e >= 0 && kids[e] > 0) { what.Push(opened[e] != 0 ? "Close" : "Open"); caps.Push("Enter"); }
+
+		if(body.Scrollable()) { what.Push("Scroll"); caps.Push("<>"); }
 	}
 
 	// A line under the list, shrunk to the column.

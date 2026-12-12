@@ -73,6 +73,19 @@ class PDA_Bridge : StaticEventHandler
 		return gamestate != GS_TITLELEVEL && !demoplayback;
 	}
 
+	// A mod's Service answers practice.map 1 for a map that keeps no finds and gets no autosave.
+	// GetIntData is clearscope (uzdoom.pk3 service.zs:100); Arcade Doom asks the same for its records.
+	clearscope static bool Practice()
+	{
+		ServiceIterator it = ServiceIterator.Find("");
+		Service s;
+
+		while(s = it.Next())
+			if(s.GetIntData("practice.map", level.MapName) > 0) return true;
+
+		return false;
+	}
+
 	// The console player's pawn in a run, or null: a title map's pawn is nobody's.
 	ui static PlayerPawn RunPawn()
 	{

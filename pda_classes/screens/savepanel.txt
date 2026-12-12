@@ -11,7 +11,7 @@ class PDA_SavePanel ui
 	const LABEL_PX   = 16.9;	// 0.26 of a 65-unit face
 	const TITLE_PX   = 22.0;	// slot titles
 	const COMMENT_PX = 20.0;	// the engine's save comment
-	const NOTE_PX    = 14.3;	// the key hint and refusals under the list
+	const NOTE_PX    = 14.3;	// refusals under the list
 	const NOTE_GAP   = 10.0;	// list to that line
 	const PAD        = 16.0;	// a row's text inset
 
@@ -52,15 +52,36 @@ class PDA_SavePanel ui
 	// Question for ACT_ASK, read by the owner.
 	String askText;
 
+	// The shown save's mod list replaces the save list and preview (ToggleMods, DrawMods).
+	bool showMods;
+	private PDA_Scroll modScroll;
+
+	// Mod list lines for the save `modsFor` names, built by BuildMods: text, colour, and the
+	// load-order number, 0 for an added mod and -1 for a heading. `modHead` and `modNote` go above.
+	private String modsFor;
+	private Array<String> modText;
+	private Array<int> modCol, modNum;
+	private String modHead, modNote;
+
 	// Real pixels, set by Layout().
 	private double lx, ly, lw, lh, u;
 	private double px, py, pw, ph;
+
+	// The mod list's row height (DrawMods), and the pointer.
+	private double modRowH;
+	private double mouseX, mouseY;
+
+	// What a click toggles the mod list on, drawn this frame; `toggleHot` is the pointer over the
+	// last frame's.
+	private double hitX, hitY, hitW, hitH;
+	private bool toggleHot;
 
 	ui static PDA_SavePanel Create()
 	{
 		let p = new("PDA_SavePanel");
 		p.mgr = SavegameManager.GetManager();
 		p.list = PDA_Grid.CreateList(ROW_H);
+		p.modScroll = PDA_Scroll.Create();
 		p.shown = -1;
 		return p;
 	}
@@ -218,8 +239,11 @@ class PDA_SavePanel ui
 		return "";
 	}
 
-	// Autosaves left before the shown slot is rewritten (G_DoAutoSave, g_game.cpp:2256-2275). Can
-	// disagree after an autosavecount change or a `noautosavehint` level: nextautosave is unexported.
+	// The shown autosave's age among the listed ones. The engine writes each autosave over the slot
+	// after `autosavenum` (G_DoAutoSave, g_game.cpp:2254-2269), so the oldest goes next. Another
+	// game's saves in the same folder are unlisted (ReadSaveStrings, menu/loadsavemenu.cpp:110-116)
+	// and uncounted. Can disagree after an autosavecount change or a `noautosavehint` level:
+	// nextautosave is unexported.
 	String SlotNote() const
 	{
 		if(shown < 0 || shown >= mgr.SavegameCount()) return "";
@@ -228,19 +252,62 @@ class PDA_SavePanel ui
 		int slot = AutoIndex(mgr.GetSavegame(shown));
 		if(slot < 0) return "";
 
-		if(Temporal_Handler.EngineRefuses()) return "AUTOSAVE SLOT - AUTOSAVES ARE OFF";
+		if(Temporal_Handler.EngineRefuses()) return "AUTOSAVE - AUTOSAVES ARE OFF";
 
+		if(slot >= autosavecount) return "AUTOSAVE - KEPT UNTIL DELETED";
+
+		int total = 0, newer = 0;
+
+		for(int i = 0; i < mgr.SavegameCount(); i++)
+		{
+			int other = AutoIndex(mgr.GetSavegame(i));
+			if(other < 0 || other >= autosavecount) continue;
+
+			total++;
+			if(AutoAge(other) < AutoAge(slot)) newer++;
+		}
+
+		String rank;
+
+		if(total == 1)                rank = "ONLY AUTOSAVE";
+		else if(newer == 0)           rank = String.Format("NEWEST OF %d AUTOSAVES", total);
+		else if(newer == total - 1)   rank = String.Format("OLDEST OF %d AUTOSAVES", total);
+		else                          rank = String.Format("%s NEWEST OF %d AUTOSAVES", Ordinal(newer + 1), total);
+
+		return slot == NextAuto() ? rank .. " - " .. REPLACED_NEXT : rank;
+	}
+
+	const REPLACED_NEXT = "REPLACED NEXT";
+
+	// Autosaves written since slot `slot`: 0 for the newest. autosavecount is above 0.
+	private clearscope static int AutoAge(int slot)
+	{
 		int count = autosavecount;
-		int last = autosavenum;
+		return (((autosavenum - slot) % count) + count) % count;
+	}
 
-		if(slot >= count)  return "AUTOSAVE SLOT - NOT IN THE ROTATION";
+	// The slot the next autosave writes over, or -1 while the engine writes none.
+	clearscope static int NextAuto()
+	{
+		if(Temporal_Handler.EngineRefuses()) return -1;
 
-		int ahead = (((slot - last - 1) % count) + count) % count;
+		return (autosavenum + 1) % autosavecount;
+	}
 
-		if(ahead == 0) return "AUTOSAVE SLOT - NEXT AUTOSAVE OVERWRITES THIS";
+	// 2ND, 3RD, 11TH.
+	private clearscope static String Ordinal(int n)
+	{
+		String suffix = "TH";
+		int teen = n % 100;
 
-		return String.Format("AUTOSAVE SLOT - KEPT FOR %d MORE AUTOSAVE%s", ahead,
-							 ahead == 1 ? "" : "S");
+		if(teen < 11 || teen > 13)
+		{
+			if(n % 10 == 1)      suffix = "ST";
+			else if(n % 10 == 2) suffix = "ND";
+			else if(n % 10 == 3) suffix = "RD";
+		}
+
+		return String.Format("%d%s", n, suffix);
 	}
 
 	// Engine autosave files are auto%02d.zds (G_DoAutoSave g_game.cpp:2264, G_BuildSaveName
@@ -278,7 +345,7 @@ class PDA_SavePanel ui
 		if(IsNewSlot(shown)) return "";
 
 		if(PDA_SaveStamp.Foreign(mgr.GetSavegame(shown)))
-			return "THIS SAVE WAS MADE WITH DIFFERENT MODS.\n" .. PDA_SaveStamp.Changes(mgr.GetSavegame(shown), "\n");
+			return "THIS SAVE WAS MADE WITH ANOTHER MOD SETUP.\n" .. PDA_SaveStamp.Changes(mgr.GetSavegame(shown), "\n");
 
 		return "";
 	}
@@ -441,6 +508,7 @@ class PDA_SavePanel ui
 
 		// A refusal applies to its slot.
 		notice = "";
+		modScroll.Reset();
 
 		// Frees the picture, so it must run before DrawPreview queues it this frame.
 		mgr.UnloadSaveData();
@@ -491,7 +559,10 @@ class PDA_SavePanel ui
 	// mx/my in screen pixels; the widget hit-tests.
 	void Hover(double mx, double my)
 	{
-		list.hover = list.CellAt(mx, my);
+		list.hover = ModsShown() ? -1 : list.CellAt(mx, my);
+
+		mouseX = mx;
+		mouseY = my;
 	}
 
 	// `f` is the device face; `bodyFace` is the fallback for strings `f` cannot print
@@ -500,9 +571,209 @@ class PDA_SavePanel ui
 	{
 		if(!skin) return;
 
-		DrawList(f, bodyFace, alpha);
-		DrawPreview(f, bodyFace, alpha);
+		toggleHot = OnToggle();
+		hitH = 0;
+
+		if(ModsShown())
+			DrawMods(f, bodyFace, alpha);
+		else
+		{
+			DrawList(f, bodyFace, alpha);
+			DrawPreview(f, bodyFace, alpha);
+		}
+
 		DrawNotice(f, alpha);
+	}
+
+	// Mods
+
+	// True when the shown save has a mod list (PDA_SaveStamp.ModsOf); BuildMods then holds its lines.
+	bool SyncMods()
+	{
+		if(shown < 0 || shown >= mgr.SavegameCount() || IsNewSlot(shown)) return false;
+
+		let n = mgr.GetSavegame(shown);
+		if(!n) return false;
+
+		String key = n.Filename .. PDA_SaveRecords.KEY_SEP .. PDA_SaveStamp.StampFor(n);
+		if(key != modsFor) BuildMods(n, key);
+
+		return modText.Size() > 0;
+	}
+
+	// The name entry draws in the save list, so the list returns while it is open.
+	bool ModsShown()
+	{
+		return showMods && !entering && SyncMods();
+	}
+
+	// Switches between the save list with its preview and the mod list; false when the shown save
+	// has no list.
+	bool ToggleMods()
+	{
+		if(!SyncMods()) return false;
+
+		showMods = !showMods;
+		modScroll.Reset();
+		return true;
+	}
+
+	// The pointer is on what toggles the mod list.
+	bool OnToggle() const
+	{
+		return hitH > 0 && mouseX >= hitX && mouseX < hitX + hitW
+			   && mouseY >= hitY && mouseY < hitY + hitH;
+	}
+
+	// Takes the wheel while the mod list shows, scrolling what overflows; false otherwise.
+	bool WheelMods(int step)
+	{
+		if(!ModsShown()) return false;
+
+		modScroll.WheelRows(step, modRowH);
+		return true;
+	}
+
+	// The save's mods in load order, orange where not loaded now, then the mods added since.
+	private void BuildMods(SaveGameNode n, String key)
+	{
+		modsFor = key;
+		modText.Clear();
+		modCol.Clear();
+		modNum.Clear();
+		modHead = "";
+		modNote = "";
+
+		Array<String> was, now;
+		PDA_SaveStamp.ModsOf(n).Split(was, PDA_ModList.SEP, TOK_SKIPEMPTY);
+		PDA_SaveStamp.ModsNow().Split(now, PDA_ModList.SEP, TOK_SKIPEMPTY);
+
+		if(was.Size() == 0) return;
+
+		// Below UZDoom 5 the loaded files have no names to compare with.
+		bool compare = now.Size() > 0;
+		int gone = 0;
+
+		for(int i = 0; i < was.Size(); i++)
+		{
+			bool here = !compare || now.Find(was[i]) != now.Size();
+			if(!here) gone++;
+
+			AddMod(was[i], here ? Font.CR_GRAY : Font.CR_ORANGE, i + 1);
+		}
+
+		int added = 0;
+
+		for(int i = 0; compare && i < now.Size(); i++)
+		{
+			if(was.Find(now[i]) != was.Size()) continue;
+
+			if(added++ == 0)
+			{
+				AddMod("", Font.CR_GRAY, -1);
+				AddMod("ADDED SINCE THIS SAVE", Font.CR_GRAY, -1);
+			}
+
+			AddMod(now[i], Font.CR_ORANGE, 0);
+		}
+
+		modHead = PDA_SaveStamp.Summary(n);
+
+		if(gone > 0)                                         modNote = "ORANGE: NOT LOADED NOW";
+		else if(added == 0 && PDA_SaveStamp.Foreign(n))     modNote = PDA_SaveStamp.REORDERED;
+	}
+
+	private void AddMod(String s, int col, int num)
+	{
+		modText.Push(s);
+		modCol.Push(col);
+		modNum.Push(num);
+	}
+
+	// Narrowest column of the mod list, the space between columns, and between a load-order
+	// number and its name, design units.
+	const MODS_COL_W   = 300.0;
+	const MODS_COL_GAP = 24.0;
+	const MODS_NUM_GAP = 10.0;
+
+	// The shown save's title and mod list in place of the save list and preview, in as many columns
+	// as fit; the wheel scrolls what overflows. The line under the title switches back.
+	private void DrawMods(Font f, Font bodyFace, double alpha)
+	{
+		double left = lx;
+		double wide = px + pw - lx;
+
+		PDA_Chrome.Panel(left, py, wide, lh, u, skin, alpha);
+
+		double pad = PAD * u;
+		double x = left + pad;
+		double w = wide - pad * 2;
+		double ls = TextScale(f, LABEL_PX);
+
+		double y = py + pad;
+
+		let n = mgr.GetSavegame(shown);
+		String title = n ? n.SaveTitle : "";
+		Font tf = FaceFor(f, bodyFace, title);
+		double ts = TextScale(tf, TITLE_PX);
+
+		PDA_Text.Draw(tf, PDA_Text.Fit(tf, title, w, ts), x, y, Font.CR_WHITE, ts, false, alpha);
+		y += tf.GetHeight() * ts + NOTE_GAP * u;
+
+		hitX = left;
+		hitY = y;
+		hitW = wide;
+
+		y = PDA_Text.Para(f, modHead, x, y, w, toggleHot ? Font.CR_WHITE : Font.CR_GRAY, ls, alpha, u);
+		hitH = y - hitY;
+
+		if(modNote.Length() > 0) y = PDA_Text.Para(f, modNote, x, y, w, Font.CR_ORANGE, ls, alpha, u);
+
+		modRowH = f.GetHeight() * ls;
+
+		double bodyH = max(modRowH, py + lh - pad - y);
+		double colGap = MODS_COL_GAP * u;
+
+		int lines = modText.Size();
+		int rows = max(1, int(bodyH / modRowH));
+		int most = max(1, int((w + colGap) / (MODS_COL_W * u + colGap)));
+		int cols = clamp((lines + rows - 1) / rows, 1, most);
+		int perCol = (lines + cols - 1) / cols;
+
+		double bar = modScroll.Scrollable() ? PDA_Scroll.BAR_W * u + pad : 0;
+		double colW = (w - bar - (cols - 1) * colGap) / cols;
+		double numGap = MODS_NUM_GAP * u;
+		double numW = f.StringWidth(String.Format("%d", lines)) * ls + numGap;
+
+		double top = modScroll.Begin(x, y, w, bodyH);
+
+		for(int i = 0; i < lines; i++)
+		{
+			double cx = x + (i / perCol) * (colW + colGap);
+			double cy = top + (i % perCol) * modRowH;
+
+			if(cy + modRowH < y || cy > y + bodyH) continue;
+
+			if(modNum[i] < 0)
+			{
+				PDA_Text.Draw(f, PDA_Text.Fit(f, modText[i], colW, ls), cx, cy, modCol[i], ls, false, alpha);
+				continue;
+			}
+
+			if(modNum[i] > 0)
+			{
+				String num = String.Format("%d", modNum[i]);
+
+				PDA_Text.Draw(f, num, cx + numW - numGap - f.StringWidth(num) * ls, cy,
+							  Font.CR_DARKGRAY, ls, false, alpha);
+			}
+
+			PDA_Text.Draw(f, PDA_Text.Fit(f, modText[i], colW - numW, ls), cx + numW, cy,
+						  modCol[i], ls, false, alpha);
+		}
+
+		modScroll.End(perCol * modRowH);
+		modScroll.Draw(f, skin, u, alpha);
 	}
 
 	// The device face if it can print `s`, else bodyFace. CanPrint checks letters only
@@ -536,6 +807,9 @@ class PDA_SavePanel ui
 			return;
 		}
 
+		int next = NextAuto();
+		double tagScl = TextScale(f, LABEL_PX);
+
 		for(int i = list.FirstVisible(); i < list.LastVisible(); i++)
 		{
 			let n = mgr.GetSavegame(i);
@@ -546,10 +820,10 @@ class PDA_SavePanel ui
 			bool hot = (i == list.hover);
 
 			if(on)
-				Screen.Dim(skin.select, 0.92 * alpha,
+				PDA_Clip.Fill(skin.select, 0.92 * alpha,
 						   int(lx), int(ry), int(lw), int(rowH - 2 * u));
 			else if(hot)
-				Screen.Dim(skin.hover, 0.70 * alpha,
+				PDA_Clip.Fill(skin.hover, 0.70 * alpha,
 						   int(lx), int(ry), int(lw), int(rowH - 2 * u));
 
 			// Red: old engine version. Yellow: missing wads. Same as loadsavemenu.zs:242-249.
@@ -581,6 +855,23 @@ class PDA_SavePanel ui
 			int rx0, ry0, rw0, rh0;
 			[rx0, ry0, rw0, rh0] = PDA_Clip.Push(lx, ry, lw, rowH - 2 * u);
 
+			// The autosave the engine writes over next; the title stops short of the tag.
+			double room = lw;
+
+			if(!typing && next >= 0 && AutoIndex(n) == next)
+			{
+				double tagW = f.StringWidth(REPLACED_NEXT) * tagScl;
+				double tagX = lx + lw - pad - PDA_Grid.BAR_W * u - tagW;
+
+				PDA_Text.Draw(f, REPLACED_NEXT, tagX, ry + (rowH - f.GetHeight() * tagScl) * 0.5,
+							  Font.CR_GOLD, tagScl, false, rowA);
+
+				room = tagX - pad - lx;
+			}
+
+			int rx1, ry1, rw1, rh1;
+			[rx1, ry1, rw1, rh1] = PDA_Clip.Push(lx, ry, room, rowH - 2 * u);
+
 			Font face = FaceFor(f, bodyFace, title);
 			double scl = TextScale(face, TITLE_PX);
 
@@ -601,6 +892,7 @@ class PDA_SavePanel ui
 
 			PDA_Text.Draw(face, title, tx, ty, col, scl, false, rowA);
 
+			PDA_Clip.Pop(rx1, ry1, rw1, rh1);
 			PDA_Clip.Pop(rx0, ry0, rw0, rh0);
 		}
 
@@ -680,18 +972,15 @@ class PDA_SavePanel ui
 	}
 
 	// Mod stack line (no record, match, or mismatch with the current stack below) and the
-	// save's note, at label scale `ls`. Returns the next line's top.
+	// save's note, at label scale `ls`. Returns the next line's top. With a mod list, a click on
+	// the mod lines shows it.
 	private double DrawRecords(Font f, SaveGameNode n, double cy, double ls, double alpha)
 	{
-		if(PDA_SaveStamp.StampFor(n).Length() == 0)
-		{
-			// The SAVE tab and any save annotated through pda_save_notes record a stack; the
-			// engine raises no save event for the rest.
-			cy = Wrapped(f, "MODS USED: UNKNOWN", cy, Font.CR_DARKGRAY, ls, alpha);
-		}
-		else if(!PDA_SaveStamp.Foreign(n))
-			cy = Wrapped(f, "SAVED WITH  " .. PDA_SaveStamp.Same(n), cy, Font.CR_GRAY, ls, alpha);
-		else
+		double top = cy;
+		bool listed = SyncMods();
+		String summary = PDA_SaveStamp.Summary(n);
+
+		if(PDA_SaveStamp.Foreign(n))
 		{
 			Array<String> lines;
 			String changes = PDA_SaveStamp.Changes(n, "\n");
@@ -699,7 +988,23 @@ class PDA_SavePanel ui
 			changes.Split(lines, "\n");
 
 			for(int i = 0; i < lines.Size(); i++)
-				cy = Wrapped(f, lines[i], cy, Font.CR_ORANGE, ls, alpha);
+				cy = Wrapped(f, lines[i], cy, listed && toggleHot ? Font.CR_WHITE : Font.CR_ORANGE, ls, alpha);
+		}
+		else if(summary.Length() > 0)
+			cy = Wrapped(f, summary, cy, listed && toggleHot ? Font.CR_WHITE : Font.CR_GRAY, ls, alpha);
+		else
+		{
+			// The SAVE tab and any save annotated through pda_save_notes record a stack; the
+			// engine raises no save event for the rest.
+			cy = Wrapped(f, "MODS USED: UNKNOWN", cy, Font.CR_DARKGRAY, ls, alpha);
+		}
+
+		if(listed)
+		{
+			hitX = px;
+			hitY = top;
+			hitW = pw;
+			hitH = cy - top;
 		}
 
 		// Save purpose, written by the mod that caused the save.
@@ -711,26 +1016,47 @@ class PDA_SavePanel ui
 		return cy;
 	}
 
-	// Notice line under the list. Priority: last refusal, standing blocker, key hints.
-	// A refusal outranks the blocker so a key press always changes the line.
+	// The line under the list: the last refusal, else a standing blocker. A refusal outranks the
+	// blocker so a key press always changes the line.
+	private String Standing() const
+	{
+		if(notice.Length() > 0) return notice;
+
+		return saveMode ? SaveBlocker() : LoadBlocker();
+	}
+
 	private void DrawNotice(Font f, double alpha)
 	{
-		String msg = notice;
-		int col = Font.CR_BRICK;
+		String msg = Standing();
 
-		if(msg.Length() == 0)
+		if(msg.Length() > 0)
+			PDA_Text.Draw(f, msg, lx, ly + lh + NOTE_GAP * u, Font.CR_BRICK,
+						  TextScale(f, NOTE_PX), false, alpha);
+	}
+
+	// The key that toggles the mod list, as the legend names it; PDA_TabSaveBase.TypedChar takes it.
+	const MODS_KEY = "M";
+
+	// The list's keys for the owner's legend; none while the line under the list refuses.
+	void LegendKeys(out Array<String> what, out Array<String> keys)
+	{
+		what.Clear();
+		keys.Clear();
+
+		if(entering)
 		{
-			msg = saveMode ? SaveBlocker() : LoadBlocker();
+			what.Push("Save");		keys.Push("Enter");
+			what.Push("Cancel");	keys.Push("Esc");
+			return;
 		}
 
-		if(msg.Length() == 0)
-		{
-			col = Font.CR_DARKGRAY;
-			msg = saveMode ? "ENTER - NAME THE SLOT   DEL - DELETE"
-						   : "ENTER - LOAD   DEL - DELETE";
-		}
+		if(Standing().Length() > 0) return;
 
-		PDA_Text.Draw(f, msg, lx, ly + lh + NOTE_GAP * u, col,
-					  TextScale(f, NOTE_PX), false, alpha);
+		what.Push(saveMode ? "Save" : "Load");	keys.Push("Enter");
+		what.Push("Delete");					keys.Push("Del");
+
+		if(SyncMods()) { what.Push(showMods ? "Details" : "Mods"); keys.Push(MODS_KEY); }
+
+		if(saveMode) { what.Push("Autosave"); keys.Push("<>"); }
 	}
 }

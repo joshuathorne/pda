@@ -1,5 +1,5 @@
-// The DOOM 1993 theme: skin.* (pda_themes docs/themes.md). The menu's lettering and cursor, the status
-// bar, and the screen melt. Colours are PLAYPAL's.
+// The DOOM 1993 theme, the PDA's default: skin.* (pda_themes docs/themes.md). The engine's own fonts, as
+// its options menu sets them; the menu cursor, the status bar and the screen melt. Colours are PLAYPAL's.
 class PDA_Doom93 : Service
 {
 	const THEME = "DOOM 1993";
@@ -7,7 +7,7 @@ class PDA_Doom93 : Service
 	override String GetStringUI(String request, String s, int i, double d, Object o, Name n)
 	{
 		if(request == "skin.name")  return THEME;
-		if(request == "skin.for")   return "Doom 1";
+		if(request == "skin.for")   return "Doom";
 		if(request == "skin.base")  return "plain";
 		if(request == "skin.roles") return Colours() .. Type() .. Art() .. Cursor();
 
@@ -26,12 +26,16 @@ class PDA_Doom93 : Service
 			.. "|accent=e80000|accentDim=6f6f6f|select=5b0000|hover=2f0000"
 			.. "|glow=730000|seek=ff1f1f|flash=430000|flare=ffff73"
 			.. "|ink=efefef|inkDim=838383|inkHover=ffffffff|cursor=ffff73|absent=3b3b3b"
-			.. "|panelFill=0.80|ringScale=1.0|dim=1.0";
+			.. "|panelFill=0.80|ringScale=0|dim=1.0"
+			.. "|statusInk=77ff6f|statusLiveInk=e80000";
 	}
 
+	// NewSmallFont for text, as the options menu's rows; BigFont for headings and the menu, the menu's names red.
+	// Headings under headLeast stay in NewSmallFont: BigFont is unreadable small.
 	private clearscope static String Type()
 	{
-		return "|face=D93TEXT|headFace=D93HEAD|textPixel=4|smallCaps=1|textScale=1.1|wheelText=1.25";
+		return "|face=NewSmallFont|headFace=BigFont|textPixel=1|textHalf=1|smallCaps=1|textScale=0.85|wheelText=1.0|headLeast=0.4"
+			.. "|restText=Red|goldText=Gold|dimText=DarkGray";
 	}
 
 	private clearscope static String Art()
@@ -40,6 +44,7 @@ class PDA_Doom93 : Service
 			.. "|panelArt=graphics/pda93/panel9.png,6,6,6,6"
 			.. "|buttonArt=graphics/pda93/button9.png,9,9,9,9"
 			.. "|buttonOnArt=graphics/pda93/button9_on.png,9,9,9,9"
+			.. "|controlForm=pixel|chipArt=graphics/pda93/button9.png,9,9,9,9|chipOnArt=graphics/pda93/button9_on.png,9,9,9,9"
 			.. "|barArt=graphics/pda93/bar.png|barStats=1"
 			.. "|meltArt=graphics/pda93/melt.png";
 	}

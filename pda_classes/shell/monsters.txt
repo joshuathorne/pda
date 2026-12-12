@@ -140,7 +140,11 @@ class PDA_Monsters
 	// A class name as words: PB_HelmetZombieManGK is Helmet Zombie Man.
 	private clearscope static String Words(String cn)
 	{
-		if(cn.Left(3) ~== "PB_") cn = cn.Mid(3);
+		// A mod's prefix: capitals and figures before the first "_" (PB_, D64UE_, SI_).
+		int bar = cn.IndexOf("_");
+		int len = cn.Length();
+		if(bar >= 2 && bar <= 6 && bar < len - 1 && cn.Left(bar) == cn.Left(bar).MakeUpper())
+			cn = cn.Mid(bar + 1);
 
 		int n = cn.Length();
 		if(PDA_Presence.Brutality() && n > 2 && cn.Mid(n - 2) == "GK") n -= 2;
@@ -168,7 +172,57 @@ class PDA_Monsters
 		String t = GetDefaultByType(c).GetTag(" ");
 		if(t == " " || t.Left(4) == "TAG_" || t.Left(5) == "$TAG_") t = Words(String.Format("%s", c.GetClassName()));
 
-		return StringTable.Localize(t, false).MakeUpper();
+		// Brutal Wolfenstein ends some Tags with their slot: "Browning Automatic Rifle(Slot 4)".
+		t = StringTable.Localize(t, false).MakeUpper();
+		int slot = t.IndexOf("(SLOT");
+		if(slot > 0) t = t.Left(slot);
+		t.StripLeftRight();
+		return t;
+	}
+
+	// An item's name: its Tag, else what its pickup message calls it, else NameOf. Brutal Doom Platinum
+	// tags none of its ammo: "Picked up a Pistol Magazine." names Clip1 (DECORATE/ITEMS/Ammo.txt).
+	clearscope static String ItemNameOf(class<Inventory> c)
+	{
+		String t = GetDefaultByType(c).GetTag(" ");
+		if(t != " " && t.Left(4) != "TAG_" && t.Left(5) != "$TAG_") return NameOf(c);
+
+		String m = StringTable.Localize(GetDefaultByType(c).PickupMsg).MakeUpper();
+
+		int cut = m.IndexOf("(");
+		if(cut >= 0) m = m.Left(cut);
+
+		m.Replace(".", "");
+		m.Replace("!", "");
+		m.StripLeftRight();
+
+		m = Behead(m, "YOU PICKED UP ");
+		m = Behead(m, "PICKED UP ");
+		m = Behead(m, "YOU GOT ");
+		m = Behead(m, "A ");
+		m = Behead(m, "AN ");
+		m = Behead(m, "THE ");
+		m = Behead(m, "SOME ");
+
+		// A count ahead of the noun: "Picked up 4 shotgun shells."
+		int len = m.Length();
+		int at = 0;
+		while(at < len && m.ByteAt(at) >= 48 && m.ByteAt(at) <= 57) at++;
+		if(at > 0 && at < len && m.ByteAt(at) == 32) m = m.Mid(at + 1);
+
+		len = m.Length();
+
+		if(len == 0 || len > ITEM_NAME_MAX || m.IndexOf("%") >= 0) return NameOf(c);
+
+		return m;
+	}
+
+	// The longest name ItemNameOf takes from a pickup message; past it the message is a sentence.
+	const ITEM_NAME_MAX = 28;
+
+	private clearscope static String Behead(String s, String head)
+	{
+		return s.Left(head.Length()) == head ? s.Mid(head.Length()) : s;
 	}
 }
 
@@ -181,6 +235,11 @@ class PDA_MonsterRoster ui
 	private PDA_Table rows;
 	private int cSprite, cName, cClass, cHazard, cBand;
 
+	// A sprite that stands in for a game's bodies rather than drawing one: Total Chaos spawns every monster on
+	// AITE and draws it through a scripted display actor. Shared by PLACEHOLDER_MIN rows and half the roster.
+	const PLACEHOLDER_MIN = 5;
+	private String placeholder;
+
 	// The loaded classes are fixed for a session, so this runs once per device open.
 	void Build()
 	{
@@ -190,6 +249,18 @@ class PDA_MonsterRoster ui
 		cName   = rows.ColOf("NAME");
 		cClass  = rows.ColOf("CLASS");
 		cHazard = rows.ColOf("HAZARD");
+
+		placeholder = "";
+		Map<String, int> uses;
+		for(int i = 0; i < rows.Rows(); i++)
+		{
+			String sp = rows.Get(i, cSprite);
+			if(sp.Length() == 0) continue;
+
+			int n = (uses.CheckKey(sp) ? uses.Get(sp) : 0) + 1;
+			uses.Insert(sp, n);
+			if(n >= PLACEHOLDER_MIN && n * 2 >= rows.Rows()) placeholder = sp;
+		}
 		cBand   = rows.ColOf("BAND");
 	}
 
@@ -207,7 +278,7 @@ class PDA_MonsterRoster ui
 			nm.Replace(";", " ");
 			nm.Replace("|", " ");
 
-			packed.AppendFormat("|%s;%s;%s;%d;", PDA_SpriteFrame.FromClass(list[i]), nm,
+			packed.AppendFormat("|%s;%s;%s;%d;", PDA_SpriteFrame.Portrait(list[i]), nm,
 								list[i].GetClassName(), PDA_Monsters.Hazard(list[i]));
 		}
 
@@ -217,7 +288,11 @@ class PDA_MonsterRoster ui
 	int Size() const { return rows.Rows(); }
 
 	String NameAt(int i) const   { return rows.Get(i, cName); }
-	String SpriteAt(int i) const { return rows.Get(i, cSprite); }
+	String SpriteAt(int i) const
+	{
+		String sp = rows.Get(i, cSprite);
+		return sp == placeholder ? "" : sp;
+	}
 	String ClassAt(int i) const  { return rows.Get(i, cClass); }
 	String BandAt(int i) const   { return rows.Get(i, cBand); }
 

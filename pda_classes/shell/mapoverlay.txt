@@ -22,9 +22,10 @@ class PDA_MapOverlay : EventHandler
 	// Overlay state last frame, for detecting the opening edge.
 	private ui bool wasOpen;
 
-	// Strip key hint; rebuilt on the opening edge, after a menu, where binds change, and
-	// when the automap switches between overlay and fullscreen, which read different binds.
-	private ui transient String hint;
+	// Strip legend, or the note in its place; rebuilt on the opening edge, after a menu, where binds
+	// change, and when the automap switches between overlay and fullscreen, which read different binds.
+	private ui transient Array<String> hintWhat, hintKeys;
+	private ui transient String hintNote;
 	private ui bool hintView;
 
 	// pda_map_overlay_view. The view key overrides it until the map closes.
@@ -61,7 +62,9 @@ class PDA_MapOverlay : EventHandler
 		// the world; skip drawing under one (see PDA_Page).
 		if(Menu.GetCurrentMenu())
 		{
-			hint = "";
+			hintWhat.Clear();
+			hintKeys.Clear();
+			hintNote = "";
 			return;
 		}
 
@@ -91,15 +94,15 @@ class PDA_MapOverlay : EventHandler
 
 		Seed(rose);
 
-		bool rehint = rose || hint.Length() == 0 || hintView != viewactive;
+		bool rehint = rose || (hintWhat.Size() == 0 && hintNote.Length() == 0) || hintView != viewactive;
 
 		if(rehint)
 		{
 			hintView = viewactive;
-			hint = KeyHint();
+			BuildKeys();
 		}
 
-		chart.Headless(skin, level.maptime, hint);
+		chart.Headless(skin, level.maptime, hintWhat, hintKeys, hintNote);
 
 		// Follows the player (PDA_TabMap.FollowTo); panning and orbit are on the PDA's MAP tab.
 		let pm = players[consoleplayer].mo;
@@ -118,7 +121,7 @@ class PDA_MapOverlay : EventHandler
 				.. "controls %.1f px at %dx%d, %s automap, hint \"%s\"",
 				skin.baseName, skinWas, f.GetHeight(), f.GetHeight() * chipScl,
 				f.GetHeight() * noteScl, int(W), int(H),
-				viewactive ? "overlay" : "fullscreen", hint));
+				viewactive ? "overlay" : "fullscreen", HintText()));
 
 		double top = headH + 16 * u;
 		double gap = PDA_TabMap.STRIP_GAP * u;
@@ -142,30 +145,43 @@ class PDA_MapOverlay : EventHandler
 	const ALIAS_PREFIX = "pda_map";
 	static const String HINT_KEY[] = { "view", "style", "zoomin", "zoomout", "fit", "keys", "monsters", "items" };
 
-	// Strip hint: "KEY - CONTROL" for each control a key press reaches. With none bound it names the menu
-	// path from the engine's own labels (VkDoom menudef.txt:356-378) and the KEYCONF.txt section.
-	private ui String KeyHint()
+	// The strip legend: "Control - Key" for each control a key press reaches. With none bound, the note
+	// names the menu path from the engine's own labels (VkDoom menudef.txt:356-378) and the KEYCONF.txt section.
+	private ui void BuildKeys()
 	{
-		String keys = "";
+		hintWhat.Clear();
+		hintKeys.Clear();
+		hintNote = "";
 
 		for(int i = 0; i < HINT_KEY.Size(); i++)
 		{
 			String key = WorkingKey(ALIAS_PREFIX .. HINT_KEY[i]);
 
-			if(key.Length() > 0)
-				keys = keys .. key .. " - " .. ControlName(HINT_KEY[i]) .. "   ";
+			if(key.Length() == 0) continue;
+
+			hintWhat.Push(ControlName(HINT_KEY[i]));
+			hintKeys.Push(key);
 		}
 
-		if(keys.Length() == 0)
-			keys = String.Format("BIND THE MAP KEYS IN %s > %s, UNDER %s   ",
-								 StringTable.Localize("$OPTMNU_TITLE"),
-								 StringTable.Localize("$OPTMNU_CONTROLS"),
-								 StringTable.Localize("$PDA_TITLE")).MakeUpper();
-
-		return keys .. "     OPEN THE PDA FOR THE FULL MAP";
+		if(hintWhat.Size() == 0)
+			hintNote = String.Format("BIND THE MAP KEYS IN %s > %s, UNDER %s",
+								StringTable.Localize("$OPTMNU_TITLE"),
+								StringTable.Localize("$OPTMNU_CONTROLS"),
+								StringTable.Localize("$PDA_TITLE")).MakeUpper();
 	}
 
-	// The Options > Controls name after its "Map:" prefix: "Map: Zoom In" is "ZOOM IN".
+	// The legend as one line, for the pda_dev report.
+	private ui String HintText() const
+	{
+		String s = hintNote;
+
+		for(int i = 0; i < hintWhat.Size(); i++)
+			s = s .. (i > 0 ? "   " : "") .. hintWhat[i] .. " - " .. hintKeys[i];
+
+		return s;
+	}
+
+	// The Options > Controls name after its "Map:" prefix: "Map: Zoom In" is "Zoom In".
 	private ui static String ControlName(String suffix)
 	{
 		String s = StringTable.Localize("$PDA_KEY_MAP_" .. suffix.MakeUpper());
@@ -175,7 +191,7 @@ class PDA_MapOverlay : EventHandler
 
 		s.StripLeftRight();
 
-		return s.MakeUpper();
+		return s;
 	}
 
 	// The first key whose press reaches `command`, as its cap glyph; "" when none does.

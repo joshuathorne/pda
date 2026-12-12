@@ -1,9 +1,9 @@
 // Temporal Teleportation: the device's autosave.
-// Settings: screens/tabautosave.txt. Registered in mapinfo.txt.
+// Setting: temporal_autosave (the SAVE tab, PDA Settings). Registered in mapinfo.txt.
 //
-// A save fires when both hold:
-//   progress  `debt` reaches temporal_threshold (secrets, first weapons, bosses, new sectors, time alive)
-//   safety    no threat for temporal_dwell tics, player steady, no arming event within temporal_lockout tics
+// A save fires when both hold, at the active preset's numbers (Preset):
+//   progress  `debt` reaches Threshold (secrets, first weapons, bosses, new sectors, time alive)
+//   safety    no threat for Dwell tics, player steady, no arming event within the lockout
 //
 // Non-static: savegames and hub snapshots archive this handler (VkDoom p_saveg.cpp:1030), so the ledger
 // survives a load and a hub return. WorldLoaded is skipped on a savegame restore (VkDoom events.cpp:662)
@@ -56,7 +56,7 @@ class Temporal_Handler : EventHandler
 		lastSaveTic = -100000;
 
 		// G_InitNew sets GS_TITLELEVEL before the load and leaves GS_STARTUP alone (VkDoom g_level.cpp:648-655).
-		ready = gamestate != GS_TITLELEVEL && !ParryRange_Handler.OnRangeMap();
+		ready = gamestate != GS_TITLELEVEL && !PDA_Bridge.Practice();
 	}
 
 	// Progress
@@ -229,7 +229,7 @@ class Temporal_Handler : EventHandler
 			s = String.Format("%d new area%s", tArea,
 							  tArea == 1 ? "" : "s");
 
-		if(s.Length() == 0) s = "quiet progress";
+		if(s.Length() == 0) s = "time alive";
 
 		return s;
 	}
@@ -239,16 +239,30 @@ class Temporal_Handler : EventHandler
 		return a.Length() == 0 ? b : a .. ", " .. b;
 	}
 
-	// Progress points per save; the console can set temporal_threshold below the menu's floor.
-	clearscope static int Threshold()
+	// The active preset's number: temporal_autosave 1 is rarely, 3 often, any other value normal.
+	clearscope static int Preset(int rarely, int normal, int often)
 	{
-		return max(1, temporal_threshold);
+		if(temporal_autosave == 1) return rarely;
+		if(temporal_autosave == 3) return often;
+		return normal;
 	}
 
-	// Seconds between saves inside a map, under the same console floor.
+	// Progress points per save.
+	clearscope static int Threshold()
+	{
+		return max(1, Preset(temporal_threshold_rarely, temporal_threshold_normal, temporal_threshold_often));
+	}
+
+	// Seconds between saves inside a map.
 	clearscope static int Cooldown()
 	{
-		return max(1, temporal_cooldown);
+		return max(1, Preset(temporal_cooldown_rarely, temporal_cooldown_normal, temporal_cooldown_often));
+	}
+
+	// Tics of quiet before a save.
+	clearscope static int Dwell()
+	{
+		return max(0, Preset(temporal_dwell_rarely, temporal_dwell_normal, temporal_dwell_often));
 	}
 
 	// autosavecount is an engine cvar clamped to 0 and up (VkDoom g_game.cpp:2230-2234).
@@ -266,7 +280,7 @@ class Temporal_Handler : EventHandler
 
 	private void Arm()
 	{
-		lockUntil = level.maptime + max(0, temporal_lockout);
+		lockUntil = level.maptime + max(0, Preset(temporal_lockout_rarely, temporal_lockout_normal, temporal_lockout_often));
 	}
 
 	// Threat
@@ -337,7 +351,7 @@ class Temporal_Handler : EventHandler
 		if(s && (s.damageamount > 0 || (s.Flags & Sector.SECF_HAZARD)))
 			return false;
 
-		int floorPct = clamp(temporal_health_floor, 0, 100);
+		int floorPct = clamp(Preset(temporal_health_floor_rarely, temporal_health_floor_normal, temporal_health_floor_often), 0, 100);
 		if(p.mo.health * 100 < p.mo.GetMaxHealth(true) * floorPct)
 			return false;
 
@@ -348,7 +362,7 @@ class Temporal_Handler : EventHandler
 
 	private void Attempt()
 	{
-		if(!temporal_enabled) { dbgWhy = "OFF"; return; }
+		if(temporal_autosave <= 0) { dbgWhy = "OFF"; return; }
 
 		// disableautosave: 2 forbids all autosaves; 1 ("scripts only") permits this one.
 		// Both are engine cvars (VkDoom g_game.cpp:2228-2230).
@@ -381,7 +395,7 @@ class Temporal_Handler : EventHandler
 			return;
 		}
 
-		if(level.maptime - quietSince < max(0, temporal_dwell))
+		if(level.maptime - quietSince < Dwell())
 		{
 			dbgWhy = "SETTLING";
 			return;
@@ -447,7 +461,7 @@ class Temporal_Handler : EventHandler
 			"TT t=%d %s prog=%d/%d act=%d lat=%d/%d quiet=%d/%d lock=%d cool=%d",
 			level.maptime, dbgWhy.Length() > 0 ? dbgWhy : "-",
 			debt, Threshold(), dbgActive, dbgLatent, dbgLooks,
-			Quiet(), max(0, temporal_dwell), Locked(), Cooling());
+			Quiet(), Dwell(), Locked(), Cooling());
 	}
 
 	// Autosave() (special 15, VkDoom actionspecials.h:16) goes through DEM_CHECKAUTOSAVE (VkDoom d_net.cpp:2492),
@@ -621,10 +635,10 @@ class Temporal_Handler : EventHandler
 
 		y += 10;
 		int q = Quiet();
-		Row(4, y, q >= max(0, temporal_dwell) ? Font.CR_GREEN : Font.CR_GOLD,
+		Row(4, y, q >= Dwell() ? Font.CR_GREEN : Font.CR_GOLD,
 			String.Format("  quiet %s / %d",
 						  q < 0 ? "-" : String.Format("%d", q),
-						  max(0, temporal_dwell)));
+						  Dwell()));
 
 		y += 10;
 		Row(4, y, Font.CR_DARKGRAY, String.Format(

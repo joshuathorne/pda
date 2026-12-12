@@ -22,7 +22,7 @@ class PDA_NewGameGrants : StaticEventHandler
 	// The leaving pawn holds a PDA_ResetMark; on arrival, a missing one is a reset inventory.
 	private bool marked;
 
-	// ALL WEAPONS is due on the player's first tic (WorldTick).
+	// ALL FOUND WEAPONS is due on the player's first tic (WorldTick).
 	private bool arsenalDue;
 
 	// Grant bits, archived in `pda_newgame_grants` and in each save's PDA_RunKit.
@@ -43,7 +43,7 @@ class PDA_NewGameGrants : StaticEventHandler
 		switch(i)
 		{
 			case 0: return "GOD MODE";
-			case 1: return "ALL WEAPONS";
+			case 1: return "ALL FOUND WEAPONS";
 			case 2: return "PB WEAPON UPGRADES";
 			case 3: return "BACKPACK";
 			case 4: return "INFINITE AMMO";
@@ -101,6 +101,9 @@ class PDA_NewGameGrants : StaticEventHandler
 
 			// Mana has one capacity, backpack or none (uzdoom.pk3 hexen/mana.zs).
 			case G_PACK: return gameinfo.gametype != GAME_Hexen;
+
+			// A game whose scripts own the weapons (PDA_LoadoutRoster.ScriptWeapons) takes no gift of them.
+			case G_GUNS: return PDA_LoadoutRoster.ScriptWeapons().Length() == 0;
 		}
 
 		return true;
@@ -111,20 +114,17 @@ class PDA_NewGameGrants : StaticEventHandler
 	{
 		switch(i)
 		{
-			case 0: return "Damage is taken and ignored.",
-						   "Works on the skills that disable the cheat "
-						   "console.";
+			case 0: return "Works on skills that block cheats.", "";
 
-			case 1: return "Every weapon in your slots, with full ammo.",
+			case 1: return "Every weapon you have found, with full ammo.",
 						   PDA_Presence.Brutality() ? "Upgraded guns come with PB WEAPON UPGRADES." : "";
 
-			case 2: return "Every PB weapon upgrade, with the guns they come on.",
+			case 2: return "Every PB upgrade for the guns you have found, with those guns.",
 						   "With ONLY THESE WEAPONS on, only the guns in your set are upgraded.";
 
-			case 3: return "Doubles what you can carry of every ammo.", "";
+			case 3: return "", "";
 
-			case 4: return "Firing costs no ammo.",
-						   "Takes effect at once.";
+			case 4: return "Takes effect at once.", "";
 		}
 
 		return "", "";
@@ -135,9 +135,8 @@ class PDA_NewGameGrants : StaticEventHandler
 	clearscope static String Lifetime(int i)
 	{
 		return GrantBit(i) != 0
-			 ? "This run only: given at the start, and again after a death unless a save is loaded, "
-			   "or when a map resets your gear."
-			 : "On until you turn it off or quit. A save keeps the setting it was made with.";
+			 ? "This run only."
+			 : "Stays on until turned off. Saves keep their own setting.";
 	}
 
 	// The screen's choices, remembered between visits. Only a launch reads them
@@ -439,6 +438,8 @@ class PDA_NewGameGrants : StaticEventHandler
 		bool whole = kit.strip && keep.Size() > 0;
 		if(whole && (reset || !Carried(pm))) StripExcept(pm, keep);
 
+		LoadMagazines(pm, keep);
+
 		if(kit.grants & G_UPGRADES) GiveUpgrades(pm, whole);
 
 		// The strip or a replacement may have taken the weapon in hand.
@@ -522,6 +523,44 @@ class PDA_NewGameGrants : StaticEventHandler
 		ClearIntro(pm);
 	}
 
+	const MAGAZINE_LUMP = "pda_magazines.txt";
+
+	// Fills the empty magazine of each kept weapon that MAGAZINE_LUMP lists: WEAPON;MAGAZINE;RESERVE rows,
+	// written by tools/make_magazines.py where the weapon's own code reloads MAGAZINE from RESERVE. A give leaves
+	// it empty (Ashes' revolver: revolverloaded 0); the game's own start loads it.
+	private void LoadMagazines(PlayerPawn pm, in Array<Name> keep)
+	{
+		int lump = Wads.CheckNumForFullName(MAGAZINE_LUMP);
+		if(lump < 0) return;
+
+		Array<String> lines;
+		Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			String l = lines[i];
+			l.Replace("\r", "");
+			if(l.Left(1) == "#") continue;
+
+			Array<String> f;
+			l.Split(f, ";");
+			if(f.Size() < 3) continue;
+
+			Name gun = f[0];
+			if(keep.Find(gun) == keep.Size()) continue;
+
+			let w = Weapon(pm.FindInventory(FindInv(gun)));
+			let mag = FindInv(f[1]);
+			if(!w || !mag) continue;
+
+			Inventory held = null;
+			if(w.Ammo1 && w.Ammo1.GetClass() == mag) held = w.Ammo1;
+			else if(w.Ammo2 && w.Ammo2.GetClass() == mag) held = w.Ammo2;
+
+			if(held && held.Amount == 0) held.Amount = held.MaxAmount;
+		}
+	}
+
 	// Destroys every weapon not in `keep` or the sister of one; ClearInventory (inventory_util.zs:316)
 	// would also remove PB's state tokens. Collected first: losing the weapon in hand selects another,
 	// and PB's select removes tokens from the inventory (ResetKick, measured).
@@ -566,7 +605,7 @@ class PDA_NewGameGrants : StaticEventHandler
 			if(it is "Ammo") it.Amount = it.MaxAmount;
 	}
 
-	// ALL WEAPONS, after the pawn's first tic: PostBeginPlay fills the slot table
+	// ALL FOUND WEAPONS, after the pawn's first tic: PostBeginPlay fills the slot table
 	// (player.zs:202); given at spawn, PB aborts the VM 36 tics later (measured).
 	override void WorldTick()
 	{
@@ -580,12 +619,14 @@ class PDA_NewGameGrants : StaticEventHandler
 		GiveArsenal(pm);
 	}
 
-	// Every slot-table weapon, then full ammo. Skips held ones (a second copy dual-wields)
-	// and PB's upgrade weapons, which drop the gun they replace (GiveUpgrades).
+	// Every slot-table weapon the player has found, then full ammo. Skips held ones (a second copy
+	// dual-wields) and PB's upgrade weapons, which drop the gun they replace (GiveUpgrades).
 	private void GiveArsenal(PlayerPawn pm)
 	{
 		Array<String> base, ups;
 		Upgrades(base, ups);
+
+		let gate = PDA_WeaponFinds.Create();
 
 		Array<class<Weapon> > guns;
 		Array<int> slots;
@@ -595,7 +636,7 @@ class PDA_NewGameGrants : StaticEventHandler
 		{
 			let w = guns[i];
 			String cn = w.GetClassName();
-			if(pm.FindInventory(w) || PDA_LoadoutRoster.IndexOf(ups, cn) >= 0) continue;
+			if(pm.FindInventory(w) || PDA_LoadoutRoster.IndexOf(ups, cn) >= 0 || !gate.Open(cn)) continue;
 
 			pm.GiveInventoryType(w);
 		}
@@ -604,18 +645,20 @@ class PDA_NewGameGrants : StaticEventHandler
 		FillAmmo(pm);
 	}
 
-	// Every PB upgrade, given with or onto its gun. With a whole kit, only the kit's own guns are
-	// upgraded.
+	// Every PB upgrade the player has found (PDA_WeaponFinds.Open), given with or onto its gun. With a
+	// whole kit, only the kit's own guns are upgraded.
 	private void GiveUpgrades(PlayerPawn pm, bool whole)
 	{
 		Array<String> base, ups;
 		Upgrades(base, ups);
 
+		let gate = PDA_WeaponFinds.Create();
+
 		for(int i = 0; i < ups.Size(); i++)
 		{
 			let up = FindInv(ups[i]);
 			let gun = FindInv(base[i]);
-			if(!up) continue;
+			if(!up || !gate.Open(ups[i])) continue;
 
 			let held = gun ? pm.FindInventory(gun) : null;
 			if(whole && !held) continue;

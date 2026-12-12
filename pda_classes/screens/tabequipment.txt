@@ -1,0 +1,504 @@
+// PDA_TabEquipment: EQUIPMENT tab. Same layout and input as ARMORY (shelf and
+// panel split by PDA_Layout.SHELF_FRAC, selection drives the panel, click
+// commits). Cells add an ammo gauge. Picture routes: see CSH_Kit. Categories
+// filter the shelf; a chip's digit is its key.
+class PDA_TabEquipment : PDA_GridTab
+{
+	override String Label() { return "EQUIPMENT"; }
+	override String Icon() { return "Graphics/pdaicon/csh_tab_equipment.png"; }
+
+	// Directly after ARMORY (40).
+	override int Order() { return 45; }
+
+	// A game whose scripts own the inventory (Total Chaos: PDA_LoadoutRoster.ScriptWeapons) keeps its items in
+	// its own grid, so this list would be the IWAD's items it never spawns.
+	override bool Listed() { return PDA_LoadoutRoster.ScriptWeapons().Length() == 0; }
+	override int Contexts() { return PDA_Page.CTX_ALL; }
+
+	const GAUGE_H    = 18.0;	// gauge height, design units
+	const AMMO_ART   = 44.0;	// ammo pickup box on the panel, design units
+
+	private CSH_Kit kit;
+
+	// CSH_Kit index the panel shows; follows the shelf cursor.
+	private int shown;
+
+	// Chip row geometry in screen pixels, set by DrawChips.
+	private Array<double> chipX, chipW;
+	private double chipY, chipH;
+	private int chipHover;
+
+	// Selected category, -1 for all.
+	private int cat;
+
+	// Cell N shows kit entry rows[N]; rebuilt each frame.
+	private Array<int> rows;
+
+	override void OnAttach()
+	{
+		Super.OnAttach();
+
+		kit = CSH_Kit.Create();
+		kit.Build();
+
+		cat = -1;
+		shown = -1;
+		chipHover = -1;
+	}
+
+	override void HitTest(double mx, double my)
+	{
+		chipHover = ChipAt(mx, my);
+
+		Super.HitTest(mx, my);
+	}
+
+	// Arrows and wheel drive the shelf (inherited); categories use chips and digits.
+
+	override void Activate()
+	{
+		if(ByPointer() && chipHover >= 0) { GoCat(kit.CatOf(chipHover - 1)); return; }
+
+		Super.Activate();
+	}
+
+	// Digit keys select a category; 0 is all. ch is ASCII (48 = '0').
+	override bool TypedChar(int ch)
+	{
+		if(ch == 48) { GoCat(-1); return true; }
+
+		if(ch > 48 && ch <= 48 + kit.CatCount())
+		{
+			GoCat(kit.CatOf(ch - 49));
+			return true;
+		}
+
+		return false;
+	}
+
+	override bool Back()
+	{
+		// Esc clears the filter before leaving the tab.
+		if(cat != -1) { GoCat(-1); return true; }
+
+		return false;
+	}
+
+	private void GoCat(int want)
+	{
+		if(want < -1 || want >= CSH_Kit.CAT_COUNT) return;
+		if(want == cat) return;
+
+		cat = want;
+
+		// The filtered list changed length.
+		if(grid) grid.Reset();
+
+		shown = -1;
+
+		PDA_GridTab.Tick_();
+	}
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page) return;
+
+		let pm = PDA_Bridge.RunPawn();
+
+		if(!pm)
+		{
+			DrawEmpty(f, left, right, top + 40 * u, u,
+					  "NO KIT - START A GAME TO SEE YOUR EQUIPMENT");
+			return;
+		}
+
+		kit.Refresh(pm);
+
+		double y = DrawHeading(f, top, u, Label()) + 12 * u;
+
+		DrawChips(f, left, right, y, u,
+				  page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
+		y += chipH + 14 * u;
+
+		Screen.Dim(Sk().divider, 0.5,
+				   int(left), int(y), int(right - left), max(1, int(2 * u)));
+		y += 20 * u;
+
+		DrawBody(f, left, right, y, u, page.bottom);
+
+		DrawKeys(f, left);
+	}
+
+	// Entries held in category c, or in all of them for -1; powerups found.
+	private int HeldIn(int c) const
+	{
+		if(c >= 0) return kit.HeldInCat(c);
+
+		int n = 0;
+
+		for(int k = 0; k < CSH_Kit.CAT_COUNT; k++) n += kit.HeldInCat(k);
+
+		return n;
+	}
+
+	override String HeadFigure(double p) { return page.Count(HeldIn(cat), p); }
+
+	override String HeadSub(double p)
+	{
+		int total = (cat >= 0) ? kit.CountInCat(cat) : kit.Size();
+
+		return String.Format("OF %d", total);
+	}
+
+	private void DrawKeys(Font f, double left)
+	{
+		Array<String> what, keys;
+		int n = kit.CatCount();
+
+		what.Push("Pick");		keys.Push("Arrows");
+		what.Push("Filter");	keys.Push(n > 1 ? String.Format("1-%d", n) : "1");
+		what.Push("All");		keys.Push("0");
+
+		page.DrawLegend(f, what, keys, left);
+	}
+
+	// One chip per category plus ALL, each with its held count.
+	private void DrawChips(Font f, double left, double right, double y,
+						   double u, double a)
+	{
+		chipX.Clear();
+		chipW.Clear();
+
+		double scl = 0.26 * u;
+		double tail = 20 * u;
+		double pad = 8 * u;
+
+		chipY = y;
+		chipH = max(page.PHeight(f, scl), 20 * u);
+
+		// Measure, then shrink to the content column: the text to 0.55 at least, the
+		// padding by whatever is left.
+		Array<String> labs;
+
+		labs.Push(String.Format("0 ALL %d", HeldIn(-1)));
+
+		for(int k = 0; k < kit.CatCount(); k++)
+			labs.Push(String.Format("%d ", k + 1) .. CSH_Kit.CatLabel(kit.CatOf(k))
+					  .. String.Format(" %d", kit.HeldInCat(kit.CatOf(k))));
+
+		double room = right - left;
+		double spacing = labs.Size() * (pad * 2 + tail);
+		double natural = LabelsWidth(f, labs, scl) + spacing;
+
+		if(natural > room)
+		{
+			double k = max(0.55, room / natural);
+
+			scl *= k;
+
+			double s = clamp((room - LabelsWidth(f, labs, scl)) / spacing, 0.0, 1.0);
+
+			tail *= s;
+			pad *= s;
+
+			chipH = max(page.PHeight(f, scl), 20 * u * k);
+		}
+
+		double x = left;
+
+		for(int i = 0; i < labs.Size(); i++)
+		{
+			// Chip 0 is ALL; CatOf(-1) is -1.
+			int which = kit.CatOf(i - 1);
+			bool on = (cat == which);
+
+			double w = page.PWidth(f, labs[i], scl) + pad * 2;
+
+			chipX.Push(x);
+			chipW.Push(w);
+
+			if(i == chipHover)
+				Screen.Dim(Sk().hover, 0.35 * a, int(x), int(y - 3 * u),
+						   max(1, int(w)), max(1, int(chipH + 6 * u)));
+
+			if(on)
+				Screen.Dim(Sk().select, 0.9 * a, int(x), int(y - 3 * u),
+						   max(1, int(w)), max(1, int(chipH + 6 * u)));
+
+			Screen.Dim(on ? Sk().accent : Sk().rule, (on ? 0.95 : 0.3) * a,
+					   int(x), int(y + chipH + 2 * u), max(1, int(w)),
+					   max(1, int(1.6 * u)));
+
+			page.PText(f, labs[i], x + pad, y,
+					   on ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
+					   (on ? 1.0 : 0.6) * a);
+
+			x += w + tail;
+		}
+	}
+
+	private double LabelsWidth(Font f, in Array<String> labs, double scl) const
+	{
+		double w = 0;
+
+		for(int i = 0; i < labs.Size(); i++) w += page.PWidth(f, labs[i], scl);
+
+		return w;
+	}
+
+	private int ChipAt(double mx, double my) const
+	{
+		if(chipH <= 0) return -1;
+		if(my < chipY - 3 || my > chipY + chipH + 3) return -1;
+
+		for(int i = 0; i < chipX.Size(); i++)
+			if(mx >= chipX[i] && mx <= chipX[i] + chipW[i]) return i;
+
+		return -1;
+	}
+
+	// Shelf and panel
+	private void DrawBody(Font f, double left, double right, double y,
+						  double u, double floorY)
+	{
+		rows.Clear();
+
+		for(int i = 0; i < kit.Size(); i++)
+			if(cat < 0 || kit.CatAt(i) == cat) rows.Push(i);
+
+		let box = PDA_Rect.Make(left, y, right - left, max(0.0, floorY - y));
+
+		PDA_Rect panel, shelf;
+		[shelf, panel] = box.SplitRight(box.w * PDA_Layout.SHELF_FRAC);
+
+		if(rows.Size() == 0)
+		{
+			DrawEmpty(f, panel.x, panel.Right(), panel.y + 20 * u, u, "NOTHING CARRIED");
+			return;
+		}
+
+		DrawShelf(f, shelf.Inset(6 * u), u, rows.Size());
+
+		Follow();
+
+		DrawPanel(f, panel, u);
+	}
+
+	override bool ShelfCarried(int cell) { return kit.CarriedAt(rows[cell]); }
+
+	// Drawn in full: a powerup found, anything else carried.
+	private bool Have(int i) const
+	{
+		return kit.CatAt(i) == CSH_Kit.CAT_POWER ? kit.FoundAt(i) : kit.CarriedAt(i);
+	}
+
+	// Shelf cell: icon, name, gauge. Entries with zero held still draw.
+	override void DrawShelfCell(Font f, double cx, double cy, double u, int cell,
+								double a)
+	{
+		int i = rows[cell];
+
+		double cw = grid.cellW;
+		double chh = grid.cellH;
+
+		bool have = Have(i);
+
+		double midX = cx + (cw - SHELF_GAP * u) * 0.5;
+		double artH = chh * 0.42;
+
+		String icon = kit.IconAt(i);
+
+		if(icon.Length() > 0)
+		{
+			TextureID tex = TexMan.CheckForTexture(icon, TexMan.Type_Any);
+			double aw = cw - 24 * u;
+			let r = PDA_Viewport.FitIn(PDA_Rect.Make(midX - aw * 0.5, cy + 10 * u, aw, artH), tex);
+
+			if(r) DrawArt(tex, r.x, r.y, r.w, r.h, a, !have);
+		}
+
+		// Label on every cell; some icons look alike.
+		String lab = kit.NameAt(i);
+
+		double fit = cw - 12 * u;
+		double ls = page.PShrink(f, lab, 0.20 * u, fit);
+
+		FitText(f, lab, midX, cy + chh * 0.56,
+				have ? Font.CR_WHITE : Font.CR_GRAY, ls, fit, true,
+				have ? a : a * 0.7);
+
+		// Gauge only for entries with a capacity; powerups show their time left.
+		if(kit.MaxAt(i) > 0)
+		{
+			Gauge(cx + 8 * u, cy + chh - 34 * u, cw - 20 * u,
+				  GAUGE_H * u * 0.7, u, kit.FillAt(i), a);
+
+			page.PText(f, String.Format("%d / %d", kit.AmountAt(i),
+									    kit.MaxAt(i)),
+					   midX, cy + chh - 22 * u,
+					   have ? Font.CR_GOLD : Font.CR_DARKGRAY,
+					   0.20 * u, true, a);
+		}
+		else
+		{
+			page.PText(f, kit.StateAt(i), midX, cy + chh - 22 * u,
+					   have ? Font.CR_GOLD : Font.CR_DARKGRAY, 0.20 * u, true, a);
+		}
+	}
+
+	// Shared by cell and panel. Fill turns amber at <=50% and red at <=25%.
+	private void Gauge(double x, double y, double w, double h, double u,
+					   double frac, double a)
+	{
+		if(w <= 0 || h <= 0) return;
+
+		Screen.Dim(Sk().inkDim, 0.55 * a, int(x), int(y),
+				   max(1, int(w)), max(1, int(h)));
+
+		if(frac <= 0.0) return;
+
+		Color c = Sk().accent;
+
+		if(frac <= 0.25)     c = Color(214, 92, 72);
+		else if(frac <= 0.5) c = Color(226, 178, 86);
+
+		Screen.Dim(c, 0.95 * a, int(x), int(y),
+				   max(1, int(w * frac)), max(1, int(h)));
+	}
+
+	// Runs every frame: the cursor moves from nav, pointer and scroll.
+	private void Follow()
+	{
+		if(!grid || rows.Size() == 0) return;
+
+		int cell = clamp(grid.cursor, 0, rows.Size() - 1);
+
+		shown = rows[cell];
+	}
+
+	// Left panel: the selected entry.
+	private void DrawPanel(Font f, PDA_Rect box, double u)
+	{
+		if(!box || box.Empty() || shown < 0 || shown >= kit.Size()) return;
+
+		let inner = box.Inset(8 * u);
+		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
+
+		PDA_Rect title, body;
+		[title, body] = inner.SplitTop(CARD_TITLE * u);
+
+		String nm = kit.NameAt(shown);
+
+		double fit = title.w - 120 * u;
+		double ns = page.PShrink(f, nm, 0.42 * u, fit, true);
+
+		FitText(f, nm, title.x, title.y, Font.CR_GOLD, ns, fit, false, a, true);
+
+		String ct = CSH_Kit.CatLabel(kit.CatAt(shown));
+
+		page.PText(f, ct, title.Right() - page.PWidth(f, ct, 0.26 * u),
+				   title.y + 4 * u, Font.CR_DARKGRAY, 0.26 * u, false, a);
+
+		Screen.Dim(Sk().divider, 0.5 * a, int(title.x),
+				   int(title.Bottom() - 2 * u), max(1, int(title.w)),
+				   max(1, int(2 * u)));
+
+		PDA_Chrome.Panel(body.x, body.y, body.w, body.h, u, Sk(),
+						 0.9 * max(a, 0.01));
+
+		let pane = body.Inset(16 * u);
+		double yy = pane.y + 8 * u;
+
+		String icon = kit.IconAt(shown);
+
+		if(icon.Length() > 0)
+		{
+			TextureID tex = TexMan.CheckForTexture(icon, TexMan.Type_Any);
+			double ww = pane.w * 0.5;
+			double hh = pane.h * 0.30;
+
+			let r = PDA_Viewport.FitIn(PDA_Rect.Make(pane.MidX() - ww * 0.5, yy, ww, hh), tex);
+
+			if(r)
+			{
+				DrawArt(tex, r.x, r.y, r.w, r.h, a, !kit.FoundAt(shown));
+				yy += hh + 14 * u;
+			}
+		}
+
+		// Amount, then " / max" and the gauge.
+		bool counted = kit.MaxAt(shown) > 0;
+
+		String amt = counted ? String.Format("%d", kit.AmountAt(shown))
+							 : kit.StateAt(shown);
+
+		page.PText(f, amt, pane.x, yy, kit.FoundAt(shown) ? Font.CR_GOLD : Font.CR_GRAY,
+				   counted ? 0.95 * u : 0.52 * u, false, a);
+
+		if(counted)
+		{
+			page.PText(f, " / " .. String.Format("%d", kit.MaxAt(shown)),
+					   pane.x + page.PWidth(f, amt, 0.95 * u),
+					   yy + page.PHeight(f, 0.45 * u),
+					   Font.CR_DARKGRAY, 0.34 * u, false, a);
+
+			yy += page.PHeight(f, 0.95 * u) + 10 * u;
+
+			Gauge(pane.x, yy, pane.w, GAUGE_H * u, u, kit.FillAt(shown), a);
+			yy += GAUGE_H * u + 16 * u;
+		}
+		else yy += page.PHeight(f, 0.52 * u) + 16 * u;
+
+		double scl = 0.26 * u;
+		double lh = page.PHeight(f, scl) + 5 * u;
+		double p = page.Reveal(PDA_GridTab.CELL_STEP);
+
+		if(counted)
+			yy = Fig(f, pane.x, pane.Right(), yy, lh, scl, "AMOUNT",
+					 String.Format("%d%% FULL", int(kit.FillAt(shown) * 100 + 0.5)),
+					 Font.CR_WHITE, p);
+
+		DrawAmmoBlock(f, pane, yy, u, a, p);
+	}
+
+	// Ammo block: the ammo's floor pickup sprite and its tag. The large icon above is PB's
+	// wheel icon. Powerups have no ammo art and no block.
+	private void DrawAmmoBlock(Font f, PDA_Rect pane, double yy, double u,
+							   double a, double p)
+	{
+		String art = kit.AmmoArtAt(shown);
+		if(art.Length() == 0) return;
+
+		String pool = TagOf(kit.ClassAt(shown));
+
+		double scl = 0.24 * u;
+
+		Screen.Dim(Sk().divider, 0.5 * a, int(pane.x), int(yy),
+				   max(1, int(pane.w)), max(1, int(2 * u)));
+		yy += 10 * u;
+
+		page.PText(f, "AMMO", pane.x, yy, Font.CR_DARKGRAY, scl, false,
+				   page.LabelAlpha(p));
+		yy += page.PHeight(f, scl) + 6 * u;
+
+		double box = AMMO_ART * u;
+
+		TextureID t = TexMan.CheckForTexture(art, TexMan.Type_Any);
+
+		if(PDA_Viewport.Drawable(t))
+		{
+			// Backing well keeps dark pickups visible.
+			Screen.Dim(Sk().well, 0.5 * a, int(pane.x), int(yy),
+					   max(1, int(box)), max(1, int(box)));
+
+			PDA_Viewport.DrawFitted(PDA_Rect.Make(pane.x, yy, box, box), t, a);
+		}
+
+		double tx = pane.x + box + 10 * u;
+		double fit = pane.Right() - tx;
+		double ts = page.PShrink(f, pool, 0.22 * u, fit);
+
+		FitText(f, pool, tx, yy + box * 0.5 - page.PHeight(f, ts) * 0.5,
+				Font.CR_WHITE, ts, fit, false, a);
+	}
+}

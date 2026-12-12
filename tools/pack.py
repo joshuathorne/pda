@@ -4,7 +4,7 @@ src = sys.argv[1]
 out = sys.argv[2]
 
 # Source-side only. credits.txt ships: it carries the Font Awesome attribution.
-SKIP_DIRS = {'.git', 'tools', '__pycache__'}
+SKIP_DIRS = {'.git', 'tools', '__pycache__', '.ruff_cache'}
 SKIP_FILES = {'.gitignore', '.gitattributes'}
 
 

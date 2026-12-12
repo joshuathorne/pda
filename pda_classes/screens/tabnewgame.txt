@@ -269,6 +269,7 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(c == COL_CLASS) return classes.Size() > 1;
 		if(c == COL_EPISODE) return PDA_EngineCaps.EpisodeCount() > 1;
+		if(c == COL_LOADOUT) return PDA_LoadoutRoster.ScriptWeapons().Length() == 0;
 
 		return true;
 	}
@@ -600,7 +601,7 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(dy > 0 && g.cursor >= Rows(focus) - 1)
 		{
-			if(focus == COL_SKILL) focus = COL_LOADOUT;
+			if(focus == COL_SKILL && Shown(COL_LOADOUT)) focus = COL_LOADOUT;
 			else btnZone = true;
 
 			Menu.MenuSound("intermission/tick");
@@ -807,6 +808,9 @@ class PDA_TabNewGame : PDA_SharedTab
 		double fit = right - left;
 		double cs = page.PShrink(f, crumb, CRUMB_SCL * u, fit);
 
+		// A face drawn in pixels shrinks only to two screen pixels to one of its own; past that, cut.
+		crumb = page.PFit(f, crumb, cs, fit);
+
 		page.PText(f, crumb, cx, y, Font.CR_GOLD, cs, true, a);
 		y += page.PHeight(f, cs) + 14 * u;
 
@@ -829,11 +833,13 @@ class PDA_TabNewGame : PDA_SharedTab
 		DrawSide(f, side, u, a);
 		DrawButton(f, band, u, a);
 
-		String hint = netgame ? PDA_Page.NetRefusal() : KeyHint();
-		int hintColor = netgame ? Font.CR_BRICK : Font.CR_DARKGRAY;
+		String refusal = Refusal();
 
-		page.PText(f, hint, left, page.hintY, hintColor,
-				   page.PShrink(f, hint, HEAD_SCL * u, fit), false, 1.0);
+		if(refusal.Length() > 0)
+			page.PText(f, refusal, left, page.hintY, Font.CR_BRICK,
+					   page.PShrink(f, refusal, HEAD_SCL * u, fit), false, 1.0);
+		else
+			DrawKeys(f, left);
 	}
 
 	// List columns share the width left by the side panel. START WITH draws in
@@ -891,10 +897,11 @@ class PDA_TabNewGame : PDA_SharedTab
 
 				double below = box.y + mine + SIDE_GAP * u;
 
-				DrawColumn(f, COL_LOADOUT,
-						   PDA_Rect.Make(x, below, w,
-										 max(0.0, box.Bottom() - below)),
-						   u, a);
+				if(Shown(COL_LOADOUT))
+					DrawColumn(f, COL_LOADOUT,
+							   PDA_Rect.Make(x, below, w,
+											 max(0.0, box.Bottom() - below)),
+							   u, a);
 			}
 			else
 			{
@@ -1163,12 +1170,13 @@ class PDA_TabNewGame : PDA_SharedTab
 		btnY = box.y + BTN_GAP * u;
 
 		PDA_Chrome.Plate(f, Sk(), "LAUNCH", btnX, btnY, btnW, btnH, u,
-						 !netgame && (btnZone || btnHover),
+						 Refusal().Length() == 0 && (btnZone || btnHover),
 						 page.PScale(f, PLATE_TEXT * u), a);
 	}
 
 	// An episode's maps. MAPINFO names only the start map, so this walks NextMap
-	// and NextSecretMap from it; an end marker has no LevelInfo, which ends that branch.
+	// and NextSecretMap from it; an end marker has no LevelInfo, which ends that branch. A mod's own
+	// episode stops where its chain falls through to the IWAD's maps (Siren's MAP03 to Doom II's MAP04).
 	private void BuildEpisode()
 	{
 		int e = EpisodeRow();
@@ -1178,10 +1186,20 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		epRow.Clear();
 
-		if(!maps || !Shown(COL_EPISODE)) return;
+		if(!maps) return;
+
+		// No episodes to choose: the whole stack, or the maps of the archive the game starts in.
+		if(!Shown(COL_EPISODE))
+		{
+			String first = EpisodeMap();
+			OwnMaps(first.Length() > 0 ? first : maps.MapAt(0));
+			return;
+		}
 
 		String start = EpisodeMap();
 		if(start.Length() == 0) return;
+
+		bool own = !IwadMap(start);
 
 		// Chains loop (secret exits, hubs); `seen` prevents revisits.
 		Array<String> queue;
@@ -1207,6 +1225,7 @@ class PDA_TabNewGame : PDA_SharedTab
 				String up = nx.MakeUpper();
 
 				if(up.Length() == 0 || seen.CheckKey(up)) continue;
+				if(own && IwadMap(nx)) continue;
 
 				seen.Insert(up, 1);
 				queue.Push(nx);
@@ -1218,8 +1237,33 @@ class PDA_TabNewGame : PDA_SharedTab
 		for(int i = 0; i < mine.Size(); i++)
 			if(mine[i] != 0) epRow.Push(i);
 
-		// Fewer than two maps: fall back to the whole list.
-		if(epRow.Size() < 2) epRow.Clear();
+		// Fewer than two maps: fall back to the whole list, or for a mod's own episode to every map of its own.
+		if(epRow.Size() < 2)
+		{
+			epRow.Clear();
+			if(own) OwnMaps(start);
+		}
+	}
+
+	// epRow as the maps whose lumps share `start`'s archive, when that is not the IWAD: a conversion's own
+	// maps without the IWAD's it falls through to, or another mod's range or test map. Left empty (the
+	// whole stack) for an IWAD start, or when every map is in that archive.
+	private void OwnMaps(String start)
+	{
+		int c = PDA_MapName.SourceContainer(start);
+		if(c < 0 || IwadMap(start)) return;
+
+		for(int i = 0; i < maps.MapTotal(); i++)
+			if(PDA_MapName.SourceContainer(maps.MapAt(i)) == c) epRow.Push(i);
+
+		if(epRow.Size() == maps.MapTotal()) epRow.Clear();
+	}
+
+	// A map whose lump is in the IWAD (PDA_MapData.IsIWad).
+	private bool IwadMap(String m)
+	{
+		let d = PDA_MapData.Get();
+		return d && d.IsIWad(PDA_MapName.SourceContainer(m));
 	}
 
 	// The map LAUNCH would start on, as the lump the engine knows it by.
@@ -1238,24 +1282,26 @@ class PDA_TabNewGame : PDA_SharedTab
 		return (e >= 0 && e < PDA_EngineCaps.EpisodeCount()) ? PDA_MapName.EpisodeStart(e) : "";
 	}
 
+	// Why LAUNCH refuses, or "": a netgame, or an episode that names no map while none is chosen.
+	// Draw shows it in place of the key hint.
+	private String Refusal() const
+	{
+		if(netgame) return PDA_Page.NetRefusal();
+		if(!Unlisted() && StartLump().Length() == 0) return "NO MAP TO START - PICK A START MAP";
+
+		return "";
+	}
+
 	// Starts the game. PB declares one player class (PlayerClasses is PB_PlayerPrawn, measured).
 	private void Start(int skill)
 	{
-		// Draw shows PDA_Page.NetRefusal.
-		if(netgame)
+		if(Refusal().Length() > 0)
 		{
 			Menu.MenuSound("menu/invalid");
 			return;
 		}
 
 		String lump = StartLump();
-
-		if(lump.Length() == 0 && !Unlisted())
-		{
-			Console.Printf("\cgPDA\c-: NEW GAME has no map to start - the "
-						   "episode names none and none was chosen");
-			return;
-		}
 
 		// The choices reach play through NewGame; the pawn does not exist yet.
 		PDA_NewGameGrants.SetGrants(grants);
@@ -1326,17 +1372,33 @@ class PDA_TabNewGame : PDA_SharedTab
 	}
 
 	// Enter changes a row only in START WITH; elsewhere the cursor is the choice (Activate).
-	private String KeyHint() const
+	private void DrawKeys(Font f, double left)
 	{
-		if(Unlisted()) return "LAUNCH OPENS THE GAME'S OWN NEW GAME MENU";
+		Array<String> what, keys;
 
-		if(btnZone) return "ENTER - START THE GAME   LEFT - BACK TO THE LISTS";
+		if(btnZone)
+		{
+			what.Push("Start");	keys.Push("Enter");
+			what.Push("Back");	keys.Push("<");
+		}
+		else if(focus == COL_START)
+		{
+			what.Push("Choose");	keys.Push("Up+Down");
+			what.Push("Change");	keys.Push("Enter");
 
-		if(focus == COL_START)
-			return "UP DOWN - MOVE   ENTER - TURN ON OR OFF   LEFT - OTHER LISTS   RIGHT - LAUNCH";
+			if(!Unlisted()) { what.Push("Lists"); keys.Push("<"); }
 
-		return (Filtered() ? "DEL - ALL MAPS   " : "")
-			.. "UP DOWN - CHOOSE   LEFT RIGHT - OTHER LISTS AND LAUNCH";
+			what.Push("Launch");	keys.Push(">");
+		}
+		else
+		{
+			what.Push("Choose");	keys.Push("Up+Down");
+			what.Push("Lists");		keys.Push("<>");
+
+			if(Filtered()) { what.Push("All maps"); keys.Push("Del"); }
+		}
+
+		page.DrawLegend(f, what, keys, left);
 	}
 
 	// A DIFFICULTY row's localized MenuName, falling back to SkillName as the engine does.
@@ -1391,8 +1453,6 @@ class PDA_TabNewGame : PDA_SharedTab
 			if(i < MapBase())
 			{
 				lines.Push("STARTS ON " .. EpisodeMap().MakeUpper());
-				lines.Push("");
-				lines.Push("The map this episode opens on.");
 				return;
 			}
 
@@ -1411,11 +1471,6 @@ class PDA_TabNewGame : PDA_SharedTab
 				lines.Push(String.Format("PAR TIME  %d:%02d", li.partime / 60,
 										 li.partime % 60));
 
-			// The opening map of an episode or a catalogue set has none before it.
-			if(IsEpisodeStart(lump) || (Filtered() && i == 0)) return;
-
-			lines.Push(RULE);
-			lines.Push("You keep nothing a map before this would have given you.");
 			return;
 		}
 
@@ -1424,8 +1479,6 @@ class PDA_TabNewGame : PDA_SharedTab
 			if(i == USUAL_ROW)
 			{
 				lines.Push("THE DEFAULT");
-				lines.Push("");
-				lines.Push("The weapons and ammo this game normally starts you with.");
 				lines.Push(RULE);
 
 				for(int n = 0; n < normalGuns.Size(); n++)
@@ -1444,15 +1497,13 @@ class PDA_TabNewGame : PDA_SharedTab
 			bool whole = sets.WholeAt(i);
 			bool none = sets.StripAt(i) && !whole && p.Size() > 0;
 
-			lines.Push(whole ? "REPLACES YOUR DEFAULT WEAPONS" : none ? "NOT LOADED" : "ADDED TO YOUR DEFAULT WEAPONS");
-			lines.Push("");
-
-			lines.Push(whole ? "You start with only these weapons."
-					 : none ? "None of these weapons are loaded. You start with your default ones."
-					 : "Nothing is taken away.");
+			lines.Push(whole ? "REPLACES YOUR DEFAULT WEAPONS"
+					 : none ? "NOTHING TO GIVE - YOU START WITH YOUR DEFAULT WEAPONS"
+					 : "ADDED TO YOUR DEFAULT WEAPONS");
 
 			if(sets.HardAt(i))
 			{
+				lines.Push("");
 				lines.Push("NO NEW WEAPONS - no pickups, no drops.");
 				lines.Push("Enemies with your weapons still drop ammo.");
 			}
@@ -1470,6 +1521,7 @@ class PDA_TabNewGame : PDA_SharedTab
 
 				if(PDA_LoadoutSets.IsDouble(p[n])) tg = tg .. " x2";
 				if(!sets.LoadedEntry(p[n])) tg = tg .. "  NOT LOADED";
+				else if(!sets.OpenEntry(p[n])) tg = tg .. "  LOCKED";
 
 				lines.Push(tg);
 			}
@@ -1492,8 +1544,8 @@ class PDA_TabNewGame : PDA_SharedTab
 			[one, two] = PDA_NewGameGrants.GrantFacts(i);
 
 			lines.Push(PDA_NewGameGrants.RowOn(i, grants) ? "ON" : "OFF");
-			lines.Push("");
 
+			if(one.Length() > 0 || two.Length() > 0) lines.Push("");
 			if(one.Length() > 0) lines.Push(one);
 			if(two.Length() > 0) lines.Push(two);
 

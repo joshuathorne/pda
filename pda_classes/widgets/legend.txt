@@ -1,0 +1,144 @@
+// PDA_Legend: a destination's key legend, "Action - Key" pairs left to right, each key a PDA_Keycap cap.
+// A key "<>" is one cap holding a left and a right chevron, "<" and ">" one chevron each; "Shift+Enter"
+// is two caps.
+class PDA_Legend ui
+{
+	// Design units.
+	const TEXT_PX  = 20.0;		// action words
+	const DASH_GAP = 8.0;		// either side of the dash
+	const PAIR_GAP = 28.0;		// between pairs
+	const CAP_GAP  = 4.0;		// between the caps of one key
+	const ARROWS_W = 56.0;		// the "<>" cap
+	const ARROW_W  = 34.0;		// the "<" and ">" caps
+
+	// Width of one key's caps.
+	clearscope static double KeyWidth(Font f, String key, double u)
+	{
+		if(key == "<>") return ARROWS_W * u;
+		if(key == "<" || key == ">") return ARROW_W * u;
+
+		Array<String> caps;
+		Caps(key, caps);
+
+		double w = 0;
+
+		for(int i = 0; i < caps.Size(); i++)
+			w += PDA_Keycap.WidthOf(f, caps[i], u) + (i > 0 ? CAP_GAP * u : 0);
+
+		return w;
+	}
+
+	// Width of one pair.
+	clearscope static double PairWidth(Font f, String what, String key, double u)
+	{
+		double scl = PDA_Text.Scale(f, TEXT_PX, u);
+
+		return f.StringWidth(what .. " -") * scl + DASH_GAP * u + KeyWidth(f, key, u);
+	}
+
+	// The caps of one key: "Shift+Enter" is two; a key named with a trailing "+" ("KP+") is one.
+	clearscope static void Caps(String key, out Array<String> caps)
+	{
+		caps.Clear();
+
+		if(key.Length() > 0 && key.ByteAt(key.Length() - 1) == 43) { caps.Push(key); return; }
+
+		key.Split(caps, "+", TOK_SKIPEMPTY);
+	}
+
+	// Width of every pair with the gaps between them.
+	clearscope static double Width(Font f, in Array<String> actions, in Array<String> keys, double u)
+	{
+		double w = 0;
+
+		for(int i = 0; i < actions.Size() && i < keys.Size(); i++)
+			w += PairWidth(f, actions[i], keys[i], u) + (i > 0 ? PAIR_GAP * u : 0);
+
+		return w;
+	}
+
+	// Height of the band Draw fills.
+	clearscope static double Height(double u)
+	{
+		return PDA_Keycap.CAP_H * u;
+	}
+
+	// Draws the pairs from x on a PDA_Keycap.CAP_H band whose top is y. A pair that would cross `right`
+	// is left out, with every pair after it. Returns the width drawn.
+	ui static double Draw(Font f, PDA_Skin sk, in Array<String> actions, in Array<String> keys,
+					   double x, double y, double right, double u, double alpha = 1.0)
+	{
+		if(!f || !sk) return 0;
+
+		double scl = PDA_Text.Scale(f, TEXT_PX, u);
+		double ty = y + (Height(u) - f.GetHeight() * scl) * 0.5;
+		double at = x;
+
+		for(int i = 0; i < actions.Size() && i < keys.Size(); i++)
+		{
+			double pw = PairWidth(f, actions[i], keys[i], u);
+			double gap = i > 0 ? PAIR_GAP * u : 0;
+
+			if(at + gap + pw > right) break;
+
+			at += gap;
+
+			String words = actions[i] .. " -";
+			PDA_Text.Draw(f, words, at, ty, Font.CR_GRAY, scl, false, alpha);
+
+			at += f.StringWidth(words) * scl + DASH_GAP * u;
+			at += DrawKey(f, sk, keys[i], at, y, u, alpha);
+		}
+
+		return at - x;
+	}
+
+	private ui static double DrawKey(Font f, PDA_Skin sk, String key, double x, double y, double u,
+								  double alpha)
+	{
+		if(key == "<>")
+		{
+			double w = ARROWS_W * u;
+			double h = Height(u);
+
+			// A blank cap, then the chevrons as geometry: the face may lack arrows.
+			PDA_Keycap.Blank(sk, x, y, w, u, alpha);
+
+			double ch = h * 0.4;
+			double cy = y + (h - ch) * 0.5;
+
+			PDA_Chrome.Chevron(x + w * 0.30 - ch * 0.25, cy, ch, sk.ink, alpha, u, true);
+			PDA_Chrome.Chevron(x + w * 0.70 - ch * 0.25, cy, ch, sk.ink, alpha, u, false);
+
+			return w;
+		}
+
+		if(key == "<" || key == ">")
+		{
+			double w = ARROW_W * u;
+			double h = Height(u);
+
+			PDA_Keycap.Blank(sk, x, y, w, u, alpha);
+
+			double ch = h * 0.4;
+
+			PDA_Chrome.Chevron(x + w * 0.5 - ch * 0.25, y + (h - ch) * 0.5, ch, sk.ink, alpha, u, key == "<");
+
+			return w;
+		}
+
+		Array<String> caps;
+		Caps(key, caps);
+
+		double w = 0;
+
+		for(int i = 0; i < caps.Size(); i++)
+		{
+			if(i > 0) w += CAP_GAP * u;
+
+			w += PDA_Keycap.Draw(f, sk, caps[i], x + w, y, u, alpha);
+		}
+
+		return w;
+	}
+}

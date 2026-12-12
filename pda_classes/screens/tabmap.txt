@@ -192,6 +192,7 @@ class PDA_TabMap : PDA_SharedTab
 	// rows, and the gap above the strip. The overlay draws the same strip.
 	const CHIP_PX   = 15.6;
 	const NOTE_PX   = 13.0;
+	const KEYS_SCALE = 0.7;	// the controls legend, of PDA_Legend's size
 	const LABEL_PX  = 11.0;		// VIEW, ORBIT and N
 	const READOUT_PX = 14.3;	// zoom and heading
 	const EMPTY_PX  = 22.0;		// NOTHING MAPPED YET
@@ -399,9 +400,10 @@ class PDA_TabMap : PDA_SharedTab
 	private PDA_Skin skinOwn;
 	private int ticOwn;
 
-	// Controls hint for the strip. The overlay has keys only: G_Responder sends
-	// mouse events to the player (g_game.cpp:990).
-	private String hintOwn;
+	// The overlay's controls for the strip, or its note when no key is bound. The overlay has keys
+	// only: G_Responder sends mouse events to the player (g_game.cpp:990).
+	private Array<String> hintWhat, hintKeys;
+	private String hintNote;
 
 	override PDA_Skin Sk() const
 	{
@@ -493,12 +495,21 @@ class PDA_TabMap : PDA_SharedTab
 		owedX = owedY = owedZoom = 0;
 	}
 
-	// Called by the overlay before drawing: skin, clock and controls hint.
-	void Headless(PDA_Skin sk, int t, String hint = "")
+	// Called by the overlay before drawing: skin, clock, and the controls legend or the note in its place.
+	void Headless(PDA_Skin sk, int t, in Array<String> what, in Array<String> keys, String note)
 	{
 		skinOwn = sk;
 		ticOwn = t;
-		hintOwn = hint;
+		hintWhat.Clear();
+		hintKeys.Clear();
+
+		for(int i = 0; i < what.Size() && i < keys.Size(); i++)
+		{
+			hintWhat.Push(what[i]);
+			hintKeys.Push(keys[i]);
+		}
+
+		hintNote = note;
 	}
 
 	// Centres the view on a point each frame (overlay). The flat view at ZOOM_MIN shows the
@@ -3574,7 +3585,7 @@ class PDA_TabMap : PDA_SharedTab
 	// The strip's height at its natural scale: chip row, gap, controls row.
 	clearscope static double StripHeight(double u)
 	{
-		return (CHIP_PAD + STRIP_ROW_GAP) * u + PDA_Text.Tall(CHIP_PX, u) + PDA_Text.Tall(NOTE_PX, u);
+		return (CHIP_PAD + STRIP_ROW_GAP) * u + PDA_Text.Tall(CHIP_PX, u) + ControlsHeight(u);
 	}
 
 	// Legend and controls strip. Chips are both legend and layer toggles.
@@ -3665,59 +3676,77 @@ class PDA_TabMap : PDA_SharedTab
 			x += w + tail;
 		}
 
-		// Controls
+		// Controls: the legend, then the mark key and the note at the right, centred on one row.
 		double ny = y + rowH + STRIP_ROW_GAP * u;
+		double ku = KEYS_SCALE * u;
+		double keysH = ControlsHeight(u);
+		double ty = ny + (keysH - f.GetHeight() * noteScl) * 0.5;
 
-		// Note describes what the view shows in this context.
-		String note = MissedVisible()
-					? "EXPLORED GEOMETRY, PLUS WHAT YOU MISSED"
-					: "ONLY EXPLORED ROOMS ARE SHOWN";
+		String note = thCapped ? String.Format("SHOWING THE FIRST %d MONSTERS AND ITEMS", THING_MAX) : "";
 
-		// allmap shows the whole floorplan.
-		if(level.allmap) note = "COMPUTER MAP - THE WHOLE FLOORPLAN";
-
-		if(thCapped)
-			note = note .. String.Format("   SHOWING THE FIRST %d MONSTERS AND ITEMS", THING_MAX);
-
-		String keys = hintOwn.Length() > 0 ? hintOwn
-					: view3d
-					? "V - FLAT   M - STYLE   WASD - PAN   "
-					  .. "DRAG, ARROWS OR THE DIAL - ORBIT   "
-					  .. "WHEEL - PUSH IN   0 - FIT"
-					: "V - 3D   M - STYLE   DRAG, ARROWS OR WASD - PAN   "
-					  .. "WHEEL OR MINUS PLUS - ZOOM   0 - FIT";
+		Array<String> what, keys;
+		StripKeys(what, keys);
 
 		// Monster colours and mods' marks, left of the note.
 		double sw = MarkKey(f, 0, 0, noteScl, u, false);
 
 		double nw = f.StringWidth(note) * noteScl + sw;
-		double kw = f.StringWidth(keys) * noteScl;
+		double kw = what.Size() > 0 ? PDA_Legend.Width(f, what, keys, ku) : f.StringWidth(hintNote) * noteScl;
 
-		// When both do not fit, the device's controls shorten (the short form keeps V); the overlay's bound
-		// keys stay whole and the note drops.
-		if(hintOwn.Length() == 0 && kw + nw + 20 * u > right - left)
-		{
-			keys = view3d
-				 ? "V - FLAT   M - STYLE   WASD - PAN   DRAG - ORBIT   0 - FIT"
-				 : "V - 3D   M - STYLE   DRAG - PAN   WHEEL - ZOOM   0 - FIT";
-
-			kw = f.StringWidth(keys) * noteScl;
-		}
-
-		PDA_Text.Draw(f, keys, left, ny, Font.CR_DARKGRAY, noteScl, false, 0.8);
-
-		// The key outlasts the note.
+		// The key outlasts the note; past both, the legend drops pairs from its end.
 		if(kw + nw + 20 * u > right - left)
 		{
 			note = "";
 			nw = sw;
 		}
 
-		if(kw + nw + 20 * u > right - left) return;
+		bool marks = kw + nw + 20 * u <= right - left;
 
-		MarkKey(f, right - nw, ny, noteScl, u, true);
+		if(what.Size() > 0)
+			PDA_Legend.Draw(f, Sk(), what, keys, left, ny + (keysH - PDA_Legend.Height(ku)) * 0.5,
+							marks ? right - nw - 20 * u : right, ku, 0.8);
+		else
+			PDA_Text.Draw(f, hintNote, left, ty, Font.CR_DARKGRAY, noteScl, false, 0.8);
 
-		PDA_Text.Draw(f, note, right - nw + sw, ny, Font.CR_DARKGRAY, noteScl, false, 0.7);
+		if(!marks) return;
+
+		MarkKey(f, right - nw, ty, noteScl, u, true);
+
+		PDA_Text.Draw(f, note, right - nw + sw, ty, Font.CR_DARKGRAY, noteScl, false, 0.7);
+	}
+
+	// The strip's controls: the overlay's bound keys, else the device's, most used first so a narrow
+	// strip drops the rest.
+	private void StripKeys(out Array<String> what, out Array<String> keys)
+	{
+		what.Clear();
+		keys.Clear();
+
+		if(skinOwn)
+		{
+			for(int i = 0; i < hintWhat.Size(); i++)
+			{
+				what.Push(hintWhat[i]);
+				keys.Push(hintKeys[i]);
+			}
+
+			return;
+		}
+
+		what.Push(view3d ? "Flat" : "3D");	keys.Push("V");
+		what.Push("Style");					keys.Push("M");
+		what.Push("Pan");					keys.Push(view3d ? "WASD" : "Arrows");
+		what.Push("Fit");					keys.Push("0");
+
+		if(view3d) { what.Push("Orbit"); keys.Push("Arrows"); }
+
+		what.Push("Zoom");					keys.Push("Wheel");
+	}
+
+	// The controls row's height.
+	clearscope static double ControlsHeight(double u)
+	{
+		return max(PDA_Text.Tall(NOTE_PX, u), PDA_Legend.Height(KEYS_SCALE * u));
 	}
 
 	// Key to awake and sleeping monsters and the marks mods have named. Returns its width.
@@ -3889,13 +3918,18 @@ class PDA_TabMap : PDA_SharedTab
 	}
 }
 
-// MENUDEF `PDAMarkScaleSlider`, args label and cvar; bounds and step are PDA_TabMap's.
-class OptionMenuItemPDAMarkScaleSlider : OptionMenuItemSlider
+// MENUDEF `PDAMarkScaleSlider`, args label and cvar; bounds and step are PDA_TabMap's. Shows percent.
+class OptionMenuItemPDAMarkScaleSlider : PDA_WordSlider
 {
 	OptionMenuItemPDAMarkScaleSlider Init(String label, Name command)
 	{
 		Super.Init(label, command, PDA_TabMap.MARKSCALE_MIN, PDA_TabMap.MARKSCALE_MAX,
 				   PDA_TabMap.MARKSCALE_STEP, 1);
 		return self;
+	}
+
+	override String Words()
+	{
+		return String.Format("%d%%", int(GetSliderValue() * 100 + 0.5));
 	}
 }

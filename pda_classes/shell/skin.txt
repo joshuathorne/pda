@@ -45,7 +45,7 @@ class PDA_Skin ui
 	Color absent;		// a slot whose art is missing
 
 	// Opacities
-	double dim;			// the whole-screen ground under the device; Backdrop sets it from pda_dim
+	double dim;			// opacity of the whole-screen ground under the device
 	double scanAlpha;
 
 	// Graticule and gradient wash over the glass, after PB's PDA (20x20 cyan grid,
@@ -115,6 +115,19 @@ class PDA_Skin ui
 	// frame. Panels apply it only at panelFill 0: a Screen.Dim fill cannot chamfer.
 	double cornerCut;
 
+	// The geometry of switches, chips, slider handles, radios, segments and key caps where no art is given
+	// (PDA_Chrome.Body): square; chamfered as the panels; stepped corners; lit from above, a chosen chip
+	// pressed in. FORM_FLAT keeps the pixel key cap.
+	int controlForm;
+
+	enum EControlForm
+	{
+		FORM_FLAT,
+		FORM_CUT,
+		FORM_PIXEL,
+		FORM_BEVEL,
+	}
+
 	// Ground opacity for the rail and footer strip, drawn in `well`; 0 is none.
 	double edgeGround;
 
@@ -139,6 +152,10 @@ class PDA_Skin ui
 	// Font units to one pixel of `face` and `headFace`, both drawn in pixels; 0 is a face that
 	// takes any size. Text then draws at sizes that keep its pixels even.
 	int textPixel;
+
+	// Pixel faces also stand at half steps (2.5 screen pixels to one of theirs): a size between two whole
+	// steps, some pixels a screen pixel wider than the rest.
+	bool textHalf;
 
 	// Font colours, from TEXTCOLO, for the white, grey, dark grey and gold the device's text is
 	// written in; -1 keeps the engine's.
@@ -174,9 +191,18 @@ class PDA_Skin ui
 
 	// Images, each invalid for none (PDA_SkinService.ArtSlot). One pixel is a design unit.
 	TextureID groundArt;	// fills the screen, over `ground`
+
+	// A light over the ground, a colour to each destination in turn: washArt's alpha in washes[i % n],
+	// faded from the last destination's (PDA_Chrome.Lighting).
+	TextureID washArt;
+
+	// Behind each icon of a bar along the top or bottom, fitted round it (PDA_Bar).
+	TextureID iconRingArt;
+	Array<Color> washes;
 	TextureID cornerArt;	// the top-left corner, mirrored into the other three: of the screen, or
 							// of the page beside a rail
 	TextureID bleedArt, leafArt, meltArt, shatterArt, rotArt, rotArt2;	// between destinations, in place of the seeker lines (PDA_Turn)
+	double turnPace;	// their speed over the PDA's own; 0 is 1
 	TextureID barArt;		// repeats along the foot of the screen, as tall as the footer's band
 	TextureID cursorArt, cursorArt2;	// the list's cursor (PDA_List), and the frame it blinks to
 	TextureID footArt;		// repeats along the rule above the footer
@@ -241,8 +267,20 @@ class PDA_Skin ui
 	// A button, and the one under the pointer or cursor; null draws PDA_Chrome.Plate's own.
 	PDA_NineSlice buttonArt, buttonOnArt;
 
-	// Under the open destination's name in a list (PDA_List).
-	PDA_NineSlice rowArt;
+	// A chip, a key cap and a switch's track; the chosen chip and a switch's knob. Null draws them in controlForm.
+	PDA_NineSlice chipArt, chipOnArt;
+
+	// Under the open destination's name in a list (PDA_List); behind the whole list; and round each
+	// destination's icon when the list shows them (listIcons).
+	PDA_NineSlice rowArt, navArt, iconFrameArt;
+	bool listIcons;
+
+	// A bar's names (nav=rail along the top or bottom) over their usual size, which also lifts the resting
+	// ones from dark grey to grey; 0 leaves both.
+	double barText;
+
+	// Headings drawn at a raw scale under this are set in `face`; 0 sets every heading in `headFace`.
+	double headLeast;
 
 	// "path,left,top,right,bottom", the form the panelArt and plateArt roles take. Null when it
 	// has another form or the image is missing.
@@ -284,7 +322,7 @@ class PDA_Skin ui
 
 	// Resolved once at build. A path with '/' goes through CheckNumForFullName and
 	// skips the 8-char short name (texturemanager.cpp:244-250). The null texture is
-	// valid, so the size is checked too (as PDA_Picker.ArtFor does).
+	// valid, so the size is checked too.
 	void SetEmblem(String path, double alpha = EMBLEM_ALPHA, double frac = EMBLEM_FRAC,
 				   double biasX = EMBLEM_BIAS_X)
 	{
@@ -341,12 +379,12 @@ class PDA_Skin ui
 
 		s.markInk     = Color(255, 0, 191, 255);
 
-		s.dim         = Backdrop(1.0);
+		s.dim         = 0.72;
 		s.scanAlpha   = 0.16;
 
 		s.ruleWeight  = RULE_WEIGHT;
 
-		// Lit readout: orange plate, ringed lettering, no status legend.
+		// Lit readout: orange plate, ringed lettering.
 		s.headerInk   = 0;
 		s.headerSplit = 0.0;
 		s.ringScale   = 1.0;
@@ -359,15 +397,17 @@ class PDA_Skin ui
 		s.goldText    = -1;
 		s.restText    = -1;
 		s.deviceName  = "";
-		s.statusText  = "";
+		// Every theme's legend unless it names its own: idle out of a level, live in one.
+		s.statusText  = "STANDING BY";
 		s.statusInk   = Color(255, 120, 230, 150);
-		s.statusLive  = "";
+		s.statusLive  = "CRISIS IN PROGRESS";
 		s.statusLiveInk = Color(255, 240, 160, 32);
 
 		// Solid square panels.
 		s.panelFill   = PANEL_FILL;
 		s.panelScan   = 0.0;
 		s.cornerCut   = 0.0;
+		s.controlForm = FORM_FLAT;
 
 		s.face        = null;
 		s.header      = true;
@@ -398,10 +438,6 @@ class PDA_Skin ui
 
 	}
 
-	// pda_palette values; MENUDEF's PDA_Palette option lists the same numbers.
-	const SKIN_PLAIN   = 2;
-	const SKIN_STATION = 3;
-
 	// Base names: skin.base and pick.skin spell a base this way.
 	const NAME_PLAIN   = "plain";
 	const NAME_STATION = "station";
@@ -415,26 +451,13 @@ class PDA_Skin ui
 		return Default();
 	}
 
-	// The player's backdrop darkening (pda_dim) times a skin's gain, as an opacity.
-	private clearscope static double Backdrop(double gain)
-	{
-		return clamp(pda_dim * max(0.0, gain), 0.0, 1.0);
-	}
-
-	// The skin pda_palette names; a number of none is UAC Station.
-	ui static PDA_Skin ByIndex(int which)
-	{
-		return which == SKIN_PLAIN ? Plain() : Station();
-	}
-
 	// UAC Station: slate, square 28-cell grid, hairline rules, no wash or scanlines.
 	ui static PDA_Skin Station()
 	{
 		let s = Default();
 		s.baseName = NAME_STATION;
 
-		// Slate ground. At the default backdrop (pda_dim x pda_station_dim_gain, about 0.95)
-		// its luminance (19) is the device's floor.
+		// Slate ground; its luminance (19) is the device's floor.
 		s.ground    = Color(14, 20, 23);
 
 		s.chassis   = Color(40, 53, 60);
@@ -467,8 +490,8 @@ class PDA_Skin ui
 
 		s.inkHover  = Color(255, 255, 255, 255);
 
-		// Darker than pda_dim by pda_station_dim_gain; cvarinfo.txt has the measurement.
-		s.dim         = Backdrop(pda_station_dim_gain);
+		// Opaque: the device covers the game behind it.
+		s.dim         = 1.0;
 
 		s.scanAlpha   = 0.0;
 
@@ -485,10 +508,8 @@ class PDA_Skin ui
 		// Thin ring; see ringScale.
 		s.ringScale   = 0.38;
 
-		// Idle legend in green, live legend in the amber the device uses for change.
-		s.statusText    = "STANDING BY";
+		// Idle lamp in green, live lamp in the amber the device uses for change.
 		s.statusInk     = Color(255, 64, 214, 110);
-		s.statusLive    = "CRISIS IN PROGRESS";
 		s.statusLiveInk = Color(255, 240, 150, 40);
 
 		// Outline panels with the grid running through.
@@ -499,6 +520,7 @@ class PDA_Skin ui
 		s.panelScan   = 0.55;
 
 		s.cornerCut   = 14.0;
+		s.controlForm = FORM_CUT;
 
 		// tools/make_fontuac.py: one family, condensed for text and expanded for headings.
 		s.face      = Font.FindFont("UACTEXT");

@@ -154,17 +154,42 @@ class PDA_Keycap ui
 		else if(kind == KIND_PAD)
 			Capsule(sk, bx, by, bw, bh, px, alpha);
 		else
-			PixelCap(sk, bx, by, bw, bh, px, alpha);
+			KeyBody(sk, bx, by, bw, bh, px, u, alpha);
 
 		String g = GlyphOf(key);
 		double scl = PDA_Text.Scale(f, TEXT_PX, u);
 
+		// No outline ring: on a filled cap it reads as a muddy halo.
 		PDA_Text.Draw(f, g, bx + (bw - f.StringWidth(g) * scl) * 0.5,
 					  by + (bh - f.GetHeight() * scl) * 0.5,
 					  Font.CR_WHITE,
-					  scl, false, alpha);
+					  scl, false, alpha, 0, 0);
 
 		return w;
+	}
+
+	// A keyboard cap with no glyph, w wide, for a caller that draws its own mark on it.
+	ui static void Blank(PDA_Skin sk, double x, double y, double w, double u, double alpha = 1.0)
+	{
+		if(!sk) return;
+
+		double px = max(2.0, floor(PIXEL * u));
+		double bw = max(px * 3, Snap(w, px));
+		double bh = max(px * 3, Snap(CAP_H * u, px));
+
+		KeyBody(sk, floor(x + (w - bw) * 0.5), floor(y + (CAP_H * u - bh) * 0.5), bw, bh, px, u, alpha);
+	}
+
+	// A keyboard cap's box: the skin's chip art, else its control form; the flat and pixel forms keep the
+	// pixel cap.
+	private ui static void KeyBody(PDA_Skin sk, double x, double y, double w, double h, double px, double u,
+								   double alpha)
+	{
+		int form = sk.controlForm;
+
+		if(sk.chipArt) sk.chipArt.Draw(x, y, w, h, u, alpha);
+		else if(form == PDA_Skin.FORM_FLAT || form == PDA_Skin.FORM_PIXEL) PixelCap(sk, x, y, w, h, px, alpha);
+		else PDA_Chrome.Body(x, y, w, h, u, sk, sk.accentDim, 0.88 * alpha, sk.rule, 0.55 * alpha);
 	}
 
 	// Every cap for one command, left to right; returns the width. Unbound draws "UNBOUND".

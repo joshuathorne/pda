@@ -1,0 +1,138 @@
+// PDA_ModelIndex: the classes MODELDEF draws as models, read once at startup. Such a class's sprite
+// frames are stand-ins (Total Chaos names its frames 0000-0011 and draws every body as a model),
+// so PDA_SpriteFrame.Unseen gives it no picture and PDA_Outline draws its model's outline instead.
+// The engine keeps no class-level model query.
+class PDA_ModelIndex : StaticEventHandler
+{
+	// Each block's MODELDEF lump and the offset of its `Model` header, by class.
+	private Map<Name, int> lumpOf, atOf;
+
+	// Outlines built so far; set on first draw.
+	ui PDA_OutlineCache outlines;
+
+	override void OnRegister()
+	{
+		int lump = -1;
+
+		while((lump = Wads.FindLump("MODELDEF", lump + 1)) >= 0)
+			Read(Wads.ReadLump(lump), lump);
+	}
+
+	// Each `Model <class>` header; `Model 0 "file"` lines inside a block start with a digit.
+	private void Read(String text, int lump)
+	{
+		text = text.MakeLower();
+		int len = text.Length();
+		int at = 0;
+
+		while((at = text.IndexOf("model", at)) >= 0)
+		{
+			int head = at;
+			int prev = at > 0 ? text.ByteAt(at - 1) : 10;
+			at += 5;
+
+			// A word of its own: after a line break, space or tab, and followed by space.
+			if(prev != 10 && prev != 13 && prev != 32 && prev != 9) continue;
+			if(at >= len || (text.ByteAt(at) != 32 && text.ByteAt(at) != 9)) continue;
+
+			while(at < len && (text.ByteAt(at) == 32 || text.ByteAt(at) == 9)) at++;
+			if(at < len && text.ByteAt(at) == 34) at++;
+
+			int from = at;
+			while(at < len)
+			{
+				int c = text.ByteAt(at);
+				if(c <= 32 || c == 34 || c == 123) break;
+				at++;
+			}
+
+			if(at == from) continue;
+
+			int first = text.ByteAt(from);
+			if(first >= 48 && first <= 57) continue;
+
+			Name n = text.Mid(from, at - from);
+			lumpOf.Insert(n, lump);
+			atOf.Insert(n, head);
+		}
+	}
+
+	// MODELDEF draws this class as a model.
+	clearscope static bool Drawn(class<Actor> cls)
+	{
+		if(!cls) return false;
+
+		let h = PDA_ModelIndex(StaticEventHandler.Find("PDA_ModelIndex"));
+		return h && h.lumpOf.CheckKey(cls.GetClassName());
+	}
+
+	// The MODELDEF block that draws a class's body, or 'None': the class's own, else `<class>_actor`'s,
+	// tried also for the class name without its last `_part`. Total Chaos draws each monster through a
+	// display actor named so (brute -> brute_actor; brute_ambush -> brute_actor).
+	clearscope static Name Body(class<Actor> cls)
+	{
+		let h = PDA_ModelIndex(StaticEventHandler.Find("PDA_ModelIndex"));
+		if(!h || !cls) return 'None';
+
+		String cn = cls.GetClassName();
+		cn = cn.MakeLower();
+
+		for(int pass = 0; pass < 2; pass++)
+		{
+			if(h.lumpOf.CheckKey(cn)) return cn;
+			if(h.lumpOf.CheckKey(cn .. "_actor")) return cn .. "_actor";
+
+			int cut = cn.RightIndexOf("_");
+			if(cut <= 0) break;
+			cn = cn.Left(cut);
+		}
+
+		return 'None';
+	}
+
+	// Where a block's header is: its MODELDEF lump and offset, or -1.
+	clearscope static int, int Where(Name block)
+	{
+		let h = PDA_ModelIndex(StaticEventHandler.Find("PDA_ModelIndex"));
+		if(!h) return -1, -1;
+
+		int lump, at;
+		bool has;
+		[lump, has] = h.lumpOf.CheckValue(block);
+		if(!has) return -1, -1;
+		[at, has] = h.atOf.CheckValue(block);
+
+		return lump, at;
+	}
+
+	// The outline of a class's body model, built once per session; null when it has none.
+	ui static PDA_Outline OutlineOf(class<Actor> cls)
+	{
+		let h = PDA_ModelIndex(StaticEventHandler.Find("PDA_ModelIndex"));
+		if(!h || !cls) return null;
+
+		Name body = Body(cls);
+		if(body == 'None') return null;
+
+		if(!h.outlines) h.outlines = new("PDA_OutlineCache");
+		return h.outlines.Of(body);
+	}
+}
+
+// Outlines by body block, built once each; a body without one is remembered too.
+class PDA_OutlineCache ui
+{
+	private Array<Name> bodies;
+	private Array<PDA_Outline> built;
+
+	PDA_Outline Of(Name body)
+	{
+		int at = bodies.Find(body);
+		if(at < bodies.Size()) return built[at];
+
+		let o = PDA_Outline.Build(body);
+		bodies.Push(body);
+		built.Push(o);
+		return o;
+	}
+}

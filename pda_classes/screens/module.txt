@@ -731,12 +731,16 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
 
-		page.PText(f, notice, left, page.hintY, Font.CR_BRICK,
-				   page.PShrink(f, notice, NOTICE_TEXT * u, right - left), false, a);
+		int n = Rows();
+
+		if (notice.Length() > 0)
+			page.PText(f, notice, left, page.hintY, Font.CR_BRICK,
+					   page.PShrink(f, notice, NOTICE_TEXT * u, right - left), false, a);
+		else
+			DrawKeys(f, left, n, a);
 
 		double y = DrawHead(f, left, right, top, u, a);
 
-		int n = Rows();
 		FitRows(n);
 
 		if (n <= 0)
@@ -764,6 +768,23 @@ class PDA_ModuleTab : PDA_SharedTab
 		double cardY = min(floorY, y + usedRows * grid.cellH + 10 * u);
 
 		DrawCard(f, left, right, cardY, u, a);
+	}
+
+	private void DrawKeys(Font f, double left, int n, double a)
+	{
+		Array<String> what, keys;
+
+		if (n > 0) { what.Push("Pick"); keys.Push("Arrows"); }
+
+		// The digits pick the first nine moves (TypedChar).
+		let v = SelView();
+		int moves = v ? min(9, v.PhaseCount()) : 0;
+
+		if (moves > 1) { what.Push("Moves"); keys.Push(String.Format("1-%d", moves)); }
+
+		if (trail.Size() > 0) { what.Push("Back"); keys.Push("Esc"); }
+
+		page.DrawLegend(f, what, keys, left, a);
 	}
 
 	// The laid-out grid: arrival flare, visible cells, scrollbar.
@@ -1156,11 +1177,9 @@ class PDA_ModuleTab : PDA_SharedTab
 		double gy = box.y + used * grid.cellH + SHELF_GAP * u;
 
 		// Range shown, when the roster scrolls.
-		String foot = grid.Scrollable()
-			? String.Format("%d-%d OF %d   ", grid.FirstVisible() + 1, grid.LastVisible(), n) : "";
-
-		page.PText(f, foot .. "ARROWS OR CLICK - PICK ONE", box.MidX(), gy,
-				   Font.CR_DARKGRAY, SHELF_TEXT * u, true, a);
+		if (grid.Scrollable())
+			page.PText(f, String.Format("%d-%d OF %d", grid.FirstVisible() + 1, grid.LastVisible(), n),
+					   box.MidX(), gy, Font.CR_DARKGRAY, SHELF_TEXT * u, true, a);
 	}
 
 	// Left column: title, picture and facts.

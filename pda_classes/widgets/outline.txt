@@ -1,0 +1,243 @@
+// PDA_Outline: a model's outline, for a monster the engine draws as a model (PDA_ModelIndex). A menu
+// cannot render a model, so the game's own MD3 is read as it is loaded, one pose is projected in a
+// three-quarter view, and its triangles fill one Shape2D in a single colour.
+//
+// MD3 (id Tech 3): little-endian; positions are int16 in 1/64 units, x forward, y left, z up. The
+// header gives the surfaces at 100 and their count at 84; a surface gives frames at 72, vertices at
+// 80, triangles at 84, the triangle table's offset at 88, the positions' at 100 and its length at 104.
+class PDA_Outline ui
+{
+	// The view turns this far from the side, so a body shows depth.
+	const YAW = 35.0;
+
+	// Most triangles kept per model; past it every k-th is kept, which an outline hides.
+	const MAX_TRIS = 12000;
+
+	private Shape2D shape;
+	private Shape2DTransform fit;
+
+	// Width over height of the outline, in model units.
+	private double aspect;
+
+	// A block's outline, or null: no model file read, or nothing to fill.
+	ui static PDA_Outline Build(Name block)
+	{
+		int lump, at;
+		[lump, at] = PDA_ModelIndex.Where(block);
+		if(lump < 0) return null;
+
+		Array<String> files;
+		Array<int> frames;
+		vector3 scale;
+		double yaw;
+		[scale, yaw] = ReadBlock(Wads.ReadLump(lump), at, files, frames);
+
+		Array<double> px, py;
+		Array<int> tris;
+
+		for(int i = 0; i < files.Size(); i++)
+		{
+			int m = Wads.CheckNumForFullName(files[i]);
+			if(m >= 0) ReadMd3(Wads.ReadLump(m), frames[i], scale, YAW + yaw, px, py, tris);
+		}
+
+		if(tris.Size() < 3 || px.Size() < 3) return null;
+
+		let o = new("PDA_Outline");
+		return o.Fill(px, py, tris) ? o : null;
+	}
+
+	// Files and frames of the block's first pose, and its Scale and AngleOffset.
+	private clearscope static vector3, double ReadBlock(String text, int at, out Array<String> files,
+											  out Array<int> frames)
+	{
+		files.Clear();
+		frames.Clear();
+
+		int open = text.IndexOf("{", at);
+		int close = open < 0 ? -1 : text.IndexOf("}", open);
+		if(close < 0) return (1, 1, 1), 0;
+
+		Array<String> lines;
+		String body = text.Mid(open + 1, close - open - 1);
+		body.Split(lines, "\n");
+
+		String path = "";
+		Array<String> byIndex;
+		vector3 scale = (1, 1, 1);
+		double yaw = 0;
+		String pose = "";
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			Array<String> w;
+			Words(lines[i], w);
+			if(w.Size() == 0) continue;
+
+			String k = w[0].MakeLower();
+
+			if(k == "path" && w.Size() > 1) path = w[1];
+			else if(k == "model" && w.Size() > 2)
+			{
+				int n = w[1].ToInt();
+				while(byIndex.Size() <= n) byIndex.Push("");
+				byIndex[n] = path .. w[2];
+			}
+			else if(k == "scale" && w.Size() > 3) scale = (w[1].ToDouble(), w[2].ToDouble(), w[3].ToDouble());
+			else if(k == "angleoffset" && w.Size() > 1) yaw = w[1].ToDouble();
+			else if(k == "frameindex" && w.Size() > 4)
+			{
+				// The first pose named: every model it places.
+				String here = w[1].MakeLower() .. " " .. w[2].MakeLower();
+				if(pose.Length() == 0) pose = here;
+				if(here != pose) continue;
+
+				int n = w[3].ToInt();
+				if(n >= 0 && n < byIndex.Size() && byIndex[n].Length() > 0)
+				{
+					files.Push(byIndex[n]);
+					frames.Push(w[4].ToInt());
+				}
+			}
+		}
+
+		return scale, yaw;
+	}
+
+	// A line's words: quotes kept out, `//` ends it.
+	private clearscope static void Words(String line, out Array<String> w)
+	{
+		w.Clear();
+
+		int cut = line.IndexOf("//");
+		if(cut >= 0) line = line.Left(cut);
+
+		line.Replace("\t", " ");
+		line.Replace("\r", " ");
+		line.Replace("\"", " ");
+
+		Array<String> parts;
+		line.Split(parts, " ", TOK_SKIPEMPTY);
+		for(int i = 0; i < parts.Size(); i++) w.Push(parts[i]);
+	}
+
+	private clearscope static int I32(String s, int o)
+	{
+		return s.ByteAt(o) | (s.ByteAt(o + 1) << 8) | (s.ByteAt(o + 2) << 16) | (s.ByteAt(o + 3) << 24);
+	}
+
+	private clearscope static int I16(String s, int o)
+	{
+		int v = s.ByteAt(o) | (s.ByteAt(o + 1) << 8);
+		return v >= 32768 ? v - 65536 : v;
+	}
+
+	// One pose of an MD3, projected and appended: px, py per vertex, tris as index triples.
+	private clearscope static void ReadMd3(String s, int frame, vector3 scale, double yaw,
+								out Array<double> px, out Array<double> py, out Array<int> tris)
+	{
+		int len = s.Length();
+		if(len < 108 || s.Left(4) != "IDP3") return;
+
+		int surfaces = I32(s, 84);
+		int o = I32(s, 100);
+		double c = cos(yaw), sn = sin(yaw);
+
+		for(int k = 0; k < surfaces && o > 0 && o + 108 <= len; k++)
+		{
+			int nf = I32(s, o + 72);
+			int nv = I32(s, o + 80);
+			int nt = I32(s, o + 84);
+			int ot = o + I32(s, o + 88);
+			int ov = o + I32(s, o + 100);
+			int end = I32(s, o + 104);
+
+			int f = (frame >= 0 && frame < nf) ? frame : 0;
+			int base = px.Size();
+			int vat = ov + f * nv * 8;
+
+			if(nv <= 0 || vat + nv * 8 > len || ot + nt * 12 > len) break;
+
+			for(int v = 0; v < nv; v++)
+			{
+				int p = vat + v * 8;
+				double x = I16(s, p) / 64.0 * scale.x;
+				double y = I16(s, p + 2) / 64.0 * scale.y;
+				double z = I16(s, p + 4) / 64.0 * scale.z;
+
+				// Seen from the right side, turned YAW towards the front; screen y runs down.
+				px.Push(x * c - y * sn);
+				py.Push(-z);
+			}
+
+			int step = max(1, nt / MAX_TRIS);
+			for(int t = 0; t < nt; t += step)
+			{
+				int p = ot + t * 12;
+				int a = I32(s, p), b = I32(s, p + 4), d = I32(s, p + 8);
+				if(a < 0 || b < 0 || d < 0 || a >= nv || b >= nv || d >= nv) continue;
+				tris.Push(base + a);
+				tris.Push(base + b);
+				tris.Push(base + d);
+			}
+
+			if(end <= 0) break;
+			o += end;
+		}
+	}
+
+	// The shape, in units of the outline's height from its top-left; false when it is flat.
+	private bool Fill(Array<double> px, Array<double> py, Array<int> tris)
+	{
+		double x0 = px[0], x1 = px[0], y0 = py[0], y1 = py[0];
+
+		for(int i = 1; i < px.Size(); i++)
+		{
+			x0 = min(x0, px[i]);
+			x1 = max(x1, px[i]);
+			y0 = min(y0, py[i]);
+			y1 = max(y1, py[i]);
+		}
+
+		double h = y1 - y0;
+		if(h <= 0 || x1 - x0 <= 0) return false;
+
+		aspect = (x1 - x0) / h;
+
+		shape = new("Shape2D");
+		for(int i = 0; i < px.Size(); i++)
+		{
+			shape.PushVertex(((px[i] - x0) / h, (py[i] - y0) / h));
+			shape.PushCoord((0, 0));
+		}
+		for(int i = 0; i + 2 < tris.Size(); i += 3)
+			shape.PushTriangle(tris[i], tris[i + 1], tris[i + 2]);
+
+		fit = new("Shape2DTransform");
+		return true;
+	}
+
+	// Height of the outline fitted in w x h.
+	double FitHeight(double w, double h) const
+	{
+		return aspect <= 0 ? 0 : min(h, w / aspect);
+	}
+
+	// Fitted in the box, centre-bottom, in one colour.
+	void Draw(double x, double y, double w, double h, Color col, double alpha)
+	{
+		double dh = FitHeight(w, h);
+		if(dh <= 0 || alpha <= 0) return;
+
+		double dw = dh * aspect;
+
+		fit.Clear();
+		fit.Scale((dh, dh));
+		fit.Translate((x + (w - dw) * 0.5, y + h - dh));
+		shape.SetTransform(fit);
+
+		// DrawShapeFill reads red and blue swapped: Decay's cream ink (eee6d4) drew as d4e6ee.
+		Color swapped = (255 << 24) | (col.b << 16) | (col.g << 8) | col.r;
+		Screen.DrawShapeFill(swapped, alpha, shape);
+	}
+}

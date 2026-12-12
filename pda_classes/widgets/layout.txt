@@ -197,7 +197,7 @@ class PDA_Layout ui
 		return min(H / designH, W / designW);
 	}
 
-	// Scale against the default canvas, for screens without a layout (PDA_Picker, map overlays).
+	// Scale against the default canvas, for screens without a layout (map overlays).
 	clearscope static double Scale(double W, double H)
 	{
 		return min(H / DESIGN_H, W / DESIGN_W);

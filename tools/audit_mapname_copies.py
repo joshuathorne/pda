@@ -6,6 +6,7 @@ Both mods load without the other, so each carries its own copy of:
   mapname.txt       the block from "// Shared block:" to "// End of shared block."
   monsters.txt      the same, against the arcade's species.txt
   engine/caps.txt   the public functions both files declare in the same class
+  filter/game-heretic/keyconf.slots, filter/game-hexen/keyconf.slots   the whole file, at each mod's root
 
 The comparison maps the PDA_/CSH_ class prefixes to one name. It ignores the block's header
 comment and the comments of caps.txt.
@@ -28,6 +29,8 @@ ARCADE = os.path.join(_CUSTOM, "joshs_arcade_doom", "csh_classes")
 MAPNAME = [os.path.join(PDA, "shell", "mapname.txt"), os.path.join(ARCADE, "mapname.txt")]
 ENEMY = [os.path.join(PDA, "shell", "monsters.txt"), os.path.join(ARCADE, "species.txt")]
 CAPS = [os.path.join(d, "engine", "caps.txt") for d in (PDA, ARCADE)]
+SLOTS = [[os.path.join(_CUSTOM, mod, "filter", game, "keyconf.slots") for mod in ("pda", "joshs_arcade_doom")]
+         for game in ("game-heretic", "game-hexen")]
 
 START = "// Shared block:"
 END = "// End of shared block."
@@ -77,7 +80,9 @@ def main():
     for what, paths, (a, b) in (
             ("mapname block", MAPNAME, [block(p) for p in MAPNAME]),
             ("enemy test block", ENEMY, [block(p) for p in ENEMY]),
-            ("caps.txt functions", CAPS, public_functions())):
+            ("caps.txt functions", CAPS, public_functions()),
+            *((os.path.basename(os.path.dirname(p[0])) + " slots", p, [read(f).splitlines() for f in p])
+              for p in SLOTS)):
         if a == b:
             print(f"{what}: identical, {len(a)} lines")
             continue

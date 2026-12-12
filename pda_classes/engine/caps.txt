@@ -177,21 +177,32 @@ class PDA_CapsNative
 		return true;
 	}
 
-	ui static bool RowResets(OptionMenuItem item)
+	// 1 when the cvar differs from its default, 0 when it matches (CVar.GetDefaultInt/Float/String).
+	ui static int Differs(CVar c)
 	{
 		if((Function<void>)(GetPhysicsTimeStep) || true)
 		{
-			let sl = OptionMenuSliderBase(item);
-			if(sl) return sl.mCVar != null;
+			switch(c.GetRealType())
+			{
+				case CVar.CVAR_Float:  return (c.GetFloat() ~== c.GetDefaultFloat()) ? 0 : 1;
+				case CVar.CVAR_String: return c.GetString() == c.GetDefaultString() ? 0 : 1;
+			}
 
-			let op = OptionMenuItemOption(item);
-			if(op) return op.mCVar != null;
-
-			let cp = OptionMenuItemColorPicker(item);
-			return cp && cp.mCVar;
+			return c.GetInt() == c.GetDefaultInt() ? 0 : 1;
 		}
 
-		return false;
+		return -1;
+	}
+
+	// A numeric cvar's default.
+	ui static double DefaultFloat(CVar c)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return c.GetDefaultFloat();
+		}
+
+		return 0;
 	}
 
 	ui static double SliderScale(OptionMenuSliderBase sl)
@@ -305,8 +316,7 @@ class PDA_CapsPortable
 	// none (font.cpp:785-790). These faces draw both cases in equal cells.
 	clearscope static bool HasLowercase(Font f)
 	{
-		if(f == NewSmallFont || f == NewConsoleFont || f == Font.FindFont("GHOTEXT")
-		   || f == Font.FindFont("D93TEXT")) return true;
+		if(f == NewSmallFont || f == NewConsoleFont || f == Font.FindFont("GHOTEXT")) return true;
 
 		return f.GetCharWidth(0x61) != f.GetCharWidth(0x41)
 			|| f.GetGlyphHeight(0x61) != f.GetGlyphHeight(0x41)
@@ -316,7 +326,8 @@ class PDA_CapsPortable
 	// Below UZDoom 5 no option row hides, resets, scales or carries a unit, and weapons have
 	// no Explosive flag.
 	ui static bool RowVisible(OptionMenuItem item)	{ return true; }
-	ui static bool RowResets(OptionMenuItem item)	{ return false; }
+	ui static int Differs(CVar c)	{ return -1; }
+	ui static double DefaultFloat(CVar c)	{ return 0; }
 	ui static double SliderScale(OptionMenuSliderBase sl) { return 1.0; }
 	ui static String SliderUnit(OptionMenuSliderBase sl) { return ""; }
 	clearscope static bool Explosive(class<Weapon> w) { return false; }
@@ -422,10 +433,17 @@ class PDA_EngineCaps
 		return HasLists() ? PDA_CapsNative.RowVisible(item) : PDA_CapsPortable.RowVisible(item);
 	}
 
-	// True for an option row whose MKEY_Clear restores a cvar's default.
-	ui static bool RowResets(OptionMenuItem item)
+	// 1 when the cvar differs from its default, 0 when it matches, -1 where the engine cannot read
+	// defaults (below UZDoom 5).
+	ui static int Differs(CVar c)
 	{
-		return HasLists() ? PDA_CapsNative.RowResets(item) : PDA_CapsPortable.RowResets(item);
+		return HasLists() ? PDA_CapsNative.Differs(c) : PDA_CapsPortable.Differs(c);
+	}
+
+	// A numeric cvar's default; meaningful only where Differs reads defaults (not -1).
+	ui static double DefaultFloat(CVar c)
+	{
+		return HasLists() ? PDA_CapsNative.DefaultFloat(c) : PDA_CapsPortable.DefaultFloat(c);
 	}
 
 	// Multiplier from a slider's value to the number its row shows.

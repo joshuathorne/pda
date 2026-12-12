@@ -1,0 +1,475 @@
+// PDA_TabBestiary: BESTIARY tab, every species in the loaded stack, each locked until the
+// player kills one. Arcade Doom adds lifetime kills. Draws through PDA_GridTab's cell renderer
+// (row format: CLAUDE.md, Framework). Data: `csh_bestiary` via PDA_Table, the same path
+// MergeBestiary writes (csh_classes/store.txt), and PDA_Monsters.Found.
+class PDA_TabBestiary : PDA_GridTab
+{
+	override String Label() { return "BESTIARY"; }
+	override String Icon() { return "Graphics/pdaicon/csh_tab_bestiary.png"; }
+	override int Order() { return 30; }
+	override int Contexts() { return PDA_Page.CTX_ALL; }
+
+	private bool arcade;
+
+	// The columns of csh_bestiary.
+	const BEASTS = "SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS";
+
+	// The left panel replaces the card under the grid.
+	override bool RosterCard() { return false; }
+
+	// Every species in the loaded stack, built once.
+	private PDA_ArcRoster roster;
+	private PDA_ArcFakes fakes;
+
+	// Rebuilt when a record changes; a netgame or demo ticks under an open device (p_tick.cpp:56-66).
+	private String shelfSrc, shelfFound, shelfRows;
+	private bool shelfBuilt;
+	private Array<bool> known;		// per cell: the species is recorded
+	private int discovered;
+
+	override void OnAttach()
+	{
+		Super.OnAttach();
+
+		arcade = PDA_Presence.Arcade();
+
+		roster = PDA_ArcRoster.Create();
+		roster.Build();
+
+		fakes = new("PDA_ArcFakes");
+	}
+
+	// Two cvar reads and compares per frame; the merge runs only on a change.
+	private void SyncShelf()
+	{
+		String src = PDA_ArcData.Str('csh_bestiary');
+
+		if(shelfBuilt && src == shelfSrc && shelfFound == pda_monsters_found) return;
+
+		shelfBuilt = true;
+		shelfSrc = src;
+		shelfFound = pda_monsters_found;
+		shelfRows = Rows(src);
+		FindKnown();
+	}
+
+	// The shelf: roster species in roster order (fixed per stack),
+	// merged by name with csh_bestiary (names come from CSH_Species.NameOf on
+	// both sides).
+	private String Rows(String src) const
+	{
+		let t = PDA_Table.Parse(src, BEASTS);
+
+		// Fallback if the roster is empty.
+		if(!roster || roster.Size() == 0) return t.PackRows();
+
+		int cName = t.ColOf("NAME");
+		int cClass = t.ColOf("CLASS");
+		int cSprite = t.ColOf("SPRITE");
+
+		Map<String, int> rowOf;
+		CSH_SetRecords.IndexRows(t, cName, rowOf);
+
+		// Stored rows matched by the roster; unmatched ones are appended below.
+		Array<bool> used;
+		for(int r = 0; r < t.Rows(); r++) used.Push(false);
+
+		String packed = "";
+
+		for(int i = 0; i < roster.Size(); i++)
+		{
+			String name = roster.NameAt(i);
+
+			if(packed.Length() > 0) packed.AppendFormat("|");
+
+			int r;
+			bool stored;
+			[r, stored] = rowOf.CheckValue(name.MakeUpper());
+
+			if(stored)
+			{
+				// The stored row wins (its sprite was captured in play). Its class and sprite come
+				// from the roster when this stack lacks them, for drawing only.
+				used[r] = true;
+
+				String row = t.PackRow(r);
+				if(!ClassLoaded(t.Get(r, cClass)))
+					row = WithField(row, cClass, roster.ClassAt(i));
+				if(!TexMan.CheckForTexture(t.Get(r, cSprite), TexMan.Type_Any).IsValid())
+					row = WithField(row, cSprite, roster.SpriteAt(i));
+
+				packed.AppendFormat("%s", WithArt(row, cSprite, cClass));
+				continue;
+			}
+
+			// No record: sprite, name and class only.
+			packed.AppendFormat("%s;%s;0;0;0;;%s", Art(roster.SpriteAt(i), roster.ClassAt(i)), name,
+								roster.ClassAt(i));
+		}
+
+		// Banked species absent from the roster follow it: real enemies, and those of an unloaded
+		// pack. Without PB, whose profile can share its ini, only those in this game.
+		bool all = PDA_Presence.Brutality();
+
+		for(int r = 0; r < t.Rows(); r++)
+		{
+			String cn = t.Get(r, cClass);
+
+			if(used[r] || (all ? fakes.Has(t.Get(r, cName), cn) : !InGame(cn))) continue;
+
+			if(packed.Length() > 0) packed.AppendFormat("|");
+			packed.AppendFormat("%s", WithArt(t.PackRow(r), cSprite, cClass));
+		}
+
+		return packed;
+	}
+
+	private clearscope static bool ClassLoaded(String cn)
+	{
+		class<Actor> c = cn;
+		return c != null;
+	}
+
+	// The engine defines every game's monsters; one from another game has no art here.
+	private clearscope static bool InGame(String cn)
+	{
+		class<Actor> c = cn;
+		return c && PDA_Monsters.Real(c) && PDA_SpriteFrame.FromClass(c).Length() > 0;
+	}
+
+	// A row's picture, or "": a class the engine never draws has none, nor does a frame that paints
+	// nothing. A sprite captured in an earlier session can be either.
+	private clearscope static String Art(String sprite, String cn)
+	{
+		class<Actor> c = cn;
+		if(c && PDA_SpriteFrame.Unseen(c)) return "";
+
+		return PDA_SpriteFrame.Paints(TexMan.CheckForTexture(sprite, TexMan.Type_Any)) ? sprite : "";
+	}
+
+	// The packed row with its SPRITE cell passed through Art.
+	private clearscope static String WithArt(String row, int cSprite, int cClass)
+	{
+		Array<String> f;
+		row.Split(f, ";");
+
+		if(cSprite < 0 || cSprite >= f.Size() || cClass < 0 || cClass >= f.Size()) return row;
+
+		return WithField(row, cSprite, Art(f[cSprite], f[cClass]), true);
+	}
+
+	// The packed row with cell `col` set to `value`; an empty value leaves the row unless `blank`.
+	private clearscope static String WithField(String row, int col, String value, bool blank = false)
+	{
+		Array<String> f;
+		row.Split(f, ";");
+
+		if(col < 0 || col >= f.Size() || (value.Length() == 0 && !blank)) return row;
+
+		f[col] = value;
+
+		// `out` is a ZScript keyword.
+		String joined = "";
+		for(int i = 0; i < f.Size(); i++)
+			joined = joined .. (i > 0 ? ";" : "") .. f[i];
+
+		return joined;
+	}
+
+	// Which of DrawRoster's cells, the shelf's usable rows, are recorded: by Arcade Doom's kills, or by
+	// the PDA, whose record goes by name.
+	private void FindKnown()
+	{
+		Map<String, int> found;
+		PDA_Monsters.Found(found);
+		if(!arcade) AddKept(found);
+
+		known.Clear();
+		discovered = 0;
+
+		Array<String> rows;
+		shelfRows.Split(rows, "|");
+
+		for(int i = 0; i < rows.Size(); i++)
+		{
+			if(!UsableRow(rows[i])) continue;
+
+			Array<String> p;
+			rows[i].Split(p, ";");
+
+			class<Actor> c = p.Size() >= ROW_FIELDS ? p[F_CLASS] : "";
+
+			known.Push(p[F_COUNT].ToInt() > 0 || (c && found.CheckKey(PDA_Monsters.NameOf(c))));
+			if(known[known.Size() - 1]) discovered++;
+		}
+	}
+
+	// The species that Arcade Doom, no longer loaded, recorded here.
+	private clearscope static void AddKept(out Map<String, int> found)
+	{
+		let t = PDA_Table.Parse(PDA_ArcData.Kept('csh_bestiary'), BEASTS);
+
+		int cKills = t.ColOf("KILLS");
+		int cClass = t.ColOf("CLASS");
+
+		for(int r = 0; r < t.Rows(); r++)
+		{
+			class<Actor> c = t.Get(r, cClass);
+			if(c && t.GetInt(r, cKills) > 0) PDA_Monsters.NoteFound(c, found);
+		}
+	}
+
+	override bool CellLocked(int cell) const
+	{
+		return !PDA_ArcData.Unlocked() && cell >= 0 && cell < known.Size() && !known[cell];
+	}
+
+	override String HeadFigure(double p)
+	{
+		return page.Count(discovered, p) .. " / " .. String.Format("%d", known.Size());
+	}
+
+	override String HeadSub(double p) { return "MONSTERS DISCOVERED"; }
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page) return;
+
+		SyncShelf();
+
+		double y = top;
+
+		// Empty only with no kill history and no roster; a fresh profile still
+		// shows every species locked.
+		if(known.Size() == 0)
+		{
+			DrawEmpty(f, left, right, y + 40 * u, u,
+					  "NO MONSTERS FOUND");
+			return;
+		}
+
+		// Heading: discovered / total. No label row; the rail names the tab.
+		y = DrawHeading(f, y, u, "") + 16 * u;
+
+		Screen.Dim(Sk().divider, 0.5,
+				   int(left), int(y), int(right - left), max(1, int(2 * u)));
+		y += 14 * u;
+
+		// Body: picture, facts, shelf in PDA_Layout's catalogue proportions.
+		double floorY = page.bottom;
+
+		let body = PDA_Rect.Make(left, y, right - left, max(0.0, floorY - y));
+
+		PDA_Rect panel, shelf;
+		[shelf, panel] = body.SplitRight(body.w * PDA_Layout.SHELF_FRAC);
+
+		int colStart = page.revealAt;
+
+		// Shelf first: DrawRoster sets `rosterRow`, which the panel reads.
+		// Reversed, the panel lags the selection by a frame.
+		DrawRoster(f, shelf.x + 40 * u, shelf.Right(), shelf.y, u, "", shelfRows);
+
+		int colEnd = page.revealAt;
+		page.revealAt = colStart;
+
+		PDA_Rect art, facts;
+		[facts, art] = panel.SplitRight(panel.w * (1.0 - PDA_Layout.ART_FRAC));
+
+		DrawSpecies(f, art, u);
+		DrawSpeciesFacts(f, facts.Inset(10 * u), u);
+
+		page.revealAt = max(page.revealAt, colEnd);
+	}
+
+	// Species card: animated preview and phase caption, from `rosterRow`
+	// (published by the shared renderer).
+	private void DrawSpecies(Font f, PDA_Rect box, double u)
+	{
+		double lx = box.x, w = box.w, y = box.y, h = box.h;
+
+		if(w <= 0 || h <= 0) return;
+
+		PDA_Chrome.Panel(lx, y, w, h, u, Sk(), 0.9);
+
+		Array<String> p;
+		rosterRow.Split(p, ";");
+
+		// No selection until the grid has drawn once.
+		if(p.Size() < ROW_MIN_FIELDS)
+		{
+			page.PText(f, "SELECT A SPECIES", lx + w * 0.5, y + h * 0.5,
+					   Font.CR_DARKGRAY, 0.30 * u, true, 1.0);
+			return;
+		}
+
+		double pad = 16 * u;
+
+		// Locked: no stats and no preview.
+		if(CellLocked(grid.cursor))
+		{
+			if(view) view.Show(null);
+
+			page.PText(f, "???", lx + w * 0.5, y + h * 0.36, Font.CR_GRAY,
+					   0.70 * u, true, 0.8);
+
+			page.PText(f, "NOT YET ENCOUNTERED", lx + w * 0.5, y + h * 0.56,
+					   Font.CR_DARKGRAY, 0.26 * u, true, 1.0);
+			return;
+		}
+
+		// Caption height is always reserved so the art fit is stable.
+		double footH = page.PHeight(f, CAP_SCL * u) + 6 * u;
+
+		// CLASS is field 6; rows without it get no preview.
+		double availTop = y + pad;
+		double availH = max(0.0, h - pad * 2 - footH);
+		double artH = availH;
+		double drawnH = 0;
+		PDA_Outline outline;
+
+		if(view && p.Size() >= ROW_FIELDS)
+		{
+			// Runtime cast from a stored name; a literal would bind at compile
+			// time and make every monster pack a hard dependency.
+			class<Actor> cls = (class<Actor>)(p[F_CLASS]);
+			view.Show(cls);
+
+			if(view.Live())
+				drawnH = view.FitHeight(w - pad * 2, artH);
+			else if(cls && (outline = PDA_ModelIndex.OutlineOf(cls)))
+				drawnH = outline.FitHeight(w - pad * 2, artH);
+		}
+		else if(view)
+		{
+			view.Show(null);
+		}
+
+		// PDA_SpriteView.Draw anchors centre-bottom; centring needs the drawn
+		// height from FitHeight.
+		double groupTop = availTop + max(0.0, (availH - drawnH) * 0.5);
+
+		if(drawnH <= 0) return;
+
+		// A body drawn as a model: its outline, still, captioned in place of the animation phase.
+		if(outline)
+		{
+			outline.Draw(lx + pad, groupTop + drawnH - artH, w - pad * 2, artH, Sk().ink, 0.9);
+			page.PText(f, MODEL_CAPTION, lx + w * 0.5, y + h - pad - page.PHeight(f, CAP_SCL * u),
+					   Font.CR_DARKGRAY, CAP_SCL * u, true, 0.8);
+			return;
+		}
+
+		view.Draw(lx + pad, groupTop + drawnH - artH, w - pad * 2, artH, 1.0);
+
+		// Animation phase name, pinned to the panel floor.
+		page.PText(f, view.PhaseName(), lx + w * 0.5,
+				   y + h - pad - page.PHeight(f, CAP_SCL * u),
+				   Font.CR_DARKGRAY, CAP_SCL * u, true, 0.8);
+	}
+
+	// Caption scale. Caption(): ENVIRONMENTAL for PDA_Monsters.Hazard, else the
+	// species' tier band, else empty.
+	const CAP_SCL = 0.24;
+
+	const MODEL_CAPTION = "3D MODEL, SHOWN AS AN OUTLINE";
+
+	private String Caption(String name) const
+	{
+		if(!roster) return "";
+
+		int at = roster.IndexOf(name);
+		if(at < 0) return "";
+
+		if(roster.HazardAt(at)) return "ENVIRONMENTAL";
+
+		String band = roster.BandAt(at);
+		if(band.Length() == 0) return "";
+
+		// Band name only; this font drops the space before a digit
+		// ("TIER 1 - GRUNTS" renders as "TIER1-GRUNTS").
+		return band.MakeUpper();
+	}
+
+	private clearscope static String AttacksOf(class<Actor> c)
+	{
+		let d = GetDefaultByType(c);
+
+		if(d.MeleeState && d.MissileState) return "RANGED AND MELEE";
+
+		return d.MissileState ? "RANGED" : d.MeleeState ? "MELEE" : "NONE";
+	}
+
+	// Species name, caption and figures, beside the card.
+	private void DrawSpeciesFacts(Font f, PDA_Rect box, double u)
+	{
+		Array<String> p;
+		rosterRow.Split(p, ";");
+
+		if(p.Size() < ROW_MIN_FIELDS || box.w <= 0) return;
+
+		// Locked slots show no facts.
+		if(CellLocked(grid.cursor)) return;
+
+		double lx = box.x, rx = box.Right();
+		double scl = 0.26 * u;
+		double lh = page.PHeight(f, scl) + 7 * u;
+		double cy = box.y;
+
+		double nameScl = page.PShrink(f, p[F_NAME], 0.52 * u, box.w, true);
+
+		FitText(f, p[F_NAME], lx, cy, Font.CR_GOLD, nameScl, box.w, false, 1.0, true);
+		cy += page.PHeight(f, nameScl, true) + 3 * u;
+
+		String caption = Caption(p[F_NAME]);
+
+		if(caption.Length() > 0)
+		{
+			page.PText(f, caption, lx, cy, Font.CR_DARKGRAY, CAP_SCL * u,
+					   false, 0.9);
+
+			cy += page.PHeight(f, CAP_SCL * u);
+		}
+
+		cy += lh * 0.5;
+
+		int kills = p[F_COUNT].ToInt();
+
+		// Arcade Doom has figures for it.
+		bool counted = arcade && (kills > 0 || PDA_ArcData.Unlocked());
+
+		bool full = p.Size() > F_RESISTS;
+
+		if(counted)
+			cy = Fig(f, lx, rx, cy, lh, scl, "KILLED",
+					 String.Format("%d", kills), Font.CR_WHITE);
+
+		// HP, TOOK and RESISTS are optional; shorter rows stop at the kill count.
+		if(!full) return;
+
+		// HP 0 means no recorded kill; fall back to the class default health.
+		int hp = p[F_HP].ToInt();
+
+		class<Actor> cls = p.Size() >= ROW_FIELDS ? (class<Actor>)(p[F_CLASS]) : null;
+
+		if(hp <= 0 && cls) hp = GetDefaultByType(cls).health;
+
+		cy = Fig(f, lx, rx, cy, lh, scl, "HEALTH",
+				 String.Format("%d", hp), Font.CR_BRICK);
+
+		if(!counted)
+		{
+			if(cls) Fig(f, lx, rx, cy, lh, scl, "ATTACKS", AttacksOf(cls), Font.CR_SAPPHIRE);
+			return;
+		}
+
+		cy = Fig(f, lx, rx, cy, lh, scl, "YOUR DAMAGE",
+				 String.Format("%d", p[F_TOOK].ToInt()), Font.CR_SAPPHIRE);
+
+		cy = Fig(f, lx, rx, cy, lh, scl, "PER KILL",
+				 String.Format("%d", p[F_TOOK].ToInt() / max(1, kills)), Font.CR_GRAY);
+
+		cy += lh * 0.4;
+
+		DrawResists(f, lx, cy, box.w, scl * 0.85, ResistLine(p[F_RESISTS]));
+	}
+}

@@ -1,5 +1,5 @@
 // REPLACE UI tab: whether Escape opens the device or the system menu (pda_mainmenu), from the next
-// Escape; and the device's theme, at once.
+// Escape; the device's theme, at once; and, with Arcade Doom loaded, the arcade's theme beside it.
 class PDA_TabReplaceUI : PDA_SharedTab
 {
 	override String Label() { return "REPLACE UI"; }
@@ -12,15 +12,17 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// Item 0 is the switch; item i + 1 is theme i.
+	// Item 0 is the switch; then one item per theme (list 0), then one per arcade theme (list 1).
 	private int cursor, hot;
 
 	private Array<String> themes;
+	private Array<String> arcadeThemes;
 
-	// Set by Draw, screen pixels: the switch, and the theme rows.
+	// Set by Draw, screen pixels: the switch, and each list's rows.
 	private double px, py, pw, ph;
-	private double rx, ry, rw, rh;
-	private int firstRow, rows;
+	private double ry, rw, rh;
+	private double listX[2];
+	private int firstRow[2], rows[2];
 
 	// PText raw scales per u.
 	const PLATE_SCL   = 0.30;
@@ -30,22 +32,54 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	const PLATE_PAD_X = 90.0;
 	const PLATE_PAD_Y = 22.0;
 	const PLATE_MIN_H = 46.0;
-	// Theme rows: width, height beyond the text, and the marker on the one in use.
+	// The toggle inside the plate, and its gap to the state words, design units.
+	const TOG_W   = 56.0;
+	const TOG_H   = 26.0;
+	const TOG_GAP = 16.0;
+	// List rows: width, height beyond the text, the marker on the one in use, and the gap
+	// between the two lists.
 	const ROW_W   = 520.0;
 	const ROW_PAD =  14.0;
 	const MARK_W  =   6.0;
+	const LIST_GAP = 60.0;
 
 	override void OnEnter()
 	{
 		PDA_SkinService.Titles(themes);
+		PDA_ArcData.ArcadeThemes(arcadeThemes);
 		cursor = 0;
 		hot = -1;
 	}
 
+	private int Count(int list) { return list == 0 ? themes.Size() : arcadeThemes.Size(); }
+	private int First(int list) { return list == 0 ? 1 : 1 + themes.Size(); }
+	private int ListOf(int item) { return item <= themes.Size() ? 0 : 1; }
+
+	// Up and down move within a list and climb from its top to the switch; left and right
+	// cross between the lists at the same row.
 	override void Nav(int dx, int dy)
 	{
 		int was = cursor;
-		cursor = clamp(cursor + dy, 0, themes.Size());
+
+		if(cursor == 0)
+		{
+			if(dy > 0 && themes.Size() > 0) cursor = First(0) + min(dy - 1, themes.Size() - 1);
+		}
+		else
+		{
+			int list = ListOf(cursor);
+			int row = cursor - First(list);
+
+			int to = clamp(list + dx, 0, arcadeThemes.Size() > 0 ? 1 : 0);
+			if(to != list)
+			{
+				list = to;
+				row = min(row, Count(list) - 1);
+			}
+
+			row += dy;
+			cursor = row < 0 ? 0 : First(list) + min(row, Count(list) - 1);
+		}
 
 		if(cursor != was) Menu.MenuSound("menu/cursor");
 	}
@@ -57,8 +91,16 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		hot = -1;
 
 		if(pw > 0 && mx >= px && mx <= px + pw && my >= py && my <= py + ph) hot = 0;
-		else if(rh > 0 && mx >= rx && mx <= rx + rw && my >= ry && my < ry + rh * rows)
-			hot = 1 + firstRow + int((my - ry) / rh);
+		else if(rh > 0 && my >= ry)
+		{
+			for(int list = 0; list < 2; list++)
+			{
+				if(Count(list) == 0 || mx < listX[list] || mx > listX[list] + rw || my >= ry + rh * rows[list])
+					continue;
+
+				hot = First(list) + firstRow[list] + int((my - ry) / rh);
+			}
+		}
 
 		if(moved && hot >= 0) cursor = hot;
 	}
@@ -66,10 +108,11 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	override void Activate()
 	{
 		int at = ActTarget(hot, cursor);
-		if(at < 0 || at > themes.Size()) return;
+		if(at < 0 || at > themes.Size() + arcadeThemes.Size()) return;
 
-		if(at == 0) CVar.FindCVar("pda_mainmenu").SetBool(!pda_mainmenu);
-		else        PDA_SkinService.SetTheme(at - 1);
+		if(at == 0)                   CVar.FindCVar("pda_mainmenu").SetBool(!pda_mainmenu);
+		else if(at <= themes.Size())  PDA_SkinService.SetTheme(at - 1);
+		else                          PDA_ArcData.SetArcadeTheme(arcadeThemes, at - First(1));
 
 		Menu.MenuSound("menu/choose");
 	}
@@ -86,64 +129,100 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 		y = DrawSwitch(f, y, u, a) + 44 * u;
 
-		page.PText(f, "THEME", page.cx, y, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, true, a);
-		y += page.PHeight(f, PDA_Page.TITLE_SCL * u) + 18 * u;
+		bool both = arcadeThemes.Size() > 0;
+		double gap = LIST_GAP * u;
+		double room = page.right - page.left;
 
-		DrawThemes(f, y, u, a);
+		rw = both ? min(ROW_W * u, (room - gap) * 0.5) : min(ROW_W * u, room);
+		listX[0] = both ? page.cx - gap * 0.5 - rw : page.cx - rw * 0.5;
+		listX[1] = page.cx + gap * 0.5;
+
+		String help = both ? PDA_ArcData.ArcadeThemeHelp() : "";
+		double limit = page.bottom - (help.Length() > 0 ? page.PHeight(f, CAPTION_SCL * u) + 16 * u : 0);
+
+		double foot = DrawList(f, 0, "THEME", themes, PDA_SkinService.Theme(), y, limit, u, a);
+
+		if(both)
+		{
+			foot = max(foot, DrawList(f, 1, "ARCADE THEME", arcadeThemes, PDA_ArcData.ArcadeThemeChosen(arcadeThemes), y, limit, u, a));
+		}
+
+		if(help.Length() > 0)
+			page.PText(f, PDA_Text.Fit(f, help, room, page.PScale(f, CAPTION_SCL * u)),
+					   page.cx, foot + 16 * u, Font.CR_DARKGRAY, CAPTION_SCL * u, true, a);
 	}
 
 	// Returns the foot of what it drew.
+	// The switch: a plate holding a toggle and the state in words, the caption under it.
 	private double DrawSwitch(Font f, double y, double u, double a)
 	{
-		String state = pda_mainmenu ? "ON" : "OFF";
+		String state = pda_mainmenu ? "Esc Key Opens the PDA" : "Esc Key Opens the System Menu";
 
-		pw = page.PWidth(f, state, PLATE_SCL * u) + PLATE_PAD_X * u;
+		double tw = TOG_W * u, th = TOG_H * u, gap = TOG_GAP * u;
+
+		pw = tw + gap + page.PWidth(f, state, PLATE_SCL * u) + PLATE_PAD_X * u;
 		ph = max(PLATE_MIN_H * u, page.PHeight(f, PLATE_SCL * u) + PLATE_PAD_Y * u);
 		px = page.cx - pw * 0.5;
 		py = y;
 
-		PDA_Chrome.Plate(f, page.skin, state, px, py, pw, ph, u, cursor == 0,
+		PDA_Chrome.Plate(f, page.skin, "", px, py, pw, ph, u, cursor == 0,
 						 page.PScale(f, PLATE_SCL * u), a);
+
+		double tx = px + PLATE_PAD_X * u * 0.5;
+		PDA_Chrome.Toggle(tx, py + (ph - th) * 0.5, tw, th, page.skin, pda_mainmenu, false, a, u);
+
+		page.PText(f, state, tx + tw + gap, py + (ph - page.PHeight(f, PLATE_SCL * u)) * 0.5,
+				   Font.CR_WHITE, PLATE_SCL * u, false, a);
 
 		y += ph + 16 * u;
 
-		page.PText(f, pda_mainmenu ? "ESCAPE OPENS THIS DEVICE" : "ESCAPE OPENS THE SYSTEM MENU",
-				   page.cx, y, Font.CR_DARKGRAY, CAPTION_SCL * u, true, a);
+		page.PText(f, "Toggle System UI", page.cx, y, Font.CR_DARKGRAY, CAPTION_SCL * u, true, a);
 
 		return y + page.PHeight(f, CAPTION_SCL * u);
 	}
 
-	private void DrawThemes(Font f, double y, double u, double a)
+	// One list under its heading, rows down to `limit`, with `used` marked. Returns its foot.
+	private double DrawList(Font f, int list, String head, Array<String> names, int used,
+							double y, double limit, double u, double a)
 	{
 		let sk = Sk();
-		if(!sk) return;
+		if(!sk) return y;
 
-		int n = themes.Size(), used = PDA_SkinService.Theme();
+		double x = listX[list], mid = x + rw * 0.5;
+
+		page.PText(f, head, mid, y, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, true, a);
+		y += page.PHeight(f, PDA_Page.TITLE_SCL * u) + 18 * u;
+
+		int n = names.Size(), base = First(list);
 		double tall = page.PHeight(f, ROW_SCL * u);
 
-		rw = min(ROW_W * u, page.right - page.left);
-		rx = page.cx - rw * 0.5;
 		ry = y;
 		rh = tall + ROW_PAD * u;
 
-		// The cursor's row in view.
-		rows = clamp(int((page.bottom - ry) / rh), 1, max(1, n));
-		firstRow = clamp(firstRow, max(0, cursor - rows), clamp(cursor - 1, 0, max(0, n - rows)));
+		// The cursor's row in view; `sel` counts from 1, 0 while the cursor is elsewhere.
+		rows[list] = clamp(int((limit - ry) / rh), 1, max(1, n));
+		int sel = cursor >= base && cursor < base + n ? cursor - base + 1 : 0;
+		int lo = sel > 0 ? max(0, sel - rows[list]) : 0;
+		int hi = sel > 0 ? clamp(sel - 1, 0, max(0, n - rows[list])) : max(0, n - rows[list]);
+		firstRow[list] = clamp(firstRow[list], lo, hi);
 
-		for(int k = 0; k < rows && firstRow + k < n; k++)
+		int k;
+		for(k = 0; k < rows[list] && firstRow[list] + k < n; k++)
 		{
-			int i = firstRow + k;
+			int i = firstRow[list] + k;
 			double at = ry + k * rh;
-			bool on = i == used;
+			bool on = i == used, aimed = cursor == base + i;
 
-			if(on || cursor == i + 1)
-				PDA_Clip.Fill(cursor == i + 1 ? sk.select : sk.hover, 0.92 * a, int(rx), int(at), int(rw), int(rh - 2 * u));
+			if(on || aimed)
+				PDA_Clip.Fill(aimed ? sk.select : sk.hover, 0.92 * a, int(x), int(at), int(rw), int(rh - 2 * u));
 
-			if(on) PDA_Clip.Fill(sk.accent, 0.95 * a, int(rx), int(at), max(1, int(MARK_W * u)), int(rh - 2 * u));
+			if(on) PDA_Clip.Fill(sk.accent, 0.95 * a, int(x), int(at), max(1, int(MARK_W * u)), int(rh - 2 * u));
 
-			page.PText(f, PDA_Text.Fit(f, themes[i], rw - 40 * u, page.PScale(f, ROW_SCL * u)),
-					   page.cx, at + (rh - 2 * u - tall) * 0.5,
-					   on ? Font.CR_GOLD : cursor == i + 1 ? Font.CR_WHITE : Font.CR_GRAY, ROW_SCL * u, true, a);
+			page.PText(f, PDA_Text.Fit(f, names[i], rw - 40 * u, page.PScale(f, ROW_SCL * u)),
+					   mid, at + (rh - 2 * u - tall) * 0.5,
+					   on ? Font.CR_GOLD : aimed ? Font.CR_WHITE : Font.CR_GRAY, ROW_SCL * u, true, a);
 		}
+
+		return ry + k * rh;
 	}
 }

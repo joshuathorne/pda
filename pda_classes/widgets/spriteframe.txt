@@ -62,13 +62,15 @@ class PDA_SpriteFrame
 		return FromState(ChainState(s, ownBlock));
 	}
 
-	private clearscope static State ChainState(State s, bool ownBlock = false)
+	// onScreen skips 0-tic states: the engine leaves them in the tic it enters them, so they never draw.
+	private clearscope static State ChainState(State s, bool ownBlock = false, bool onScreen = false)
 	{
 		State base = s;
 
 		for(int i = 0; i < CHAIN_DEPTH && s; i++, s = s.NextState)
 		{
 			if(ownBlock && !s.InStateSequence(base)) return null;
+			if(onScreen && s.Tics == 0) continue;
 			if(FromState(s).Length() > 0) return s;
 		}
 
@@ -138,12 +140,37 @@ class PDA_SpriteFrame
 		return "";
 	}
 
-	// Frame a living actor is drawing now; "" for a corpse.
+	// Frame a living actor is drawing now; "" for a corpse or an actor the engine does not draw.
 	clearscope static String FromLive(Actor mo)
 	{
-		if(!mo || mo.health <= 0 || mo.bCORPSE) return "";
+		if(!mo || mo.health <= 0 || mo.bCORPSE || mo.GetRenderStyle() == STYLE_None) return "";
 
 		return FromState(mo.CurState);
+	}
+
+	// A class whose sprite frames the player never sees: RenderStyle None, where another actor draws
+	// the body (Total Chaos's AITE monsters), or a class MODELDEF draws as a model (PDA_ModelIndex).
+	clearscope static bool Unseen(class<Actor> cls)
+	{
+		if(!cls) return true;
+
+		let def = GetDefaultByType(cls);
+		return !def || def.GetRenderStyle() == STYLE_None || PDA_ModelIndex.Drawn(cls);
+	}
+
+	// The picture of a class: what FromClass finds among the frames the engine draws, or "".
+	// FromClass answers whether a class has frames at all; Portrait is what to show.
+	clearscope static String Portrait(class<Actor> cls, int stage = 4)
+	{
+		return FromState(PortraitState(cls, stage));
+	}
+
+	// The state Portrait draws, or null: none for an Unseen class, and no 0-tic state.
+	clearscope static State PortraitState(class<Actor> cls, int stage = 4)
+	{
+		if(Unseen(cls)) return null;
+
+		return DrawableState(cls, stage, true);
 	}
 
 	// Resolve from the class alone. `stage` sets search depth:
@@ -159,7 +186,7 @@ class PDA_SpriteFrame
 	}
 
 	// The state FromClass draws, or null.
-	clearscope static State DrawableState(class<Actor> cls, int stage = 4)
+	clearscope static State DrawableState(class<Actor> cls, int stage = 4, bool onScreen = false)
 	{
 		if(!cls) return null;
 
@@ -167,26 +194,26 @@ class PDA_SpriteFrame
 
 		State s = def.FindState('Spawn');
 
-		if(stage < 1) return FromState(s).Length() > 0 ? s : null;
+		if(stage < 1) return FromState(s).Length() > 0 && !(onScreen && s.Tics == 0) ? s : null;
 
-		s = ChainState(s);
+		s = ChainState(s, false, onScreen);
 		if(s || stage < 2) return s;
 
-		s = ChainState(def.FindState('See'));
+		s = ChainState(def.FindState('See'), false, onScreen);
 		if(s || stage < 3) return s;
 
-		s = ChainState(def.FindState('Missile'));
+		s = ChainState(def.FindState('Missile'), false, onScreen);
 		if(s) return s;
 
-		s = ChainState(def.FindState('Melee'));
+		s = ChainState(def.FindState('Melee'), false, onScreen);
 		if(s) return s;
 
-		s = ChainState(def.FindState('Pain'));
+		s = ChainState(def.FindState('Pain'), false, onScreen);
 		if(s || stage < 4) return s;
 
-		s = ChainState(def.FindState('Raise'));
+		s = ChainState(def.FindState('Raise'), false, onScreen);
 		if(s) return s;
 
-		return ChainState(def.FindState('Death'));
+		return ChainState(def.FindState('Death'), false, onScreen);
 	}
 }

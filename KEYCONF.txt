@@ -31,11 +31,3 @@ defaultbind "kp."  pda_mapstyle
 defaultbind "kp*"  pda_mapzoomin
 defaultbind "kp/"  pda_mapzoomout
 defaultbind kp5  pda_mapfit
-
-// Training range controls, unbound by default; listed in the same section.
-addmenukey "$RANGE_KEY_NEXT"     parryrange_next
-addmenukey "$RANGE_KEY_PREV"     parryrange_prev
-addmenukey "$RANGE_KEY_RESPAWN"  parryrange_respawn
-alias parryrange_next     "netevent parryrange_next"
-alias parryrange_prev     "netevent parryrange_prev"
-alias parryrange_respawn  "netevent parryrange_respawn"
