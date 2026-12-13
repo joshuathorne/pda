@@ -35,12 +35,6 @@ class PDA_ArcData
 		return c ? c.GetString() : "";
 	}
 
-	// The player opened every BESTIARY, ARMORY and EQUIPMENT slot for viewing.
-	clearscope static bool Unlocked()
-	{
-		return Flag('csh_unlock_all');
-	}
-
 	// The arcade's theme choices in its menu order ("Auto", "Doom", then every offered theme), from
 	// CSH_Service's "themes" answer (the arcade's csh_classes/service.txt). Empty without the arcade.
 	ui static void ArcadeThemes(out Array<String> names)

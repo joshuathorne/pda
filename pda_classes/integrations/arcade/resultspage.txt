@@ -160,7 +160,7 @@ class CSH_ResultsPage : PDA_Page
 			h = PHeight(f, scl);
 
 			double ty = r.MidY() - h * 0.5;
-			double end = lamp ? PDA_Chrome.Status(f, skin, live, r.x - 16 * u, ty, u, PScale(f, scl)) : r.x;
+			double end = lamp ? PDA_Chrome.Status(f, skin, live, r.x - 16 * u, ty, u, PScale(f, scl), 1.0, r.h) : r.x;
 
 			line = PDA_Text.Fit(f, line, end - left - 12 * u, PScale(f, scl));
 			PText(f, line, left, ty, Font.CR_GRAY, scl, false, 1.0);
@@ -172,7 +172,7 @@ class CSH_ResultsPage : PDA_Page
 		if(h > r.y - lay.bandBot)
 		{
 			double ty = r.MidY() - h * 0.5;
-			double end = lamp ? PDA_Chrome.Status(f, skin, live, r.x - 12 * u, ty, u, PScale(f, scl)) : r.x;
+			double end = lamp ? PDA_Chrome.Status(f, skin, live, r.x - 12 * u, ty, u, PScale(f, scl), 1.0, r.h) : r.x;
 
 			line = PFit(f, line, scl, end - 12 * u - left);
 			w = PWidth(f, line, scl);

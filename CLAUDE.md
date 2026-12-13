@@ -269,7 +269,7 @@ Pillow lives at `E:/tmp/pylibs`. Set `PYTHONPATH=E:/tmp/pylibs` and run from a c
 | `make_clip.py VIDEO_OR_FOLDER...` | `.ivf` clips for SKILLS pages, from video files, into `clips/`. The PDA's pages (`screens/pdapages.txt`) play `pda_<page>.ivf`, filmed by `E:/tmp/d94/film.sh`; DEVELOPERS is a short cut of `pda_showcase` filmed with the probe `E:/tmp/blood/dp` |
 | `make_emblem.py` | UAC emblem |
 | `make_fontuac.py` | UAC Station's `UACTEXT` and `UACHEAD`, two widths of Saira. Needs numpy |
-| `make_art93.py` | The DOOM 1993 theme's art, `graphics/pda93/`; its type is the engine's own fonts. Needs numpy |
+| `make_art93.py` | The DOOM 1993 theme's art, `graphics/pda93/`: the glass foot band, the menu's red bar, the melt; its type is the engine's own fonts. Needs numpy |
 | `make_fontghost.py`, `make_artghost.py` | The GHOST theme: `GHOTEXT`, `GHOHEAD`, `graphics/pdaghost/`. The same |
 | `make_mapart.py` | `graphics/pdaui/map_base.png`, `map_glow.png` (`PDA_MapFigure`) |
 | `make_turnart.py` | `graphics/pdaui/turn_shade.png` (`PDA_Turn`) |
@@ -340,7 +340,7 @@ The order and its rules are in README.md Load order; consumer load errors are in
 
 - The end-of-level tally draws Doom's layout in Doom and Chex Quest and `RavenStatusScreen`'s in the other games (`DrawRaven`, in `PDA_StatusScreen` and the arcade's `CSH_ResultsScreen`).
 - `statscreen_single`: last archive wins (`gi.cpp:477`; read at `wi_stuff.cpp:1168`). The PDA names `CSH_StatusScreen`; the arcade names its device-free `CSH_ResultsScreen`.
-- Four archives set `statscreen_single`: `joshs_arcade_doom.pk3`, `pda.pk3`, `mdoom.pk3`, The City of the Damned. ZScript cannot read the settled value; check it at a real intermission in a live run.
+- Three archives set `statscreen_single`: `joshs_arcade_doom.pk3`, `pda.pk3`, The City of the Damned. ZScript cannot read the settled value; check it at a real intermission in a live run.
 - `temporal_teleportation.pk3` and `pda.pk3` both declare `Temporal_Handler`.
 - Player profile: `E:/M.Doom/roms/Project Brutality.zdl`.
 
@@ -452,6 +452,7 @@ Saves and autosave:
 - A pickup that enters the inventory is never destroyed, so `WorldThingDestroyed` misses it (a stacked pickup is destroyed via `HoldAndDestroy`, `inventory.zs:1089-1099`). Poll inventory and `level.found_secrets`.
 - `pda_monsters_found`, `pda_weapons_found` and `pda_powerups_found` hold `CLASS` keys (`PDA_Finds`): one find per monster type, shared by every game of an ini section. The engine keeps one section per game family (Doom, Heretic, Hexen), so a Hexen find counts in Hexen with or without PB. A class that a loaded `DEHACKED` lump edits adds `@` and the lump's size (`PDA_Dehacked`), since every mapset's patch uses the same class names.
 - `PDA_FindWatch` records a kill by the console player and the weapon in hand. The killer is the `DamageSource` of the lethal `WorldThingDamaged`; an `A_Die`, which has none, is credited to the monster's target. A kill unlocks the BESTIARY entry with the class's name.
+- `pda_unlock_all` (PDA Settings, Unlock All Entries) opens every BESTIARY, ARMORY and EQUIPMENT entry for viewing through `PDA_Finds.AllUnlocked`; kill counts stay real.
 - Arcade Doom's `csh_bestiary` unlocks BESTIARY entries as well: by name with the arcade loaded, by class without it (`PDA_TabBestiary.FindKnown`). ARMORY reads only kills from `csh_weapons`; `pda_weapons_found` alone decides a weapon (`CSH_Armoury.RefreshGate`).
 - A weapon is a find only when earned. `PDA_FindWatch.Track` judges each weapon class new to the pawn: earned when a pickup within `pda_find_reach` of the player left the world (gone, owned or hidden) within `pda_find_grace` tics, or when it is a start item at a new game; anything else (`give`, which runs `PlayerPawn.CheatGive` before the tic's `WorldTick`, a loadout, a grant, a script) goes into `PDA_Unearned`, a `STAT_STATIC` Thinker that a save keeps and `G_InitNew` destroys. A drawn weapon of an unearned class is never recorded. Measured on Doom II, Brutal Doom Platinum 4 and PB (`E:/tmp/findprobe_run.ps1`).
 - `event pda_forget_monsters`, `pda_forget_weapons`, `pda_forget_powerups` (`PDA_FindWatch.ConsoleProcess`, `PDA_Finds.Forget`) empty a store and Arcade Doom's matching table, with or without a game (`events.cpp:1318-1333`). The SETTINGS rows Reset Bestiary, Armory and Equipment are SafeCommands that run them. `PDA_FindWatch.WorldTick` sees a store shrink and forgets its level memory, so the weapon in hand and this level's kills record again.
@@ -504,19 +505,23 @@ Equip state in `PDA_NewGameGrants`:
 | Member | Behaviour |
 |---|---|
 | `BuildCategories` | The engine's OptionsMenu doors in their order and gaps (`EngineDoors` reads the first MENUDEF lump with an `OptionMenu "OptionsMenu"` block, the engine's); GENERAL for the root's rows that open no submenu; a mod's option menu its main menu opens (`MainMenuDoors`, PB's `PBSettings`); every other mod door under MODS |
+| `ListSubs`, `OpenSub` | The selected category lists its hostable doors under it in the column on a guide line (`SubsOf`); a click, or Up/Down through them, opens one as its door would. The lit entry is the walk's first step (`ActiveSub`). `ShortenSubs` leaves off a last word every submenu shares (PB's "Settings"); the trail keeps the full label. Leaving a category's page keeps its cursor (`KeepPlace`): Esc back returns to the door |
+| `LayCats`, `SetEntry` | The column's measured layout, remade on `layDirty` or a new face, width or unit: a label too long for one line, after `PShrink`, sets on up to `ENTRY_LINES` lines at full size. Hit tests and the reveal read `catH`/`subH` |
+| `HeadingHeight` | A heading row (StaticText, a search group) too long for one line takes every line of it in the reading face; `DrawHeading` draws them in that height. Text is never cut where it can wrap |
 | `FlowChips` | Every option list that is no switch shows all its values as chips, beside the label or wrapped on lines under it; binding rows show a chip per key with its x, then the add chip. Rows have their own heights (`LayoutRows`, `rowTop`) |
 | `Switches` | A switch: 2 values, `CVAR_Bool`, one on-word and one off-word (`BoolWord`). `PDA_Chrome.Toggle` shows the state by the knob's side and fill, never a hue |
 | `DrawTrack` | Track, white handle, and on UZDoom 5 a notch under the default (`PDA_EngineCaps.DefaultFloat`). A press on the track grabs it; a press on the number scrubs it, or types a value when released without a drag (`GrabNumber`, `ScrubTo`) |
 | `Begin`, `Commit`, `Undo`, `UndoAll` | Every change is a `PDA_SetStep` (a cvar's value, an option's selection, a slider's value, one key's command). A change to the row the last step covers extends that step. Backspace with an empty search undoes |
 | `Changed` | Against the default where `PDA_EngineCaps.Differs` reads one (UZDoom 5), else against the value when first changed while the tab was up. Flag rows (`OptionMenuItemFlagOption`) use the second rule; Del and RESET PAGE leave them |
+| `SplitIcon`, `LabelText` | A label's leading symbol (`IconPoint`: arrows, technical symbols, shapes, symbols, dingbats) and its colour escape draw as an icon centred in a slot `ICON_K` line heights wide: in the face where it has the glyph, else in `PDA_Page.GlyphFace`'s engine face at a whole pixel scale. PB writes its submenus so (`\cg⛧\c- Spawn Settings`, language.enu). Rows, headings, the page title, the trail and the category column |
 | `TipFor` | Author text only: the tab's `RowHelp`, a MENUDEF `Tooltip` line (`ReadTips`; `MenuItemBase.GetTooltip` is version 4.15.1), or a `$<LABEL>_TIP` LANGUAGE string. A MENUDEF `Tooltip` fails the load on GZDoom 4.12.2 and 4.14.2 (measured), so the PDA's mods use the string |
 | `Remove`, `RemoveKey` | Del, or a click on a key's x: on a binding row unbinds that key (`KeyBindings.SetBind(key, "")`); elsewhere `CVar.ResetToDefault`. `SetBind` is a fatal error outside menu code, so every caller runs from input |
-| `FooterLegend`, `PDA_Legend` | Action - Key pairs for where the keyboard is. UNDO, UNDO ALL, WATCH and RESET PAGE are buttons; none asks first |
+| `FooterLegend`, `PDA_Legend` | Action - Key pairs for where the keyboard is, on the page's hint line from the content's edge (`PDA_Page.DrawLegend`), as every destination's. UNDO, UNDO ALL, WATCH and RESET PAGE are buttons on the page title's row (`DrawPageHead`); none asks first |
 | `IsHeading` | `!Selectable() && !IsGrayed()`. A press on a grayed row shows THAT SETTING IS NOT AVAILABLE RIGHT NOW |
 | `CanHost(act)` | True for a door to an `OptionMenuDescriptor` with items, except `JoystickConfigMenu`. Other doors draw ENGINE SCREEN and open the engine's screen |
 | `ReportTree` | With `pda_dev 1`: row census, categories, rows with author text, engine doors; then, on change, the centre of each key's x on the cursor's row and of UNDO |
 
-Probes: `E:/tmp/setshot.ps1` with `E:/tmp/setprobe` photographs categories, a search and an undo; engine cvars refuse a probe's write outside menu input, so it changes `pda_nav`. `E:/tmp/keyshot.ps1` with `E:/tmp/keyprobe` removes Fire's Mouse1 with a click on its x and restores it with UNDO (Live runs).
+Probes: `E:/tmp/setshot.ps1` with `E:/tmp/setprobe` photographs categories, a search and an undo; engine cvars refuse a probe's write outside menu input, so it changes `pda_nav`. `E:/tmp/keyshot.ps1` with `E:/tmp/keyprobe` removes Fire's Mouse1 with a click on its x and restores it with UNDO (Live runs). `E:/tmp/subnavshot.ps1` with `E:/tmp/subnav_probe` walks PB's submenus in the column by keyboard and clicks one and a category at `sn_x`/`sn_y`, `sn_cx`/`sn_cy` (screen pixels from a first run's photo).
 
 ## Corruption Cards
 
@@ -575,7 +580,7 @@ Unheard by ear: the sounds of `pda_themes`' `tools/make_sound.py`.
 |---|---|
 | UAC Station (the PDA's `PDA_Skin.Station`) | the default until 2026-12-12. "A bit dull and lifeless", then given a type pass; no complaint since |
 | GHOST (the PDA's `shell/ghost.txt`) | asked for as "more project brutality, a little cleaner, more blues", with "ghost in the shell, rudimentary pda" |
-| DOOM 1993 (the PDA's `shell/doom93.txt`) | "a very good attempt", "a little TOO true to 1994". The default since 2026-12-12, "for purists": the engine's own fonts (NewSmallFont, BigFont; option A of the design sheet), on black. A title-picture backdrop was tried and dropped: "too much", cramped |
+| DOOM 1993 (the PDA's `shell/doom93.txt`) | The default since 2026-12-12, "for purists": the engine's own fonts (NewSmallFont, BigFont). First "a very good attempt", "a little TOO true to 1994" (stone status bar, skull, bevels, on black); a title-picture backdrop was "too much", cramped. Redone 2026-12-13 as the overlay the user picked from three mockups ("I like B"): the game dimmed behind glass, grey menu names on a red bar, flat controls, a glass foot band, the melt. Asked with it: a footer with more structure, closer spacing checks, and the list's width given back to the page |
 | Grimoire (`pda_themes/grimoire.zs`) | "I love it". A module of its own: copying it into the PDA "will cause a conflict" |
 | Charnel (`pda_themes/charnel.zs`) | for BlooM, after its walls that rot to meat and pipes. "That transition is AWESOME" |
 | Cybergoth | neon and stained glass. "I love it but it doesn't fit", too near Bloodstained. Kept only at `E:/tmp/cybergoth_backup` |

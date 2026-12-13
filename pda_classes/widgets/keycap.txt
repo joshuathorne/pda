@@ -180,15 +180,15 @@ class PDA_Keycap ui
 		KeyBody(sk, floor(x + (w - bw) * 0.5), floor(y + (CAP_H * u - bh) * 0.5), bw, bh, px, u, alpha);
 	}
 
-	// A keyboard cap's box: the skin's chip art, else its control form; the flat and pixel forms keep the
-	// pixel cap.
+	// A keyboard cap's box: the skin's chip art, else its control form; the pixel form keeps the pixel cap, and the
+	// flat form is a flat box like its chips.
 	private ui static void KeyBody(PDA_Skin sk, double x, double y, double w, double h, double px, double u,
 								   double alpha)
 	{
 		int form = sk.controlForm;
 
 		if(sk.chipArt) sk.chipArt.Draw(x, y, w, h, u, alpha);
-		else if(form == PDA_Skin.FORM_FLAT || form == PDA_Skin.FORM_PIXEL) PixelCap(sk, x, y, w, h, px, alpha);
+		else if(form == PDA_Skin.FORM_PIXEL) PixelCap(sk, x, y, w, h, px, alpha);
 		else PDA_Chrome.Body(x, y, w, h, u, sk, sk.accentDim, 0.88 * alpha, sk.rule, 0.55 * alpha);
 	}
 

@@ -221,7 +221,7 @@ class PDA_TabBestiary : PDA_GridTab
 
 	override bool CellLocked(int cell) const
 	{
-		return !PDA_ArcData.Unlocked() && cell >= 0 && cell < known.Size() && !known[cell];
+		return !PDA_Finds.AllUnlocked() && cell >= 0 && cell < known.Size() && !known[cell];
 	}
 
 	override String HeadFigure(double p)
@@ -267,7 +267,7 @@ class PDA_TabBestiary : PDA_GridTab
 
 		// Shelf first: DrawRoster sets `rosterRow`, which the panel reads.
 		// Reversed, the panel lags the selection by a frame.
-		DrawRoster(f, shelf.x + 40 * u, shelf.Right(), shelf.y, u, "", shelfRows);
+		DrawRoster(f, shelf.x + PDA_Layout.SHELF_GUTTER * u, shelf.Right(), shelf.y, u, "", shelfRows);
 
 		int colEnd = page.revealAt;
 		page.revealAt = colStart;
@@ -435,7 +435,7 @@ class PDA_TabBestiary : PDA_GridTab
 		int kills = p[F_COUNT].ToInt();
 
 		// Arcade Doom has figures for it.
-		bool counted = arcade && (kills > 0 || PDA_ArcData.Unlocked());
+		bool counted = arcade && (kills > 0 || PDA_Finds.AllUnlocked());
 
 		bool full = p.Size() > F_RESISTS;
 

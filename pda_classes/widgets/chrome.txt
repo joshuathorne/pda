@@ -1255,10 +1255,11 @@ class PDA_Chrome ui
 
 	// The status legend as a readout, for a page with no header bar: a sunk box in the skin's control form, a
 	// lamp in statusInk (statusLiveInk in a level), and the legend in the skin's grey (its gold in a level).
-	// Right-aligned to `right` and centred on a text line whose top is ty; ts is the text's draw scale. Returns
-	// the box's left edge, `right` when the skin has no legend.
+	// Right-aligned to `right` and centred on a text line whose top is ty; ts is the text's draw scale; `tall`, when
+	// set, the box's height, as the button it stands beside. Returns the box's left edge, `right` when the skin has
+	// no legend.
 	ui static double Status(Font f, PDA_Skin sk, bool live, double right, double ty, double u, double ts,
-							double alpha = 1.0)
+							double alpha = 1.0, double tall = 0)
 	{
 		if(!f || !sk) return right;
 
@@ -1271,10 +1272,10 @@ class PDA_Chrome ui
 		double pad = STATUS_PAD * u;
 		double lamp = max(2.0, floor(th * 0.4));
 		double w = pad + lamp + pad * 0.75 + f.StringWidth(legend) * ts + pad;
-		double h = th + STATUS_AIR * u * 2;
+		double h = tall > 0 ? tall : th + STATUS_AIR * u * 2;
 		double x = right - w;
 
-		Body(x, ty - STATUS_AIR * u, w, h, u, sk, sk.well, 0.7 * alpha, ink, 0.6 * alpha, true);
+		Body(x, ty + (th - h) * 0.5, w, h, u, sk, sk.well, 0.7 * alpha, ink, 0.6 * alpha, true);
 		PDA_Clip.Fill(ink, 0.95 * alpha, int(x + pad), int(ty + (th - lamp) * 0.5), int(lamp), int(lamp));
 
 		// No outline: on a filled box a ring smears a pixel face.

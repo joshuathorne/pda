@@ -669,6 +669,24 @@ class PDA_Page : GenericMenu
 		return NewSmallFont ? NewSmallFont : f;
 	}
 
+	// True for the engine's patch faces, whose capitals start at the top of the line and leave its foot empty:
+	// centre such a face on GetGlyphHeight of a capital.
+	clearscope static bool TopSet(Font f)
+	{
+		return f && (f == BigFont || f == SmallFont);
+	}
+
+	// Face that has a glyph for code point `c`: `f`, else the engine's Unicode faces, else null. A missing
+	// glyph has height 0 (vmnatives.cpp, GetGlyphHeight).
+	clearscope static Font GlyphFace(Font f, int c)
+	{
+		if(f && f.GetGlyphHeight(c) > 0) return f;
+		if(NewSmallFont && NewSmallFont.GetGlyphHeight(c) > 0) return NewSmallFont;
+		if(NewConsoleFont && NewConsoleFont.GetGlyphHeight(c) > 0) return NewConsoleFont;
+
+		return null;
+	}
+
 	// Multiplier for raw scales: the skin's text size, and its face's height against the page's.
 	double FaceK() const
 	{

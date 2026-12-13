@@ -92,6 +92,7 @@ class PDA_TabNewGame : PDA_SharedTab
 	const COUNT_GAP  = 12.0;	// heading to that position
 	const ROW_H      = 34.0;
 	const HEAD_H     = 30.0;
+	const COL_GUTTER = 28.0;	// between two columns
 	const HEAD_GAP   = 8.0;		// heading rule to the first row
 	const RULE_H     = 14.0;
 	const PANEL_T    = 36.0;
@@ -948,7 +949,7 @@ class PDA_TabNewGame : PDA_SharedTab
 
 	private void DrawColumn(Font f, int c, PDA_Rect box, double u, double a)
 	{
-		let inner = PDA_Rect.Make(box.x, box.y, max(0.0, box.w - 12 * u), box.h);
+		let inner = PDA_Rect.Make(box.x, box.y, max(0.0, box.w - COL_GUTTER * u), box.h);
 
 		double hy = inner.y + HEAD_H * u;
 
@@ -993,9 +994,13 @@ class PDA_TabNewGame : PDA_SharedTab
 
 			taken = cw + COUNT_GAP * u;
 
-			// Right-aligned by measured width; PText draws from its x.
-			page.PText(f, cnt, box.Right() - cw,
-					   box.y - HEAD_H * u + 2 * u,
+			// Right-aligned by measured width, its foot on the heading's (DrawColumn sets the heading on the
+			// rule HEAD_GAP above the rows).
+			double rule = box.y - HEAD_GAP * u;
+			double hh = page.PHeight(f, HEAD_SCL * u, true);
+			double headTop = min(rule - HEAD_H * u, rule - hh);
+
+			page.PText(f, cnt, box.Right() - cw, headTop + hh - page.PHeight(f, cs),
 					   Font.CR_DARKGRAY, cs, false, a, Sk().accentDim);
 		}
 
@@ -1056,8 +1061,8 @@ class PDA_TabNewGame : PDA_SharedTab
 	{
 		if(box.Empty()) return;
 
-		let inner = PDA_Rect.Make(box.x + 12 * u, box.y,
-								  max(0.0, box.w - 12 * u), box.h);
+		let inner = PDA_Rect.Make(box.x + COL_GUTTER * u, box.y,
+								  max(0.0, box.w - COL_GUTTER * u), box.h);
 
 		// The hovered row takes precedence over the focused cursor.
 		int c = HoverCol();

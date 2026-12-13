@@ -360,7 +360,9 @@ class PDA_TabArmory : PDA_GridTab
 		PDA_Rect panel, shelf;
 		[shelf, panel] = box.SplitRight(box.w * PDA_Layout.SHELF_FRAC);
 
-		DrawShelf(f, shelf.Inset(6 * u), u, rack.Size());
+		let cells = shelf.Inset(6 * u);
+		DrawShelf(f, PDA_Rect.Make(shelf.x + PDA_Layout.SHELF_GUTTER * u, cells.y,
+								   max(0.0, cells.Right() - shelf.x - PDA_Layout.SHELF_GUTTER * u), cells.h), u, rack.Size());
 
 		Follow();
 
@@ -762,10 +764,26 @@ class PDA_TabArmory : PDA_GridTab
 
 		if(fl.Length() > 0)
 		{
-			page.PText(f, fl, box.x, yy + 2 * u, Font.CR_DARKGRAY, 0.22 * u,
-					   false, page.LabelAlpha(p));
+			// Each flag whole, flowed across the column and onto further lines.
+			Array<String> each;
+			fl.Split(each, "|");
 
-			yy += page.PHeight(f, 0.22 * u) + 4 * u;
+			double fs = 0.22 * u;
+			double fh = page.PHeight(f, fs);
+			double gap = page.PWidth(f, "   ", fs);
+			double fx = box.x, fy = yy + 2 * u;
+
+			for(int i = 0; i < each.Size(); i++)
+			{
+				double fw = page.PWidth(f, each[i], fs);
+
+				if(fx > box.x && fx + fw > box.Right()) { fx = box.x; fy += fh; }
+
+				page.PText(f, each[i], fx, fy, Font.CR_DARKGRAY, fs, false, page.LabelAlpha(p));
+				fx += fw + gap;
+			}
+
+			yy = fy + fh + 4 * u;
 		}
 
 		return yy;

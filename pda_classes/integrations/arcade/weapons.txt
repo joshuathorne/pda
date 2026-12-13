@@ -62,6 +62,7 @@ class CSH_Armoury ui
 	int MagCapAt(int i) const  { return (i >= 0 && i < magCap.Size()) ? magCap[i] : 0; }
 	int Use1At(int i) const   { return (i >= 0 && i < use1.Size()) ? use1[i] : 0; }
 	int KickAt(int i) const   { return (i >= 0 && i < kick.Size()) ? kick[i] : 0; }
+	// The weapon's player-relevant flags, joined by "|".
 	String FlagsAt(int i) const { return (i >= 0 && i < flags.Size()) ? flags[i] : ""; }
 
 	// Crop box for one weapon phase in texture pixels; null means draw the whole texture.
@@ -175,7 +176,7 @@ class CSH_Armoury ui
 		if(r < 0) return false;
 
 		if(modeGate[r].Length() == 0) return true;
-		if(PDA_ArcData.Unlocked()) return true;
+		if(PDA_Finds.AllUnlocked()) return true;
 
 		let pm = PDA_Bridge.RunPawn();
 		if(!pm) return false;
@@ -228,7 +229,7 @@ class CSH_Armoury ui
 		return r < 0 ? "" : upSprite[r];
 	}
 
-	// True when the upgrade token is held. Ignores csh_unlock_all: this picks the art for the carried weapon.
+	// True when the upgrade token is held. Ignores pda_unlock_all: this picks the art for the carried weapon.
 	bool UpgradeHeldAt(int i) const
 	{
 		int r = UpgradeRow(i);
@@ -241,16 +242,16 @@ class CSH_Armoury ui
 		return pm.CountInv(t) > 0;
 	}
 
-	// Discovery gate. csh_unlock_all opens every row for viewing; kill counts stay real.
+	// Discovery gate. pda_unlock_all opens every row for viewing; kill counts stay real.
 	bool HeldAt(int i) const
 	{
-		if(PDA_ArcData.Unlocked()) return true;
+		if(PDA_Finds.AllUnlocked()) return true;
 
 		return (i >= 0 && i < held.Size()) ? held[i] : false;
 	}
 	int KillsAt(int i) const  { return (i >= 0 && i < kills.Size()) ? kills[i] : 0; }
 
-	// Live: the weapon is in the pawn's inventory now. Ignores csh_unlock_all.
+	// Live: the weapon is in the pawn's inventory now. Ignores pda_unlock_all.
 	bool CarriedAt(int i) const
 	{
 		if(i < 0 || i >= classes.Size()) return false;
@@ -648,16 +649,16 @@ class CSH_Armoury ui
 		use1.Push(def.AmmoUse1);
 		kick.Push(def.Kickback);
 
-		// Player-relevant WEAPON.* flags.
+		// Player-relevant WEAPON.* flags, each after a "|".
 		String fl = "";
 
-		if(def.bMeleeWeapon)       fl = fl .. "MELEE ";
-		if(PDA_EngineCaps.Explosive(w))  fl = fl .. "EXPLOSIVE ";
-		if(def.bPrimary_Uses_Both) fl = fl .. "USES BOTH AMMO ";
-		if(def.bNoAutofire)        fl = fl .. "NO AUTOFIRE ";
-		if(def.bNoAutoaim)         fl = fl .. "NO AUTOAIM ";
+		if(def.bMeleeWeapon)       fl = fl .. "|MELEE";
+		if(PDA_EngineCaps.Explosive(w))  fl = fl .. "|EXPLOSIVE";
+		if(def.bPrimary_Uses_Both) fl = fl .. "|USES BOTH AMMO";
+		if(def.bNoAutofire)        fl = fl .. "|NO AUTOFIRE";
+		if(def.bNoAutoaim)         fl = fl .. "|NO AUTOAIM";
 
-		flags.Push(fl);
+		flags.Push(fl.Mid(1));
 	}
 
 	// Weapons found (PDA_WeaponFinds.Found), and kills from Arcade Doom's csh_weapons, which CSH_WeaponLog banks every

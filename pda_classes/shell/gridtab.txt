@@ -7,7 +7,8 @@ class PDA_GridTab : PDA_Tab
 {
 	// Cell content, design units. Cell size is in PDA_Grid.
 	// joshs_arcade_doom/tools/audit_statscreen_bounds.py reads these consts from this file.
-	const CELL_ART_H     =  96.0;	// art slot; the rest is the two text lines
+	const CELL_ART_H     =  96.0;	// art slot at most; the rest is the two text lines
+	const CELL_PAD       =   6.0;	// art from the cell's top, text from its foot
 	const CELL_NAME_SCL  =   0.17;
 	const CELL_COUNT_SCL =   0.25;
 
@@ -481,9 +482,15 @@ class PDA_GridTab : PDA_Tab
 		int lastCell = grid.LastVisible();
 
 		int card = (grid.cursor >= 0 && grid.cursor < cells) ? grid.cursor : -1;
-		bool open = PDA_ArcData.Unlocked();
+		bool open = PDA_Finds.AllUnlocked();
 		bool counted = PDA_Presence.Arcade();
 		rosterRow = card >= 0 ? cellRows[card] : "";
+
+		// A cell from the foot up: the count line where counts show, the name, then the art in what is left, at most
+		// CELL_ART_H, each CELL_PAD from the cell's edges. A face drawn in pixels sets taller than its raw scale.
+		double nameH = page.PHeight(f, CELL_NAME_SCL * u);
+		double foot = 4 * u + nameH + (counted ? 2 * u + page.PHeight(f, CELL_COUNT_SCL * u) : 0) + CELL_PAD * u;
+		artH = clamp(cellH - foot - CELL_PAD * u, 0.0, artH);
 
 		for(int i = firstCell; i < lastCell && i < cells; i++)
 		{
@@ -494,7 +501,7 @@ class PDA_GridTab : PDA_Tab
 			if(cp <= 0.0) continue;
 
 			double midX = cellX + cellW * 0.5;
-			double baseY = cellY + artH;
+			double baseY = cellY + CELL_PAD * u + artH;
 			double la = page.LabelAlpha(cp);
 
 			if(i == card)
@@ -554,6 +561,11 @@ class PDA_GridTab : PDA_Tab
 	{
 		grid.Layout(box.x, box.Right(), box.y, box.Bottom(), u, count);
 
+		// A shelf that scrolls keeps its position line inside the box, under the cells.
+		double read = page.PHeight(f, 0.22 * u) + 4 * u;
+
+		if(grid.Scrollable()) grid.Layout(box.x, box.Right(), box.y, box.Bottom() - read, u, count);
+
 		for(int cell = grid.FirstVisible(); cell < grid.LastVisible(); cell++)
 		{
 			double cx = grid.CellLeft(cell);
@@ -566,7 +578,7 @@ class PDA_GridTab : PDA_Tab
 
 		if(grid.Scrollable())
 			page.PText(f, String.Format("%d / %d", grid.cursor + 1, count),
-					   box.MidX(), box.Bottom() + 4 * u, Font.CR_DARKGRAY,
+					   box.MidX(), box.Bottom() - read + 4 * u, Font.CR_DARKGRAY,
 					   0.22 * u, true, 1.0);
 	}
 

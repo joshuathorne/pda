@@ -5,6 +5,12 @@ class PDA_Finds
 {
 	const SEP = ",";
 
+	// The player opened every BESTIARY, ARMORY and EQUIPMENT entry for viewing (pda_unlock_all).
+	clearscope static bool AllUnlocked()
+	{
+		return pda_unlock_all;
+	}
+
 	// What is found here counts.
 	clearscope static bool Counts()
 	{

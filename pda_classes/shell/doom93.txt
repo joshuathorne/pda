@@ -1,5 +1,6 @@
-// The DOOM 1993 theme, the PDA's default: skin.* (pda_themes docs/themes.md). The engine's own fonts, as
-// its options menu sets them; the menu cursor, the status bar and the screen melt. Colours are PLAYPAL's.
+// The DOOM 1993 theme, the PDA's default: skin.* (pda_themes docs/themes.md). The engine's own fonts, as its
+// options menu sets them, over the game dimmed behind dark glass: grey menu names, the open one on a red bar,
+// flat controls, a glass band along the foot and the screen melt. Colours are PLAYPAL's.
 class PDA_Doom93 : Service
 {
 	const THEME = "DOOM 1993";
@@ -9,7 +10,7 @@ class PDA_Doom93 : Service
 		if(request == "skin.name")  return THEME;
 		if(request == "skin.for")   return "Doom";
 		if(request == "skin.base")  return "plain";
-		if(request == "skin.roles") return Colours() .. Type() .. Art() .. Cursor();
+		if(request == "skin.roles") return Colours() .. Type() .. Art();
 
 		// The automap of 1993: red walls on black.
 		if(request == "skin.map")
@@ -19,44 +20,32 @@ class PDA_Doom93 : Service
 		return "";
 	}
 
+	// The game shows through at a fifth of its light (dim), and through the panels' glass.
 	private clearscope static String Colours()
 	{
-		return "ground=000000|chassis=2f2f2f|glass=070707|glassEdge=6f6f6f|well=000000"
-			.. "|rule=5b5b5b|divider=3b3b3b|scan=3b3b3b"
-			.. "|accent=e80000|accentDim=6f6f6f|select=5b0000|hover=2f0000"
+		return "ground=000000|chassis=0a0a0a|glass=0c0c0c|glassEdge=3b3b3b|well=050505"
+			.. "|rule=3b3b3b|divider=2a2a2a|scan=2a2a2a"
+			.. "|accent=e80000|accentDim=6f6f6f|select=7a0000|hover=2f0000"
 			.. "|glow=730000|seek=ff1f1f|flash=430000|flare=ffff73"
-			.. "|ink=efefef|inkDim=838383|inkHover=ffffffff|cursor=ffff73|absent=3b3b3b"
-			.. "|panelFill=0.80|ringScale=0|dim=1.0"
+			.. "|ink=f2f2f2|inkDim=8b8b8b|inkHover=ffffffff|cursor=ffffff|absent=3b3b3b"
+			.. "|panelFill=0.90|ringScale=0|dim=0.80"
 			.. "|statusInk=77ff6f|statusLiveInk=e80000";
 	}
 
-	// NewSmallFont for text, as the options menu's rows; BigFont for headings and the menu, the menu's names red.
-	// Headings under headLeast stay in NewSmallFont: BigFont is unreadable small.
+	// NewSmallFont for text, as the options menu's rows; BigFont for headings and the menu, its names grey at
+	// rest. Headings under headLeast stay in NewSmallFont: BigFont is unreadable small.
 	private clearscope static String Type()
 	{
 		return "|face=NewSmallFont|headFace=BigFont|textPixel=1|textHalf=1|smallCaps=1|textScale=0.85|wheelText=1.0|headLeast=0.4"
-			.. "|restText=Red|goldText=Gold|dimText=DarkGray";
+			.. "|restText=DarkGray|goldText=Gold|dimText=DarkGray";
 	}
 
+	// The menu is a list whose open name sits on the red bar (rowArt, no cursor art).
 	private clearscope static String Art()
 	{
 		return "|header=0|frameRules=0|nav=list|navEdge=left|iconSuffix=_r|cue=menu/cursor"
-			.. "|panelArt=graphics/pda93/panel9.png,6,6,6,6"
-			.. "|buttonArt=graphics/pda93/button9.png,9,9,9,9"
-			.. "|buttonOnArt=graphics/pda93/button9_on.png,9,9,9,9"
-			.. "|controlForm=pixel|chipArt=graphics/pda93/button9.png,9,9,9,9|chipOnArt=graphics/pda93/button9_on.png,9,9,9,9"
-			.. "|barArt=graphics/pda93/bar.png|barStats=1"
+			.. "|controlForm=flat|rowArt=graphics/pda93/row9.png,8,4,4,4"
+			.. "|barArt=graphics/pda93/bar.png"
 			.. "|meltArt=graphics/pda93/melt.png";
 	}
-
-	// The game's own menu cursor: Doom's skull, or the pointer of Heretic and Hexen.
-	private ui static String Cursor()
-	{
-		if(Has("M_SKULL1")) return "|cursorArt=M_SKULL1|cursorArt2=M_SKULL2";
-		if(Has("M_SLCTR1")) return "|cursorArt=M_SLCTR1|cursorArt2=M_SLCTR2";
-
-		return "";
-	}
-
-	private ui static bool Has(String lump) { return TexMan.CheckForTexture(lump, TexMan.Type_Any).IsValid(); }
 }

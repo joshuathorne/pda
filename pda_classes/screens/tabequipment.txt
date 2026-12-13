@@ -277,7 +277,9 @@ class PDA_TabEquipment : PDA_GridTab
 			return;
 		}
 
-		DrawShelf(f, shelf.Inset(6 * u), u, rows.Size());
+		let cells = shelf.Inset(6 * u);
+		DrawShelf(f, PDA_Rect.Make(shelf.x + PDA_Layout.SHELF_GUTTER * u, cells.y,
+								   max(0.0, cells.Right() - shelf.x - PDA_Layout.SHELF_GUTTER * u), cells.h), u, rows.Size());
 
 		Follow();
 
@@ -323,12 +325,12 @@ class PDA_TabEquipment : PDA_GridTab
 		double fit = cw - 12 * u;
 		double ls = page.PShrink(f, lab, 0.20 * u, fit);
 
-		// Laid from the foot up: the reading, the gauge over it, the name over that. A tall face
-		// raises each.
+		// Laid from the foot up: the reading, the gauge's slot over it, the name over that, so the names of a row
+		// align whether or not a cell has a gauge. A tall face raises each.
 		bool gauged = kit.MaxAt(i) > 0;
 		double capY = FootY(f, cy, 22, 0.20 * u, u);
 		double gaugeY = capY - 12 * u;
-		double nameY = min(cy + chh * 0.56, (gauged ? gaugeY : capY) - 3 * u - page.PHeight(f, ls));
+		double nameY = min(cy + chh * 0.56, gaugeY - 3 * u - page.PHeight(f, ls));
 
 		FitText(f, lab, midX, nameY,
 				have ? Font.CR_WHITE : Font.CR_GRAY, ls, fit, true,

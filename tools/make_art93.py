@@ -1,13 +1,12 @@
 """Generate the DOOM 1993 theme's images into graphics/pda93/ (pda_classes/shell/doom93.txt).
 
 Run: python tools/make_art93.py
-Needs numpy and Pillow. One art pixel is BLOCK image pixels, so it draws as large as the theme's text.
+Needs numpy and Pillow.
 
 | Image | Role |
-| bar.png | barArt: grey stone after the status bar, FOOT_BAND tall, which tiles across |
-| melt.png | meltArt: the same stone, 320 by 200 |
-| panel9.png | panelArt: a sunken edge |
-| button9.png, button9_on.png | buttonArt, buttonOnArt: raised stone, and the same lit red |
+| bar.png | barArt: dark glass along the foot, FOOT_BAND tall, a hairline on top, deepening downward; tiles across |
+| row9.png | rowArt: the open menu name's bar, dark red with a bright edge on the left (insets 8,4,4,4) |
+| melt.png | meltArt: grey stone in courses of slabs, 320 by 200 |
 """
 import os
 import sys
@@ -19,7 +18,6 @@ except ImportError:
     sys.exit("make_art93: needs numpy and Pillow")
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "graphics", "pda93")
-BLOCK = 3
 FOOT_BAND = 124         # PDA_Layout.FOOT_BAND
 
 # PLAYPAL's greys, dark to light.
@@ -63,23 +61,29 @@ def rgb(tone):
     return np.repeat(v[..., None], 3, 2).astype(float)
 
 
-def save(a, name, block=BLOCK, size=None):
+def save(a, name, block=1):
     a = np.clip(a, 0, 255).astype(np.uint8)
     im = Image.fromarray(np.repeat(np.repeat(a, block, 0), block, 1))
-    if size:
-        im = im.crop((0, 0) + size)
     im.save(os.path.join(OUT, name + ".png"), optimize=True)
     print(name, im.size)
 
 
 def bar():
-    h, w = FOOT_BAND // BLOCK + 1, 160
-    a = rgb(stone(h, w, 5))
-    a[0] = a[0] * 0.4 + 0x8b * 0.6
-    a[1] = a[1] * 0.8 + 0x5b * 0.2
-    a[2] *= 0.6
-    a[h - 2:] *= 0.45
-    save(a, "bar", size=(w * BLOCK, FOOT_BAND))
+    # The game shows through: alpha 196 under the hairline, 236 at the foot.
+    h, w = FOOT_BAND, 64
+    a = np.zeros((h, w, 4))
+    a[:, :, :3] = 6
+    a[:, :, 3] = np.linspace(196, 236, h)[:, None]
+    a[0:2] = (0x46, 0x46, 0x46, 255)
+    a[2] = (0x14, 0x14, 0x14, 255)
+    save(a, "bar")
+
+
+def row():
+    a = np.zeros((16, 32, 4))
+    a[:] = (0x6e, 0, 0, 215)
+    a[:, :4] = (0xe8, 0, 0, 255)
+    save(a, "row9")
 
 
 def melt():
@@ -97,32 +101,8 @@ def melt():
     save(a, "melt", block=4)
 
 
-def ring(n, rings, face):
-    """A square of n pixels: each ring (top and left, bottom and right), outermost first, round `face`."""
-    a = np.zeros((n, n, 4))
-    a[:] = face
-    for k, (tl, br) in enumerate(rings):
-        a[k, k:n - k] = tl
-        a[k:n - k, k] = tl
-        a[n - 1 - k, k:n - k] = br
-        a[k:n - k, n - 1 - k] = br
-        a[n - 1 - k, k] = tl
-    return a
-
-
-def grey(v):
-    return (v, v, v, 255)
-
-
-def edges():
-    save(ring(12, [(grey(0x2f), grey(0x77)), (grey(0x0b), grey(0x23))], (0, 0, 0, 0)), "panel9")
-    save(ring(12, [(grey(0), grey(0)), (grey(0x83), grey(0x1b)), (grey(0x5b), grey(0x2b))], grey(0x3b)), "button9")
-    save(ring(12, [(grey(0), grey(0)), ((0xff, 0x1f, 0x1f, 255), (0x43, 0, 0, 255)),
-                   ((0xb3, 0, 0, 255), (0x5b, 0, 0, 255))], (0x7f, 0, 0, 255)), "button9_on")
-
-
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     bar()
+    row()
     melt()
-    edges()

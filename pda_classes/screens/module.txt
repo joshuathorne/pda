@@ -78,7 +78,8 @@ class PDA_ModuleTab : PDA_SharedTab
 	const PANE_W     = 320.0;
 
 	const PANEL_TITLE = 44.0;   // the title band over both columns
-	const SUBJ_FOOT   = 54.0;   // the caption and pager under the picture
+	const SUBJ_FOOT   = 54.0;   // the caption and pager under the picture, at the least
+	const SUBJ_PIPS   = 26.0;   // from the caption's top to the pager's pips
 	const HEAD_FIG    = 1.15;   // heading figure scale
 	const HEAD_SUB    = 0.40;
 	const SHELF_TEXT  = 0.22;   // the caption under the shelf
@@ -1266,7 +1267,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		let inner = box.Inset(10 * u);
 
 		PDA_Rect foot, canvas;
-		[foot, canvas] = inner.SplitBottom(SUBJ_FOOT * u);
+		[foot, canvas] = inner.SplitBottom(max(SUBJ_FOOT * u, subject.count > 1 ? SUBJ_PIPS * u + subject.Tall(f, u) : 0));
 
 		String caption;
 
@@ -1306,7 +1307,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		// Pager only with more than one page.
 		if (subject.count > 1)
 		{
-			subject.Layout(foot.MidX(), foot.y + 26 * u, u);
+			subject.Layout(foot.MidX(), foot.y + SUBJ_PIPS * u, u);
 			subject.Draw(f, Sk(), a);
 		}
 	}

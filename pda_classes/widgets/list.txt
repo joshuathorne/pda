@@ -2,10 +2,13 @@
 // beside the open one. A skin asks for it with nav=list.
 class PDA_List : PDA_Tabs
 {
-	// Design units: its width, its margin, the cursor's box, and what it keeps clear of above it.
+	// Design units: its widest, its margin, the cursor's box, the room after the widest name, before the names
+	// on a bar with no cursor, and what it keeps clear of above it.
 	const REACH    = 440.0;
 	const EDGE_GAP =  22.0;
 	const MARK_W   =  72.0;
+	const NAME_END =  28.0;
+	const BAR_LEAD =  18.0;
 	const HEADROOM =  34.0;
 
 	// Name height, design units, and a line's over it.
@@ -28,7 +31,34 @@ class PDA_List : PDA_Tabs
 
 	override bool Footed() const { return true; }
 
-	override double Width(double unit, PDA_Skin sk) const { return REACH * unit; }
+	// As wide as its widest name at full size after the lead, and NAME_END, up to REACH.
+	override double Width(double unit, PDA_Skin sk) const
+	{
+		Font nf = sk && sk.headFace ? sk.headFace : PDA_Page.DeviceFace(sk);
+		if(!nf || labels.Size() == 0) return REACH * unit;
+
+		double full = PDA_Text.Scale(nf, NAME_PX * (sk ? sk.wheelText : 1.0), unit);
+		double widest = 0;
+
+		for(int i = 0; i < labels.Size(); i++)
+		{
+			String s = sk && sk.smallCaps ? PDA_Text.Capitals(labels[i]) : labels[i];
+			widest = max(widest, nf.StringWidth(s) * full);
+		}
+
+		return min(REACH * unit, Lead(nf, sk, full, unit) + widest + NAME_END * unit);
+	}
+
+	// From the list's edge to its names: the icon's frame with listIcons; else the cursor's box, or only BAR_LEAD
+	// on a rowArt bar with no cursor art, where the bar marks the open name.
+	private double Lead(Font nf, PDA_Skin sk, double full, double unit) const
+	{
+		if(sk && sk.listIcons) return (EDGE_GAP + ICON_GAP) * unit + nf.GetHeight() * full * LEADING * ICON_FILL;
+
+		return (EDGE_GAP + (Marked(sk) ? MARK_W : BAR_LEAD)) * unit;
+	}
+
+	private ui static bool Marked(PDA_Skin sk) { return !sk || sk.cursorArt.IsValid() || !sk.rowArt; }
 
 	override void Layout(double lx, double top, double unit, PDA_Skin sk)
 	{
@@ -90,11 +120,13 @@ class PDA_List : PDA_Tabs
 
 		Font nf = sk.headFace ? sk.headFace : f;
 		double full = NameScale(nf, sk);
-		double nx = x + (EDGE_GAP + MARK_W) * u;
+		double nx = x + Lead(nf, sk, full, u);
 
 		// listIcons: a framed icon before each name, in the cursor's place.
 		double box = h * ICON_FILL;
-		if(sk.listIcons) nx = x + EDGE_GAP * u + box + ICON_GAP * u;
+
+		// A name centres on its capitals in a face that draws them from the top of its line (PDA_Page.TopSet).
+		double capH = PDA_Page.TopSet(nf) ? min(nf.GetHeight(), nf.GetGlyphHeight(0x45)) : nf.GetHeight();
 
 		double room = x + w - nx;
 
@@ -119,16 +151,16 @@ class PDA_List : PDA_Tabs
 
 			if(on && sk.rowArt) sk.rowArt.Draw(int(x), int(TabTop(i)), int(w), int(h), u, alpha);
 
-			PDA_Text.Draw(nf, s, nx, mid - nf.GetHeight() * scl * 0.5,
+			PDA_Text.Draw(nf, s, nx, mid - (capH > 0 ? capH : nf.GetHeight()) * scl * 0.5,
 						  sk.headFace ? (on || hot || sk.restText < 0 ? Font.CR_UNTRANSLATED : sk.restText) : on ? Font.CR_WHITE : Font.CR_GRAY,
 						  scl, false, (on ? 1.0 : hot ? 0.9 : sk.restText < 0 ? RESTING : 1.0) * alpha, 0, sk.ringScale);
 
 			if(sk.listIcons) DrawIcon(sk, i, x + EDGE_GAP * u, mid - box * 0.5, box, on, hot, alpha);
-			else if(on) DrawMark(sk, mid, full, alpha);
+			else if(on && Marked(sk)) DrawMark(sk, mid, full, alpha);
 		}
 
-		// More above and below.
-		double cs = 13 * u, cx = nx - MARK_W * u * 0.5;
+		// More above and below, centred between the edge gap and the names.
+		double cs = 13 * u, cx = (x + EDGE_GAP * u + nx) * 0.5;
 
 		if(firstRow > 0) PDA_Chrome.Chevron(cx, y - cs, cs, sk.accent, 0.7 * alpha, u, true);
 		if(firstRow + rows < labels.Size()) PDA_Chrome.Chevron(cx, y + rows * h, cs, sk.accent, 0.7 * alpha, u, false, true);

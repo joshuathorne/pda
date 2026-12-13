@@ -137,13 +137,14 @@ class PDA_Pager ui
 		sx = cx - sw * 0.5;
 	}
 
-	// Height from the pips' top to the readout's foot.
+	// Height from the pips' top to the readout's foot. The buttons, taller than the pips and centred on them,
+	// reach (CARET_H - PIP_H) / 2 below them, and the readout starts READ_GAP under the buttons.
 	double Tall(Font f, double unit) const
 	{
-		return (PIP_H + READ_GAP) * unit + (f ? f.GetHeight() * PDA_Text.Scale(f, READ_PX, unit) : 0);
+		return ((PIP_H + CARET_H) * 0.5 + READ_GAP) * unit + (f ? f.GetHeight() * PDA_Text.Scale(f, READ_PX, unit) : 0);
 	}
 
-	// Pips to the readout, design units.
+	// Buttons to the readout, design units.
 	const READ_GAP = 6.0;
 
 	// Page under the pointer, or -1; PREV/NEXT return the adjacent page.
@@ -225,7 +226,7 @@ class PDA_Pager ui
 		// Readout always drawn; past PIP_MAX the strip cannot show the position.
 		String r = Readout();
 
-		PDA_Text.Draw(f, r, sx + sw * 0.5, sy + sh + READ_GAP * u, Font.CR_GRAY,
+		PDA_Text.Draw(f, r, sx + sw * 0.5, btnY + btnH + READ_GAP * u, Font.CR_GRAY,
 					  PDA_Text.Scale(f, READ_PX, u), true,
 					  alpha);
 	}
