@@ -595,6 +595,15 @@ class PDA_GridTab : PDA_Tab
 						  max(1, int(SHELF_ACCENT * u)), max(1, int(h)));
 	}
 
+	// The top of a caption of raw scale `scl` on a shelf cell's foot: `foot` units over the cell's bottom,
+	// raised as far as a tall face needs to clear the carried outline.
+	protected double FootY(Font f, double cy, double foot, double scl, double u) const
+	{
+		double inside = cy + grid.cellH - (SHELF_GAP + SHELF_EDGE + 2) * u;
+
+		return min(cy + grid.cellH - foot * u, inside - page.PHeight(f, scl));
+	}
+
 	// A box's four edges, `t` pixels thick, at least one.
 	protected ui static void Outline(double x, double y, double w, double h, double t,
 									 Color c, double a)

@@ -249,9 +249,10 @@ class PDA_Text ui
 		return c >= 0 ? c : col;
 	}
 
-	// `tint` overlays a skin Color on the glyphs; 0 means none. A tint needs
-	// non-zero alpha: three-argument Color() leaves alpha 0 (base.zs:343) and
-	// the overlay then has no effect.
+	// `tint` recolours the glyphs with a skin Color; 0 means none. It multiplies the glyphs' white
+	// form (DTA_Color, v_2ddrawer.cpp:381), which keeps a face's own edge shading; an opaque
+	// DTA_ColorOverlay replaces every pixel (v_2ddrawer.cpp:400-417) and fuses a shaded face's
+	// strokes. The tint's alpha is ignored: three-argument Color() leaves it 0 (base.zs:343).
 	// The ring is eight copies under DTA_Color black: CR_BLACK alone runs up to #505050
 	// (textcolors.txt), a grey halo on a dark skin.
 	// `ringScl` scales the ring; 0 removes it, for text on an opaque plate.
@@ -266,6 +267,14 @@ class PDA_Text ui
 
 		alpha = min(alpha, 1.0);
 		col = Tone(col);
+
+		int mul = PDA_Skin.AS_IS;
+
+		if(tint != 0)
+		{
+			col = Font.CR_WHITE;
+			mul = tint | PDA_Skin.OPAQUE;
+		}
 
 		double vw = Screen.GetWidth() / scl;
 		double vh = Screen.GetHeight() / scl;
@@ -301,6 +310,6 @@ class PDA_Text ui
 						DTA_VirtualHeightF, vh,
 						DTA_KeepRatio, true,
 						DTA_Alpha, alpha,
-						DTA_ColorOverlay, tint);
+						DTA_Color, mul);
 	}
 }

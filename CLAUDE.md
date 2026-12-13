@@ -651,6 +651,7 @@ Shipping: the user often has the game open. Check `tasklist` for an engine; pack
 | `pda_audit.ps1`, `pda_audit2.ps1` | ARMORY, BESTIARY, EQUIPMENT, LOADOUT and NEW GAME photographed in each conversion |
 | `fatal_text.ps1 -Id <pid>` | The text of an engine's Fatal Error window, which never reaches `-stdout` |
 | `engine_sweep.ps1` | Closes the engines a run left behind |
+| `demo/batch.ps1 [-Only a,b]` with `demo/dp` | Showcase clips at 2560x1440 60 fps: PDA tours, arcade fights, parry kicks, per game (`demo/games.ps1`). `demo/rec.ps1` films at `i_timescale 0.25`; `demo/finish.sh` encodes to `E:/M.Doom/Captures/pda_demo` |
 
 - Capture with PrintWindow; size from `GetWindowRect`, crop the client area.
 - Never pass `-skill`: it autostarts and every handler fires twice. Put skill and map in the cfg or use `+map`. Pass cvars through `-exec <cfg>`. Redirect `-stdout`; `+logfile` produces nothing.

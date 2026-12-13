@@ -28,9 +28,13 @@ FIELD_RE = re.compile(
 
 CONST_RE = re.compile(r'^\s*const\s+([A-Za-z_]\w*)\s*=', re.I)
 
+# Type arguments: names, one nesting level (`Array<class<Actor> >`). A looser `<[^>]*>` reads
+# `i < a.Size() && n > keep;` as a declaration of `keep`.
+GENERIC = r'<\s*[\w\.]+(?:\s*<\s*[\w\.]+\s*>)?(?:\s*,\s*[\w\.]+(?:\s*<\s*[\w\.]+\s*>)?)*\s*>'
+
 # A local declaration `Type name =|;|,` (or `let name =`) at line start, after `{` or `;`, or after `for (`.
 LOCAL_RE = re.compile(
-    r'(?:^|[{;]|\bfor\s*\()\s*(readonly\s*<[^>]*>|[A-Za-z_][\w\.]*(?:\s*<[^>]*>)?)'
+    r'(?:^|[{;]|\bfor\s*\()\s*(readonly\s*<[^>]*>|[A-Za-z_][\w\.]*(?:\s*' + GENERIC + r')?)'
     r'\s+([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*(=|;|,)')
 
 # A further name in a declaration's comma list.

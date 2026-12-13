@@ -19,6 +19,7 @@ class PDA_Guide ui
 	const TEXT_PX  =  24.0;
 	const NOTE_PX  =  21.0;
 	const NOTE_GAP =   4.0;		// above a line under the list
+	const LINK_PAD =  28.0;		// a link button's label to its ends
 
 	// Media height caps, beside prose.
 	const IMG_MAX  = 360.0;
@@ -43,6 +44,14 @@ class PDA_Guide ui
 	// Current page's blocks, re-split only when the selected entry changes.
 	private Array<String> blocks;
 	private int blocksFor;
+
+	// The page's first LINK block: its label and the option menu it opens (FindLink).
+	private String linkLabel, linkMenu;
+
+	// The link's button and the prose box as drawn last frame, for hit tests; zero before.
+	private double linkX, linkY, linkW, linkH;
+	private double proseX, proseY, proseW, proseH;
+	private bool linkHot;
 
 	ui static PDA_Guide Create()
 	{
@@ -69,6 +78,7 @@ class PDA_Guide ui
 
 		blocks.Clear();
 		blocksFor = -1;
+		FindLink();
 
 		if(list) list.Reset();
 		if(body) body.Reset();
@@ -272,6 +282,9 @@ class PDA_Guide ui
 	void Hover(double mx, double my)
 	{
 		if(list) list.hover = OverList(mx) ? list.CellAt(mx, my) : -1;
+
+		linkHot = linkW > 0 && mx >= linkX && mx <= linkX + linkW && my >= linkY && my <= linkY + linkH
+			   && mx >= proseX && mx <= proseX + proseW && my >= proseY && my <= proseY + proseH;
 	}
 
 	bool Activate()
@@ -280,7 +293,11 @@ class PDA_Guide ui
 
 		// The owning tab's page is the current menu: Enter arrives through M_Responder
 		// (menu.cpp:765), a click through PDA_Page.PerformClick.
-		int row = PDA_Tab.ActTargetOn(PDA_Page(Menu.GetCurrentMenu()), list.hover, list.cursor);
+		let pg = PDA_Page(Menu.GetCurrentMenu());
+
+		if(pg && pg.actByPointer && linkHot) return FollowLink(pg);
+
+		int row = PDA_Tab.ActTargetOn(pg, list.hover, list.cursor);
 		if(row < 0) return false;
 
 		int e = EntryAt(row);
@@ -305,7 +322,8 @@ class PDA_Guide ui
 			return true;
 		}
 
-		if(row == list.cursor) return false;
+		// Enter on the page being read follows its link.
+		if(row == list.cursor) return pg && !pg.actByPointer && FollowLink(pg);
 
 		list.cursor = row;
 		list.FollowCursor();
@@ -313,6 +331,48 @@ class PDA_Guide ui
 		if(body) body.Home();
 
 		return true;
+	}
+
+	// Opens the link's menu in the page's SETTINGS tab. False when no tab can show it.
+	private bool FollowLink(PDA_Page pg)
+	{
+		if(!pg || linkMenu.Length() == 0) return false;
+
+		for(int i = 0; i < pg.tabs.Size(); i++)
+		{
+			let st = PDA_TabSettings(pg.tabs[i]);
+			if(!st || !st.CanShow(linkMenu)) continue;
+
+			pg.Focus(i);
+			st.Show(linkMenu);
+
+			return true;
+		}
+
+		return false;
+	}
+
+	// The first LINK block of the current page, "LABEL=menu".
+	private void FindLink()
+	{
+		linkLabel = "";
+		linkMenu = "";
+		linkW = 0;
+		linkHot = false;
+
+		for(int i = 0; i < blocks.Size(); i++)
+		{
+			if(blocks[i].IndexOf("LINK;") != 0) continue;
+
+			Array<String> p;
+			blocks[i].Mid(5).Split(p, "=");
+
+			if(p.Size() != 2 || p[0].Length() == 0 || p[1].Length() == 0) continue;
+
+			linkLabel = p[0];
+			linkMenu = p[1];
+			return;
+		}
 	}
 
 	bool Home()
@@ -379,6 +439,7 @@ class PDA_Guide ui
 		int e = EntryAt(list.cursor);
 
 		if(e >= 0 && kids[e] > 0) { what.Push(opened[e] != 0 ? "Close" : "Open"); caps.Push("Enter"); }
+		else if(e >= 0 && e == blocksFor && linkLabel.Length() > 0) { what.Push(linkLabel); caps.Push("Enter"); }
 
 		if(body.Scrollable()) { what.Push("Scroll"); caps.Push("<>"); }
 	}
@@ -477,9 +538,13 @@ class PDA_Guide ui
 			if(doc.Length() > 0) doc.Split(blocks, "|");
 
 			DropBadKeyRows(owners[e], keys[e]);
+			FindLink();
 
 			if(body) body.Home();
 		}
+
+		// Prose sets it again where the link draws.
+		linkW = 0;
 
 		PDA_Chrome.Panel(x, y, w, h, u, sk, 0.9);
 
@@ -537,6 +602,11 @@ class PDA_Guide ui
 	// The page's text, scrolling in a box.
 	private void DrawProse(Font f, PDA_Skin sk, double x, double y, double w, double h, double u)
 	{
+		proseX = x;
+		proseY = y;
+		proseW = w;
+		proseH = h;
+
 		double cy = body.Begin(x, y, w, h);
 
 		// The scrollbar lane is always reserved: the bar depends on body height, known only after
@@ -580,6 +650,8 @@ class PDA_Guide ui
 				y = Para(PDA_Page.ReadFace(f), arg, x, y, w, u, NOTE_PX, Font.CR_DARKGRAY, 0.9 * a);
 			else if(kind == "KEYS")
 				y = KeyRows(f, sk, arg, x, y, w, u, show);
+			else if(kind == "LINK")
+				y = LinkButton(f, sk, blocks[i], x, y, u, show);
 			else if(kind == "RULE")
 			{
 				if(show) PDA_Clip.Fill(sk.divider, 0.5, int(x), int(y), max(1, int(w)), max(1, int(2 * u)));
@@ -690,6 +762,31 @@ class PDA_Guide ui
 		}
 
 		return end;
+	}
+
+	// LINK block: the skin's button, labelled. Only the page's first link (FindLink) is live and drawn.
+	private double LinkButton(Font f, PDA_Skin sk, String block, double x, double y, double u, bool show)
+	{
+		if(linkLabel.Length() == 0 || block != "LINK;" .. linkLabel .. "=" .. linkMenu) return y;
+
+		String lab = linkLabel.MakeUpper();
+		double scl = PDA_Text.Scale(f, TEXT_PX, u);
+		double w = f.StringWidth(lab) * scl + LINK_PAD * 2 * u;
+		double h = max(PDA_Chrome.BUTTON_H * 0.8 * u, f.GetHeight() * scl + 12 * u);
+
+		y += 6 * u;
+
+		if(show)
+		{
+			linkX = x;
+			linkY = y;
+			linkW = w;
+			linkH = h;
+
+			PDA_Chrome.Plate(f, sk, lab, x, y, w, h, u, linkHot, scl);
+		}
+
+		return y + h + 10 * u;
 	}
 
 	// One wrapped paragraph at `px` design units tall.

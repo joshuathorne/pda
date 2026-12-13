@@ -323,25 +323,32 @@ class PDA_TabEquipment : PDA_GridTab
 		double fit = cw - 12 * u;
 		double ls = page.PShrink(f, lab, 0.20 * u, fit);
 
-		FitText(f, lab, midX, cy + chh * 0.56,
+		// Laid from the foot up: the reading, the gauge over it, the name over that. A tall face
+		// raises each.
+		bool gauged = kit.MaxAt(i) > 0;
+		double capY = FootY(f, cy, 22, 0.20 * u, u);
+		double gaugeY = capY - 12 * u;
+		double nameY = min(cy + chh * 0.56, (gauged ? gaugeY : capY) - 3 * u - page.PHeight(f, ls));
+
+		FitText(f, lab, midX, nameY,
 				have ? Font.CR_WHITE : Font.CR_GRAY, ls, fit, true,
 				have ? a : a * 0.7);
 
 		// Gauge only for entries with a capacity; powerups show their time left.
-		if(kit.MaxAt(i) > 0)
+		if(gauged)
 		{
-			Gauge(cx + 8 * u, cy + chh - 34 * u, cw - 20 * u,
+			Gauge(cx + 8 * u, gaugeY, cw - 20 * u,
 				  GAUGE_H * u * 0.7, u, kit.FillAt(i), a);
 
 			page.PText(f, String.Format("%d / %d", kit.AmountAt(i),
 									    kit.MaxAt(i)),
-					   midX, cy + chh - 22 * u,
+					   midX, capY,
 					   have ? Font.CR_GOLD : Font.CR_DARKGRAY,
 					   0.20 * u, true, a);
 		}
 		else
 		{
-			page.PText(f, kit.StateAt(i), midX, cy + chh - 22 * u,
+			page.PText(f, kit.StateAt(i), midX, capY,
 					   have ? Font.CR_GOLD : Font.CR_DARKGRAY, 0.20 * u, true, a);
 		}
 	}

@@ -404,7 +404,7 @@ class PDA_TabArmory : PDA_GridTab
 		double fit = cw - 12 * u;
 		double ls = page.PShrink(f, lab, 0.20 * u, fit);
 
-		FitText(f, lab, midX, cy + chh - 22 * u,
+		FitText(f, lab, midX, FootY(f, cy, 22, ls, u),
 				known ? Font.CR_WHITE : Font.CR_DARKGRAY, ls, fit, true, a);
 	}
 

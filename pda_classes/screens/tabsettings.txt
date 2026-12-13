@@ -705,6 +705,27 @@ class PDA_TabSettings : PDA_SharedTab
 		}
 	}
 
+	// The category that opens `menu`, or -1. A guide's LINK block names one (guide.txt, FollowLink).
+	private int CategoryOf(String menu) const
+	{
+		for(int c = 0; c < catAct.Size(); c++)
+			if(catKind[c] == CAT_MENU && catAct[c] ~== menu) return c;
+
+		return -1;
+	}
+
+	bool CanShow(String menu) const { return CategoryOf(menu) >= 0; }
+
+	// Opens on `menu`'s category with the keyboard in its rows. Call after the tab is entered.
+	void Show(String menu)
+	{
+		int c = CategoryOf(menu);
+		if(c < 0) return;
+
+		SelectCategory(c);
+		EnterPage();
+	}
+
 	// Shows a category's page. Each category keeps its cursor while the tab is up.
 	private void SelectCategory(int c)
 	{
@@ -3110,6 +3131,9 @@ class PDA_TabSettings : PDA_SharedTab
 		scroll.Draw(null, page.skin, u, 1.0);
 	}
 
+	// The MODS heading's measured height with its air, set by DrawCats: a tall face outgrows CAT_HEAD_H.
+	private double headTall;
+
 	// Height of one category entry.
 	private double CatHeight(int c, double u) const
 	{
@@ -3118,7 +3142,7 @@ class PDA_TabSettings : PDA_SharedTab
 		switch(catKind[c])
 		{
 			case CAT_GAP:  return CAT_SPACE * u;
-			case CAT_HEAD: return CAT_HEAD_H * u;
+			case CAT_HEAD: return max(CAT_HEAD_H * u, headTall);
 		}
 
 		return CAT_ROW * u;
@@ -3132,6 +3156,8 @@ class PDA_TabSettings : PDA_SharedTab
 
 		double vTop = catScroll.ViewTop() - catScroll.Content(catScroll.ViewTop());
 		double scl = CAT_SCL * u;
+
+		headTall = page.PHeight(f, HINT_SCL * u) + 10 * u;
 
 		catY.Resize(catKind.Size());
 

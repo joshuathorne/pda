@@ -9,7 +9,7 @@ class PDA_Pages : Service
 
 		if(request == "guide.entries")
 			return "PDA;pda|AUTOSAVE;pda.autosave;pda|LOADOUTS;pda.loadouts;pda|SAVES;pda.saves;pda"
-				.. "|MAP;pda.map;pda|SETTINGS;pda.settings;pda|UNLOCKS;pda.unlocks;pda"
+				.. "|MAP;pda.map;pda|SETTINGS;pda.settings;pda|THEMES;pda.themes;pda|UNLOCKS;pda.unlocks;pda"
 				.. "|DEVELOPERS;pda.developers;pda";
 
 		if(request != "guide.page") return "";
@@ -53,6 +53,8 @@ class PDA_Pages : Service
 				.. "|TEXT;Shift+Enter: preview a setting over the game."
 				.. Clip("settings");
 
+		if(s == "pda.themes") return Themes();
+
 		if(s == "pda.unlocks")
 			return "HEAD;UNLOCKS"
 				.. "|TEXT;Bestiary, Armory and Equipment entries are gated on first discovery or pickup."
@@ -70,7 +72,25 @@ class PDA_Pages : Service
 		return "";
 	}
 
-	private clearscope static String Clip(String of) { return "|VIDEO;clips/pda_" .. of .. ".ivf"; }
+	// A VIDEO block, or none until the clip is recorded: a missing clip draws its path instead.
+	private clearscope static String Clip(String of)
+	{
+		String path = "clips/pda_" .. of .. ".ivf";
+
+		return Wads.CheckNumForFullName(path) >= 0 ? "|VIDEO;" .. path : "";
+	}
+
+	// REPLACE UI lists the arcade's themes beside the device's when Arcade Doom is loaded (tabreplaceui.txt).
+	private ui static String Themes()
+	{
+		Array<String> arcade;
+		PDA_ArcData.ArcadeThemes(arcade);
+
+		return "HEAD;THEMES"
+			.. (arcade.Size() > 0 ? "|TEXT;REPLACE UI: changes the PDA's theme and the arcade's."
+								  : "|TEXT;REPLACE UI: changes the PDA's theme.")
+			.. Clip("themes");
+	}
 
 	// Why no autosave comes: an autosave that is off otherwise looks like one that waits.
 	// disableautosave is an engine cvar (VkDoom g_game.cpp:2228-2230).
