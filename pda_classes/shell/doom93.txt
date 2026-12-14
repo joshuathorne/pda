@@ -1,6 +1,6 @@
 // The DOOM 1993 theme, the PDA's default: skin.* (pda_themes docs/themes.md). The engine's own fonts, as its
-// options menu sets them, over the game dimmed behind dark glass: grey menu names, the open one on a red bar,
-// flat controls, a glass band along the foot and the screen melt. Colours are PLAYPAL's.
+// options menu sets them, over the game dimmed behind dark glass: gray menu names, the open one on a red bar,
+// flat controls, a glass band along the foot and the screen melt. Colors are PLAYPAL's.
 class PDA_Doom93 : Service
 {
 	const THEME = "DOOM 1993";
@@ -10,7 +10,7 @@ class PDA_Doom93 : Service
 		if(request == "skin.name")  return THEME;
 		if(request == "skin.for")   return "Doom";
 		if(request == "skin.base")  return "plain";
-		if(request == "skin.roles") return Colours() .. Type() .. Art();
+		if(request == "skin.roles") return Colors() .. Type() .. Art();
 
 		// The automap of 1993: red walls on black.
 		if(request == "skin.map")
@@ -21,7 +21,7 @@ class PDA_Doom93 : Service
 	}
 
 	// The game shows through at a fifth of its light (dim), and through the panels' glass.
-	private clearscope static String Colours()
+	private clearscope static String Colors()
 	{
 		return "ground=000000|chassis=0a0a0a|glass=0c0c0c|glassEdge=3b3b3b|well=050505"
 			.. "|rule=3b3b3b|divider=2a2a2a|scan=2a2a2a"
@@ -32,20 +32,26 @@ class PDA_Doom93 : Service
 			.. "|statusInk=77ff6f|statusLiveInk=e80000";
 	}
 
-	// NewSmallFont for text, as the options menu's rows; BigFont for headings and the menu, its names grey at
+	// NewSmallFont for text, as the options menu's rows; BigFont for headings and the menu, its names gray at
 	// rest. Headings under headLeast stay in NewSmallFont: BigFont is unreadable small.
 	private clearscope static String Type()
 	{
-		return "|face=NewSmallFont|headFace=BigFont|textPixel=1|textHalf=1|smallCaps=1|textScale=0.85|wheelText=1.0|headLeast=0.4"
+		return "|face=NewSmallFont|headFace=BigFont|textPixel=1|textHalf=1|smallCaps=1|textScale=0.85|wheelText=1.65|railText=1.0|headLeast=0.4"
 			.. "|restText=DarkGray|goldText=Gold|dimText=DarkGray";
 	}
 
 	// The menu is a list whose open name sits on the red bar (rowArt, no cursor art).
 	private clearscope static String Art()
 	{
-		return "|header=0|frameRules=0|nav=list|navEdge=left|iconSuffix=_r|cue=menu/cursor"
+		return "|header=0|frameRules=0|nav=list|iconSuffix=_r|cue=menu/cursor"
 			.. "|controlForm=flat|rowArt=graphics/pda93/row9.png,8,4,4,4"
-			.. "|barArt=graphics/pda93/bar.png"
-			.. "|meltArt=graphics/pda93/melt.png";
+			.. "|barArt=graphics/pda93/footband.png"
+			.. "|meltArt=graphics/pda93/melt.png"
+			// The bar: the menu's names on the glass, the open one on its red bar (tools/make_bars.py, doom93).
+			.. "|barIcons=0|barStripArt=graphics/pda93/strip9.png,4,4,4,4|barCellOnArt=graphics/pda93/row9.png,8,4,4,4"
+			// The wheel: the menu bent round, its red bar at the pointer (tools/make_wheels.py, doom93).
+			.. "|wheelEdge=left|wheelShows=7|wheelArt=graphics/pda93/dial.png"
+			.. "|wheelRimArt=graphics/pda93/dial_rim.png|pointerArt=graphics/pda93/dial_pointer.png"
+			.. "|seatArt=graphics/pda93/dial_seat.png|seatOnArt=graphics/pda93/dial_seat_on.png";
 	}
 }

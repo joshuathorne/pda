@@ -129,7 +129,7 @@ class CSH_Kit ui
 	// The k-th offered category, or -1.
 	int CatOf(int k) const { return (k >= 0 && k < offered.Size()) ? offered[k] : -1; }
 
-	// The kit catalogue: fixed for the loaded stack, so built once per device open.
+	// The kit catalog: fixed for the loaded stack, so built once per device open.
 	void Build()
 	{
 		let equipment = CSH_GenLump.Equipment();

@@ -56,7 +56,7 @@ class PDA_SavePanel ui
 	bool showMods;
 	private PDA_Scroll modScroll;
 
-	// Mod list lines for the save `modsFor` names, built by BuildMods: text, colour, and the
+	// Mod list lines for the save `modsFor` names, built by BuildMods: text, color, and the
 	// load-order number, 0 for an added mod and -1 for a heading. `modHead` and `modNote` go above.
 	private String modsFor;
 	private Array<String> modText;
@@ -178,7 +178,7 @@ class PDA_SavePanel ui
 		return row;
 	}
 
-	// Drops a cancelled name entry.
+	// Drops a canceled name entry.
 	void Abandon()
 	{
 		target = "";
@@ -863,7 +863,7 @@ class PDA_SavePanel ui
 				double tagW = f.StringWidth(REPLACED_NEXT) * tagScl;
 				double tagX = lx + lw - pad - PDA_Grid.BAR_W * u - tagW;
 
-				PDA_Text.Draw(f, REPLACED_NEXT, tagX, ry + (rowH - f.GetHeight() * tagScl) * 0.5,
+				PDA_Text.Draw(f, REPLACED_NEXT, tagX, PDA_Text.MidTop(f, tagScl, ry, rowH),
 							  Font.CR_GOLD, tagScl, false, rowA);
 
 				room = tagX - pad - lx;
@@ -877,7 +877,7 @@ class PDA_SavePanel ui
 
 			double tx = lx + pad;
 
-			double ty = ry + (rowH - face.GetHeight() * scl) * 0.5;
+			double ty = PDA_Text.MidTop(face, scl, ry, rowH);
 
 			// The typed row slides left to keep its caret on screen.
 			if(typing)

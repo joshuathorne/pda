@@ -100,7 +100,7 @@ CASE = re.compile(r"""case\s*['"](\w+)['"]\s*:\s*s\s*=\s*"(\w{1,4})"
                    """, re.I | re.X)
 
 # Class header. The body is sliced to the next header so a class lacking
-# ammotype cannot take its neighbour's (AmmoExplosive.zsc).
+# ammotype cannot take its neighbor's (AmmoExplosive.zsc).
 CLSHEAD = re.compile(r"(?i)\bclass\s+(\w+)\s*:\s*(\w+)")
 
 # `PB_Ammo.ammotype 'lowcal'`

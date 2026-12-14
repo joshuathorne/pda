@@ -37,7 +37,7 @@ class PDA_List : PDA_Tabs
 		Font nf = sk && sk.headFace ? sk.headFace : PDA_Page.DeviceFace(sk);
 		if(!nf || labels.Size() == 0) return REACH * unit;
 
-		double full = PDA_Text.Scale(nf, NAME_PX * (sk ? sk.wheelText : 1.0), unit);
+		double full = PDA_Text.Scale(nf, NAME_PX * RailText(sk), unit);
 		double widest = 0;
 
 		for(int i = 0; i < labels.Size(); i++)
@@ -91,7 +91,7 @@ class PDA_List : PDA_Tabs
 
 	private double NameScale(Font f, PDA_Skin sk) const
 	{
-		return PDA_Text.Scale(f, NAME_PX * (sk ? sk.wheelText : 1.0), u);
+		return PDA_Text.Scale(f, NAME_PX * RailText(sk), u);
 	}
 
 	override double TabTop(int i) const { return y + (i - firstRow) * h; }
@@ -105,12 +105,13 @@ class PDA_List : PDA_Tabs
 		return k < rows && firstRow + k < labels.Size() ? firstRow + k : -1;
 	}
 
+	// The mouse wheel over the list moves it, round from the end to the start and back.
 	override bool Roll(int step)
 	{
 		int most = labels.Size() - rows;
 		if(most <= 0) return false;
 
-		firstRow = clamp(firstRow + step, 0, most);
+		firstRow = step > 0 && firstRow >= most ? 0 : step < 0 && firstRow <= 0 ? most : clamp(firstRow + step, 0, most);
 		return true;
 	}
 
@@ -124,9 +125,6 @@ class PDA_List : PDA_Tabs
 
 		// listIcons: a framed icon before each name, in the cursor's place.
 		double box = h * ICON_FILL;
-
-		// A name centres on its capitals in a face that draws them from the top of its line (PDA_Page.TopSet).
-		double capH = PDA_Page.TopSet(nf) ? min(nf.GetHeight(), nf.GetGlyphHeight(0x45)) : nf.GetHeight();
 
 		double room = x + w - nx;
 
@@ -151,7 +149,7 @@ class PDA_List : PDA_Tabs
 
 			if(on && sk.rowArt) sk.rowArt.Draw(int(x), int(TabTop(i)), int(w), int(h), u, alpha);
 
-			PDA_Text.Draw(nf, s, nx, mid - (capH > 0 ? capH : nf.GetHeight()) * scl * 0.5,
+			PDA_Text.Draw(nf, s, nx, PDA_Text.MidTop(nf, scl, TabTop(i), h),
 						  sk.headFace ? (on || hot || sk.restText < 0 ? Font.CR_UNTRANSLATED : sk.restText) : on ? Font.CR_WHITE : Font.CR_GRAY,
 						  scl, false, (on ? 1.0 : hot ? 0.9 : sk.restText < 0 ? RESTING : 1.0) * alpha, 0, sk.ringScale);
 
@@ -159,7 +157,7 @@ class PDA_List : PDA_Tabs
 			else if(on && Marked(sk)) DrawMark(sk, mid, full, alpha);
 		}
 
-		// More above and below, centred between the edge gap and the names.
+		// More above and below, centered between the edge gap and the names.
 		double cs = 13 * u, cx = (x + EDGE_GAP * u + nx) * 0.5;
 
 		if(firstRow > 0) PDA_Chrome.Chevron(cx, y - cs, cs, sk.accent, 0.7 * alpha, u, true);

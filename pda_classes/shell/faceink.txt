@@ -1,0 +1,74 @@
+// PDA_FaceInk: where a face's capitals stand in its line, so centered text centers on its capitals. A FONTDEFS
+// face and the engine's Unicode faces draw every glyph as a full cell and report the cell (GetGlyphHeight),
+// with descender room under the capitals; each archive lists its faces in pda_faceink.txt
+// (pda_themes tools/make_faceink.py). The engine's patch faces draw their capitals from the line's top.
+class PDA_FaceInk : StaticEventHandler
+{
+	const LUMP = "pda_faceink.txt";
+
+	// Faces asked about, and the middle of their capitals as a share of the line.
+	ui Array<Font> asked;
+	ui Array<double> mids;
+
+	// The middle of f's capitals as a share of its line height; 0.5 for a face no table lists.
+	ui static double Mid(Font f)
+	{
+		if(!f) return 0.5;
+
+		let h = PDA_FaceInk(StaticEventHandler.Find("PDA_FaceInk"));
+		if(!h) return Measure(f);
+
+		int at = h.asked.Find(f);
+		if(at < h.asked.Size()) return h.mids[at];
+
+		double m = Measure(f);
+		h.asked.Push(f);
+		h.mids.Push(m);
+
+		return m;
+	}
+
+	// The row naming f in every pda_faceink.txt, the last loaded winning; else a patch face's capital glyph.
+	private ui static double Measure(Font f)
+	{
+		double mid = -1;
+		String lump = LUMP;
+
+		for(int l = Wads.FindLumpFullName(lump); l >= 0; l = Wads.FindLumpFullName(lump, l + 1))
+		{
+			Array<String> lines;
+			Wads.ReadLump(l).Split(lines, "\n", TOK_SKIPEMPTY);
+
+			for(int i = 0; i < lines.Size(); i++)
+			{
+				String ln = lines[i];
+				ln.Replace("\r", "");
+
+				Array<String> c;
+				ln.Split(c, " ", TOK_SKIPEMPTY);
+
+				// FACE TOP BOTTOM HEIGHT
+				if(c.Size() < 4 || c[0].Left(2) == "//") continue;
+
+				Name face = c[0];
+				if(Font.FindFont(face) != f) continue;
+
+				double rows = c[3].ToDouble();
+				if(rows > 0) mid = (c[1].ToDouble() + c[2].ToDouble()) * 0.5 / rows;
+
+				if(PDA_Report.On())
+					PDA_Report.Note(String.Format("FACE INK: %s capitals center at %.3f of the line, from lump %d %s", c[0],
+												  mid, l, PDA_EngineCaps.ContainerName(PDA_EngineCaps.ContainerOf(l))));
+			}
+		}
+
+		if(mid >= 0) return mid;
+
+		if(PDA_Page.TopSet(f)) return min(f.GetHeight(), f.GetGlyphHeight(0x45)) * 0.5 / max(1, f.GetHeight());
+
+		if(PDA_Report.On())
+			PDA_Report.Note(String.Format("FACE INK: no row for a face %d high; its line centers", f.GetHeight()));
+
+		return 0.5;
+	}
+}

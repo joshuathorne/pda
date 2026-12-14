@@ -2,7 +2,7 @@
 // (MenuDescriptor.GetDescriptor) drawn here, because item.Draw() hardcodes the option font and
 // DTA_CleanNoMove_1 (menu.zs, Menu.DrawOptionText). Engine citations are uzdoom.pk3's optionmenuitems.zs.
 // Categories: BuildCategories. Rows answering through the current menu are hosted here: bindings (EnterKey,
-// Answered), colours (BeginPaint), Commands (DeferCommand), text fields (BeginField), SafeCommands (Confirm).
+// Answered), colors (BeginPaint), Commands (DeferCommand), text fields (BeginField), SafeCommands (Confirm).
 // Doors CanHost refuses read ENGINE SCREEN. Changes go through the journal (Begin, Commit). Search walks the
 // tree from RootMenu (Reachable) per keystroke. `pda_dev 1`: ReportTree.
 class PDA_TabSettings : PDA_SharedTab
@@ -118,7 +118,7 @@ class PDA_TabSettings : PDA_SharedTab
 	const TOGGLE_W = 64.0;	// the switch a two-state option draws as
 	const TOGGLE_H = 0.46;	// its height, share of the row
 
-	// Arrow-key step for a colour channel; matches the engine picker (ColorpickerMenu.Init).
+	// Arrow-key step for a color channel; matches the engine picker (ColorpickerMenu.Init).
 	const CHAN_STEP = 15;
 
 	// State
@@ -138,6 +138,11 @@ class PDA_TabSettings : PDA_SharedTab
 
 	// Matching rows, excluding the group headings in work.mItems.
 	private int hits;
+
+	// While searching: each category's matching rows (Collect), and the category the results are narrowed
+	// to, -1 for all of them. A category with none leaves the column until the search is cleared.
+	private Array<int> catHits;
+	private int scope;
 
 	private int cursor;
 
@@ -203,10 +208,10 @@ class PDA_TabSettings : PDA_SharedTab
 	// Named peeking because identifiers are case-insensitive and `bare` would redefine Bare().
 	private bool peeking;
 
-	// Paint editor: the colour row being edited, or null. Replaces the list while open.
+	// Paint editor: the color row being edited, or null. Replaces the list while open.
 	private OptionMenuItemColorPicker paint;
 
-	// Its colour on entry, for the undo row.
+	// Its color on entry, for the undo row.
 	private int paintWas;
 
 	// Paint editor cursor: 0..2 channels, PAINT_UNDO last.
@@ -318,6 +323,7 @@ class PDA_TabSettings : PDA_SharedTab
 		catScroll = PDA_Scroll.Create();
 
 		query = "";
+		scope = -1;
 		cursor = 0;
 		rowH = 16;
 		category = -1;
@@ -342,6 +348,7 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		// Each visit starts in the category column, on the first category, with an empty search and journal.
 		query = "";
+		scope = -1;
 		cursor = 0;
 		trail.Clear();
 		crumbs.Clear();
@@ -702,7 +709,7 @@ class PDA_TabSettings : PDA_SharedTab
 	}
 
 	// Option menus the main menu opens other than the root: a mod's own top level (Project Brutality's
-	// "PBSettings"). Labelled with the main menu's text.
+	// "PBSettings"). Labeled with the main menu's text.
 	private void MainMenuDoors(out Array<String> acts, out Array<String> labels)
 	{
 		acts.Clear();
@@ -787,14 +794,15 @@ class PDA_TabSettings : PDA_SharedTab
 		SetCursor(cursor);
 	}
 
-	// The keyboard enters the column on the entry for the page shown.
+	// The keyboard enters the column on the entry for the page shown: while searching, the category the
+	// results are narrowed to, else the first with matches.
 	private void ToColumn()
 	{
 		if(category < 0) return;
 
 		onCats = true;
-		catCursor = category;
-		subCursor = ActiveSub();
+		catCursor = !Searching() ? category : scope >= 0 ? scope : max(FirstShown(), 0);
+		subCursor = Searching() ? -1 : ActiveSub();
 	}
 
 	// Keeps the category page's cursor for the return to it: its own page's, outside a search.
@@ -933,9 +941,12 @@ class PDA_TabSettings : PDA_SharedTab
 		workMenu.Clear();
 		hits = 0;
 		layoutDirty = true;
+		layDirty = true;
 
 		if(query.Length() == 0)
 		{
+			scope = -1;
+
 			Array<OptionMenuItem> src;
 			SourceRows(src);
 
@@ -954,8 +965,17 @@ class PDA_TabSettings : PDA_SharedTab
 			terms.Clear();
 			query.MakeUpper().Split(terms, " ", TOK_SKIPEMPTY);
 
-			// Search walks from the root.
 			Collect();
+
+			// A narrowing to a category the query no longer reaches widens to every category.
+			if(scope >= 0 && (scope >= catHits.Size() || catHits[scope] == 0))
+			{
+				scope = -1;
+				work.mItems.Clear();
+				workMenu.Clear();
+				hits = 0;
+				Collect();
+			}
 
 			if(PDA_Report.On())
 				PDA_Report.Note(String.Format(
@@ -1053,58 +1073,136 @@ class PDA_TabSettings : PDA_SharedTab
 		}
 	}
 
-	// Fills `work` with the rows of every reachable menu that match, each group under its title.
+	// Fills `work` with the rows that match, each group under its menu's title. With categories, the walk is
+	// theirs, in the column's order and each menu once, and counts each category's matches in catHits; with a
+	// scope, only that category's rows are kept. Without them it walks from the root.
 	private void Collect()
 	{
+		catHits.Clear();
+
 		Array<String> seen;
-		Array<OptionMenuDescriptor> menus;
-		Reachable(RootMenu(), seen, menus, 0);
 
-		for(int m = 0; m < menus.Size(); m++)
+		if(catKind.Size() == 0)
 		{
-			let om = menus[m];
-			String menuName = String.Format("%s", om.mMenuName);
+			Array<OptionMenuDescriptor> menus;
+			Reachable(RootMenu(), seen, menus, 0);
 
-			// Heading pushed first and popped below if no row matches.
-			String title = StringTable.Localize(om.mTitle);
+			for(int m = 0; m < menus.Size(); m++)
+				Gather(menus[m].mItems, String.Format("%s", menus[m].mMenuName), StringTable.Localize(menus[m].mTitle), true);
 
-			// Menus without a Title get no heading.
-			if(title.Length() > 0)
-			{
-				let head = new("OptionMenuItemStaticText");
-				head.Init(title, 1);
-
-				work.mItems.Push(head);
-				workMenu.Push(menuName);
-			}
-
-			// Title upper-cased once per menu.
-			String roomKey = title.MakeUpper();
-
-			int mark = work.mItems.Size();
-
-			for(int i = 0; i < om.mItems.Size(); i++)
-			{
-				let item = om.mItems[i];
-				if(Omitted(item)) continue;
-
-				// Headings, spacers and doors would be orphaned in a result list.
-				if(IsHeading(item) || IsDoor(item)) continue;
-
-				if(!Matches(item, roomKey)) continue;
-
-				work.mItems.Push(item);
-				workMenu.Push(menuName);
-				hits++;
-			}
-
-			if(work.mItems.Size() == mark && mark > 0
-			   && IsHeading(work.mItems[mark - 1]))
-			{
-				work.mItems.Pop();
-				workMenu.Pop();
-			}
+			return;
 		}
+
+		for(int c = 0; c < catKind.Size(); c++)
+		{
+			catHits.Push(0);
+			if(!CatLands(c)) continue;
+
+			bool keep = scope < 0 || scope == c;
+
+			if(catKind[c] == CAT_GENERAL)
+			{
+				catHits[c] = Gather(general, RootMenu(), catText[c], keep);
+				continue;
+			}
+
+			Array<OptionMenuDescriptor> menus;
+			Reachable(catAct[c], seen, menus, 1);
+
+			for(int m = 0; m < menus.Size(); m++)
+				catHits[c] += Gather(menus[m].mItems, String.Format("%s", menus[m].mMenuName),
+									 StringTable.Localize(menus[m].mTitle), keep);
+		}
+	}
+
+	// The rows of `items` (menu `menuName`) that match, under the heading `title`, kept in `work` when `keep`
+	// is set. Returns how many match.
+	private int Gather(in Array<OptionMenuItem> items, String menuName, String title, bool keep)
+	{
+		// Heading pushed first and popped below if no row matches; menus without a Title get none.
+		if(keep && title.Length() > 0)
+		{
+			let head = new("OptionMenuItemStaticText");
+			head.Init(title, 1);
+
+			work.mItems.Push(head);
+			workMenu.Push(menuName);
+		}
+
+		// Title upper-cased once per menu.
+		String roomKey = title.MakeUpper();
+
+		int mark = work.mItems.Size(), found = 0;
+
+		for(int i = 0; i < items.Size(); i++)
+		{
+			let item = items[i];
+			if(Omitted(item)) continue;
+
+			// Headings, spacers and doors would be orphaned in a result list.
+			if(IsHeading(item) || IsDoor(item)) continue;
+
+			if(!Matches(item, roomKey)) continue;
+
+			found++;
+			if(!keep) continue;
+
+			work.mItems.Push(item);
+			workMenu.Push(menuName);
+			hits++;
+		}
+
+		if(keep && work.mItems.Size() == mark && mark > 0 && IsHeading(work.mItems[mark - 1]))
+		{
+			work.mItems.Pop();
+			workMenu.Pop();
+		}
+
+		return found;
+	}
+
+	private bool Searching() const { return query.Length() > 0; }
+
+	// Whether column entry `c` shows: every one while browsing; while searching, a category with matches,
+	// and the MODS heading over one, but no gap.
+	private bool Shows(int c) const
+	{
+		if(!Searching()) return true;
+		if(c < 0 || c >= catKind.Size()) return false;
+
+		if(catKind[c] == CAT_HEAD)
+		{
+			for(int k = c + 1; k < catKind.Size() && catKind[k] != CAT_HEAD; k++)
+				if(Shows(k)) return true;
+
+			return false;
+		}
+
+		return CatLands(c) && c < catHits.Size() && catHits[c] > 0;
+	}
+
+	// The first category that shows, or -1.
+	private int FirstShown() const
+	{
+		for(int c = 0; c < catKind.Size(); c++)
+			if(CatLands(c) && Shows(c)) return c;
+
+		return -1;
+	}
+
+	// Narrows the results to category `c`, or widens them again when they are already narrowed to it.
+	private void ScopeTo(int c, bool toggle)
+	{
+		if(!CatLands(c) || !Shows(c)) return;
+
+		catCursor = c;
+		subCursor = -1;
+		catRevealDue = true;
+		scope = toggle && scope == c ? -1 : c;
+		cursor = 0;
+		if(scroll) scroll.Home();
+
+		Rebuild();
 	}
 
 	// Readout: with pda_dev 1, entering the tab prints a tally of the whole tree, names every door
@@ -1155,9 +1253,9 @@ class PDA_TabSettings : PDA_SharedTab
 			rows, RootMenu(), menus.Size(), catKind.Size()));
 
 		PDA_Report.Note(String.Format(
-			"  hosted here   %d slider  %d bind  %d colour  %d text  "
+			"  hosted here   %d slider  %d bind  %d color  %d text  "
 			"%d number  %d door",
-			tally[KIND_SLIDER], tally[KIND_BIND], tally[KIND_COLOUR],
+			tally[KIND_SLIDER], tally[KIND_BIND], tally[KIND_COLOR],
 			tally[KIND_TEXT], tally[KIND_NUMBER], tally[KIND_DOOR]));
 
 		PDA_Report.Note(String.Format(
@@ -1207,7 +1305,7 @@ class PDA_TabSettings : PDA_SharedTab
 		KIND_MARKER,
 		KIND_BLANK,
 		KIND_SLIDER,
-		KIND_COLOUR,
+		KIND_COLOR,
 		KIND_BIND,
 		KIND_SAFECMD,
 		KIND_COMMAND,
@@ -1240,7 +1338,7 @@ class PDA_TabSettings : PDA_SharedTab
 													  : KIND_MARKER;
 
 		if(OptionMenuSliderBase(item))                  return KIND_SLIDER;
-		if(OptionMenuItemColorPicker(item))             return KIND_COLOUR;
+		if(OptionMenuItemColorPicker(item))             return KIND_COLOR;
 		if(OptionMenuItemControlBase(item))             return KIND_BIND;
 		if(item is "OptionMenuItemSafeCommand")         return KIND_SAFECMD;
 		if(item is "OptionMenuItemCommand")             return KIND_COMMAND;
@@ -1289,7 +1387,7 @@ class PDA_TabSettings : PDA_SharedTab
 	}
 
 	// 1 for a word meaning on, -1 for one meaning off, else 0. Takes rendered text: lists use different
-	// string keys and carry colour escapes.
+	// string keys and carry color escapes.
 	private clearscope static int BoolWord(String label)
 	{
 		String w = Word(label);
@@ -1303,7 +1401,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return 0;
 	}
 
-	// Localized, upper-case, without colour escapes.
+	// Localized, upper-case, without color escapes.
 	private clearscope static String Word(String s)
 	{
 		String w = PDA_Text.Plain(StringTable.Localize(s));
@@ -1746,6 +1844,17 @@ class PDA_TabSettings : PDA_SharedTab
 			return true;
 		}
 
+		// Narrowed results widen to every category, then the search clears.
+		if(Searching() && scope >= 0)
+		{
+			scope = -1;
+			cursor = 0;
+			if(scroll) scroll.Home();
+			Rebuild();
+
+			return true;
+		}
+
 		if(query.Length() > 0)
 		{
 			query = "";
@@ -1835,13 +1944,33 @@ class PDA_TabSettings : PDA_SharedTab
 		return false;
 	}
 
-	// Up and down in the category column, through the open category's submenus; the page follows.
+	// Up and down in the category column, through the open category's submenus; the page follows. While
+	// searching, through the categories with matches, each narrowing the results to it.
 	private void MoveCategory(int dy)
 	{
 		int n = catKind.Size();
 		if(n == 0) return;
 
 		int step = dy > 0 ? 1 : -1;
+
+		if(Searching())
+		{
+			int from = catCursor;
+
+			for(int i = 0; i < n; i++)
+			{
+				from = (from + step + n) % n;
+
+				if(CatLands(from) && Shows(from))
+				{
+					ScopeTo(from, false);
+					Menu.MenuSound("menu/cursor");
+					return;
+				}
+			}
+
+			return;
+		}
 
 		// -1 is the category itself.
 		int k = subCursor + step;
@@ -1870,9 +1999,17 @@ class PDA_TabSettings : PDA_SharedTab
 		}
 	}
 
-	// Enter or Right in the column: the page of the keyboard's entry, with the keyboard in it.
+	// Enter or Right in the column: the page of the keyboard's entry, with the keyboard in it; while searching,
+	// its results.
 	private void OpenColumnPlace()
 	{
+		if(Searching())
+		{
+			if(catCursor != scope) ScopeTo(catCursor, false);
+			EnterPage();
+			return;
+		}
+
 		if(catCursor != category) SelectCategory(catCursor);
 		else if(subCursor >= 0)   OpenSub(subCursor);
 		else                      SelectCategory(category);
@@ -1987,7 +2124,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return ValueRight(u) - MeterW(u) - WELL_W * u;
 	}
 
-	// Top of a control of height h centred in a band.
+	// Top of a control of height h centered in a band.
 	private clearscope static double MidTop(double y, double band, double h) { return y + (band - h) * 0.5; }
 
 	// Row content edges of the view on screen. The right edge excludes the scrollbar, drawn inside
@@ -2085,10 +2222,10 @@ class PDA_TabSettings : PDA_SharedTab
 		return -1;
 	}
 
-	// The open category's submenu under the pointer, or -1.
+	// The open category's submenu under the pointer, or -1; none is listed while searching.
 	private int SubAt(double mx, double my) const
 	{
-		if(!catScroll || category < 0 || !catScroll.Inside(mx, my)) return -1;
+		if(!catScroll || category < 0 || Searching() || !catScroll.Inside(mx, my)) return -1;
 
 		double cy = catScroll.Content(my);
 
@@ -2158,7 +2295,10 @@ class PDA_TabSettings : PDA_SharedTab
 			if(c >= 0)
 			{
 				onCats = true;
-				SelectCategory(c);
+
+				if(Searching()) ScopeTo(c, true);
+				else            SelectCategory(c);
+
 				Menu.MenuSound("menu/choose");
 				return;
 			}
@@ -2516,7 +2656,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 	// Paint editor
 
-	// Colour row, edited here in place of ColorpickerMenu, whose sliders require it as the current menu
+	// Color row, edited here in place of ColorpickerMenu, whose sliders require it as the current menu
 	// (OptionMenuSliderVar.SetSliderValue), so the cvar is edited directly. The session is one undo step.
 	private bool BeginPaint(OptionMenuItem item)
 	{
@@ -2538,7 +2678,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return true;
 	}
 
-	// Colour cvar is 0x00RRGGBB (ColorpickerMenu.ResetColor). Round-trip measured on am_backcolor.
+	// Color cvar is 0x00RRGGBB (ColorpickerMenu.ResetColor). Round-trip measured on am_backcolor.
 	private int PaintChan(int which) const
 	{
 		if(!paint || !paint.mCVar) return 0;
@@ -2579,7 +2719,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return "";
 	}
 
-	// Back to the colour the editor opened on, as the engine picker's row of this name does.
+	// Back to the color the editor opened on, as the engine picker's row of this name does.
 	private void PaintUndo()
 	{
 		paint.mCVar.SetInt(paintWas);
@@ -3058,7 +3198,7 @@ class PDA_TabSettings : PDA_SharedTab
 			case KIND_MARKER:   return "marker";
 			case KIND_BLANK:    return "blank";
 			case KIND_SLIDER:   return "slider";
-			case KIND_COLOUR:   return "colour";
+			case KIND_COLOR:   return "color";
 			case KIND_BIND:     return "bind";
 			case KIND_SAFECMD:  return "safecmd";
 			case KIND_COMMAND:  return "command";
@@ -3288,7 +3428,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		double y = top;
 
-		// Centred group: the category column and the page, at most CAT_W + CAT_GAP + LANE_W wide. Without
+		// Centered group: the category column and the page, at most CAT_W + CAT_GAP + LANE_W wide. Without
 		// categories, one lane of LANE_W.
 		bool cats = category >= 0;
 		double want = (cats ? CAT_W + COL_GAP : 0) + LANE_W;
@@ -3400,6 +3540,7 @@ class PDA_TabSettings : PDA_SharedTab
 	// The column's entries in content space, `w` wide: the open category's submenus right under it, with
 	// SUB_END below them. A label too long for one line takes up to ENTRY_LINES. Returns the column's height.
 	const SUB_END = 6.0;
+	const COUNT_W = 44.0;	// a category's match count while searching
 	const ENTRY_LINES = 2;
 	const ENTRY_PAD = 6.0;	// above and below a wrapped entry's lines
 
@@ -3421,16 +3562,19 @@ class PDA_TabSettings : PDA_SharedTab
 
 		double y = 0;
 
+		// While searching each category's label leaves room for its count.
+		double labW = Searching() ? w - COUNT_W * u : w;
+
 		for(int c = 0; c < n; c++)
 		{
 			catY[c] = y;
-			catH[c] = CatHeight(c, u);
+			catH[c] = Shows(c) ? CatHeight(c, u) : 0;
 
-			if(CatLands(c))
+			if(CatLands(c) && catH[c] > 0)
 			{
 				String es;
 				double ls;
-				[es, ls] = SetEntry(f, catText[c], w, CAT_PAD, u);
+				[es, ls] = SetEntry(f, catText[c], labW, CAT_PAD, u);
 				catSet[c] = es;
 				catScl[c] = ls;
 				catH[c] = EntryTall(f, es, ls, CAT_ROW, u);
@@ -3438,7 +3582,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 			y += catH[c];
 
-			if(c != category || m == 0) continue;
+			if(c != category || m == 0 || Searching()) continue;
 
 			for(int k = 0; k < m; k++)
 			{
@@ -3522,7 +3666,7 @@ class PDA_TabSettings : PDA_SharedTab
 			double h = catH[c];
 			double sy = vTop + catY[c];
 
-			if(catKind[c] == CAT_GAP) continue;
+			if(catKind[c] == CAT_GAP || h <= 0) continue;
 
 			if(catKind[c] == CAT_HEAD)
 			{
@@ -3532,13 +3676,23 @@ class PDA_TabSettings : PDA_SharedTab
 				continue;
 			}
 
-			bool here = c == category && open;
+			// While searching, the category the results are narrowed to, with each one's count.
+			bool here = open ? c == category : c == scope;
 
-			DrawEntry(f, catText[c], catSet[c], catScl[c], lx, rx, CAT_PAD, 0, sy, h, here && inSub < 0,
+			DrawEntry(f, catText[c], catSet[c], catScl[c], lx, rx, CAT_PAD, 0, sy, h, here && (!open || inSub < 0),
 					  onCats && c == catCursor && subCursor < 0, c == catHover, here, u);
 
+			if(!open && c < catHits.Size())
+			{
+				String count = String.Format("%d", catHits[c]);
+				double cs = CAT_SCL * u;
+
+				page.PText(f, count, rx - CAT_END * u - page.PWidth(f, count, cs), MidTop(sy, h, page.PHeight(f, cs)),
+						   here ? Font.CR_WHITE : Font.CR_DARKGRAY, cs, false, 1.0);
+			}
+
 			int last = subAct.Size() - 1;
-			if(c != category || last < 0) continue;
+			if(c != category || last < 0 || !open) continue;
 
 			double gx = lx + (CAT_PAD + SUB_GUIDE) * u;
 			PDA_Clip.Fill(page.skin.divider, 0.6, int(gx), int(vTop + subY[0]), max(1, int(1 * u)),
@@ -3611,7 +3765,7 @@ class PDA_TabSettings : PDA_SharedTab
 	// for a row that can be watched, and the count of changed settings. Returns the y below.
 	private double DrawPageHead(Font f, double lx, double rx, double y, double u)
 	{
-		String title = query.Length() > 0 ? "RESULTS"
+		String title = Searching() ? (scope >= 0 && scope < catText.Size() ? "RESULTS IN " .. catText[scope].MakeUpper() : "RESULTS")
 					 : (category >= 0 && category < catText.Size() ? catText[category] : RootLabel());
 
 		double scl = PAGE_SCL * u;
@@ -3648,7 +3802,7 @@ class PDA_TabSettings : PDA_SharedTab
 					   false, 1.0);
 		}
 
-		// pda_dev 1: the centre of UNDO, on change.
+		// pda_dev 1: the center of UNDO, on change.
 		if(PDA_Report.On())
 		{
 			String now = String.Format("SETTINGS undo@%d,%d", int(btnX[BTN_UNDO] + btnW[BTN_UNDO] * 0.5),
@@ -3675,7 +3829,7 @@ class PDA_TabSettings : PDA_SharedTab
 		double scl = ROW_SCL * u;
 
 		// The label sits in the row's first band, rowH tall, also on a wrapped row.
-		double ty = y + (rowH - page.PHeight(f, scl)) * 0.5;
+		double ty = page.PMidTop(f, scl, y, rowH);
 
 		// Heading: a group divider, or the source menu in search results.
 		if(IsHeading(item))
@@ -3692,7 +3846,7 @@ class PDA_TabSettings : PDA_SharedTab
 			return;
 		}
 
-		bool grey = item.IsGrayed();
+		bool gray = item.IsGrayed();
 
 		if(sel)
 			PDA_Clip.Fill(page.skin.select, 0.55,
@@ -3706,7 +3860,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		double labRight = lx + 10 * u
 						+ LabelText(f, lab, lx + 10 * u, ty,
-									grey ? Font.CR_DARKGRAY : (sel ? Font.CR_WHITE : Font.CR_GRAY), scl, 1.0);
+									gray ? Font.CR_DARKGRAY : (sel ? Font.CR_WHITE : Font.CR_GRAY), scl, 1.0);
 
 		// The display face may lack parentheses; the reading face has them.
 		if(Changed(item))
@@ -3714,13 +3868,13 @@ class PDA_TabSettings : PDA_SharedTab
 			Font tf = PDA_Page.ReadFace(f);
 			double ns = FaceScl(f, tf, scl * CHANGED_K);
 
-			page.PText(tf, CHANGED_TEXT, labRight, y + (rowH - page.PHeight(tf, ns)) * 0.5, Font.CR_DARKGRAY, ns,
+			page.PText(tf, CHANGED_TEXT, labRight, page.PMidTop(tf, ns, y, rowH), Font.CR_DARKGRAY, ns,
 					   false, 1.0);
 
 			labRight += page.PWidth(tf, CHANGED_TEXT, ns);
 		}
 
-		DrawValue(f, item, i, rx, y, ty, u, scl, sel, grey, labRight);
+		DrawValue(f, item, i, rx, y, ty, u, scl, sel, gray, labRight);
 	}
 
 	// A heading, or a note wider than the row wrapped inside it.
@@ -3771,9 +3925,9 @@ class PDA_TabSettings : PDA_SharedTab
 	// The value side of a row.
 	private void DrawValue(Font f, OptionMenuItem item, int i, double rx, double y,
 						   double ty, double u, double scl, bool sel,
-						   bool grey, double labRight)
+						   bool gray, double labRight)
 	{
-		int col = grey ? Font.CR_DARKGRAY : (sel ? Font.CR_WHITE : Font.CR_GRAY);
+		int col = gray ? Font.CR_DARKGRAY : (sel ? Font.CR_WHITE : Font.CR_GRAY);
 
 		// Slider: a track with a handle, the default's notch under it, the number at the right.
 		let sl = OptionMenuSliderBase(item);
@@ -3789,11 +3943,11 @@ class PDA_TabSettings : PDA_SharedTab
 				String w = StringTable.Localize(v <= -1 ? ss.TextNegOne : ss.TextZero);
 
 				page.PText(f, w, rx - page.PWidth(f, w, scl), ty,
-						   grey ? Font.CR_DARKGRAY : Font.CR_GOLD, scl, false, 1.0);
+						   gray ? Font.CR_DARKGRAY : Font.CR_GOLD, scl, false, 1.0);
 				return;
 			}
 
-			DrawTrack(sl, MeterX(u), y, u, grey);
+			DrawTrack(sl, MeterX(u), y, u, gray);
 
 			// ValueText words in place of the number, shrunk to fit.
 			String words = ValueText(item);
@@ -3805,8 +3959,8 @@ class PDA_TabSettings : PDA_SharedTab
 				words = PDA_Text.Fit(f, words, room, page.PScale(f, ws));
 
 				page.PText(f, words, rx - page.PWidth(f, words, ws),
-						   y + (rowH - page.PHeight(f, ws)) * 0.5,
-						   grey ? Font.CR_DARKGRAY
+						   page.PMidTop(f, ws, y, rowH),
+						   gray ? Font.CR_DARKGRAY
 								: (sel ? Font.CR_WHITE : Font.CR_GOLD),
 						   ws, false, 1.0);
 				return;
@@ -3826,14 +3980,14 @@ class PDA_TabSettings : PDA_SharedTab
 			DrawWell(f, num, rx, labRight, y, u, ns, col, mine);
 
 			// The number scrubs: a rule under its digits, lit under the pointer.
-			if(!mine && !grey)
+			if(!mine && !gray)
 			{
 				bool hot = scrub == sl || (OnList(ptrX) && RowAt(ptrY) == i && ptrX >= rx - WELL_W * u
 										   && ptrX <= rx);
 				double nw = page.PWidth(f, num, ns);
 
 				PDA_Clip.Fill(hot ? page.skin.accent : page.skin.rule, hot ? 0.9 : 0.6, int(rx - nw),
-						      int(y + (rowH + page.PHeight(f, ns)) * 0.5 + 2 * u), max(1, int(nw)),
+						      int(page.PMidTop(f, ns, y, rowH) + page.PHeight(f, ns) + 2 * u), max(1, int(nw)),
 						      max(1, int(1 * u)));
 			}
 
@@ -3852,15 +4006,15 @@ class PDA_TabSettings : PDA_SharedTab
 				double ws = scl * SEG_K;
 				double wordW = page.PWidth(f, "OFF", ws);
 
-				page.PText(f, w, rx - wordW, y + (rowH - page.PHeight(f, ws)) * 0.5,
-						   grey ? Font.CR_DARKGRAY : (on ? Font.CR_WHITE : Font.CR_GRAY), ws, false, 1.0);
+				page.PText(f, w, rx - wordW, page.PMidTop(f, ws, y, rowH),
+						   gray ? Font.CR_DARKGRAY : (on ? Font.CR_WHITE : Font.CR_GRAY), ws, false, 1.0);
 
 				PDA_Chrome.Toggle(rx - wordW - 12 * u - TogW(u), MidTop(y, rowH, rowH * TOGGLE_H), TogW(u),
-								  rowH * TOGGLE_H, page.skin, on, grey, 1.0, u);
+								  rowH * TOGGLE_H, page.skin, on, gray, 1.0, u);
 				return;
 			}
 
-			DrawChips(f, i, y, u, grey, op.GetSelection());
+			DrawChips(f, i, y, u, gray, op.GetSelection());
 			return;
 		}
 
@@ -3879,11 +4033,11 @@ class PDA_TabSettings : PDA_SharedTab
 				return;
 			}
 
-			DrawChips(f, i, y, u, grey, -1);
+			DrawChips(f, i, y, u, gray, -1);
 			return;
 		}
 
-		// Colour: a swatch.
+		// Color: a swatch.
 		let cp = OptionMenuItemColorPicker(item);
 
 		if(cp && cp.mCVar)
@@ -3892,7 +4046,7 @@ class PDA_TabSettings : PDA_SharedTab
 			double sw = 54 * u;
 
 			PDA_Clip.Fill(Color((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF),
-					      grey ? 0.4 : 1.0, int(rx - sw), int(y + 6 * u),
+					      gray ? 0.4 : 1.0, int(rx - sw), int(y + 6 * u),
 					      max(1, int(sw)), max(1, int(rowH - 12 * u)));
 
 			PDA_Chrome.Chevron(rx - sw - 20 * u, y + (rowH - 12 * u) * 0.5, 12 * u,
@@ -3923,7 +4077,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		double tagX = rx - 22 * u;
 
-		// Doors CanHost refuses are labelled; pressing one opens the engine's option menu.
+		// Doors CanHost refuses are labeled; pressing one opens the engine's option menu.
 		if(!CanHost(item.GetAction()))
 		{
 			String tag = "ENGINE SCREEN";
@@ -3963,13 +4117,13 @@ class PDA_TabSettings : PDA_SharedTab
 
 		// Chevron takes a skin Color. A Font.CR_* constant is a small int and renders invisible (measured).
 		PDA_Chrome.Chevron(rx - 14 * u, y + (rowH - 12 * u) * 0.5, 12 * u,
-				grey ? page.skin.rule
+				gray ? page.skin.rule
 					 : (sel ? page.skin.accent : page.skin.ink),
-				grey ? 0.5 : (sel ? 1.0 : 0.7), u, false);
+				gray ? 0.5 : (sel ? 1.0 : 0.7), u, false);
 	}
 
 	// A slider's track: fill to the value, the handle on it, and on UZDoom 5 a notch under the default.
-	private void DrawTrack(OptionMenuSliderBase sl, double bx, double y, double u, bool grey)
+	private void DrawTrack(OptionMenuSliderBase sl, double bx, double y, double u, bool gray)
 	{
 		double bw = MeterW(u);
 		double lo = sl.mMin, hi = sl.mMax;
@@ -3977,7 +4131,7 @@ class PDA_TabSettings : PDA_SharedTab
 		double ty = MidTop(y, rowH, METER_H * u);
 
 		PDA_Chrome.Meter(bx, ty, bw, METER_H * u, page.skin, frac,
-						 grey ? page.skin.inkDim : page.skin.accent, 1.0);
+						 gray ? page.skin.inkDim : page.skin.accent, 1.0);
 
 		let c = PDA_SetStep.CvarOf(sl);
 
@@ -3996,7 +4150,7 @@ class PDA_TabSettings : PDA_SharedTab
 		bool held = grab == sl;
 
 		double hy = MidTop(y, rowH, hh);
-		Color knob = grey ? page.skin.rule : (held ? page.skin.accent : page.skin.ink);
+		Color knob = gray ? page.skin.rule : (held ? page.skin.accent : page.skin.ink);
 
 		PDA_Chrome.Body(hx - 1 * u, hy - 1 * u, hw + 2 * u, hh + 2 * u, u, page.skin, page.skin.well, 1.0,
 					page.skin.well, 0.0);
@@ -4005,7 +4159,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 	// Row i's chips: a choice row's values, `active` lit; or a binding row's keys, each with its x, the
 	// picked one lit on the cursor's row, and the add chip last.
-	private void DrawChips(Font f, int i, double y, double u, bool grey, int active)
+	private void DrawChips(Font f, int i, double y, double u, bool gray, int active)
 	{
 		let item = ItemAt(i);
 
@@ -4026,23 +4180,23 @@ class PDA_TabSettings : PDA_SharedTab
 
 			if(!bind)
 			{
-				PDA_Chrome.Chip(cf, xs[k], cy, ws[k], ch, page.skin, labels[k], k == active, grey, cs, u);
+				PDA_Chrome.Chip(cf, xs[k], cy, ws[k], ch, page.skin, labels[k], k == active, gray, cs, u);
 				continue;
 			}
 
 			// The add chip.
 			if(k == n - 1)
 			{
-				PDA_Chrome.Chip(cf, xs[k], cy, ws[k], ch, page.skin, "+", false, grey, cs, u, 0.7);
+				PDA_Chrome.Chip(cf, xs[k], cy, ws[k], ch, page.skin, "+", false, gray, cs, u, 0.7);
 				continue;
 			}
 
 			double kw = ws[k] - KEY_X * u - XInset(u);
 
-			PDA_Chrome.Chip(cf, xs[k], cy, ws[k], ch, page.skin, "", k == pick, grey, cs, u);
+			PDA_Chrome.Chip(cf, xs[k], cy, ws[k], ch, page.skin, "", k == pick, gray, cs, u);
 
-			PDA_Text.Draw(cf, labels[k], xs[k] + kw * 0.5, cy + (ch - cf.GetHeight() * cs) * 0.5,
-						  grey ? Font.CR_DARKGRAY : Font.CR_WHITE, cs, true, 1.0, 0, 0);
+			PDA_Text.Draw(cf, labels[k], xs[k] + kw * 0.5, PDA_Text.MidTop(cf, cs, cy, ch),
+						  gray ? Font.CR_DARKGRAY : Font.CR_WHITE, cs, true, 1.0, 0, 0);
 
 			PDA_Clip.Fill(page.skin.rule, 0.8, int(xs[k] + kw), int(cy + 5 * u), max(1, int(1 * u)),
 					      max(1, int(ch - 10 * u)));
@@ -4051,10 +4205,10 @@ class PDA_TabSettings : PDA_SharedTab
 			bool hot = ptrX >= xs[k] + kw && ptrX < xs[k] + ws[k] && ptrY >= cy && ptrY < cy + ch;
 
 			PDA_Chrome.XMark(xs[k] + kw + (KEY_X * u - d) * 0.5, cy + (ch - d) * 0.5, d,
-							 hot ? page.skin.accent : page.skin.ink, grey ? 0.4 : 1.0, u);
+							 hot ? page.skin.accent : page.skin.ink, gray ? 0.4 : 1.0, u);
 		}
 
-		// pda_dev 1: the centre of each key's x on the cursor's row, on change.
+		// pda_dev 1: the center of each key's x on the cursor's row, on change.
 		if(pick < 0 || !PDA_Report.On()) return;
 
 		String now = "SETTINGS key x " .. item.mLabel .. ":";
@@ -4108,14 +4262,14 @@ class PDA_TabSettings : PDA_SharedTab
 		}
 
 		page.PText(f, num, rx - nw,
-				   y + (rowH - page.PHeight(f, scl)) * 0.5,
+				   page.PMidTop(f, scl, y, rowH),
 				   mine ? Font.CR_WHITE : col, scl, false, 1.0);
 
 		PDA_Clip.Pop(cx, cy, cw, ch);
 	}
 
 	// Breadcrumb; nothing at the category (or the root). Path is a parameter because the paint editor
-	// appends the colour's label.
+	// appends the color's label.
 	private double DrawCrumb(Font f, double left, double right, double y,
 							 String path, double u)
 	{
@@ -4131,7 +4285,7 @@ class PDA_TabSettings : PDA_SharedTab
 					      int(right - left), max(1, int(crumbH)));
 
 		double scl = 0.26 * u;
-		double ty = crumbY + (crumbH - page.PHeight(f, scl)) * 0.5;
+		double ty = page.PMidTop(f, scl, crumbY, crumbH);
 
 		PDA_Chrome.Chevron(left + 10 * u, crumbY + (crumbH - 12 * u) * 0.5, 12 * u,
 				crumbHot ? page.skin.ink : page.skin.accent, 1.0, u, true);
@@ -4182,7 +4336,7 @@ class PDA_TabSettings : PDA_SharedTab
 			|| (c >= 0x25A0 && c <= 0x27BF) || (c >= 0x2B00 && c <= 0x2BFF);
 	}
 
-	// `s`'s leading icon with the colour escapes before it, and the text after its reset and spaces; "" and
+	// `s`'s leading icon with the color escapes before it, and the text after its reset and spaces; "" and
 	// `s` without one. Project Brutality writes "\cg<symbol>\c- Spawn Settings" (language.enu), symbols the
 	// device faces lack.
 	private clearscope static String, String SplitIcon(String s)
@@ -4190,7 +4344,7 @@ class PDA_TabSettings : PDA_SharedTab
 		int len = s.Length();
 		int i = 0;
 
-		// Colour escapes: \c<letter> or \c[Name].
+		// Color escapes: \c<letter> or \c[Name].
 		while(i + 1 < len && s.ByteAt(i) == 28)
 		{
 			i++;
@@ -4222,7 +4376,7 @@ class PDA_TabSettings : PDA_SharedTab
 		return page.PHeight(f, scl, head) * ICON_K;
 	}
 
-	// `icon` (SplitIcon) centred in its slot at `x` beside a label line at `y`, in its own colour escape.
+	// `icon` (SplitIcon) centered in its slot at `x` beside a label line at `y`, in its own color escape.
 	// In the face where it has the glyph, else in an engine face at a whole pixel scale.
 	private void DrawIcon(Font f, String icon, double x, double y, int col, double scl, double alpha,
 						  bool head = false)
@@ -4249,7 +4403,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		double w = face.StringWidth(icon) * ds;
 
-		PDA_Text.Draw(face, icon, x + (IconSlot(f, scl, head) - w) * 0.5, y + (lineH - face.GetHeight() * ds) * 0.5,
+		PDA_Text.Draw(face, icon, x + (IconSlot(f, scl, head) - w) * 0.5, PDA_Text.MidTop(face, ds, y, lineH),
 					  col, ds, false, alpha, 0, page.skin ? page.skin.ringScale : 1.0);
 	}
 
@@ -4491,7 +4645,7 @@ class PDA_TabSettings : PDA_SharedTab
 				}
 				return;
 
-			case KIND_COLOUR:
+			case KIND_COLOR:
 			case KIND_TEXT:
 				what.Push("Edit"); keys.Push("Enter");
 				break;
@@ -4622,7 +4776,7 @@ class PDA_TabSettings : PDA_SharedTab
 			String chan = StringTable.Localize(ChanName(i));
 
 			page.PText(f, chan, lx + 10 * u,
-					   ry + (rowH - page.PHeight(f, scl)) * 0.5,
+					   page.PMidTop(f, scl, ry, rowH),
 					   sel ? Font.CR_WHITE : Font.CR_GRAY, scl, false, 1.0);
 
 			int lvl = (i == PAINT_RED) ? r : (i == PAINT_GREEN) ? g : b;
@@ -4646,7 +4800,7 @@ class PDA_TabSettings : PDA_SharedTab
 					      int(rx - lx), max(1, int(rowH)));
 
 		page.PText(f, StringTable.Localize("$TXT_UNDOCHANGES"), lx + 10 * u,
-				   ry + (rowH - page.PHeight(f, scl)) * 0.5,
+				   page.PMidTop(f, scl, ry, rowH),
 				   on ? Font.CR_WHITE : Font.CR_GRAY, scl, false, 1.0);
 
 		paintScroll.End(paintTop - vTop + rowH * PAINT_ROWS);

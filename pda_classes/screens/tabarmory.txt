@@ -1,6 +1,4 @@
-// ARMORY tab. RACK: weapon shelf and detail panel. SOURCES: lifetime kills per damage source.
-// The chip and the S key swap views.
-// Sources key on damage type, which maps many-to-many onto weapons, so the two views stay separate.
+// ARMORY tab: the weapon shelf and the detail panel of the weapon under the cursor.
 class PDA_TabArmory : PDA_GridTab
 {
 	override String Label() { return "ARMORY"; }
@@ -8,18 +6,10 @@ class PDA_TabArmory : PDA_GridTab
 	override int Order() { return 40; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// Arcade Doom adds kills and SOURCES.
+	// Arcade Doom adds kills.
 	private bool arcade;
 
-	enum EArmMode
-	{
-		MODE_RACK,
-		MODE_SOURCES,
-	}
-
-	private int mode;
-
-	// Armoury index the panel describes; follows the grid cursor.
+	// Armory index the panel describes; follows the grid cursor.
 	private int shown;
 
 	// Panel view: 0 = pickup, 1..n = animated chains, upView = upgrade. See BuildViews.
@@ -44,9 +34,8 @@ class PDA_TabArmory : PDA_GridTab
 	// Fraction of the panel body the spec figures take, under the picture.
 	const SPEC_FRAC  = 0.34;
 
-	private CSH_Armoury rack;
+	private CSH_Armory rack;
 	private class<PlayerPawn> rackFor;
-	private CSH_ArmoryPanel sources;
 
 	// Weapon animator: weapon chains are state labels, monster chains are actor fields (see PDA_WeaponView).
 	// The view index is `viewIdx` because `view` is a base-class field and redeclaring it is an error.
@@ -55,27 +44,20 @@ class PDA_TabArmory : PDA_GridTab
 	// Pager over the panel's views: the pickup, then one page per chain.
 	private PDA_Pager views;
 
-	// SOURCES chip bounds in screen pixels, set by DrawSourceChip.
-	private double srcX, srcW, srcY, srcH;
-	private bool srcHot;
-
 	override void OnAttach()
 	{
 		Super.OnAttach();
 
 		arcade = PDA_Presence.Arcade();
 		NewRack();
-		sources = CSH_ArmoryPanel.Create();
 
 		gun = PDA_WeaponView.CreateWeapon();
 		views = PDA_Pager.Create();
-
-		mode = MODE_RACK;
 	}
 
 	private void NewRack()
 	{
-		rack = CSH_Armoury.Create();
+		rack = CSH_Armory.Create();
 		rackFor = PDA_LoadoutRoster.PlayerType();
 		shown = -1;
 		viewIdx = 0;
@@ -108,48 +90,17 @@ class PDA_TabArmory : PDA_GridTab
 
 	// Input
 
-	// SOURCES hands the grid to its panel; otherwise the shelf owns it.
-	override PDA_Grid NavGrid()
-	{
-		return (mode == MODE_SOURCES && sources) ? sources.list : grid;
-	}
-
 	override void HitTest(double mx, double my)
 	{
-		// The chip is live in both views.
-		srcHot = SourceChipAt(mx, my);
-
-		if(mode == MODE_SOURCES) { if(sources) sources.Hover(mx, my); return; }
-
 		Super.HitTest(mx, my);
 
 		if(views) views.hover = views.PageAt(mx, my);
 	}
 
-	// 4 px slop on each edge.
-	private bool SourceChipAt(double mx, double my) const
-	{
-		if(srcW <= 0 || srcH <= 0) return false;
-		if(my < srcY - 4 || my > srcY + srcH + 4) return false;
-
-		return mx >= srcX - 4 && mx <= srcX + srcW + 4;
-	}
-
-	// Shared by the chip click and the S key.
-	private void SwapMode()
-	{
-		mode = (mode == MODE_SOURCES) ? MODE_RACK : MODE_SOURCES;
-		PDA_GridTab.Tick_();
-	}
-
-	// Click priority: chip, view pager, then the hovered list cell; the panel takes no clicks.
+	// Click priority: the view pager, then the hovered shelf cell; the panel takes no clicks.
 	override void Activate()
 	{
-		if(ByPointer() && srcHot) { SwapMode(); return; }
-
-		// The view pager exists only in RACK.
-		if(ByPointer() && mode == MODE_RACK && views
-		   && (views.hover >= 0 || views.hoverPrev || views.hoverNext))
+		if(ByPointer() && views && (views.hover >= 0 || views.hoverPrev || views.hoverNext))
 		{
 			bool moved = views.hoverPrev ? views.Move(-1)
 					   : views.hoverNext ? views.Move(1)
@@ -159,21 +110,14 @@ class PDA_TabArmory : PDA_GridTab
 			return;
 		}
 
-		// Commits the clicked cell via NavGrid(), so one call serves both views.
 		Super.Activate();
 	}
 
-	// The keyboard route to the chip (S) and the view pager (V): the arrows drive the list.
+	// The keyboard route to the view pager (V): the arrows drive the shelf.
 	override bool TypedChar(int ch)
 	{
 		switch(ch)
 		{
-			case 83:	// S
-			case 115:	// s
-				if(!arcade) return false;
-				SwapMode();
-				return true;
-
 			case 86:	// V
 			case 118:	// v
 				CycleView(1);
@@ -186,7 +130,7 @@ class PDA_TabArmory : PDA_GridTab
 	// PDA_Pager wraps by default.
 	private void CycleView(int step)
 	{
-		if(mode != MODE_RACK || !views || views.count < 2) return;
+		if(!views || views.count < 2) return;
 		if(!views.Move(step)) return;
 
 		ApplyView();
@@ -195,9 +139,6 @@ class PDA_TabArmory : PDA_GridTab
 
 	override bool Back()
 	{
-		// Esc leaves SOURCES before leaving the tab.
-		if(mode == MODE_SOURCES) { mode = MODE_RACK; return true; }
-
 		// Esc resets a changed view before leaving the tab.
 		if(viewIdx != 0 && views) { views.Home(); ApplyView(); return true; }
 
@@ -207,7 +148,7 @@ class PDA_TabArmory : PDA_GridTab
 	// Points the panel at the shelf cursor. Runs every frame because nav, pointer and scroll all move it.
 	private void Follow()
 	{
-		// Shelf cell N is armoury index N.
+		// Shelf cell N is armory index N.
 		int i = grid.cursor;
 		if(i == shown) return;
 
@@ -244,12 +185,7 @@ class PDA_TabArmory : PDA_GridTab
 
 		double y = top;
 
-		// Drawn before the empty-rack return: the sources board reads from config and works with no pawn.
-		if(arcade)
-			DrawSourceChip(f, right, y, u,
-						   page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
-
-		if(mode == MODE_RACK && (!rack || rack.Size() == 0))
+		if(!rack || rack.Size() == 0)
 		{
 			DrawEmpty(f, left, right, y + 40 * u, u,
 					  "THIS GAME HAS NO WEAPONS");
@@ -264,68 +200,18 @@ class PDA_TabArmory : PDA_GridTab
 				   int(left), int(y), int(right - left), max(1, int(2 * u)));
 		y += 20 * u;
 
-		if(mode == MODE_SOURCES) DrawSources(f, left, right, y, u);
-		else                     DrawRack(f, left, right, y, u,
-										  page.bottom);
+		DrawRack(f, left, right, y, u, page.bottom);
 
 		DrawKeys(f, left);
 	}
 
-	// Toggle chip, right-aligned on the title row.
-	private void DrawSourceChip(Font f, double right, double y, double u,
-								double a)
-	{
-		String lab = "S  DAMAGE SOURCES";
-
-		double scl = 0.26 * u;
-		double bw = 18 * u;			// the state box
-		double gap = 7 * u;
-
-		srcW = bw + gap + page.PWidth(f, lab, scl);
-		srcX = right - srcW;
-		srcH = max(page.PHeight(f, scl), bw);
-
-		// Vertically centred on the heading line.
-		srcY = y + (page.PHeight(f, PDA_Page.TITLE_SCL * u) - srcH) * 0.5;
-
-		bool on = (mode == MODE_SOURCES);
-
-		if(srcHot)
-			Screen.Dim(Sk().hover, 0.35 * a, int(srcX - 4 * u),
-					   int(srcY - 3 * u), max(1, int(srcW + 8 * u)),
-					   max(1, int(srcH + 6 * u)));
-
-		double bh = max(2.0, srcH * 0.62);
-		double by = srcY + srcH * 0.5 - bh * 0.5;
-
-		Color bc = on ? Sk().accent : Sk().rule;
-		double ba = (on ? 0.95 : 0.35) * a;
-
-		// Filled when on, outlined when off.
-		if(on)
-			Screen.Dim(bc, 0.35 * a, int(srcX), int(by), max(1, int(bw)),
-					   max(1, int(bh)));
-
-		Outline(srcX, by, bw, bh, 1.6 * u, bc, ba);
-
-		page.PText(f, lab, srcX + bw + gap, srcY,
-				   on ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
-				   (on ? 1.0 : 0.55) * a,
-				   srcHot ? Sk().inkHover : 0);		// 0 is PText's "no tint"
-	}
-
 	override String HeadFigure(double p)
 	{
-		return page.Count(mode == MODE_SOURCES ? (sources ? sources.Total() : 0)
-											   : rack.HeldCount(), p);
+		return page.Count(rack.HeldCount(), p);
 	}
 
 	override String HeadSub(double p)
 	{
-		if(mode == MODE_SOURCES)
-			return "LIFETIME KILLS   "
-				   .. page.Count(sources ? sources.Rows() : 0, p) .. " SOURCES";
-
 		// The headline counts weapons handled; this line gives the roster total.
 		return String.Format("OF %d WEAPONS", rack.Size());
 	}
@@ -334,19 +220,10 @@ class PDA_TabArmory : PDA_GridTab
 	{
 		Array<String> what, keys;
 
-		if(mode == MODE_SOURCES || (rack && rack.Size() > 0)) { what.Push("Pick"); keys.Push("Arrows"); }
+		if(rack && rack.Size() > 0) { what.Push("Pick"); keys.Push("Arrows"); }
 
-		if(mode == MODE_SOURCES)
-		{
-			what.Push("Weapon rack");	keys.Push("S");
-		}
-		else
-		{
-			// V turns pages of views only when there is more than one.
-			if(views && views.count > 1) { what.Push("View"); keys.Push("V"); }
-
-			if(arcade) { what.Push("Damage sources"); keys.Push("S"); }
-		}
+		// V turns pages of views only when there is more than one.
+		if(views && views.count > 1) { what.Push("View"); keys.Push("V"); }
 
 		page.DrawLegend(f, what, keys, left);
 	}
@@ -371,7 +248,7 @@ class PDA_TabArmory : PDA_GridTab
 
 	override bool ShelfCarried(int cell) { return rack.CarriedAt(cell); }
 
-	// One shelf cell: the weapon's pickup sprite. A never-held weapon draws as a silhouette labelled ???.
+	// One shelf cell: the weapon's pickup sprite. A never-held weapon draws as a silhouette labeled ???.
 	override void DrawShelfCell(Font f, double cx, double cy, double u, int cell,
 								double a)
 	{
@@ -395,7 +272,7 @@ class PDA_TabArmory : PDA_GridTab
 
 		if(drew) DrawArt(tex, r.x, r.y, r.w, r.h, a, !known);
 
-		// Grey box only when no usable frame exists.
+		// Gray box only when no usable frame exists.
 		if(!drew)
 			Screen.Dim(Sk().absent, 0.22 * a,
 					   int(midX - artH * 0.3), int(cy + 8 * u + artH * 0.2),
@@ -541,7 +418,7 @@ class PDA_TabArmory : PDA_GridTab
 
 			double ds = page.PShrink(f, needs, 0.21 * u, fit);
 
-			// Name and unlock centred as a block on the icon.
+			// Name and unlock centered as a block on the icon.
 			if(needs.Length() > 0)
 				ny -= (page.PHeight(f, ds) + 3 * u) * 0.5;
 
@@ -621,7 +498,7 @@ class PDA_TabArmory : PDA_GridTab
 			if(DrawPickup(inner, u, a)) return;
 		}
 
-		// A chain with no crop row draws whole; `pda_dev 1` prints each READY crop row (CSH_Armoury.Report).
+		// A chain with no crop row draws whole; `pda_dev 1` prints each READY crop row (CSH_Armory.Report).
 		PDA_Rect crop = rack.CropAt(shown, gun ? gun.PhaseName() : "");
 
 		bool drew = PDA_Viewport.DrawView(inner, gun, crop, a);
@@ -640,7 +517,7 @@ class PDA_TabArmory : PDA_GridTab
 	}
 
 	// Pickup model: one angle-sheet cell per SPIN_TICS on the page clock. DTA_Src* sets the source rect,
-	// normalised to the texture's display size (v_draw.cpp:1120-1131).
+	// normalized to the texture's display size (v_draw.cpp:1120-1131).
 	private bool DrawModel(PDA_Rect box, double u, double a)
 	{
 		return DrawModelOf(rack.ClassAt(shown), box, u, a);
@@ -813,24 +690,5 @@ class PDA_TabArmory : PDA_GridTab
 		if(viewIdx == upView) return "UPGRADE";
 
 		return gun ? gun.LabelAt(viewIdx - 1) : "";
-	}
-
-	// SOURCES: the damage-source board
-	private void DrawSources(Font f, double left, double right, double y,
-							 double u)
-	{
-		if(!sources) return;
-
-		sources.Sync();
-
-		if(sources.Rows() == 0)
-		{
-			DrawEmpty(f, left, right, y + 20 * u, u,
-					  "NO WEAPON HISTORY RECORDED YET");
-			return;
-		}
-
-		sources.Layout(left, right, y, page.bottom, u);
-		sources.Draw(f, Sk(), page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP)));
 	}
 }

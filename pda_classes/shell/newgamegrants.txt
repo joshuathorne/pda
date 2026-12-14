@@ -214,7 +214,7 @@ class PDA_NewGameGrants : StaticEventHandler
 
 		run = PDA_RunArm.Current();
 
-		// FinishTravel has placed the travelling pawn (g_level.cpp:1475).
+		// FinishTravel has placed the traveling pawn (g_level.cpp:1475).
 		if(TakeReset() && run) Equip(consoleplayer, true);
 
 		if(!Hardcore()) return;

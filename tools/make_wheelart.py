@@ -34,8 +34,8 @@ def const(name):
     return float(m.group(1))
 
 
-CENTRE, RIM, HUB, LABEL_OUT = (const(n) for n in ("CENTRE", "RIM", "HUB", "LABEL_OUT"))
-W, H = int(CENTRE + RIM) + 4, int(RIM * 2) + 4
+CENTER, RIM, HUB, LABEL_OUT = (const(n) for n in ("CENTER", "RIM", "HUB", "LABEL_OUT"))
+W, H = int(CENTER + RIM) + 4, int(RIM * 2) + 4
 
 
 def circle(d, cx, cy, r, fill=None, outline=None, width=0):
@@ -53,15 +53,15 @@ def save(mask, w, h, name):
 def main():
     still = Image.new("L", (W * SS, H * SS), 0)
     d = ImageDraw.Draw(still)
-    circle(d, CENTRE, H / 2, RIM, fill=170)
-    circle(d, CENTRE, H / 2, LABEL_OUT + 12, fill=255)
-    circle(d, CENTRE, H / 2, HUB, fill=205)
+    circle(d, CENTER, H / 2, RIM, fill=170)
+    circle(d, CENTER, H / 2, LABEL_OUT + 12, fill=255)
+    circle(d, CENTER, H / 2, HUB, fill=205)
     save(still, W, H, "wheel_field")
 
     lines = Image.new("L", (W * SS, H * SS), 0)
     d = ImageDraw.Draw(lines)
     for r, t in ((RIM, 2), (RIM - 14, 1), (LABEL_OUT + 12, 1), (HUB, 2)):
-        circle(d, CENTRE, H / 2, r, outline=255, width=t)
+        circle(d, CENTER, H / 2, r, outline=255, width=t)
     save(lines, W, H, "wheel_lines")
 
     n = int(RIM * 2)

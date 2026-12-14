@@ -16,7 +16,7 @@ class PDA_Keycap ui
 	enum EKind
 	{
 		KIND_KEY,		// keyboard or mouse - a rectangular cap
-		KIND_FACE,		// a pad's A/B/X/Y - round, and its own colour
+		KIND_FACE,		// a pad's A/B/X/Y - round, and its own color
 		KIND_PAD,		// anything else on a pad - a capsule
 	}
 
@@ -38,7 +38,7 @@ class PDA_Keycap ui
 		}
 	}
 
-	// The engine's name for one key. Second key 0 returns it with no colour escapes
+	// The engine's name for one key. Second key 0 returns it with no color escapes
 	// (c_bind.cpp:262-284).
 	clearscope static String NameOf(int key)
 	{
@@ -102,8 +102,15 @@ class PDA_Keycap ui
 		return Color(80, 80, 90);
 	}
 
-	// Cap width before drawing, for row layout and wrapping.
-	clearscope static double WidthOf(Font f, String key, double u)
+	// Either side of the glyph on a keyboard cap: PAD, or the end of the skin's chip art where that is
+	// wider, so a slanted or framed end clears the label. KeyBody draws the art at u.
+	ui static double EndPad(PDA_Skin sk, double u)
+	{
+		return max(PAD * u, PDA_Chrome.ChipEnd(sk, u));
+	}
+
+	// Cap width before drawing, for row layout and wrapping, for the skin `sk` it draws with.
+	ui static double WidthOf(Font f, String key, double u, PDA_Skin sk = null)
 	{
 		if(!f) return 0;
 
@@ -112,22 +119,23 @@ class PDA_Keycap ui
 		if(kind == KIND_FACE) return CAP_H * u;
 
 		double scl = PDA_Text.Scale(f, TEXT_PX, u);
+		double pad = kind == KIND_KEY ? EndPad(sk, u) : PAD * u;
 
-		return f.StringWidth(GlyphOf(key)) * scl + PAD * u * 2;
+		return f.StringWidth(GlyphOf(key)) * scl + pad * 2;
 	}
 
 	// The whole row of caps for one command, including the gaps.
-	clearscope static double WidthForCommand(Font f, String command, double u)
+	ui static double WidthForCommand(Font f, String command, double u, PDA_Skin sk = null)
 	{
 		Array<String> names;
 		NamesFor(command, names);
 
-		if(names.Size() == 0) return WidthOf(f, "UNBOUND", u);
+		if(names.Size() == 0) return WidthOf(f, "UNBOUND", u, sk);
 
 		double w;
 
 		for(int i = 0; i < names.Size(); i++)
-			w += WidthOf(f, names[i], u) + (i > 0 ? GAP * u : 0);
+			w += WidthOf(f, names[i], u, sk) + (i > 0 ? GAP * u : 0);
 
 		return w;
 	}
@@ -138,11 +146,11 @@ class PDA_Keycap ui
 	{
 		if(!f || !sk) return 0;
 
-		double w = WidthOf(f, key, u);
+		double w = WidthOf(f, key, u, sk);
 		double h = CAP_H * u;
 		int kind = KindOf(key);
 
-		// The drawn box: whole blocks at a whole-pixel origin, centred in the layout slot.
+		// The drawn box: whole blocks at a whole-pixel origin, centered in the layout slot.
 		double px = max(2.0, floor(PIXEL * u));
 		double bw = max(px * 3, Snap(w, px));
 		double bh = max(px * 3, Snap(h, px));
@@ -161,7 +169,7 @@ class PDA_Keycap ui
 
 		// No outline ring: on a filled cap it reads as a muddy halo.
 		PDA_Text.Draw(f, g, bx + (bw - f.StringWidth(g) * scl) * 0.5,
-					  by + (bh - f.GetHeight() * scl) * 0.5,
+					  PDA_Text.MidTop(f, scl, by, bh),
 					  Font.CR_WHITE,
 					  scl, false, alpha, 0, 0);
 
@@ -252,7 +260,7 @@ class PDA_Keycap ui
 		}
 	}
 
-	// Shoulder/trigger: two blocks off the end rows, one off their neighbours.
+	// Shoulder/trigger: two blocks off the end rows, one off their neighbors.
 	private ui static void Capsule(PDA_Skin sk, double x, double y, double w,
 								double h, double px, double alpha)
 	{
@@ -282,7 +290,7 @@ class PDA_Keycap ui
 
 		for(int i = 0; i < rows; i++)
 		{
-			// Row centre as a signed distance in radii; sampling the centre keeps the end rows.
+			// Row center as a signed distance in radii; sampling the center keeps the end rows.
 			double t = ((i + 0.5) / rows - 0.5) * 2.0;
 			double half = Snap(r * sqrt(max(0.0, 1.0 - t * t)), px);
 

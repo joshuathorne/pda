@@ -38,9 +38,9 @@ class PDA_WordSlider : OptionMenuItemSlider abstract
 		barHidden = false;
 		if(shown.Length() == 0) return Super.Draw(desc, y, indent, selected);
 
-		bool grey = IsGrayed();
+		bool gray = IsGrayed();
 		drawLabel(indent, y, selected ? OptionMenuSettings.mFontColorSelection
-									  : OptionMenuSettings.mFontColor, grey);
+									  : OptionMenuSettings.mFontColor, gray);
 		mDrawX = indent + CursorSpace();
 
 		int bar = (12 * 16 + 4) * CleanXfac_1;
@@ -49,13 +49,13 @@ class PDA_WordSlider : OptionMenuItemSlider abstract
 		if(mDrawX + bar + wide <= screen.GetWidth())
 		{
 			DrawSlider(mDrawX, y, mMin, mMax, GetSliderValue(), -1, indent,
-					   grey);
-			drawText(mDrawX + bar, y, Font.CR_DARKGRAY, shown, grey);
+					   gray);
+			drawText(mDrawX + bar, y, Font.CR_DARKGRAY, shown, gray);
 		}
 		else
 		{
 			barHidden = true;
-			drawText(mDrawX, y, Font.CR_DARKGRAY, shown, grey);
+			drawText(mDrawX, y, Font.CR_DARKGRAY, shown, gray);
 		}
 
 		return indent;

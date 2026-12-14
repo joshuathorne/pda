@@ -36,7 +36,7 @@ def pb_pk3(argv):
     return found[-1]
 
 
-# PB's `Player.WeaponSlot` lines, the same list CSH_Armoury reads at run time.
+# PB's `Player.WeaponSlot` lines, the same list CSH_Armory reads at run time.
 def roster(z):
     out = []
 

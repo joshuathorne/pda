@@ -9,7 +9,7 @@ class PDA_Viewport ui
 	// `tex`      the frame
 	// `crop`     source window in scaled pixels from the sprite's anchor: the texture's
 	//            top-left is at -offset. Zero size = whole
-	// `fill`     DTA_FillColor stencil, alpha byte clear; -1 draws the texture's own colours
+	// `fill`     DTA_FillColor stencil, alpha byte clear; -1 draws the texture's own colors
 	//
 	// Returns false when nothing was drawn.
 	ui static bool Draw(PDA_Rect box, TextureID tex, PDA_Rect crop, double alpha,
@@ -53,7 +53,7 @@ class PDA_Viewport ui
 		double drawW = texW * fit;
 		double drawH = texH * fit;
 
-		// Places the texture so the crop's centre lands on the box's centre.
+		// Places the texture so the crop's center lands on the box's center.
 		double originX = box.MidX() + (ax - cx - cw * 0.5) * fit;
 		double originY = box.MidY() + (ay - cy - ch * 0.5) * fit;
 
@@ -74,7 +74,7 @@ class PDA_Viewport ui
 		return true;
 	}
 
-	// DrawFitted / FitIn anchors; 0 centres on both axes.
+	// DrawFitted / FitIn anchors; 0 centers on both axes.
 	const FIT_TOP    = 1;
 	const FIT_BOTTOM = 2;
 	const FIT_RIGHT  = 4;

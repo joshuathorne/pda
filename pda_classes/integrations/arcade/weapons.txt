@@ -1,6 +1,6 @@
-// CSH_Armoury: ARMORY data. The roster is LOADOUT's slot table. With PB, whose slot table holds strays, it is the
+// CSH_Armory: ARMORY data. The roster is LOADOUT's slot table. With PB, whose slot table holds strays, it is the
 // player class's Player.WeaponSlot list (Name Slot[10], player.zs:31).
-class CSH_Armoury ui
+class CSH_Armory ui
 {
 	// Parallel arrays in slot order; ZScript cannot sort an array of structs in place.
 	private Array<int> slots;
@@ -23,7 +23,7 @@ class CSH_Armoury ui
 	private Array<String> cropKey;
 	private Array<int> cropX, cropY, cropW, cropH;
 
-	// Subject travel and frame count per chain; short travelling chains are toggles (see ViewReturnsAt).
+	// Subject travel and frame count per chain; short traveling chains are toggles (see ViewReturnsAt).
 	private Array<int> cropTravel, cropFrames;
 
 	// Pickup model angle sheets PB ships in GRAPHICS/voxel-sprite-renders, listed by tools/make_weapon_models.py;
@@ -48,9 +48,9 @@ class CSH_Armoury ui
 
 	private bool built;
 
-	ui static CSH_Armoury Create()
+	ui static CSH_Armory Create()
 	{
-		return new("CSH_Armoury");
+		return new("CSH_Armory");
 	}
 
 	int Size() const { return names.Size(); }
@@ -320,7 +320,7 @@ class CSH_Armoury ui
 	// pda_dev readout of each shelf cell's resolved art. OBJECT = Spawn pickup; FIRST-PERSON = Ready fallback.
 	void Report() const
 	{
-		PDA_Report.Note(String.Format("armoury art: %d weapons", names.Size()));
+		PDA_Report.Note(String.Format("armory art: %d weapons", names.Size()));
 
 		// Per-slot tally. The engine adds only weapons declaring Weapon.SlotNumber 0-9 (a_weapons.cpp:287-326).
 		String tally = "";
@@ -655,8 +655,6 @@ class CSH_Armoury ui
 		if(def.bMeleeWeapon)       fl = fl .. "|MELEE";
 		if(PDA_EngineCaps.Explosive(w))  fl = fl .. "|EXPLOSIVE";
 		if(def.bPrimary_Uses_Both) fl = fl .. "|USES BOTH AMMO";
-		if(def.bNoAutofire)        fl = fl .. "|NO AUTOFIRE";
-		if(def.bNoAutoaim)         fl = fl .. "|NO AUTOAIM";
 
 		flags.Push(fl.Mid(1));
 	}
@@ -748,7 +746,7 @@ class CSH_GenLump
 	}
 
 	// pda_equipment.txt (tools/make_equipment.py): the one reader of the
-	// lump that ARMORY (CSH_Armoury) and EQUIPMENT (CSH_Kit) both draw from.
+	// lump that ARMORY (CSH_Armory) and EQUIPMENT (CSH_Kit) both draw from.
 	clearscope static CSH_GenLump Equipment()
 	{
 		return Read("pda_equipment.txt", "#");

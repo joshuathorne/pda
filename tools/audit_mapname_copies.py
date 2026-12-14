@@ -37,7 +37,7 @@ END = "// End of shared block."
 
 
 def read(path):
-    """Text of a file, prefixes normalised."""
+    """Text of a file, prefixes normalized."""
     with open(path, encoding="utf-8") as f:
         return re.sub(r"\b(PDA|CSH)_", "X_", f.read())
 

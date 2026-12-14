@@ -9,7 +9,7 @@ class PDA_Pager ui
 	// PREV/NEXT button width.
 	const CARET_W = 46.0;
 
-	// PREV/NEXT height, centred on the pips.
+	// PREV/NEXT height, centered on the pips.
 	const CARET_H = 32.0;
 	const BTN_PAD =  8.0;	// click margin above and below the pips
 
@@ -118,7 +118,7 @@ class PDA_Pager ui
 		return String.Format("%d / %d", page + 1, count);
 	}
 
-	// Centres the strip on `cx` below `top`. Call after the page body draws.
+	// Centers the strip on `cx` below `top`. Call after the page body draws.
 	void Layout(double cx, double top, double unit)
 	{
 		u = unit;
@@ -129,7 +129,7 @@ class PDA_Pager ui
 
 		if(count <= 0) { sw = 0; sx = cx; shown = 0; first = 0; return; }
 
-		// Pip window centred on the current page, clamped to the ends.
+		// Pip window centered on the current page, clamped to the ends.
 		shown = min(count, PIP_MAX);
 		first = clamp(page - shown / 2, 0, max(0, count - shown));
 
@@ -137,7 +137,7 @@ class PDA_Pager ui
 		sx = cx - sw * 0.5;
 	}
 
-	// Height from the pips' top to the readout's foot. The buttons, taller than the pips and centred on them,
+	// Height from the pips' top to the readout's foot. The buttons, taller than the pips and centered on them,
 	// reach (CARET_H - PIP_H) / 2 below them, and the readout starts READ_GAP under the buttons.
 	double Tall(Font f, double unit) const
 	{

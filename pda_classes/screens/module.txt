@@ -669,7 +669,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 	// Drawing
 
-	// Heading. PANEL draws "FIGURE|SUBLINE" centred on two lines; other layouts
+	// Heading. PANEL draws "FIGURE|SUBLINE" centered on two lines; other layouts
 	// join the parts on one left-aligned line.
 	private double DrawHead(Font f, double left, double right, double top,
 							double u, double a)
@@ -754,7 +754,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		if (panelView)
 		{
-			DrawCatalogue(f, left, right, y, u, a, n);
+			DrawCatalog(f, left, right, y, u, a, n);
 			return;
 		}
 
@@ -821,7 +821,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		if (sk)
 		{
-			// hover and glass are near-identical greys in every skin, so hover uses a
+			// hover and glass are near-identical grays in every skin, so hover uses a
 			// higher alpha for contrast (measured).
 			Color fill = held ? sk.select
 							  : (sel ? sk.select : (hot ? sk.hover : sk.glass));
@@ -847,7 +847,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		// LIST row: name left, SUB right-aligned.
 		if (listView)
 		{
-			double ly = cy + (ch - page.PHeight(f, ROW_NAME_SCL * u)) * 0.5;
+			double ly = page.PMidTop(f, ROW_NAME_SCL * u, cy, ch);
 			double right = cx + cw - 10 * u;
 
 			if (sub.Length() > 0)
@@ -1123,7 +1123,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (sk) Screen.Dim(sk.well, 0.55 * a, int(x), int(y + 6 * u),
 						   int(w), int(ch - 28 * u));
 
-		// Anchored centre-bottom, as in the cells.
+		// Anchored center-bottom, as in the cells.
 		v.Draw(x + 4 * u, y + 8 * u, w - 8 * u, ch - 34 * u, a);
 
 		// Name of the phase playing now.
@@ -1138,10 +1138,10 @@ class PDA_ModuleTab : PDA_SharedTab
 		return x - 10 * u;
 	}
 
-	// PANEL layout: subject, facts, shelf in PDA_Layout's catalogue proportions,
+	// PANEL layout: subject, facts, shelf in PDA_Layout's catalog proportions,
 	// with one picture size for every row.
 
-	private void DrawCatalogue(Font f, double left, double right, double y,
+	private void DrawCatalog(Font f, double left, double right, double y,
 							   double u, double a, int n)
 	{
 		let body = PDA_Rect.Make(left, y, right - left, max(0.0, page.bottom - y));
@@ -1276,7 +1276,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		if (pic < 0 && live)
 		{
-			// Draw anchors centre-bottom; FitHeight gives the drawn height for centring.
+			// Draw anchors center-bottom; FitHeight gives the drawn height for centering.
 			double drawnH = v.FitHeight(canvas.w, canvas.h);
 			double top = canvas.y + max(0.0, (canvas.h - drawnH) * 0.5);
 
@@ -1358,7 +1358,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		double lblScl = KeyScl(compact, u);
 
-		page.PText(f, "PACE", box.x, box.y + (bh - page.PHeight(f, lblScl)) * 0.5,
+		page.PText(f, "PACE", box.x, page.PMidTop(f, lblScl, box.y, bh),
 				   Font.CR_GRAY, lblScl, false, a);
 
 		double bx = box.x + PACE_LBL_W * u;
@@ -1386,7 +1386,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 			page.PText(f, String.Format("%d", k + 1),
 					   bx + k * bw + (bw - 5 * u) * 0.5,
-					   box.y + (bh - page.PHeight(f, ns)) * 0.5,
+					   page.PMidTop(f, ns, box.y, bh),
 					   on || hot ? Font.CR_WHITE : Font.CR_GRAY, ns, true, a);
 
 			paceX.Push(bx + k * bw);
@@ -1442,7 +1442,7 @@ class PDA_ModuleTab : PDA_SharedTab
 			if (i < 9)
 			{
 				page.PText(f, String.Format("%d", i + 1), x + 9 * u,
-						   ly + (rowH - page.PHeight(f, keyScl)) * 0.5,
+						   page.PMidTop(f, keyScl, ly, rowH),
 						   on ? Font.CR_WHITE : Font.CR_DARKGRAY, keyScl,
 						   false, a);
 			}
@@ -1450,7 +1450,7 @@ class PDA_ModuleTab : PDA_SharedTab
 			double tx = x + 30 * u;
 
 			page.PText(f, PDA_Text.Fit(f, v.LabelAt(i), colW - 42 * u, page.PScale(f, scl)), tx,
-					   ly + (rowH - page.PHeight(f, scl)) * 0.5,
+					   page.PMidTop(f, scl, ly, rowH),
 					   on || hot ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
 					   a);
 

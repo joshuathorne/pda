@@ -3,7 +3,7 @@
 class PDA_Text ui
 {
 
-	// Strips colour escapes (\c<letter> and \c[Name]). OptionValues entries
+	// Strips color escapes (\c<letter> and \c[Name]). OptionValues entries
 	// carry them, so compare strings only after stripping.
 	clearscope static String Plain(String s)
 	{
@@ -131,26 +131,57 @@ class PDA_Text ui
 					  max(1, int(CARET_W * u)), max(1, int(h)));
 	}
 
-	// "SATAN'S RECALL" as "Satan's Recall", for a theme that asks for it (PDA_Skin.smallCaps). Text
-	// with a colour escape is left alone.
+	// "SATAN'S RECALL" as "Satan's Recall", for a theme that asks for it (PDA_Skin.smallCaps); an initialism
+	// stays in capitals ("UI", "HUD MAP"). Text with a color escape is left alone.
 	clearscope static String Capitals(String s)
 	{
 		if(s.IndexOf(String.Format("%c", 28)) >= 0) return s;
 
 		String low = s.MakeLower(), up = s.MakeUpper(), res;
-		bool first = true;
+		bool first = true, caps = false;
 
 		int len = s.Length();
 
 		for(int i = 0; i < len; i++)
 		{
-			res.AppendFormat("%s", first ? up.Mid(i, 1) : low.Mid(i, 1));
+			if(first) caps = Initialism(WordAt(s, i));
+
+			res.AppendFormat("%s", first || caps ? up.Mid(i, 1) : low.Mid(i, 1));
 
 			String c = s.Mid(i, 1);
 			first = c == " " || c == "-" || c == "/" || c == "(";
 		}
 
 		return res;
+	}
+
+	// The word starting at `at`, to the next space, hyphen, slash or bracket.
+	private clearscope static String WordAt(String s, int at)
+	{
+		int end = at, len = s.Length();
+
+		for(; end < len; end++)
+		{
+			String c = s.Mid(end, 1);
+			if(c == " " || c == "-" || c == "/" || c == "(" || c == ")") break;
+		}
+
+		return s.Mid(at, end - at);
+	}
+
+	// A word read letter by letter.
+	private clearscope static bool Initialism(String word)
+	{
+		Name n = word;
+
+		switch(n)
+		{
+			case 'UI': case 'HUD': case 'PDA': case 'UAC': case 'BFG': case 'HP': case 'FOV': case 'AI':
+			case 'NPC': case 'DLC': case 'XP': case 'OK': case 'TV': case 'VR': case 'ID': case 'MIDI':
+				return true;
+		}
+
+		return false;
 	}
 
 	// Width a caret takes after its text, in pixels.
@@ -240,7 +271,7 @@ class PDA_Text ui
 	// Maximum ring thickness per side, as a fraction of glyph height.
 	const RING_MAX_FRAC = 0.10;
 
-	// The colour the skin draws one of the device's text colours in (PDA_Skin.whiteText).
+	// The color the skin draws one of the device's text colors in (PDA_Skin.whiteText).
 	clearscope static int Tone(int col)
 	{
 		int c = col == Font.CR_WHITE ? pda_text_white : col == Font.CR_GRAY ? pda_text_gray
@@ -249,12 +280,19 @@ class PDA_Text ui
 		return c >= 0 ? c : col;
 	}
 
-	// `tint` recolours the glyphs with a skin Color; 0 means none. It multiplies the glyphs' white
+	// The top to draw a line of f at draw scale scl so its capitals center between top and top + h
+	// (PDA_FaceInk). Centering the line itself sets a face's capitals high.
+	ui static double MidTop(Font f, double scl, double top, double h)
+	{
+		return f ? top + h * 0.5 - f.GetHeight() * scl * PDA_FaceInk.Mid(f) : top;
+	}
+
+	// `tint` recolors the glyphs with a skin Color; 0 means none. It multiplies the glyphs' white
 	// form (DTA_Color, v_2ddrawer.cpp:381), which keeps a face's own edge shading; an opaque
 	// DTA_ColorOverlay replaces every pixel (v_2ddrawer.cpp:400-417) and fuses a shaded face's
 	// strokes. The tint's alpha is ignored: three-argument Color() leaves it 0 (base.zs:343).
 	// The ring is eight copies under DTA_Color black: CR_BLACK alone runs up to #505050
-	// (textcolors.txt), a grey halo on a dark skin.
+	// (textcolors.txt), a gray halo on a dark skin.
 	// `ringScl` scales the ring; 0 removes it, for text on an opaque plate.
 	ui static void Draw(Font f, String s, double x, double y, int col,
 					 double scl, bool center, double alpha, Color tint = 0,

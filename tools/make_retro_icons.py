@@ -9,7 +9,7 @@ from make_icons import FA, GLYPH, GRAPHICS, SIZE
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 GRID = 18               # logical pixel grid
-SCALE = SIZE // GRID    # final size matches the full-colour icons
+SCALE = SIZE // GRID    # final size matches the full-color icons
 SS = 16                 # supersample per grid pixel
 
 THRESH = 132            # grid pixel is on at or above this coverage (0-255)
@@ -49,7 +49,7 @@ def grid_mask(cp):
     d = ImageDraw.Draw(m)
     d.text((px // 2, px // 2), chr(cp), font=font, fill=255, anchor="mm")
 
-    # Re-centre on the ink; some Font Awesome glyphs sit off-centre in the em box.
+    # Re-center on the ink; some Font Awesome glyphs sit off-center in the em box.
     bb = m.getbbox()
     if bb:
         cx = (bb[0] + bb[2]) // 2

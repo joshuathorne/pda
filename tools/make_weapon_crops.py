@@ -166,7 +166,7 @@ def main(argv):
             x, y = box[0], box[1]
             w, h = box[2] - box[0], box[3] - box[1]
 
-            # TRAVEL: first-to-last frame centre distance, % of the box. High travel plays
+            # TRAVEL: first-to-last frame center distance, % of the box. High travel plays
             # ping-pong (PDA_SpriteView.SetPingPong). Measured over 84 chains: 30 at <=6%,
             # the rest 10-46%; pda_view_return sets the threshold.
             ends = [bb for _sz, bb, _off in frames if bb]
@@ -203,7 +203,7 @@ def main(argv):
         '//',
         '// TRAVEL is how far the subject ends from where it started, as a',
         '// percentage of the box; FRAMES is how many it took. Short and',
-        '// travelling is a toggle and swings back - see pda_view_return.',
+        '// traveling is a toggle and swings back - see pda_view_return.',
         '//',
         '// CLASS|PHASE|x|y|w|h|TRAVEL|FRAMES',
     ]

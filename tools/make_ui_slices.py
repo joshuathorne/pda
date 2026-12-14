@@ -12,7 +12,7 @@ OUT = os.path.join(HERE, "..", "graphics", "pdaui")
 
 SS = 4                      # supersample factor
 
-# Colours from PDA_Skin.Station(); baked into the PNGs.
+# Colors from PDA_Skin.Station(); baked into the PNGs.
 EDGE = (206, 226, 232)      # glassEdge
 INNER = (60, 84, 92)        # inner shadow
 
@@ -49,7 +49,7 @@ def px(v):
 
 
 def panel():
-    """Return the chamfered bezel with a transparent centre (the skin draws the fill)."""
+    """Return the chamfered bezel with a transparent center (the skin draws the fill)."""
     n = px(PANEL)
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)

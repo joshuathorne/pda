@@ -2,18 +2,18 @@
 // Corruption Cards is loaded (PDA_Presence); names no class of theirs.
 //
 // Sources: cvars (unlocked list, custom settings, records), every CCARDS lump
-// (catalogue), PDA_CCBridge (deck and run), CC's language (mode rules).
+// (catalog), PDA_CCBridge (deck and run), CC's language (mode rules).
 // The compendium is their ZForms menu, opened by name. M_SetMenu keeps the PDA
 // as its parent (menu.cpp:532), so Esc returns here.
 class PDA_TabCorruptionCards : PDA_SharedTab
 {
-	override String Label() { return "CORRUPTION CARDS"; }
+	override String Label() { return "CARDS"; }
 
 	// Rail art ships with the framework so consumers need not draw it. A path
 	// with extension: the engine names textures by an 8-char shortName
 	// (texturemanager.cpp:244-250).
 	override String Icon() { return "graphics/pda_tab_cards.png"; }
-	override int Order() { return 850; }
+	override int Order() { return 790; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
 	override bool Listed()
@@ -54,6 +54,17 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	// Gap between sections, design units.
 	const SECTION = 22.0;
 
+	// Gutter between the THIS RUN and RECORDS columns, design units.
+	const COL_GAP = 56.0;
+
+	// The compendium band under the scroll, design units: button size, the gap above it, the meter's
+	// height; the button label's raw scale per u.
+	const DOOR_H   = 56.0;
+	const DOOR_W   = 460.0;
+	const DOOR_GAP = 18.0;
+	const METER_H  = 10.0;
+	const DOOR_SCL = 0.32;
+
 	// Column count sets card size: a card is drawn at its column's width.
 	const CARD_COLS = 8;
 
@@ -75,7 +86,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	const ART_H    = 0.7556;		// 102/135
 	const CARD_FRAME = "CARDBK1";
 
-	// Catalogue size, counted once in OnAttach; CC's compendium total.
+	// Catalog size, counted once in OnAttach; CC's compendium total.
 	private int total;
 
 	// Unlocked cards CC counts; refreshed in OnEnter.
@@ -92,12 +103,12 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 	private PDA_Scroll scroll;
 
-	// Unit from the last Draw, for ValueRight outside Draw.
+	// Unit from the last Draw, for input outside Draw.
 	private double geoU;
 
-	// The compendium row and its hover state.
+	// The compendium button as drawn last frame, and its hover state.
 	private bool doorHot;
-	private double doorY, doorH;
+	private double doorX, doorY, doorW, doorH;
 
 	// Hovered card index, or -1.
 	private int cardHot;
@@ -139,7 +150,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	{
 		scroll = PDA_Scroll.Create();
 
-		total = CountCatalogue();
+		total = CountCatalog();
 	}
 
 	override void OnEnter()
@@ -209,7 +220,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	// CC's compendium total: every distinct card class named by an `addcard`
 	// line in any CCARDS lump (setup.zscript, CCards_CardList.GetLumps and
 	// ReadLump; FindAllCard keeps one per class).
-	private clearscope static int CountCatalogue()
+	private clearscope static int CountCatalog()
 	{
 		Array<class<Object> > seen;
 
@@ -279,12 +290,12 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 	override void Hover(double mx, double my, bool moved)
 	{
-		// Rows scrolled out of view keep their geometry.
-		bool inView = scroll && scroll.Inside(mx, my);
+		// The button sits outside the scroll.
+		doorHot = doorW > 0 && mx >= doorX && mx <= doorX + doorW
+							&& my >= doorY && my <= doorY + doorH;
 
-		doorHot = inView && doorH > 0 && my >= doorY && my <= doorY + doorH;
-
-		cardHot = inView ? CardAt(mx, my) : -1;
+		// Cards scrolled out of view keep their geometry.
+		cardHot = (scroll && scroll.Inside(mx, my)) ? CardAt(mx, my) : -1;
 	}
 
 	// Hovered card index, or -1, from DrawActive's layout.
@@ -315,7 +326,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 	override void Activate()
 	{
-		// Opens the compendium on Enter, or on a click on the door row.
+		// Opens the compendium on Enter, or on a click on its button.
 		if(ByPointer() && !doorHot) return;
 
 		Menu.MenuSound("menu/advance");
@@ -341,20 +352,32 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 		geoU = u;
 
-		double floorY = page.bottom;
+		// Sections end at the value edge; the compendium band is reserved under the scroll.
+		double rx = ValueRight(right, u);
+		double viewH = max(60 * u, page.bottom - (DOOR_H + DOOR_GAP) * u - top);
 
-		double vTop = scroll.Begin(left, top, right - left,
-								   max(60 * u, floorY - top));
+		double vTop = scroll.Begin(left, top, right - left, viewH);
 		double y = vTop;
 
-		y = DrawActive(f, left, right, y, u);
-		y = DrawRun(f, left, right, y, u);
-		y = DrawCompendium(f, left, right, y, u);
-		y = DrawRecords(f, left, right, y, u);
-		y = DrawCarried(f, left, right, y, u);
+		y = DrawActive(f, left, rx, y, u);
+		y = DrawColumns(f, left, rx, y, u);
+		y = DrawCarried(f, left, rx, y, u);
 
 		scroll.End(y - vTop);
 		scroll.Draw(f, page.skin, u, 1.0);
+
+		DrawCompendium(f, left, rx, top + viewH + DOOR_GAP * u, u);
+		DrawKeys(f, left);
+	}
+
+	private void DrawKeys(Font f, double left)
+	{
+		Array<String> what, keys;
+
+		what.Push("Scroll");		keys.Push("Up+Down");
+		what.Push("Compendium");	keys.Push("Enter");
+
+		page.DrawLegend(f, what, keys, left);
 	}
 
 	// Sections
@@ -373,6 +396,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 	// Right edge of the value column. PDA_Scroll draws its bar inside the
 	// viewport at `vx + vw - BAR_W * u`; values drawn to `right` sit under it.
+	// Every section below takes this edge as its `right`.
 	private double ValueRight(double right, double u) const
 	{
 		return right - PDA_Scroll.BAR_W * u - 8 * u;
@@ -387,7 +411,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 		PDA_Clip.Fill(page.skin.divider, 0.30,
 				      int(left), int(y + h - 3 * u),
-				      int(ValueRight(right, u) - left), max(1, int(1 * u)));
+				      int(right - left), max(1, int(1 * u)));
 
 		return y + h;
 	}
@@ -398,13 +422,11 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 	{
 		double scl = ROW_SCL * u;
 		double h = RowH(f, u);
-		double ty = y + (h - page.PHeight(f, scl)) * 0.5;
+		double ty = page.PMidTop(f, scl, y, h);
 
 		page.PText(f, label, left + 10 * u, ty, Font.CR_GRAY, scl, false, 1.0);
 
-		double rx = ValueRight(right, u);
-
-		page.PText(f, value, rx - page.PWidth(f, value, scl), ty, col, scl,
+		page.PText(f, value, right - page.PWidth(f, value, scl), ty, col, scl,
 				   false, 1.0);
 
 		return y + h;
@@ -420,43 +442,49 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return y + 4 * u + page.PHeight(f, scl) + SECTION * u;
 	}
 
-	private double DrawCompendium(Font f, double left, double right, double y,
-								  double u)
+	// The band under the scroll: the unlocked count over its meter, beside the button that opens
+	// their compendium, the tab's one action.
+	private void DrawCompendium(Font f, double left, double right, double y, double u)
 	{
-		y = Head(f, "COMPENDIUM", left, right, y, u);
+		String label = "OPEN THE COMPENDIUM";
 
-		double frac = total > 0 ? double(got) / total : 0.0;
-
-		y = Row(f, "UNLOCKED",
-				String.Format("%d OF %d", got, total),
-				left, right, y, u, Font.CR_GOLD);
-
-		PDA_Chrome.Meter(left + 10 * u, y + 4 * u,
-						 ValueRight(right, u) - left - 10 * u,
-						 10 * u, page.skin, frac, page.skin.accent, 1.0);
-
-		y += 22 * u;
-
-		// Compendium row; the only actionable row.
+		doorH = DOOR_H * u;
+		doorW = min(DOOR_W * u, (right - left) * 0.5);
+		doorX = right - doorW;
 		doorY = y;
-		doorH = ROW_H * u * 1.2;
 
-		if(doorHot)
-			PDA_Clip.Fill(page.skin.hover, 0.35, int(left), int(doorY),
-					      int(right - left), max(1, int(doorH)));
+		PDA_Chrome.Plate(f, page.skin, label, doorX, doorY, doorW, doorH, u, doorHot,
+						 page.PScale(f, page.PShrink(f, label, DOOR_SCL * u, doorW - 24 * u)));
 
-		double scl = 0.30 * u;
+		double x = left + 10 * u;
+		double end = doorX - COL_GAP * u;
+		if(end <= x) return;
 
-		page.PText(f, "OPEN THE COMPENDIUM", left + 10 * u,
-				   doorY + (doorH - page.PHeight(f, scl)) * 0.5,
-				   doorHot ? Font.CR_WHITE : Font.CR_GRAY, scl, false, 1.0);
+		double scl = ROW_SCL * u;
+		double th = page.PHeight(f, scl);
+		double ty = doorY + (doorH - th - 8 * u - METER_H * u) * 0.5;
 
-		PDA_Chrome.Chevron(ValueRight(right, u) - 12 * u,
-						   doorY + (doorH - 12 * u) * 0.5,
-						   12 * u, doorHot ? page.skin.ink : page.skin.accent,
-						   1.0, u, false);
+		String count = String.Format("%d OF %d", got, total);
 
-		return doorY + doorH + SECTION * u;
+		page.PText(f, "CARDS UNLOCKED", x, ty, Font.CR_GRAY, scl, false, 1.0);
+		page.PText(f, count, end - page.PWidth(f, count, scl), ty, Font.CR_GOLD, scl, false, 1.0);
+
+		PDA_Chrome.Meter(x, ty + th + 8 * u, end - x, METER_H * u, page.skin,
+						 total > 0 ? double(got) / total : 0.0, page.skin.accent, 1.0);
+	}
+
+	// THIS RUN beside RECORDS. The run is absent until the deck has a card, which is when pda_ccb.acs
+	// can ask for it; RECORDS then takes the first column.
+	private double DrawColumns(Font f, double left, double right, double y, double u)
+	{
+		double gut = COL_GAP * u * 0.5;
+		double mid = (left + right) * 0.5;
+
+		if(Field(STATE_MODE).Length() == 0)
+			return DrawRecords(f, left, mid - gut, y, u);
+
+		return max(DrawRun(f, left, mid - gut, y, u),
+				   DrawRecords(f, mid + gut, right, y, u));
 	}
 
 	// Active deck grid ("cards currently in effect", CC_SELECT.acs).
@@ -472,9 +500,8 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 
 		if(deck.Size() == 0) return Note(f, NoDeck(), left, y, u);
 
-		double rx = ValueRight(right, u);
 		double gap = CARD_GAP * u;
-		double colW = (rx - left - gap * (CARD_COLS - 1)) / CARD_COLS;
+		double colW = (right - left - gap * (CARD_COLS - 1)) / CARD_COLS;
 
 		Wrap(f, colW, u);
 
@@ -675,11 +702,11 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 			bool perm = lasts == "PERMANENT";
 
 			PDA_Clip.Fill(page.skin.ground, 0.8, int(cx), int(y + ch - bh), max(1, int(cw)), max(1, int(bh)));
-			PDA_Text.Draw(f, lasts, cx + cw * 0.5, y + ch - (bh + f.GetHeight() * bs) * 0.5,
+			PDA_Text.Draw(f, lasts, cx + cw * 0.5, PDA_Text.MidTop(f, bs, y + ch - bh, bh),
 						  perm ? Font.CR_GOLD : Font.CR_GRAY, bs, true, 1.0);
 		}
 
-		// Name, centred under the card.
+		// Name, centered under the card.
 		double step = NameStep(f, u);
 		double ty = y + ch + CARD_PAD * u;
 
@@ -725,7 +752,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 			return true;
 		}
 
-		// Fitted and centred in the box.
+		// Fitted and centered in the box.
 		Vector2 sz = TexMan.GetScaledSize(t);
 		double k = min(w / max(1.0, sz.x), h / max(1.0, sz.y));
 
@@ -753,7 +780,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 				      max(1, int(d)), max(1, int(1.5 * u)));
 
 		PDA_Text.Draw(f, tier, x + d * 0.5,
-					  y + (d - f.GetHeight() * ts) * 0.5,
+					  PDA_Text.MidTop(f, ts, y, d),
 					  Font.CR_GOLD, ts, true, 1.0);
 	}
 
@@ -784,13 +811,11 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		return nice.MakeUpper();
 	}
 
-	// The run as CC's accessors report it; absent until the deck has a card,
-	// which is when pda_ccb.acs can ask for it.
+	// The run as CC's accessors report it.
 	private double DrawRun(Font f, double left, double right, double y,
 						   double u)
 	{
 		String mode = Field(STATE_MODE);
-		if(mode.Length() == 0) return y;
 
 		y = Head(f, "THIS RUN", left, right, y, u);
 
@@ -833,8 +858,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		double ds = DescScale(bf, u);
 		double x = left + 10 * u;
 
-		let lines = bf.BreakLines(PDA_Text.Plain(text),
-								  int((ValueRight(right, u) - x) / ds));
+		let lines = bf.BreakLines(PDA_Text.Plain(text), int((right - x) / ds));
 		if(!lines) return y;
 
 		bool gap = false;

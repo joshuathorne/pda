@@ -11,11 +11,14 @@ class PDA_Legend ui
 	const ARROWS_W = 56.0;		// the "<>" cap
 	const ARROW_W  = 34.0;		// the "<" and ">" caps
 
-	// Width of one key's caps.
-	clearscope static double KeyWidth(Font f, String key, double u)
+	// Width of one key's caps, for the skin `sk` they draw with. An arrow cap widens by what the skin's
+	// art end takes past a cap's pad (PDA_Keycap.EndPad).
+	ui static double KeyWidth(Font f, String key, double u, PDA_Skin sk = null)
 	{
-		if(key == "<>") return ARROWS_W * u;
-		if(key == "<" || key == ">") return ARROW_W * u;
+		double ends = (PDA_Keycap.EndPad(sk, u) - PDA_Keycap.PAD * u) * 2;
+
+		if(key == "<>") return ARROWS_W * u + ends;
+		if(key == "<" || key == ">") return ARROW_W * u + ends;
 
 		Array<String> caps;
 		Caps(key, caps);
@@ -23,17 +26,17 @@ class PDA_Legend ui
 		double w = 0;
 
 		for(int i = 0; i < caps.Size(); i++)
-			w += PDA_Keycap.WidthOf(f, caps[i], u) + (i > 0 ? CAP_GAP * u : 0);
+			w += PDA_Keycap.WidthOf(f, caps[i], u, sk) + (i > 0 ? CAP_GAP * u : 0);
 
 		return w;
 	}
 
 	// Width of one pair.
-	clearscope static double PairWidth(Font f, String what, String key, double u)
+	ui static double PairWidth(Font f, String what, String key, double u, PDA_Skin sk = null)
 	{
 		double scl = PDA_Text.Scale(f, TEXT_PX, u);
 
-		return f.StringWidth(what .. " -") * scl + DASH_GAP * u + KeyWidth(f, key, u);
+		return f.StringWidth(what .. " -") * scl + DASH_GAP * u + KeyWidth(f, key, u, sk);
 	}
 
 	// The caps of one key: "Shift+Enter" is two; a key named with a trailing "+" ("KP+") is one.
@@ -46,13 +49,14 @@ class PDA_Legend ui
 		key.Split(caps, "+", TOK_SKIPEMPTY);
 	}
 
-	// Width of every pair with the gaps between them.
-	clearscope static double Width(Font f, in Array<String> actions, in Array<String> keys, double u)
+	// Width of every pair with the gaps between them, for the skin `sk` they draw with.
+	ui static double Width(Font f, in Array<String> actions, in Array<String> keys, double u,
+						PDA_Skin sk = null)
 	{
 		double w = 0;
 
 		for(int i = 0; i < actions.Size() && i < keys.Size(); i++)
-			w += PairWidth(f, actions[i], keys[i], u) + (i > 0 ? PAIR_GAP * u : 0);
+			w += PairWidth(f, actions[i], keys[i], u, sk) + (i > 0 ? PAIR_GAP * u : 0);
 
 		return w;
 	}
@@ -71,12 +75,12 @@ class PDA_Legend ui
 		if(!f || !sk) return 0;
 
 		double scl = PDA_Text.Scale(f, TEXT_PX, u);
-		double ty = y + (Height(u) - f.GetHeight() * scl) * 0.5;
+		double ty = PDA_Text.MidTop(f, scl, y, Height(u));
 		double at = x;
 
 		for(int i = 0; i < actions.Size() && i < keys.Size(); i++)
 		{
-			double pw = PairWidth(f, actions[i], keys[i], u);
+			double pw = PairWidth(f, actions[i], keys[i], u, sk);
 			double gap = i > 0 ? PAIR_GAP * u : 0;
 
 			if(at + gap + pw > right) break;
@@ -98,7 +102,7 @@ class PDA_Legend ui
 	{
 		if(key == "<>")
 		{
-			double w = ARROWS_W * u;
+			double w = KeyWidth(f, key, u, sk);
 			double h = Height(u);
 
 			// A blank cap, then the chevrons as geometry: the face may lack arrows.
@@ -115,7 +119,7 @@ class PDA_Legend ui
 
 		if(key == "<" || key == ">")
 		{
-			double w = ARROW_W * u;
+			double w = KeyWidth(f, key, u, sk);
 			double h = Height(u);
 
 			PDA_Keycap.Blank(sk, x, y, w, u, alpha);

@@ -2,7 +2,7 @@
 // (PB Textures.txt, art under HIRES/PDA). Draw returns 0 when PB is absent.
 //
 // The `p` set is near-black with a hard alpha mask (frame 0: 48044 opaque, 0
-// partial), so DTA_FillColor recolours it cleanly. uac_00..uac_39 have baked red.
+// partial), so DTA_FillColor recolors it cleanly. uac_00..uac_39 have baked red.
 // Pass DTA_FillColor without DTA_AlphaChannel: that flag selects STYLE_Shaded
 // and masks by source intensity (v_draw.cpp:1411-1416), measured 31-49% coverage.
 class PDA_Mark ui
@@ -17,8 +17,8 @@ class PDA_Mark ui
 	// bounds [61, 69, 450, 410]. Callers pass the badge size; these convert it.
 	const FILL_H = 0.666;		// 341 / 512
 	const ASPECT = 1.141;		// 389 / 341
-	const MID_X  = 0.499;		// badge centre, horizontal
-	const MID_Y  = 0.468;		// badge centre, vertical
+	const MID_X  = 0.499;		// badge center, horizontal
+	const MID_Y  = 0.468;		// badge center, vertical
 
 	private clearscope static int Tick()
 	{
@@ -39,7 +39,7 @@ class PDA_Mark ui
 		return size * ASPECT;
 	}
 
-	// Draws the badge `size` tall centred on (cx, cy) in screen pixels. Returns
+	// Draws the badge `size` tall centered on (cx, cy) in screen pixels. Returns
 	// the width covered, or 0 when PB's frames are absent.
 	ui static double Draw(double cx, double cy, double size, Color ink,
 					   double alpha = 1.0)

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Fail on colour literals, named fonts, canvas constants, raw clip calls or unclipped fills outside
+"""Fail on color literals, named fonts, canvas constants, raw clip calls or unclipped fills outside
 their owning files, on an unqualified static in a non-Actor class or one with an unfiled engine base, and on
 a ThinkerIterator without a statnum.
 
 Run: python tools/audit_discipline.py [script dir]. Another mod's classes may extend this mod's. Exit 1 on a violation, 0 otherwise.
---selftest seeds each colour and font form and fails if one goes undetected.
+--selftest seeds each color and font form and fails if one goes undetected.
 """
 import os
 import pathlib
@@ -15,9 +15,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PDA = os.path.join(HERE, "..", "pda_classes")
 ZS = PDA
 
-# Colours with fixed meaning: controller buttons (keycap), the colour parser
+# Colors with fixed meaning: controller buttons (keycap), the color parser
 # (skinservice), automap legend (tabmap), low-ammo thresholds (equipment).
-COLOUR_OK = {"keycap.txt", "skinservice.txt", "tabmap.txt", "tabequipment.txt"}
+COLOR_OK = {"keycap.txt", "skinservice.txt", "tabmap.txt", "tabequipment.txt"}
 
 # Files that resolve a face: skin, PageFont() (page, resultspage),
 # ReadFace() (guide), and headless overlays (mapoverlay, temporal).
@@ -33,12 +33,12 @@ SCROLLED = {"shell/gridtab.txt"}
 FONTS = r"\b(smallfont|bigfont|newsmallfont|newconsolefont|confont|" \
         r"intermissionfont|alterbigfont|originalsmallfont)\b|\bFont\s*\.\s*(FindFont|GetFont)\s*\("
 
-# A colour given as numbers or as a string, whose body strip() has blanked.
-COLOURS = r'Color\s*\(\s*(?:\d|"")|\bColor\s+\w+\s*=\s*""|\b(?:Dim|Fill)\s*\(\s*""'
+# A color given as numbers or as a string, whose body strip() has blanked.
+COLORS = r'Color\s*\(\s*(?:\d|"")|\bColor\s+\w+\s*=\s*""|\b(?:Dim|Fill)\s*\(\s*""'
 
-SEEDS = (("COLOUR", "Color(255, 0, 0);"), ("COLOUR", 'Color c = "FF0000";'),
-         ("COLOUR", 'Color c = Color("red");'), ("COLOUR", 'Screen.Dim("red", 1, 0, 0, 9, 9);'),
-         ("COLOUR", "c = 0xFF0000;"), ("FONT", "let f = BigFont;"),
+SEEDS = (("COLOR", "Color(255, 0, 0);"), ("COLOR", 'Color c = "FF0000";'),
+         ("COLOR", 'Color c = Color("red");'), ("COLOR", 'Screen.Dim("red", 1, 0, 0, 9, 9);'),
+         ("COLOR", "c = 0xFF0000;"), ("FONT", "let f = BigFont;"),
          ("FONT", 'let f = Font.FindFont("BIGFONT");'), ("FONT", 'let f = Font.GetFont("X");'))
 
 # Engine bases a pda class may extend, by whether they descend from Actor (VkDoom
@@ -156,17 +156,17 @@ def files(top=None):
             yield rel, strip(f.read_text(encoding="utf-8"))
 
 def look_fails(path, src):
-    """COLOUR and FONT failures in one stripped source. Exemption sets are keyed by basename."""
+    """COLOR and FONT failures in one stripped source. Exemption sets are keyed by basename."""
     name, fails = os.path.basename(path), []
 
-    if name not in COLOUR_OK and name != "skin.txt":
-        for m in re.finditer(COLOURS, src):
-            fails.append((path, "COLOUR", m.group(0).strip(),
-                          "a literal colour. Add a role to PDA_Skin and "
+    if name not in COLOR_OK and name != "skin.txt":
+        for m in re.finditer(COLORS, src):
+            fails.append((path, "COLOR", m.group(0).strip(),
+                          "a literal color. Add a role to PDA_Skin and "
                           "take it from the skin."))
         for m in re.finditer(r"0x[0-9A-Fa-f]{6,8}\b", src):
-            fails.append((path, "COLOUR", m.group(0),
-                          "a packed colour literal. Same answer: name it "
+            fails.append((path, "COLOR", m.group(0),
+                          "a packed color literal. Same answer: name it "
                           "in PDA_Skin."))
 
     if name not in FONT_OK:
@@ -226,7 +226,7 @@ def main(argv):
                           "statnum the walk needs, e.g. Thinker.STAT_DEFAULT."))
 
     if not fails:
-        print("discipline: colour, font, canvas, clip, fill, scope, bases and statnums "
+        print("discipline: color, font, canvas, clip, fill, scope, bases and statnums "
               "all held across "
               "%d files" % len(list(files())))
         return 0

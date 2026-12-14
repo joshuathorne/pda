@@ -4,9 +4,9 @@ Run: python tools/make_art93.py
 Needs numpy and Pillow.
 
 | Image | Role |
-| bar.png | barArt: dark glass along the foot, FOOT_BAND tall, a hairline on top, deepening downward; tiles across |
+| footband.png | barArt: dark glass along the foot, FOOT_BAND tall, a hairline on top, deepening downward; tiles across |
 | row9.png | rowArt: the open menu name's bar, dark red with a bright edge on the left (insets 8,4,4,4) |
-| melt.png | meltArt: grey stone in courses of slabs, 320 by 200 |
+| melt.png | meltArt: gray stone in courses of slabs, 320 by 200 |
 """
 import os
 import sys
@@ -20,8 +20,8 @@ except ImportError:
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "graphics", "pda93")
 FOOT_BAND = 124         # PDA_Layout.FOOT_BAND
 
-# PLAYPAL's greys, dark to light.
-GREY = [0x13, 0x1b, 0x23, 0x27, 0x2f, 0x37, 0x3b, 0x43, 0x47, 0x4f, 0x57, 0x5b, 0x63, 0x6b, 0x6f, 0x77, 0x7f, 0x83,
+# PLAYPAL's grays, dark to light.
+GRAY = [0x13, 0x1b, 0x23, 0x27, 0x2f, 0x37, 0x3b, 0x43, 0x47, 0x4f, 0x57, 0x5b, 0x63, 0x6b, 0x6f, 0x77, 0x7f, 0x83,
         0x8b, 0x93]
 
 
@@ -56,8 +56,8 @@ def stone(h, w, seed):
 
 
 def rgb(tone):
-    i = np.clip(tone * len(GREY), 0, len(GREY) - 1).astype(int)
-    v = np.array(GREY)[i]
+    i = np.clip(tone * len(GRAY), 0, len(GRAY) - 1).astype(int)
+    v = np.array(GRAY)[i]
     return np.repeat(v[..., None], 3, 2).astype(float)
 
 
@@ -76,7 +76,7 @@ def bar():
     a[:, :, 3] = np.linspace(196, 236, h)[:, None]
     a[0:2] = (0x46, 0x46, 0x46, 255)
     a[2] = (0x14, 0x14, 0x14, 255)
-    save(a, "bar")
+    save(a, "footband")
 
 
 def row():

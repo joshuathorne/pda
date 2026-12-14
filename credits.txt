@@ -9,13 +9,13 @@ the compiled ACS (`acc` over `acs_source/`). What follows is everything else.
 Typefaces — the device faces
 -----------------------------------------------------------------
 
-PDAFACE is a bitmap that `tools/` rasterises from a font installed with
+PDAFACE is a bitmap that `tools/` rasterizes from a font installed with
 Windows. The typeface belongs to its owner:
 
   PDAFACE (graphics/pdafont)   Impact, designed by Geoffrey Lee.
                                (c) 2011 The Monotype Corporation; Impact is a
                                trademark of Stephenson Blake (Holdings) Ltd.
-                               Rasterised by `make_font.py`.
+                               Rasterized by `make_font.py`.
 
 UACTEXT and UACHEAD (graphics/pdauac/font) are drawn by `make_fontuac.py` from
 Saira, (c) 2016 The Saira Project Authors
@@ -41,10 +41,10 @@ Font Awesome 6 Free Solid — the icons
 
 Icons CC BY 4.0, fonts SIL OFL 1.1.  https://fontawesome.com
 
-Every glyph is rasterised out of the OTF and recoloured into this device's
-treatment. `<stem>.png` is the full-colour frame; `<stem>_r.png` is the frame
+Every glyph is rasterized out of the OTF and recolored into this device's
+treatment. `<stem>.png` is the full-color frame; `<stem>_r.png` is the frame
 the UAC Station skin asks for through `PDA_Skin.iconSuffix`, and
-`PDA_Skin.ResolveIcon` falls back to the full-colour frame without it.
+`PDA_Skin.ResolveIcon` falls back to the full-color frame without it.
 
   graphics/<stem>                  <stem>.png               <stem>_r.png
   pdaicon/csh_tab_results          U+F080  chart-bar        U+F080  chart-bar
@@ -74,7 +74,7 @@ the UAC Station skin asks for through `PDA_Skin.iconSuffix`, and
   pdaicon/csh_caretup              U+F0D8  caret-up
   pdaicon/csh_caretdn              U+F0D7  caret-down
 
-Generators: `tools/make_icons.py` (full-colour frames) and
+Generators: `tools/make_icons.py` (full-color frames) and
 `make_retro_icons.py` (1-bit `_r` frames on an 18-pixel grid).
 `make_retro_icons.py` records why its glyphs differ.
 

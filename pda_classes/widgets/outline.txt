@@ -1,6 +1,6 @@
 // PDA_Outline: a model's outline, for a monster the engine draws as a model (PDA_ModelIndex). A menu
 // cannot render a model, so the game's own MD3 is read as it is loaded, one pose is projected in a
-// three-quarter view, and its triangles fill one Shape2D in a single colour.
+// three-quarter view, and its triangles fill one Shape2D in a single color.
 //
 // MD3 (id Tech 3): little-endian; positions are int16 in 1/64 units, x forward, y left, z up. The
 // header gives the surfaces at 100 and their count at 84; a surface gives frames at 72, vertices at
@@ -223,7 +223,7 @@ class PDA_Outline ui
 		return aspect <= 0 ? 0 : min(h, w / aspect);
 	}
 
-	// Fitted in the box, centre-bottom, in one colour.
+	// Fitted in the box, center-bottom, in one color.
 	void Draw(double x, double y, double w, double h, Color col, double alpha)
 	{
 		double dh = FitHeight(w, h);
@@ -236,7 +236,7 @@ class PDA_Outline ui
 		fit.Translate((x + (w - dw) * 0.5, y + h - dh));
 		shape.SetTransform(fit);
 
-		// DrawShapeFill reads red and blue swapped: Decay's cream ink (eee6d4) drew as d4e6ee.
+		// DrawShapeFill reads red and blue swapped: a cream ink eee6d4 draws as d4e6ee.
 		Color swapped = (255 << 24) | (col.b << 16) | (col.g << 8) | col.r;
 		Screen.DrawShapeFill(swapped, alpha, shape);
 	}

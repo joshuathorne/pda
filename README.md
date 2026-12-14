@@ -26,7 +26,7 @@ Any mod can add themes, tabs, and SKILLS (tutorial) pages with video clips. The 
 | Feature | Below UZDoom 5.0.3 and on VKDoom |
 |---|---|
 | NEW GAME episodes and difficulties | Read from the mapset's MAPINFO. When that cannot be read, LAUNCH opens the game's own new game menu. |
-| Title of a mapset that no catalogue lists | The game's name alone, such as DOOM 2 |
+| Title of a mapset that no catalog lists | The game's name alone, such as DOOM 2 |
 | SETTINGS | DEL resets no setting |
 | ARMORY | No EXPLOSIVE mark |
 | Fonts | Some custom fonts give way to the standard one in running text |
@@ -65,7 +65,7 @@ Each default key applies when nothing else is bound to it. Rebind them in the co
 
 ## Tabs
 
-Listed in rail order.
+Listed in rail order. TAB opens the next tab and Shift+TAB the one before, round from the last to the first. When there are more tabs than fit, a list and the bar scroll to keep the open one in view, the mouse wheel scrolls them round from the end to the start, and a side rail draws its rows closer together.
 
 | Tab | Shows | You can |
 |---|---|---|
@@ -73,9 +73,9 @@ Listed in rail order.
 | LOADOUT | Your named weapon sets and every weapon the stack loads, with PB upgrades under their gun. A weapon is locked until you find it; your class's starting weapons are always open | Build and name sets from the weapons you have found; set each set's rules (below) |
 | THIS MAP | The level just finished (end of level only; Arcade Doom) | |
 | PROGRESS | Records for the current mapset (Arcade Doom; appears once a record exists) | |
-| BESTIARY | The monsters of the stack, each greyed until you kill one | |
-| ARMORY | The stack's weapons and upgrades, each weapon greyed until you find it: pick it up in a game and draw it. A weapon from a cheat (`give`), a loadout or ALL FOUND WEAPONS never counts | |
-| EQUIPMENT | PB's equipment, or without it your items, ammo, armor and keys; and every powerup, greyed until you pick one up, with the time left on those running | |
+| BESTIARY | The monsters of the stack, each grayed until you kill one | |
+| ARMORY | The stack's weapons and upgrades, each weapon grayed until you find it: pick it up in a game and draw it. A weapon from a cheat (`give`), a loadout or ALL FOUND WEAPONS never counts | |
+| EQUIPMENT | PB's equipment, or without it your items, ammo, armor and keys; and every powerup, grayed until you pick one up, with the time left on those running | |
 | SKILLS | Guide pages, the PDA's own and those of every loaded mod that offers them | Read text, key binds, pictures and video |
 | MAP | The automap, flat or 3D (in a level and at the end of one) | Drag to orbit (3D) or pan (flat); turn the orbit with the corner dial; pan with WASD; change the style with M or the STYLE button; toggle layers with the chips under the map. Monsters, items and keys show only in rooms you have explored |
 | SETTINGS | The whole Options menu, drawn by the device: the engine's categories in a column, GENERAL for its single rows, a mod with its own main menu entry at the top, every other mod under MODS. A changed setting reads (changed), and each category counts them | Search by typing; change any setting; type a slider's value with Enter, or drag its number; remove one key from a binding with its x or Del; Undo (Backspace) and Undo All; Reset Page; watch a setting change over the game with Shift+Enter or pad Y |
@@ -83,7 +83,7 @@ Listed in rail order.
 | AUTOSAVE | The autosave's settings | See [Autosave](#autosave) |
 | SAVE | Your saves (in a level only) | Save to a new slot or over an old one |
 | LOAD | Your saves | Load or delete a save |
-| REPLACE UI | Whether Escape opens the device, the theme, and Arcade Doom's theme when it is loaded | Turn it on or off; choose a theme; choose an arcade theme |
+| UI | Whether Escape opens the device, the theme, and Arcade Doom's theme when it is loaded | Turn it on or off; choose a theme; choose an arcade theme |
 | QUIT | | Leave the game, after a yes/no |
 
 
@@ -102,13 +102,14 @@ Options > PDA Settings.
 
 | Setting | Default | Effect |
 |---|---|---|
-| Theme | DOOM 1993 | The device's theme: DOOM 1993, UAC Station, Ghost, or one from another mod. Also on REPLACE UI |
-| Navigation | Theme's Own | Rail, wheel or menu; Theme's Own takes the theme's choice. The mouse wheel turns a wheel that does not show every destination |
+| Theme | DOOM 1993 | The device's theme: DOOM 1993, UAC Station, Ghost, or one from another mod. Also on UI |
+| Navigation | Theme's Own | Every theme has a rail down one side, a bar along the top or bottom and a wheel of its own: Rail, Bar or Wheel shows that one, Theme's Own the one it is made with. The mouse wheel turns a wheel that does not show every destination |
+| Bar Position | Top | Where the bar stands: along the top of the screen or the bottom |
 | Theme Effects | On | Off: no page transitions, text effects, frame or status bar |
 | PDA Replaces Main Menu | Off | Escape opens the device in place of the main menu |
 | PDA Map Replaces Automap | On | The device's map draws over the automap |
 | Automap Opens In | 3D | The automap overlay's first view: Flat, 3D or Last Used |
-| Map Style | Lights | Lights: you, monsters and keys glow and light the walls. Diorama: monsters, keys and you stand on the map as figures. Classic: markers and an arrow. In Lights and Diorama, red monsters are awake, amber ones asleep, and locked doors show their key's colour. From A Mod: the style another mod adds, chosen with the STYLE button; Lights until there is one |
+| Map Style | Lights | Lights: you, monsters and keys glow and light the walls. Diorama: monsters, keys and you stand on the map as figures. Classic: markers and an arrow. In Lights and Diorama, red monsters are awake, amber ones asleep, and locked doors show their key's color. From A Mod: the style another mod adds, chosen with the STYLE button; Lights until there is one |
 | Map Marker Size | 100% | Size of the map's markers and figures, 40% to 300% |
 | Count Up On Open | On | Numbers count up when the device opens at the end of a level |
 | Read The Corruption Cards Deck | On | Shown with Corruption Cards. Reads the active Corruption Cards deck. Turn off if a Corruption Cards update breaks the CORRUPTION CARDS tab |
@@ -121,7 +122,7 @@ Console-only settings:
 
 | Cvar | Default | Effect |
 |---|---|---|
-| `pda_skin_roles` | `""` | Colour overrides over the current skin, as `role=value\|role=value` (for example `accent=ff4040\|rule=802020`) |
+| `pda_skin_roles` | `""` | Color overrides over the current skin, as `role=value\|role=value` (for example `accent=ff4040\|rule=802020`) |
 | `pda_map_theme` | `""` | Name of the map style another mod adds, used when Map Style is From A Mod |
 | `pda_map_roles` | `""` | Overrides over the current map style, as `role=value\|role=value` (for example `awake=f0ff60\|glow=1.2`) |
 | `pda_map_3d` | 1 | The MAP tab opens in the 3D view; switching views updates it |
@@ -136,7 +137,7 @@ The autosave saves after you make progress, at a moment when it is safe.
 - Safe: no awake monster within range targets you, no sleeping monster within range can see you, health is at or above the preset's lowest health, you are on the ground, you have not just been hurt, you are not firing, you are not morphed, you are not on a damaging floor, the preset's calm time has passed, and its wait has passed since you took a key, used a switch or crossed a trigger line, or a shot by you or at you set one off.
 - A save also lands one second into a new game.
 - It never saves in a multiplayer game or on a practice map that another mod marks.
-- AUTOSAVING shows at the bottom centre of the screen while it saves.
+- AUTOSAVING shows at the bottom center of the screen while it saves.
 - The load list marks each autosave with a note.
 
 Set it on the SAVE tab or in PDA Settings: Off, Rarely, Normal (the default) or Often.

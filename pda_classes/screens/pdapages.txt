@@ -80,15 +80,15 @@ class PDA_Pages : Service
 		return Wads.CheckNumForFullName(path) >= 0 ? "|VIDEO;" .. path : "";
 	}
 
-	// REPLACE UI lists the arcade's themes beside the device's when Arcade Doom is loaded (tabreplaceui.txt).
+	// UI lists the arcade's themes beside the device's when Arcade Doom is loaded (tabreplaceui.txt).
 	private ui static String Themes()
 	{
 		Array<String> arcade;
 		PDA_ArcData.ArcadeThemes(arcade);
 
 		return "HEAD;THEMES"
-			.. (arcade.Size() > 0 ? "|TEXT;REPLACE UI: changes the PDA's theme and the arcade's."
-								  : "|TEXT;REPLACE UI: changes the PDA's theme.")
+			.. (arcade.Size() > 0 ? "|TEXT;UI: changes the PDA's theme and the arcade's."
+								  : "|TEXT;UI: changes the PDA's theme.")
 			.. Clip("themes");
 	}
 

@@ -225,7 +225,7 @@ class PDA_GridTab : PDA_Tab
 	protected virtual String HeadFigure(double p) { return ""; }
 	protected virtual String HeadSub(double p) { return ""; }
 
-	// Title ("" for none), figure and sub-line, centred. Returns the sub-line's bottom and
+	// Title ("" for none), figure and sub-line, centered. Returns the sub-line's bottom and
 	// its reveal progress.
 	protected double, double DrawHeading(Font f, double y, double u, String title)
 	{
@@ -289,13 +289,6 @@ class PDA_GridTab : PDA_Tab
 		y = SumFig(f, lx, rx, y, lh, scl, "GLORY CHAIN", sum[PDA_ArcData.SUM_GLORY],
 				   Font.CR_ORANGE);
 		y = SumFig(f, lx, rx, y, lh, scl, "STYLE", sum[PDA_ArcData.SUM_STYLES], Font.CR_PURPLE);
-
-		// The source with the most kills; THIS MAP breaks them all down in DrawSources.
-		String topSrc = sum[PDA_ArcData.SUM_TOP_SOURCE];
-
-		if(topSrc.Length() > 0)
-			y = SumFig(f, lx, rx, y, lh, scl, "DEADLIEST", sum[PDA_ArcData.SUM_TOP_KILLS],
-					   Font.CR_ICE, false, topSrc .. " ");
 
 		// Damage prevented by cancels, total and largest single; zero with the intent chain off.
 		if(sum[PDA_ArcData.SUM_DENIED].ToInt() > 0)
@@ -523,7 +516,7 @@ class PDA_GridTab : PDA_Tab
 			DrawCellArt(CellField(i, F_SPRITE), CellField(i, F_CLASS), midX, baseY, cellW, artH, la,
 						locked);
 
-			// Every cell is labelled: variants share a base sprite and differ
+			// Every cell is labeled: variants share a base sprite and differ
 			// only by translation, which the sprite name does not carry.
 			// Shrunk to fit: 18 wide glyphs (the tag cap) measure 1.11x a cell.
 			// Locked cells show "???".
@@ -661,7 +654,7 @@ class PDA_GridTab : PDA_Tab
 						   DTA_Alpha, hide ? alpha * SILHOUETTE_ALPHA : alpha);
 	}
 
-	// Cell portrait, fitted and anchored centre-bottom, ignoring sprite offsets.
+	// Cell portrait, fitted and anchored center-bottom, ignoring sprite offsets.
 	// `locked` draws the DrawArt silhouette.
 	private void DrawCellArt(String sprite, String cls, double midX, double baseY,
 							 double cellW, double artH, double alpha,
@@ -683,7 +676,7 @@ class PDA_GridTab : PDA_Tab
 		PDA_Grid.EmptySlot(Sk(), midX, baseY, cellW, artH, alpha);
 	}
 
-	// The outline of a class's body model in the box, centre-bottom: in the theme's ink, or as the
+	// The outline of a class's body model in the box, center-bottom: in the theme's ink, or as the
 	// locked silhouette. False when the class has none.
 	protected bool DrawOutline(String cls, double x, double y, double w, double h, double alpha,
 							   bool locked = false)
@@ -830,7 +823,7 @@ class PDA_GridTab : PDA_Tab
 
 		String range = String.Format("%d-%d OF %d", first + 1, last, cells);
 
-		// Centred under the bar, inside the screen.
+		// Centered under the bar, inside the screen.
 		double rangeX = min(cx, page.glassX + page.glassW - page.PWidth(f, range, 0.22 * u) * 0.5 - 8 * u);
 
 		page.PText(f, range, rangeX, by + h + 2 * u, Font.CR_GRAY, 0.22 * u, true, 1.0);

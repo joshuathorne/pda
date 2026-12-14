@@ -1,12 +1,12 @@
-// PDA_Wheel: the rail as a wheel, its centre off the left or right edge of the screen. Each
+// PDA_Wheel: the rail as a wheel, its center off the left or right edge of the screen. Each
 // destination is a spoke: its name along the spoke, its icon at the rim. The wheel turns the open
 // one to the pointer. A skin asks for it with nav=wheel, sets how many destinations show at once,
 // and dresses it with the wheel art slots (PDA_Skin); undressed, it draws the PDA's own art in the
-// skin's colours. Art is drawn for the left edge, and mirrored for the right.
+// skin's colors. Art is drawn for the left edge, and mirrored for the right.
 class PDA_Wheel : PDA_Tabs
 {
-	// Design units from the centre. Art is one pixel a unit (tools/make_wheelart.py).
-	const CENTRE    = -170.0;	// of the wheel, in from the screen's edge
+	// Design units from the center. Art is one pixel a unit (tools/make_wheelart.py).
+	const CENTER    = -170.0;	// of the wheel, in from the screen's edge
 	const RIM       =  580.0;
 	const SEAT      =  532.0;	// icons
 	const LABEL_OUT =  486.0;	// names end here
@@ -49,7 +49,7 @@ class PDA_Wheel : PDA_Tabs
 	private double wasMS;
 	private bool opened;
 
-	private double cx, cy;		// the centre, screen pixels
+	private double cx, cy;		// the center, screen pixels
 	private int dir;			// 1 with the spokes pointing right, -1 left
 
 	private int shows;			// PDA_Skin.wheelShows
@@ -94,7 +94,7 @@ class PDA_Wheel : PDA_Tabs
 		h = Screen.GetHeight();
 
 		dir = edge == PDA_Layout.NAV_RIGHT ? -1 : 1;
-		cx = dir > 0 ? x + CENTRE * u : x + w - CENTRE * u;
+		cx = dir > 0 ? x + CENTER * u : x + w - CENTER * u;
 		cy = h * 0.5;
 	}
 
@@ -298,7 +298,7 @@ class PDA_Wheel : PDA_Tabs
 		double wide = f.StringWidth(said) * scl;
 
 		// From the hub, or from the screen's edge where the spoke runs off it.
-		double room = (LABEL_OUT - max(LABEL_IN, (SIDE_GAP - CENTRE) / max(0.1, c))) * u;
+		double room = (LABEL_OUT - max(LABEL_IN, (SIDE_GAP - CENTER) / max(0.1, c))) * u;
 
 		// A steep spoke leaves the screen before its name starts.
 		if(room <= 0) return;
@@ -327,7 +327,7 @@ class PDA_Wheel : PDA_Tabs
 	{
 		double r = 0;
 		double c = cos(ang), s = sin(ang);
-		double up = f.GetHeight() * scl * 0.5 - (shade ? max(1.0, 1.5 * u) : 0.0);
+		double up = f.GetHeight() * scl * PDA_FaceInk.Mid(f) - (shade ? max(1.0, 1.5 * u) : 0.0);
 
 		int len = str.Length();
 
@@ -336,7 +336,7 @@ class PDA_Wheel : PDA_Tabs
 			int ch;
 			[ch, at] = str.GetNextCodePoint(at);
 
-			// DTA_Rotate turns anticlockwise about the glyph's corner (v_2ddrawer.cpp:530-546).
+			// DTA_Rotate turns counterclockwise about the glyph's corner (v_2ddrawer.cpp:530-546).
 			Screen.DrawChar(f, col, nx + c * r + s * up, ny + s * r - c * up, ch,
 							DTA_ScaleX, scl, DTA_ScaleY, scl,
 							DTA_TopLeft, true, DTA_Rotate, -ang,
@@ -363,7 +363,7 @@ class PDA_Wheel : PDA_Tabs
 		PDA_Chrome.Chevron(px - (dir < 0 ? 14 * u : 0.0), cy - 14 * u, 28 * u, sk.accent, 0.95 * alpha, u * 2, dir < 0);
 	}
 
-	// Art that stays put: its left edge at the screen's edge, centred on the wheel. `tint` colours
+	// Art that stays put: its left edge at the screen's edge, centered on the wheel. `tint` colors
 	// white art; 0 leaves the art as it is.
 	private void Still(TextureID t, double alpha, Color tint = 0)
 	{
@@ -372,7 +372,7 @@ class PDA_Wheel : PDA_Tabs
 		Art(t, dir > 0 ? x : x + w - sz.x * u, cy - sz.y * u * 0.5, 0, 0, 0, alpha, tint);
 	}
 
-	// Art that turns about the wheel's centre, its own centre there.
+	// Art that turns about the wheel's center, its own center there.
 	private void Turning(TextureID t, double ang, double alpha, Color tint = 0)
 	{
 		Vector2 sz = TexMan.GetScaledSize(t);
@@ -388,7 +388,7 @@ class PDA_Wheel : PDA_Tabs
 
 		Vector2 sz = TexMan.GetScaledSize(t);
 
-		// DTA_FillColor replaces the art's own colour, so it is left out for coloured art.
+		// DTA_FillColor replaces the art's own color, so it is left out for colored art.
 		if(tint.a + tint.r + tint.g + tint.b > 0)
 			Screen.DrawTexture(t, false, px, py,
 							   DTA_DestWidthF, sz.x * u, DTA_DestHeightF, sz.y * u,

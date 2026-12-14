@@ -57,15 +57,16 @@ nosave noarchive int pda_text_face = 0;
 // Whether such a face is drawn with an outline: ringScale is not 0.
 nosave noarchive bool pda_text_ring = true;
 
-// Its whiteText, grayText, dimText and goldText, as font colours; -1 is the device's own. Published
+// Its whiteText, grayText, dimText and goldText, as font colors; -1 is the device's own. Published
 // with pda_text_gain.
 nosave noarchive int pda_text_white = -1;
 nosave noarchive int pda_text_gray = -1;
 nosave noarchive int pda_text_dim = -1;
 nosave noarchive int pda_text_gold = -1;
 
-// Navigation, PDA_Page.ENav.
+// Navigation, PDA_Page.ENav, and the bar's edge, PDA_Page.EBarEdge.
 nosave int pda_nav = 0;
+nosave int pda_bar_edge = 0;
 
 // Live skin overrides, "role=value|role=value", applied over the current skin.
 // The same format as skin.roles.
@@ -87,7 +88,7 @@ nosave bool pda_cc_bridge = true;
 nosave noarchive string pda_map_pack  = "";	// e.g. "DOOM 2: BACK TO SATURN X"
 nosave noarchive string pda_map_title = "";	// the map's own name, or ""
 
-// Device appearance and behaviour on every page.
+// Device appearance and behavior on every page.
 
 // Theme effects: page transitions, text effects, frame, graticule, header plate and
 // status bar. The `_on` suffix avoids a case-insensitive clash with class PDA_Chrome.
@@ -132,7 +133,7 @@ nosave int		pda_map_overlay_view	= 1;
 nosave bool		pda_map_overlay			= true;
 
 // ARMORY view strip: a chain whose subject ends at least pda_view_return percent of its box from its start,
-// in at most pda_view_return_frames frames, is a toggle and plays back to its start (CSH_Armoury.ViewReturnsAt).
+// in at most pda_view_return_frames frames, is a toggle and plays back to its start (CSH_Armory.ViewReturnsAt).
 // Selects 7 of the 107 chains in pda_weapon_crops.txt.
 nosave noarchive int	pda_view_return			= 12;
 nosave noarchive int	pda_view_return_frames	= 8;

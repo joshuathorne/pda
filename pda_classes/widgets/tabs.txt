@@ -66,8 +66,14 @@ class PDA_Tabs ui
 
 		// Rows shrink so every destination fits above the screen's bottom edge, or the skin's bar.
 		double foot = Screen.GetHeight() - (sk && sk.barArt.IsValid() ? PDA_Layout.FOOT_BAND * u : 0.0);
+		int n = max(1, labels.Size());
 
-		h = min(((sk && sk.railIconsOnly) ? ICON_H : TAB_H) * u, (foot - y) / max(1, labels.Size()));
+		// In the skin's frame (navArt) the rows stand centered on the edge, inside the frame's bands.
+		let fr = sk ? sk.navArt : null;
+		double ft = fr ? fr.top * u : 0.0, room = foot - y - (fr ? (fr.top + fr.bottom) * u : 0.0);
+
+		h = min(((sk && sk.railIconsOnly) ? ICON_H : TAB_H * (fr ? NameGain(sk) : 1.0)) * u, room / n);
+		if(fr) y += ft + (room - n * h) * 0.5;
 	}
 
 	// A pure function of the unit: the page needs the rail's width before
@@ -79,13 +85,21 @@ class PDA_Tabs ui
 
 	virtual double Width(double unit, PDA_Skin sk = null) const
 	{
-		return ((sk && sk.railIconsOnly) ? ICON_W : TAB_W * NameGain(sk)) * unit;
+		double frame = sk && sk.navArt ? sk.navArt.left + sk.navArt.right : 0.0;
+
+		return ((sk && sk.railIconsOnly) ? ICON_W : TAB_W * NameGain(sk) + frame) * unit;
 	}
 
 	// The skin's size for the navigation's names.
 	private double NameGain(PDA_Skin sk) const
 	{
-		return sk ? max(1.0, sk.wheelText) : 1.0;
+		return max(1.0, RailText(sk));
+	}
+
+	// The skin's railText, else its wheelText: the size of a list's and a side rail's names.
+	protected double RailText(PDA_Skin sk) const
+	{
+		return !sk ? 1.0 : sk.railText > 0 ? sk.railText : sk.wheelText;
 	}
 
 	virtual double TabTop(int i) const { return y + i * h; }
@@ -109,32 +123,47 @@ class PDA_Tabs ui
 	{
 		if(!sk || labels.Size() == 0 || alpha <= 0.0) return;
 
-		double iconPx = min((sk.railIconsOnly ? ICON_SM : ICON) * u, h - 3 * u);
+		let fr = sk.navArt;
+		double gain = fr ? NameGain(sk) : 1.0;
+		double iconPx = min((sk.railIconsOnly ? ICON_SM : ICON * gain) * u, h - 3 * u);
 		double scl = PDA_Text.Scale(f, LABEL_PX * NameGain(sk), u);
+
+		// The rows stand inside the frame's side bands.
+		double rx = fr ? x + fr.left * u : x, rw = fr ? w - (fr.left + fr.right) * u : w;
 		double pad = 14 * u;
+		bool celled = sk.railCellArt || sk.railCellOnArt;
+
+		if(fr) fr.Draw(int(x), int(y - fr.top * u), int(w), int(labels.Size() * h + (fr.top + fr.bottom) * u), u, alpha);
 
 		for(int i = 0; i < labels.Size(); i++)
 		{
 			double ty = TabTop(i);
 			bool on = (i == active);
 			bool hot = (i == hover);
-
-			if(on)
-				PDA_Clip.Fill(sk.select, 0.92 * alpha,
-						      int(x), int(ty), int(w), int(h - 3 * u));
-			else if(hot)
-				PDA_Clip.Fill(sk.hover, 0.75 * alpha,
-						      int(x), int(ty), int(w), int(h - 3 * u));
-
-			// Active marker on the edge facing the content.
 			double mt = max(1.0, 3 * u);
 
-			PDA_Clip.Fill(on ? sk.accent : sk.accentDim,
-					      (on ? 0.95 : 0.30) * alpha,
-					      int(edge == PDA_Layout.NAV_RIGHT ? x : x + w - mt), int(ty), max(1, int(mt)),
-					      int(h - 3 * u));
+			// Each row's cell, the open one's in railCellOnArt, and half of it under the pointer; without
+			// cell art, a fill and a line on the edge facing the content.
+			if(celled)
+			{
+				let art = on && sk.railCellOnArt ? sk.railCellOnArt : sk.railCellArt;
 
-			// Icon left of the label; centred when the rail is icon-only.
+				if(art) art.Draw(int(rx), int(ty), int(rw), int(h), u, alpha);
+				if(hot && !on && sk.railCellOnArt) sk.railCellOnArt.Draw(int(rx), int(ty), int(rw), int(h), u, 0.45 * alpha);
+			}
+			else
+			{
+				if(on || hot)
+					PDA_Clip.Fill(on ? sk.select : sk.hover, (on ? 0.92 : 0.75) * alpha,
+								  int(rx), int(ty), int(rw), int(h - 3 * u));
+
+				PDA_Clip.Fill(on ? sk.accent : sk.accentDim,
+						      (on ? 0.95 : 0.30) * alpha,
+						      int(edge == PDA_Layout.NAV_RIGHT ? rx : rx + rw - mt), int(ty), max(1, int(mt)),
+						      int(h - 3 * u));
+			}
+
+			// Icon left of the label; centered when the rail is icon-only.
 			bool bare = sk.railIconsOnly;
 
 			if(icons[i].Length() > 0)
@@ -143,18 +172,17 @@ class PDA_Tabs ui
 				TextureID ic = sk.ResolveIcon(icons[i]);
 
 				PDA_Viewport.DrawFitted(
-					PDA_Rect.Make(bare ? x + (w - iconPx) * 0.5 : x + pad,
+					PDA_Rect.Make(bare ? rx + (rw - iconPx) * 0.5 : rx + pad,
 								  ty + (h - 3 * u - iconPx) * 0.5, iconPx, iconPx),
 					ic, (on ? 1.0 : 0.55) * alpha);
 			}
 
 			if(!bare)
 			{
-				double lx = x + pad + iconPx + 10 * u;
+				double lx = rx + pad + iconPx + 10 * u;
 
-				PDA_Text.Draw(f, PDA_Text.Fit(f, labels[i], x + w - mt - lx, scl), lx,
-							  ty + (h - 3 * u) * 0.5
-								 - f.GetHeight() * scl * 0.5,
+				PDA_Text.Draw(f, PDA_Text.Fit(f, labels[i], rx + rw - mt - lx, scl), lx,
+							  PDA_Text.MidTop(f, scl, ty, h - 3 * u),
 							  on ? Font.CR_WHITE : Font.CR_GRAY,
 							  scl, false, (on ? 1.0 : 0.85) * alpha, 0, sk.ringScale);
 			}

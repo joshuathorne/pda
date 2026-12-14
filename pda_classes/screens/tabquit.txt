@@ -107,7 +107,7 @@ class PDA_TabQuit : PDA_GridTab
 		what.Push("Quit");
 		keys.Push("Enter");
 
-		double w = PDA_Legend.PairWidth(f, what[0], keys[0], u);
+		double w = PDA_Legend.PairWidth(f, what[0], keys[0], u, Sk());
 
 		PDA_Legend.Draw(f, Sk(), what, keys, cx - w * 0.5, y, boxX + boxW, u, page.LabelAlpha(p));
 	}

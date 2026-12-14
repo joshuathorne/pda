@@ -8,7 +8,7 @@ class PDA_Ghost : Service
 	{
 		if(request == "skin.name")  return THEME;
 		if(request == "skin.base")  return "plain";
-		if(request == "skin.roles") return Colours() .. Type() .. Page() .. Art();
+		if(request == "skin.roles") return Colors() .. Type() .. Page() .. Art();
 
 		if(request == "skin.map")
 			return "wall=2f9cff|edge=1c5c94|secret=c86bff|missed=7a3aa8|you=e8fbff|item=ffc84a"
@@ -17,7 +17,7 @@ class PDA_Ghost : Service
 		return "";
 	}
 
-	private clearscope static String Colours()
+	private clearscope static String Colors()
 	{
 		return "ground=02060d|dim=1.0|chassis=0a1c30|glass=030a14|glassEdge=2a8cff|well=02070f"
 			.. "|rule=1f6fc0|divider=15446f|scan=2a8cff"
@@ -34,8 +34,15 @@ class PDA_Ghost : Service
 
 	private clearscope static String Page()
 	{
-		return "|header=0|frameRules=0|nav=list|navEdge=left|iconSuffix=_r|cue=menu/cursor"
-			.. "|decode=1|wire=2a8cff|wireAlpha=0.38";
+		return "|header=0|frameRules=0|nav=list|iconSuffix=_r|cue=menu/cursor"
+			.. "|decode=1|wire=2a8cff|wireAlpha=0.38"
+			// The bar: names on a holo strip, the open one in brackets (tools/make_bars.py, ghost).
+			.. "|barIcons=0|barStripArt=graphics/pdaghost/strip9.png,24,3,24,5"
+			.. "|barCellOnArt=graphics/pdaghost/bracket9.png,11,20,11,20"
+			// The wheel: a holo ring (tools/make_wheels.py, ghost).
+			.. "|wheelEdge=left|wheelShows=9|wheelArt=graphics/pdaghost/holo.png"
+			.. "|wheelRimArt=graphics/pdaghost/holo_rim.png|pointerArt=graphics/pdaghost/holo_pointer.png"
+			.. "|seatArt=graphics/pdaghost/holo_seat.png|seatOnArt=graphics/pdaghost/holo_seat_on.png";
 	}
 
 	private clearscope static String Art()
@@ -46,7 +53,7 @@ class PDA_Ghost : Service
 			.. "|controlForm=pixel|chipArt=graphics/pdaghost/button9.png,21,3,21,3|chipOnArt=graphics/pdaghost/button9_on.png,21,3,21,3"
 			.. "|rowArt=graphics/pdaghost/row9.png,12,3,96,3"
 			.. "|cursorArt=graphics/pdaghost/cursor0.png|cursorArt2=graphics/pdaghost/cursor1.png"
-			.. "|barArt=graphics/pdaghost/bar.png|barStats=1"
+			.. "|barArt=graphics/pdaghost/footband.png|barStats=1"
 			.. "|gaugeArt=graphics/pdaghost/gauge.png|gaugeArt2=graphics/pdaghost/gauge2.png"
 			.. "|faceArt=graphics/pdaghost/face.png"
 			.. "|emblem=graphics/pdaghost/reticle.png|emblemAlpha=0.16|emblemFrac=0.9|emblemBiasX=0.5|emblemSpin=-4";

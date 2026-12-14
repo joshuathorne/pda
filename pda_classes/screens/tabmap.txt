@@ -20,7 +20,7 @@ class PDA_TabMap : PDA_SharedTab
 	override String Icon() { return "graphics/pdaicon/pda_tab_map.png"; }
 
 	// Sorts after SKILLS.
-	override int Order() { return 55; }
+	override int Order() { return 25; }
 
 	// Absent at the title screen, which has no level geometry.
 	override int Contexts()
@@ -90,7 +90,7 @@ class PDA_TabMap : PDA_SharedTab
 	// pda_map_style: the contributed style that pda_map_theme names (PDA_MapTheme).
 	const STYLE_MOD = LOOKS;
 
-	// Lights: an unlit wall's opacity over its own, and how fast light takes over its colour.
+	// Lights: an unlit wall's opacity over its own, and how fast light takes over its color.
 	const LIT_DARK  = 0.42;
 	const LIT_TAKE  = 1.6;
 
@@ -332,7 +332,7 @@ class PDA_TabMap : PDA_SharedTab
 		TH_KEY,
 	}
 
-	// Camera. camX/camY is the map point at the viewport centre; zoomMul multiplies
+	// Camera. camX/camY is the map point at the viewport center; zoomMul multiplies
 	// the fit scale, so a resize keeps the view.
 	private double camX, camY;
 	private double zoomMul;
@@ -512,7 +512,7 @@ class PDA_TabMap : PDA_SharedTab
 		hintNote = note;
 	}
 
-	// Centres the view on a point each frame (overlay). The flat view at ZOOM_MIN shows the
+	// Centers the view on a point each frame (overlay). The flat view at ZOOM_MIN shows the
 	// whole explored extent instead. DrawBody frames the orbit.
 	void FollowTo(double wx, double wy)
 	{
@@ -869,7 +869,7 @@ class PDA_TabMap : PDA_SharedTab
 		return z;
 	}
 
-	// Line kind, for colour.
+	// Line kind, for color.
 	private int KindOf(Line l) const
 	{
 		// A secret sector on either side takes precedence.
@@ -1058,7 +1058,7 @@ class PDA_TabMap : PDA_SharedTab
 		return room[at] > 0;
 	}
 
-	// A lock or key colour: KEYS yellow where LOCKDEFS gives none (0, or -1 for an unknown
+	// A lock or key color: KEYS yellow where LOCKDEFS gives none (0, or -1 for an unknown
 	// lock; a_keys.cpp:532-564), and a dark one lightened.
 	private Color KeyTint(Color c)
 	{
@@ -1089,7 +1089,7 @@ class PDA_TabMap : PDA_SharedTab
 
 	private Color YouColor() const { return Themed(theme.you, Color(255, 255, 255)); }
 
-	// A theme's colour, or `own` where it sets none. Opaque white reads as no DTA_FillColor
+	// A theme's color, or `own` where it sets none. Opaque white reads as no DTA_FillColor
 	// (VkDoom v_draw.cpp:1079-1085), so the alpha goes.
 	private clearscope static Color Themed(Color c, Color own)
 	{
@@ -1190,7 +1190,7 @@ class PDA_TabMap : PDA_SharedTab
 	private double MapAtX(double sx) const { return camX + (sx - (vx + vw * 0.5)) / drawS; }
 	private double MapAtY(double sy) const { return camY - (sy - (vy + vh * 0.5)) / drawS; }
 
-	// Keeps the viewport inside the extent; centres any axis the extent does not fill.
+	// Keeps the viewport inside the extent; centers any axis the extent does not fill.
 	private void ClampCam()
 	{
 		if(drawS <= 0) return;
@@ -1280,7 +1280,7 @@ class PDA_TabMap : PDA_SharedTab
 		return way > 0 ? dist > d * ORBIT_NEAR : dist < d * ORBIT_FAR;
 	}
 
-	// Anchored on the pointer over the viewport, else the centre.
+	// Anchored on the pointer over the viewport, else the center.
 	private void ZoomBy(double steps)
 	{
 		// 3D zoom changes the orbit radius only; a pointer anchor would drift the focus.
@@ -1448,7 +1448,7 @@ class PDA_TabMap : PDA_SharedTab
 		dist = clamp(dist, d * ORBIT_NEAR, d * ORBIT_FAR);
 	}
 
-	// `margin` admits a mark centred just outside whose body reaches in.
+	// `margin` admits a mark centered just outside whose body reaches in.
 	private bool InViewport(double x, double y, double margin = 0) const
 	{
 		return vw > 0 && vh > 0
@@ -1792,7 +1792,7 @@ class PDA_TabMap : PDA_SharedTab
 
 		double panelH = max(120 * u, page.bottom - y - StripHeight(u) - STRIP_GAP * u);
 
-		// Full content width; the fit centres a level of any aspect. DrawBody counts
+		// Full content width; the fit centers a level of any aspect. DrawBody counts
 		// the lines the caption reads.
 		DrawBody(f, left, y, right - left, panelH, u);
 
@@ -1802,7 +1802,7 @@ class PDA_TabMap : PDA_SharedTab
 	}
 
 	// Map name, explored percentage and secrets on one row; three draws so the
-	// percentage keeps its colour.
+	// percentage keeps its color.
 	private void DrawCaption(Font f, double y, double capScl)
 	{
 		double p = page.Reveal(PDA_Page.ROW_STEP);
@@ -1877,8 +1877,8 @@ class PDA_TabMap : PDA_SharedTab
 			camSet = true;
 		}
 
-		// The overlay's flat view at zoom 1 stays centred (ClampCam). Either clamp would pull a followed
-		// player off centre at the explored edge.
+		// The overlay's flat view at zoom 1 stays centered (ClampCam). Either clamp would pull a followed
+		// player off center at the explored edge.
 		if(view3d)
 		{
 			if(!follow) ClampFocus();
@@ -2084,7 +2084,7 @@ class PDA_TabMap : PDA_SharedTab
 							 int(a * 255));
 	}
 
-	// Colour, alpha and thickness per line kind; shared by 2D and 3D.
+	// Color, alpha and thickness per line kind; shared by 2D and 3D.
 	private void LineLook(int k, double u, out Color col, out double a, out double t)
 	{
 		col = LayerColor(LayerOf(k));
@@ -2145,7 +2145,7 @@ class PDA_TabMap : PDA_SharedTab
 
 	// Lights
 
-	// Walls and edges take light; secrets keep their colour.
+	// Walls and edges take light; secrets keep their color.
 	private bool Lightable(int k) const
 	{
 		return look == LOOK_LIGHTS && (k == LN_SOLID || k == LN_TWOSIDED);
@@ -2201,7 +2201,7 @@ class PDA_TabMap : PDA_SharedTab
 		if(wall) Stroke3D(x1, y1, cz1[i] + dc * f0, x2, y2, cz1[i] + dc * f1, col, a * 0.75, t);
 	}
 
-	// A wall of colour `col` as lit at a map point: its colour, and its opacity over its own.
+	// A wall of color `col` as lit at a map point: its color, and its opacity over its own.
 	private Color, double Lit(double x, double y, Color col) const
 	{
 		double r, g, b;
@@ -2577,7 +2577,7 @@ class PDA_TabMap : PDA_SharedTab
 	}
 
 	// Thing mark in screen space: the classic look's, and every look's items and legend. Shapes
-	// identify kinds: a key colour can match the monster amber. The caller of a monster mark
+	// identify kinds: a key color can match the monster amber. The caller of a monster mark
 	// sets the ground.
 	private void Mark(int k, double sx, double sy, Color col, double m,
 					  double alpha) const
@@ -2600,7 +2600,7 @@ class PDA_TabMap : PDA_SharedTab
 
 		double h = m * 0.5;
 
-		// Clears the wireframe under the mark with the skin's ground colour.
+		// Clears the wireframe under the mark with the skin's ground color.
 		PDA_Clip.Fill(Sk().ground, alpha * 0.75,
 				      int(sx - h - 1), int(sy - h - 1),
 				      max(1, int(m + 2)), max(1, int(m + 2)));
@@ -2857,7 +2857,7 @@ class PDA_TabMap : PDA_SharedTab
 		Mark(TH_ITEM, sx, sy, col, m, max(0.6, 0.95 * fade));
 	}
 
-	// A key's sprite on a base of its colour.
+	// A key's sprite on a base of its color.
 	private void DrawKey(int i, double sx, double sy, Color col, double u)
 	{
 		Stand(sx, sy, KEY_PX * u * MarkScale() * 0.55, 0, col, 1.0, false);
@@ -2914,7 +2914,7 @@ class PDA_TabMap : PDA_SharedTab
 		}
 	}
 
-	// Locked doors and switches in their key's colour: a thick line, or in 3D a barred panel.
+	// Locked doors and switches in their key's color: a thick line, or in 3D a barred panel.
 	private void DrawLocks(double u)
 	{
 		for(int i = 0; i < lineLock.Size(); i++)
@@ -2930,7 +2930,7 @@ class PDA_TabMap : PDA_SharedTab
 	}
 
 	// A panel on cached line i, on the taller side's floor: a closed door's own sector has no
-	// height. Bars fill it, since the engine swaps red and blue in a Shape2D's colour
+	// height. Bars fill it, since the engine swaps red and blue in a Shape2D's color
 	// (VkDoom hw_draw2d.cpp:90 corrects only its own buffer).
 	private void DrawPanel(int i, Color col, double u)
 	{
@@ -3144,7 +3144,7 @@ class PDA_TabMap : PDA_SharedTab
 		if(FigShows(fs, u)) Figure(pm, sx, sy, fs, 1.0);
 	}
 
-	// The point `reach` from a centre along `ang`.
+	// The point `reach` from a center along `ang`.
 	private clearscope static double, double Polar(double ox, double oy, double ang, double reach)
 	{
 		return ox + cos(ang) * reach, oy + sin(ang) * reach;
@@ -3161,7 +3161,7 @@ class PDA_TabMap : PDA_SharedTab
 
 			Vector3 at = thing[i].pos;
 
-			// Classic monsters are one colour, unless a mod colours this one.
+			// Classic monsters are one color, unless a mod colors this one.
 			Color col = thKind[i] == TH_MONSTER && !(thMark[i] && thMark[i].col.a > 0)
 					  ? LayerColor(LAY_MONSTER) : ThingColor(i);
 			double mm = (thKind[i] == TH_KEY) ? m * MARK_KEY : m;
@@ -3206,7 +3206,7 @@ class PDA_TabMap : PDA_SharedTab
 
 	// Player arrow, screen-sized at every zoom; angle negated for ScrY's flip.
 	// Drawn in literal white over a ground patch with a dark outline.
-	const YOU_ARM = 12.0;		// design units, tip to centre
+	const YOU_ARM = 12.0;		// design units, tip to center
 	const YOU_MIN =  8.0;
 	const YOU_RAD = 28.0;		// 3D arm, map units, ~ the player's radius
 	const YOU_T   =  2.6;		// stroke, design units
@@ -3319,7 +3319,7 @@ class PDA_TabMap : PDA_SharedTab
 		// Hidden on panels too small to hold it beside the level.
 		if(vw < r * 8 || vh < r * 5) return;
 
-		// Shared centre line, from the dial's position.
+		// Shared center line, from the dial's position.
 		double cy = vy + vh - pad - labH - 4 * u - r;
 
 		DrawViewPicker(f, vx + pad, cy, cell, labScl, u);
@@ -3448,7 +3448,7 @@ class PDA_TabMap : PDA_SharedTab
 
 		PDA_Chrome.Edges(x, top, w, cell, 1.6 * u, Sk().accent, 0.95, 0.95);
 
-		PDA_Text.Draw(f, s, x + w * 0.5, cy - f.GetHeight() * scl * 0.5, Font.CR_WHITE, scl, true, 1.0);
+		PDA_Text.Draw(f, s, x + w * 0.5, PDA_Text.MidTop(f, scl, cy, 0), Font.CR_WHITE, scl, true, 1.0);
 
 		PDA_Text.Draw(f, "STYLE", x + w * 0.5, cy + cell * 0.5 + 6 * u,
 			Font.CR_DARKGRAY, labScl, true, 0.6);
@@ -3513,7 +3513,7 @@ class PDA_TabMap : PDA_SharedTab
 		double dy = my - gizY;
 		double r = sqrt(dx * dx + dy * dy);
 
-		// At the centre, keep the yaw.
+		// At the center, keep the yaw.
 		if(r > 0.5) yaw = atan2(-dy, dx) - 180.0;
 
 		pitch = PITCH_MIN + (PITCH_MAX - PITCH_MIN) * clamp(r / gizR, 0.0, 1.0);
@@ -3670,22 +3670,22 @@ class PDA_TabMap : PDA_SharedTab
 			x += w + tail;
 		}
 
-		// Controls: the legend, then the mark key and the note at the right, centred on one row.
+		// Controls: the legend, then the mark key and the note at the right, centered on one row.
 		double ny = y + rowH + STRIP_ROW_GAP * u;
 		double ku = KEYS_SCALE * u;
 		double keysH = ControlsHeight(u);
-		double ty = ny + (keysH - f.GetHeight() * noteScl) * 0.5;
+		double ty = PDA_Text.MidTop(f, noteScl, ny, keysH);
 
 		String note = thCapped ? String.Format("SHOWING THE FIRST %d MONSTERS AND ITEMS", THING_MAX) : "";
 
 		Array<String> what, keys;
 		StripKeys(what, keys);
 
-		// Monster colours and mods' marks, left of the note.
+		// Monster colors and mods' marks, left of the note.
 		double sw = MarkKey(f, 0, 0, noteScl, u, false);
 
 		double nw = f.StringWidth(note) * noteScl + sw;
-		double kw = what.Size() > 0 ? PDA_Legend.Width(f, what, keys, ku) : f.StringWidth(hintNote) * noteScl;
+		double kw = what.Size() > 0 ? PDA_Legend.Width(f, what, keys, ku, Sk()) : f.StringWidth(hintNote) * noteScl;
 
 		// The key outlasts the note; past both, the legend drops pairs from its end.
 		if(kw + nw + 20 * u > right - left)
@@ -3823,8 +3823,8 @@ class PDA_TabMap : PDA_SharedTab
 		return "";
 	}
 
-	// Legend colour per layer: lines, chips and marks all read it. Secrets and
-	// actors keep literal colours, independent of the skin; amber stays distinct
+	// Legend color per layer: lines, chips and marks all read it. Secrets and
+	// actors keep literal colors, independent of the skin; amber stays distinct
 	// from the secrets' red and green.
 	private Color LayerColor(int bit)
 	{

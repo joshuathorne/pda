@@ -1,7 +1,7 @@
 """Generate PDAFACE, the device's display face (graphics/pdafont + its fontdefs.txt block).
 
 Run: python tools/make_font.py (Pillow in E:/tmp/pylibs). Each font generator rewrites only its own block.
-Glyphs are solid white; PDA_Text.Draw draws the outline at runtime, so it stays black under any CR_ colour.
+Glyphs are solid white; PDA_Text.Draw draws the outline at runtime, so it stays black under any CR_ color.
 render() also draws the arcade's CSHARCADE (joshs_arcade_doom/tools/make_font.py).
 """
 import os

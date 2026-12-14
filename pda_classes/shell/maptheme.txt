@@ -13,7 +13,7 @@ class PDA_MapTheme ui
 	String label;		// a contributed style's name; "" for a built-in one
 	int look;			// PDA_TabMap.EMapLook it draws as
 
-	// Colours; alpha 0 is unset, and PDA_TabMap draws its own.
+	// Colors; alpha 0 is unset, and PDA_TabMap draws its own.
 	Color wall, edge, secret, missed, locked, awake, asleep, friendly, item, you;
 
 	// Light. Reaches are map units.
@@ -24,7 +24,7 @@ class PDA_MapTheme ui
 	double pulse;		// depth of an awake monster's pulse
 	double glow;		// glow size over the standard
 
-	// White art, coloured by the map (tools/make_mapart.py).
+	// White art, colored by the map (tools/make_mapart.py).
 	TextureID baseArt, glowArt;
 
 	const BASE_ART = "graphics/pdaui/map_base.png";
@@ -305,7 +305,7 @@ class PDA_MapTheme ui
 	private ui static String TakeColor(String v, out Color c)
 	{
 		Color got;
-		if(!PDA_SkinService.ReadColor(v, got)) return "a colour is RRGGBB in hex, such as ff4040.";
+		if(!PDA_SkinService.ReadColor(v, got)) return "a color is RRGGBB in hex, such as ff4040.";
 
 		c = got;
 		return "";

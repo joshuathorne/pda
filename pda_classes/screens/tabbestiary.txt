@@ -255,7 +255,7 @@ class PDA_TabBestiary : PDA_GridTab
 				   int(left), int(y), int(right - left), max(1, int(2 * u)));
 		y += 14 * u;
 
-		// Body: picture, facts, shelf in PDA_Layout's catalogue proportions.
+		// Body: picture, facts, shelf in PDA_Layout's catalog proportions.
 		double floorY = page.bottom;
 
 		let body = PDA_Rect.Make(left, y, right - left, max(0.0, floorY - y));
@@ -344,7 +344,7 @@ class PDA_TabBestiary : PDA_GridTab
 			view.Show(null);
 		}
 
-		// PDA_SpriteView.Draw anchors centre-bottom; centring needs the drawn
+		// PDA_SpriteView.Draw anchors center-bottom; centering needs the drawn
 		// height from FitHeight.
 		double groupTop = availTop + max(0.0, (availH - drawnH) * 0.5);
 

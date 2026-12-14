@@ -1,6 +1,5 @@
 // CSH_TabResults: THIS MAP tab, the run that just ended. Score, grade,
-// figures column, kill roster, and foot strips (damage sources, hit zones,
-// elements).
+// figures column, kill roster, and foot strips (hit zones, elements).
 //
 // Arcade figures come from `csh_last_summary`, banked by score.txt at map end;
 // PDA_ArcData.ESummary names its fields.
@@ -24,7 +23,7 @@ class CSH_TabResults : PDA_GridTab
 	override bool Listed() { return PDA_Presence.Arcade(); }
 
 	// Read once per visit: score.txt SaveProgress banks csh_last_* at WorldUnloaded, before the device opens.
-	private Array<String> sum, sources, zones, elements;
+	private Array<String> sum, zones, elements;
 	private String tallyRows;	// shared row format; csh_bestiary's columns
 
 	private String Summary(int field) const { return sum[field]; }
@@ -34,7 +33,6 @@ class CSH_TabResults : PDA_GridTab
 	// footer button (PDA_Layout.FOOT_BAND), over the mapset line at FOOT_INSET.
 	const ZONES_RISE    = 48.0;
 	const ELEMENTS_DROP = 26.0;
-	const SOURCES_GAP   = 14.0;	// clearance between the sources board and the zones strip
 
 	// Figure-column scale that clears the footer; only shrinks within a visit.
 	private double leftFit;
@@ -47,12 +45,10 @@ class CSH_TabResults : PDA_GridTab
 
 		// Split appends and never clears (zstring.cpp:1265-1291).
 		sum.Clear();
-		sources.Clear();
 		zones.Clear();
 		elements.Clear();
 
 		PDA_ArcData.Str('csh_last_summary').Split(sum, "|");
-		PDA_ArcData.Str('csh_last_sources').Split(sources, "|", TOK_SKIPEMPTY);
 		PDA_ArcData.Str('csh_last_zones').Split(zones, "|", TOK_SKIPEMPTY);
 		PDA_ArcData.Str('csh_last_elements').Split(elements, "|", TOK_SKIPEMPTY);
 
@@ -102,7 +98,7 @@ class CSH_TabResults : PDA_GridTab
 
 		double floorY = page.bottom - ZONES_RISE * u;
 
-		// Left column: figures, scaled by leftFit. DrawSources stops above the zones strip.
+		// Left column: figures, scaled by leftFit, above the zones strip.
 		double rowScl = 0.34 * u * leftFit;
 		double lh = page.PHeight(f, rowScl) + 7 * u * leftFit;
 		double colSplit = cx - 40 * u;
@@ -117,8 +113,6 @@ class CSH_TabResults : PDA_GridTab
 		ly = SummaryFigures(f, left, colSplit, ly, lh, rowScl, sum);
 
 		ly = DrawSetFigures(f, left, colSplit, ly, lh, rowScl);
-
-		ly = DrawSources(f, left, colSplit, ly + lh * 0.6, u, floorY - SOURCES_GAP * u);
 
 		// The measured height is at the current leftFit, so the correction
 		// multiplies; it never grows, so late reveal rows cannot re-expand it.
@@ -233,74 +227,6 @@ class CSH_TabResults : PDA_GridTab
 			p = page.Reveal(PDA_Page.ROW_STEP);
 			y = Fig(f, lx, rx, y, lh, scl, "SET AVERAGE",
 					PDA_ArcData.RankName(savg), Font.CR_WHITE, p);
-		}
-
-		return y;
-	}
-
-	// Kills per damage source, as bars, stopping at `limit`. Returns the next y.
-	private double DrawSources(Font f, double lx, double rx, double y, double u, double limit)
-	{
-		if(sources.Size() == 0) return y;
-
-		// Bars scale to the largest source.
-		int top = 0;
-
-		for(int i = 0; i < sources.Size(); i++)
-		{
-			Array<String> kv;
-			sources[i].Split(kv, ";");
-
-			if(kv.Size() == 2) top = max(top, kv[1].ToInt());
-		}
-
-		if(top <= 0) return y;
-
-		double scl = 0.26 * u;
-		double lh = page.PHeight(f, scl) + 9 * u;
-
-		if(y + lh * 2 > limit) return y;
-
-		double hp = page.Reveal(PDA_Page.ROW_STEP);
-
-		page.PText(f, "DAMAGE SOURCES", lx, y, Font.CR_GRAY, 0.28 * u, false,
-				   page.LabelAlpha(hp));
-		y += page.PHeight(f, 0.28 * u) + 12 * u;
-
-		double nameW = 150 * u;
-		double numW = 60 * u;
-		double barMax = max(40 * u, (rx - lx) - nameW - numW);
-
-		for(int i = 0; i < sources.Size(); i++)
-		{
-			if(y + lh > limit) break;
-
-			Array<String> kv;
-			sources[i].Split(kv, ";");
-			if(kv.Size() != 2) continue;
-
-			int n = kv[1].ToInt();
-			if(n <= 0) continue;
-
-			double p = page.Reveal(CELL_STEP);
-			double a = page.LabelAlpha(p);
-
-			page.PText(f, kv[0], lx, y, Font.CR_WHITE, scl, false, a);
-
-			// Bar fill follows the reveal progress.
-			double w = barMax * (double(n) / top) * clamp(p, 0.0, 1.0);
-			double bh = max(2.0, page.PHeight(f, scl) * 0.46);
-			double by = y + page.PHeight(f, scl) * 0.28;
-
-			// `accent` is the skin's filled-quantity role (see PDA_Skin).
-			if(w >= 1.0 && a > 0.01)
-				Screen.Dim(Sk().accent, 0.6 * a, int(lx + nameW), int(by),
-						   max(1, int(w)), max(1, int(bh)));
-
-			page.PText(f, page.Count(n, p), lx + nameW + barMax + 10 * u, y,
-					   Font.CR_GOLD, scl, false, a);
-
-			y += lh;
 		}
 
 		return y;

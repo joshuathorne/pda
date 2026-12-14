@@ -25,8 +25,15 @@ OptionValue "PDA_Nav"
 {
 	0, "$PDA_NAV_SKIN"
 	1, "$PDA_NAV_RAIL"
+	3, "$PDA_NAV_BAR"
 	2, "$PDA_NAV_WHEEL"
-	3, "$PDA_NAV_LIST"
+}
+
+// Values are PDA_Page.EBarEdge.
+OptionValue "PDA_BarEdge"
+{
+	0, "$PDA_BAR_TOP"
+	1, "$PDA_BAR_BOTTOM"
 }
 
 // Autosave presets (Temporal_Handler.Preset).
@@ -44,6 +51,7 @@ OptionMenu "PDA_Options"
 
 	PDASkinRow "$PDA_THEME",		"pda_skin"
 	Option     "$PDA_NAV",			"pda_nav",			"PDA_Nav"
+	Option     "$PDA_BAR_EDGE",		"pda_bar_edge",		"PDA_BarEdge"
 	Option     "$PDA_CHROME",		"pda_chrome_on",	"OnOff"
 	StaticText " "
 	Option     "$PDA_MAINMENU",		"pda_mainmenu",		"OnOff"

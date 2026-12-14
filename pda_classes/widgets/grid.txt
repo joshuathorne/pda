@@ -178,7 +178,7 @@ class PDA_Grid ui
 							 w - 2 * CURSOR_SIDE * u, h - CURSOR_TRIM * u);
 	}
 
-	// A cell's portrait box: ART_W_FRAC of the cell wide, centred on `midX`, artH high,
+	// A cell's portrait box: ART_W_FRAC of the cell wide, centered on `midX`, artH high,
 	// resting on `baseY`.
 	ui static PDA_Rect ArtBox(double midX, double baseY, double cellW, double artH)
 	{
@@ -186,7 +186,7 @@ class PDA_Grid ui
 		return PDA_Rect.Make(midX - w * 0.5, baseY - artH, w, artH);
 	}
 
-	// The grey block a cell with no usable art draws in its ArtBox.
+	// The gray block a cell with no usable art draws in its ArtBox.
 	ui static void EmptySlot(PDA_Skin sk, double midX, double baseY, double cellW, double artH,
 						  double alpha = 1.0)
 	{

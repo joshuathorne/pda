@@ -553,7 +553,7 @@ class Temporal_Handler : EventHandler
 		Font f = newsmallfont;
 		if(!f) return;
 
-		// Animated ellipsis appended to the localised word: 0-3 dots, 300 ms each.
+		// Animated ellipsis appended to the localized word: 0-3 dots, 300 ms each.
 		int dots = int((MSTime() / 300) % 4);
 		String word = StringTable.Localize("$TT_SAVING");
 		for(int i = 0; i < dots; i++) word = word .. ".";
@@ -562,7 +562,7 @@ class Temporal_Handler : EventHandler
 		double vw = NOTE_W / scl;
 		double vh = NOTE_H / scl;
 
-		// Icon and text centred as one block, measured with three dots so it holds still.
+		// Icon and text centered as one block, measured with three dots so it holds still.
 		double iconW = NOTE_ICON_H * NOTE_ASPECT;
 		double textW = f.StringWidth(word .. "...") * scl;
 		double total = iconW + NOTE_GAP + textW;
@@ -574,7 +574,7 @@ class Temporal_Handler : EventHandler
 
 		Screen.DrawText(f, Font.CR_GOLD,
 						(x + iconW + NOTE_GAP) / scl,
-						(cy - f.GetHeight() * scl * 0.5) / scl,
+						PDA_Text.MidTop(f, scl, cy, 0) / scl,
 						word,
 						DTA_VirtualWidthF, vw,
 						DTA_VirtualHeightF, vh,
@@ -582,9 +582,9 @@ class Temporal_Handler : EventHandler
 						DTA_Alpha, a);
 	}
 
-	// Draws the spin icon centred on (cx, cy), canvas units. Look up by full path: an
+	// Draws the spin icon centered on (cx, cy), canvas units. Look up by full path: an
 	// 8-character lump name truncates and can match another mod's art.
-	// The art is pre-coloured by tools/make_notice.py; DTA_FillColor would stencil it flat.
+	// The art is pre-colored by tools/make_notice.py; DTA_FillColor would stencil it flat.
 	private ui void DrawSpin(double cx, double cy, double h, double a)
 	{
 		if(h <= 0) return;

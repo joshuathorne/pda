@@ -252,7 +252,7 @@ class PDA_TabSave : PDA_TabSaveBase
 							clamp(temporal_autosave, 0, AUTO_N - 1), false, page.PScale(f, ls), u, a);
 
 		page.PText(f, "AUTOSAVE", autoX - AUTO_GAP * u - page.PWidth(f, "AUTOSAVE", ls),
-				   top + (rowH - page.PHeight(f, ls)) * 0.5, Font.CR_GRAY, ls, false, a);
+				   page.PMidTop(f, ls, top, rowH), Font.CR_GRAY, ls, false, a);
 	}
 
 	override void Nav(int dx, int dy)

@@ -134,56 +134,32 @@ class CSH_ResultsPage : PDA_Page
 		return context != PDA_Page.CTX_TITLE ? "CONTINUE" : Super.FooterLabel();
 	}
 
-	// Map line in the footer band PDA_Layout reserves (24 design units; text is 14). A skin with no header
-	// bar shows its status legend here, at the line's right, as the header shows it beside the context.
+	// A skin with no header bar shows the map line and its status legend in the button's row, centered on the
+	// button with the legend as tall as it: on the skin's bar, the line at its left; else right-aligned against
+	// the legend, cut to the room left of it. A header bar shows both already.
 	override void DrawFooter(Font f)
 	{
 		Super.DrawFooter(f);
 
 		let r = lay.Region(PDA_Layout.REG_FOOTER);
-		if(!r || r.Empty()) return;
+		if(!r || r.Empty() || skin.header) return;
 
 		String line = MapLine();
-		bool lamp = !skin.header;
 		bool live = context == PDA_Page.CTX_LEVEL;
+		bool bar = skin.barArt.IsValid() && Chrome();
 
-		if(line.Length() == 0 && !lamp) return;
+		double scl = (bar ? 0.26 : 0.22) * u;
+		double ty = PMidTop(f, scl, r.y, r.h);
+		double end = PDA_Chrome.Status(f, skin, live, r.x - (bar ? 16 : 12) * u, ty, u, PScale(f, scl), 1.0, r.h);
 
-		double scl = 0.22 * u;
-		double w = PWidth(f, line, scl);
-		double h = PHeight(f, scl);
-
-		// On the skin's bar, level with the button.
-		if(skin.barArt.IsValid() && Chrome())
+		if(bar)
 		{
-			scl = 0.26 * u;
-			h = PHeight(f, scl);
-
-			double ty = r.MidY() - h * 0.5;
-			double end = lamp ? PDA_Chrome.Status(f, skin, live, r.x - 16 * u, ty, u, PScale(f, scl), 1.0, r.h) : r.x;
-
 			line = PDA_Text.Fit(f, line, end - left - 12 * u, PScale(f, scl));
 			PText(f, line, left, ty, Font.CR_GRAY, scl, false, 1.0);
 			return;
 		}
 
-		// Above the button, right-aligned so it clears it at narrow aspects. Taller than the band (a face
-		// drawn in pixels), it stands beside the button instead, cut to the room left of it.
-		if(h > r.y - lay.bandBot)
-		{
-			double ty = r.MidY() - h * 0.5;
-			double end = lamp ? PDA_Chrome.Status(f, skin, live, r.x - 12 * u, ty, u, PScale(f, scl), 1.0, r.h) : r.x;
-
-			line = PFit(f, line, scl, end - 12 * u - left);
-			w = PWidth(f, line, scl);
-			PText(f, line, end - 12 * u - w, ty, Font.CR_DARKGRAY, scl, false, 1.0);
-			return;
-		}
-
-		double y = max(lay.bandBot, lay.bandBot + (r.y - lay.bandBot - h) * 0.5);
-
-		if(lamp) PDA_Chrome.Status(f, skin, live, r.Right() - w - (w > 0 ? 16 * u : 0), y, u, PScale(f, scl));
-
-		PText(f, line, r.Right() - w, y, Font.CR_DARKGRAY, scl, false, 1.0);
+		line = PFit(f, line, scl, end - 12 * u - left);
+		PText(f, line, end - 12 * u - PWidth(f, line, scl), ty, Font.CR_DARKGRAY, scl, false, 1.0);
 	}
 }

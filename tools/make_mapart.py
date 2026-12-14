@@ -1,7 +1,7 @@
 """Generate the MAP tab's art in graphics/pdaui: map_base.png, the round base under a figure, and
 map_glow.png, a point of light.
 
-White; the map colours it (PDA_MapFigure).
+White; the map colors it (PDA_MapFigure).
 Run: python tools/make_mapart.py (Pillow: pip install --target E:/tmp/pylibs pillow).
 """
 import math

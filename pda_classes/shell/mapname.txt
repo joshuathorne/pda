@@ -87,7 +87,7 @@ class PDA_MapName
 	}
 
 	// File name as a title: "btsx_e1.wad" -> "BTSX E1". Fallback when no
-	// catalogue lists the map.
+	// catalog lists the map.
 	clearscope static String FileTitle(String file)
 	{
 		String f = BaseName(file);
@@ -118,7 +118,7 @@ class PDA_MapName
 
 		if(d.IsIWad(c)) return iwad;
 
-		// Catalogue title, else the file name.
+		// Catalog title, else the file name.
 		String set = d.SetTitle(map);
 		if(set.Length() == 0 && c >= 0) set = ContainerTitle(c);
 
@@ -475,7 +475,7 @@ class PDA_MapData
 	// "LUMP|TITLE" pairs from pda_iwadnames.txt.
 	private Map<String, int> iwadPairs;
 
-	// Upper-case map lump -> mapset title, from pdacat/<collection>.txt catalogues
+	// Upper-case map lump -> mapset title, from pdacat/<collection>.txt catalogs
 	// (tools/build_catalog.py).
 	private Map<String, String> setOf;
 
@@ -530,10 +530,10 @@ class PDA_MapData
 		return map.Left(4) ~== "&wt@" ? Lists().WarpTarget(map) : map;
 	}
 
-	// Mapset title from a catalogue, or "" when none lists the map.
+	// Mapset title from a catalog, or "" when none lists the map.
 	String SetTitle(String map)
 	{
-		ReadCatalogues();
+		ReadCatalogs();
 
 		String up = map.MakeUpper();
 
@@ -594,13 +594,13 @@ class PDA_MapData
 		for(int i = 0; i < pairs.Size(); i++) iwadPairs.Insert(pairs[i], 1);
 	}
 
-	// Catalogues read from the last-loaded back, so a later archive's title wins.
+	// Catalogs read from the last-loaded back, so a later archive's title wins.
 	// Within one, a map's title is the last SET= row before its MAP= row.
-	// Catalogues are top-level files CAT_DIR<collection>CAT_EXT.
+	// Catalogs are top-level files CAT_DIR<collection>CAT_EXT.
 	const CAT_DIR = "pdacat/";
 	const CAT_EXT = ".txt";
 
-	private void ReadCatalogues()
+	private void ReadCatalogs()
 	{
 		if(catRead) return;
 

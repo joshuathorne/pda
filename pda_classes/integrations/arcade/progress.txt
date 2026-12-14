@@ -218,7 +218,7 @@ class CSH_SetRecords ui
 		summaries.Clear();   zones.Clear();
 		elements.Clear();    species.Clear();
 
-		let mt = PDA_Table.Parse(tally, "MAP;SPECIES;SUMMARY;ZONES;ELEMENTS;SOURCES");
+		let mt = PDA_Table.Parse(tally, "MAP;SPECIES;SUMMARY;ZONES;ELEMENTS");
 		let bt = PDA_Table.Parse(beasts, "SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS");
 
 		Map<String, int> tallyOf, beastOf;

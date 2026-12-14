@@ -1,32 +1,85 @@
-// PDA_Bar: the rail along the top or bottom edge, its entries side by side: icon over name.
+// PDA_Bar: the navigation along the top or bottom edge, its destinations side by side: an icon over its name,
+// icons alone, or names alone in the heading face, like a game's menu bar (PDA_Skin.barIcons, barNames). It is
+// laid out and its art drawn for the top edge; at the bottom both mirror. More destinations than fit show a
+// window of them between two arrows, the open one in view, and the mouse wheel moves it (Roll).
 class PDA_Bar : PDA_Tabs
 {
 	// Design units.
-	const CELL_MAX = 150.0;
-	const PAD      =   7.0;		// above the icon, and below the name
-	const NAME_GAP =   4.0;
-	const RING     =   1.5;		// iconRingArt over the icon's size
+	const CELL_MAX  = 150.0;
+	const ICON_CELL =  96.0;	// the widest cell of a bar of icons alone, and its narrowest
+	const ICON_LEAST = 46.0;
+	const PAD       =   7.0;	// the least room along each long side
+	const NAME_GAP  =   4.0;
+	const MENU_PX   =  20.0;	// a bar of names alone: their height
+	const CELL_GAP  =   3.0;
+	const CELL_PAD  =  24.0;	// a cell's room either side of its name, both together; on a tight row, the least
+	const PAD_LEAST =  12.0;
+	const RING      =   1.5;	// iconRingArt over the icon's size
+	const SEAT_K    =   1.6;	// barSeatArt over the icon's size
+	const ARROW_W   =  30.0;	// the room an arrow takes at an end with more past it
 
-	private double cell, startX;	// screen pixels
+	// The least the names shrink to fit before the bar shows a window of them, in steps of SHRINK_STEP.
+	const SHRINK_LEAST = 0.8;
+	const SHRINK_STEP  = 0.04;
+
+	// Opacity of a menu name at rest, as PDA_List's.
+	const RESTING = 0.68;
+
+	private double rowY;				// screen pixels: the top of the icons and names
+	private Array<double> cellX, cellW;	// each destination's cell as laid out, screen pixels
+	private Array<double> cellNeed;		// and as wide as Fit asks, before the window shares out its room
+	private Font nameFace;				// the names', and their scale
+	private double nameScl;
+
+	// The window shown when they do not all fit: its first and last cells, the room for it, and the open
+	// destination it last brought into view.
+	private bool scrolls;
+	private int firstCell, lastCell, wasActive;
+	private double avail, arrowL, arrowR;
 
 	ui static PDA_Bar MakeBar()
 	{
 		let t = new("PDA_Bar");
 		t.hover = -1;
+		t.wasActive = -1;
 		return t;
 	}
 
-	// The skin's barText: its names' size over LABEL_PX, 1 when unset.
+	// The skin's barText: its names' size over their own, 1 when unset.
 	private ui static double Big(PDA_Skin sk) { return sk && sk.barText > 0 ? sk.barText : 1.0; }
 
-	private double IconSize(double unit, PDA_Skin sk) const { return (sk && sk.railIconsOnly ? ICON_SM : ICON) * unit; }
+	// A bar shows icons, names, or both; names alone when it asks for neither.
+	private ui static bool ShowsIcons(PDA_Skin sk) { return !sk || sk.barIcons; }
+	private ui static bool ShowsNames(PDA_Skin sk) { return !sk || sk.barNames || !sk.barIcons; }
+
+	// Names alone are a menu, in the heading face.
+	private ui static bool NamesOnly(PDA_Skin sk) { return !ShowsIcons(sk); }
+
+	private ui static double NamePx(PDA_Skin sk) { return (NamesOnly(sk) ? MENU_PX : LABEL_PX) * Big(sk); }
+
+	// With the skin's barSeatArt, each icon sits in a seat and the open destination's seat is barSeatOnArt:
+	// the seat marks it, in place of the fill and the edge line.
+	private bool Seated(PDA_Skin sk) const { return sk && sk.barSeatArt.IsValid(); }
+
+	// The square an icon and its seat take.
+	private double Socket(double unit, PDA_Skin sk) const { return ICON * unit * (Seated(sk) ? SEAT_K : 1.0); }
+
+	// Room at the strip's top band (`top`) or its bottom band, design units: the band, and at least PAD.
+	private double Ends(PDA_Skin sk, bool top) const
+	{
+		let s = sk ? sk.barStripArt : null;
+		return max(PAD, !s ? 0.0 : top ? s.top : s.bottom);
+	}
 
 	// Its thickness: the page asks the rail how far it reaches in from its edge.
 	override double Width(double unit, PDA_Skin sk) const
 	{
-		double t = PAD * 2 * unit + IconSize(unit, sk);
+		double t = (Ends(sk, true) + Ends(sk, false)) * unit;
 
-		return sk && sk.railIconsOnly ? t : t + NAME_GAP * unit + PDA_Text.Tall(LABEL_PX * Big(sk), unit);
+		if(ShowsIcons(sk)) t += Socket(unit, sk);
+		if(ShowsNames(sk)) t += PDA_Text.Tall(NamePx(sk), unit) + (ShowsIcons(sk) ? NAME_GAP * unit : 0.0);
+
+		return t;
 	}
 
 	override void Layout(double lx, double top, double unit, PDA_Skin sk)
@@ -37,62 +90,318 @@ class PDA_Bar : PDA_Tabs
 		w = Screen.GetWidth();
 		h = Width(unit, sk);
 
-		int n = max(1, labels.Size());
+		// At the bottom the strip is mirrored: its bottom band faces the page.
+		rowY = y + Ends(sk, edge != PDA_Layout.NAV_BOTTOM) * u;
 
-		cell = min(CELL_MAX * u, w / n);
-		startX = x + (w - cell * n) * 0.5;
+		// Entries stand between the ends of the strip (its left and right bands), centered.
+		let s = sk ? sk.barStripArt : null;
+		double inL = s ? s.left * u : 0.0;
+		double room = max(1.0, w - inL - (s ? s.right * u : 0.0));
+
+		Fit(sk, room);
+
+		int n = cellNeed.Size();
+		double used = 0;
+
+		cellW.Clear();
+		for(int i = 0; i < n; i++)
+		{
+			cellW.Push(cellNeed[i]);
+			used += cellNeed[i];
+		}
+
+		cellX.Clear();
+		for(int i = 0; i < n; i++) cellX.Push(0.0);
+
+		// Cells that share out the room sum to it, give or take rounding.
+		scrolls = used > room + 0.5;
+		double at = x + inL + (room - used) * 0.5;
+
+		if(scrolls)
+		{
+			avail = room - ARROW_W * u * 2;
+			arrowL = x + inL;
+			arrowR = x + inL + room - ARROW_W * u;
+
+			if(active != wasActive)
+			{
+				wasActive = active;
+				Reveal(active);
+			}
+
+			firstCell = clamp(firstCell, 0, MaxFirst());
+			lastCell = LastFrom(firstCell);
+
+			// The cells shown share the room left over.
+			double shown = 0;
+			for(int i = firstCell; i <= lastCell; i++) shown += cellW[i];
+
+			double extra = max(0.0, avail - shown) / (lastCell - firstCell + 1);
+			for(int i = firstCell; i <= lastCell; i++) cellW[i] += extra;
+
+			at = arrowL + ARROW_W * u;
+		}
+		else
+		{
+			firstCell = 0;
+			lastCell = n - 1;
+			wasActive = -1;
+		}
+
+		for(int i = firstCell; i <= lastCell; i++)
+		{
+			cellX[i] = at;
+			at += cellW[i];
+		}
+	}
+
+	// Whether cell `i` is in the window; every cell is while they all fit.
+	private bool Shown(int i) const { return i >= firstCell && i <= lastCell; }
+
+	// The last cell that fits in the window from `first`; `first` at least.
+	private int LastFrom(int first) const
+	{
+		double t = 0;
+		int last = first;
+
+		for(int i = first; i < cellNeed.Size(); i++)
+		{
+			t += cellNeed[i];
+			if(t > avail && i > first) break;
+			last = i;
+		}
+
+		return last;
+	}
+
+	// The first cell from which the window reaches the last one.
+	private int MaxFirst() const
+	{
+		int n = cellNeed.Size();
+		double t = 0;
+		int first = n - 1;
+
+		for(int i = n - 1; i >= 0; i--)
+		{
+			t += cellNeed[i];
+			if(t > avail && i < n - 1) break;
+			first = i;
+		}
+
+		return max(0, first);
+	}
+
+	// Moves the window the least way that shows cell `i`.
+	private void Reveal(int i)
+	{
+		if(i < 0 || i >= cellNeed.Size()) return;
+
+		if(i < firstCell)
+		{
+			firstCell = i;
+			return;
+		}
+
+		double t = 0;
+		int first = i;
+
+		for(int k = i; k >= 0; k--)
+		{
+			t += cellNeed[k];
+			if(t > avail && k < i) break;
+			first = k;
+		}
+
+		if(first > firstCell) firstCell = first;
+	}
+
+	// The mouse wheel over the bar moves its window, round from the end to the start and back.
+	override bool Roll(int step)
+	{
+		if(!scrolls) return false;
+
+		int most = MaxFirst();
+
+		firstCell = step > 0 && firstCell >= most ? 0 : step < 0 && firstCell <= 0 ? most : clamp(firstCell + step, 0, most);
+		return true;
+	}
+
+	// Each destination's cell: all the same width while every name fits one, else each as wide as its name and
+	// the room left shared out; a row too long closes its names up, then shrinks them together to SHRINK_LEAST.
+	// Names alone in a heading face that cannot fit at its size take the device's face.
+	private void Fit(PDA_Skin sk, double room)
+	{
+		int n = labels.Size();
+		double equal = min((ShowsNames(sk) ? CELL_MAX : ICON_CELL) * u, room / max(1, n));
+
+		nameFace = NamesOnly(sk) && sk && sk.headFace ? sk.headFace : PDA_Page.DeviceFace(sk);
+		nameScl = PDA_Text.Scale(nameFace, NamePx(sk), u);
+
+		cellNeed.Clear();
+
+		if(!ShowsNames(sk) || n == 0)
+		{
+			for(int i = 0; i < n; i++) cellNeed.Push(max(ICON_LEAST * u, equal));
+			return;
+		}
+
+		double least = ShowsIcons(sk) ? Socket(u, sk) : 0.0, pad = CELL_PAD * u;
+
+		if(nameFace != PDA_Page.DeviceFace(sk) && Need(sk, least, pad) > room)
+		{
+			nameFace = PDA_Page.DeviceFace(sk);
+			nameScl = PDA_Text.Scale(nameFace, NamePx(sk), u);
+		}
+
+		double widest = 0;
+		for(int i = 0; i < n; i++) widest = max(widest, max(least, NameWidth(sk, i)) + pad);
+
+		if(widest <= equal)
+		{
+			for(int i = 0; i < n; i++) cellNeed.Push(equal);
+			return;
+		}
+
+		// A tight row closes its names up before they shrink.
+		if(Need(sk, least, pad) > room) pad = PAD_LEAST * u;
+
+		// Smaller sizes in turn down to SHRINK_LEAST, each snapped to the face's pixels, until the row fits.
+		double full = nameScl;
+		for(double k = 1.0 - SHRINK_STEP; Need(sk, least, pad) > room && k > SHRINK_LEAST - 0.001; k -= SHRINK_STEP)
+			nameScl = PDA_Text.Snap(full * k, true);
+
+		double extra = max(0.0, room - Need(sk, least, pad)) / n;
+
+		for(int i = 0; i < n; i++) cellNeed.Push(max(least, NameWidth(sk, i)) + pad + extra);
+	}
+
+	// The row's width with each cell as wide as its name, or its icon.
+	private double Need(PDA_Skin sk, double least, double pad)
+	{
+		double t = 0;
+		for(int i = 0; i < labels.Size(); i++) t += max(least, NameWidth(sk, i)) + pad;
+
+		return t;
+	}
+
+	private double NameWidth(PDA_Skin sk, int i) { return nameFace.StringWidth(Said(sk, i)) * nameScl; }
+
+	// A name as the bar writes it: in small capitals when the theme asks and it stands in the heading face.
+	private String Said(PDA_Skin sk, int i)
+	{
+		return sk && sk.smallCaps && sk.headFace && nameFace == sk.headFace ? PDA_Text.Capitals(labels[i]) : labels[i];
 	}
 
 	override int TabAt(double mx, double my) const
 	{
-		if(labels.Size() == 0 || cell <= 0 || my < y || my >= y + h || mx < startX) return -1;
+		if(my < y || my >= y + h) return -1;
 
-		int i = int((mx - startX) / cell);
+		for(int i = 0; i < cellX.Size(); i++)
+			if(Shown(i) && mx >= cellX[i] && mx < cellX[i] + cellW[i]) return i;
 
-		return i < labels.Size() ? i : -1;
+		return -1;
 	}
 
 	override void Draw(Font f, PDA_Skin sk, double alpha)
 	{
 		if(!sk || labels.Size() == 0 || alpha <= 0.0) return;
 
-		double ico = IconSize(u, sk);
-		double scl = PDA_Text.Scale(f, LABEL_PX * Big(sk), u);
+		bool flip = edge == PDA_Layout.NAV_BOTTOM;
+		bool pics = ShowsIcons(sk), named = ShowsNames(sk), plain = NamesOnly(sk);
+		double ico = ICON * u;
+		double seat = Socket(u, sk);
+		bool seated = Seated(sk);
+		bool celled = sk.barCellArt || sk.barCellOnArt;
+		TextureID lit = sk.barSeatOnArt.IsValid() ? sk.barSeatOnArt : sk.barSeatArt;
+		Font nf = nameFace ? nameFace : f;
+		bool heading = nf == sk.headFace;
+		double nameH = PDA_Text.Tall(NamePx(sk), u);
 		double mt = max(1.0, 3 * u);
 
-		// The strip the bar stands on.
-		if(sk.navArt) sk.navArt.Draw(int(x), int(y), int(w), int(h), u, alpha);
+		if(sk.barStripArt) sk.barStripArt.Draw(int(x), int(y), int(w), int(h), u, alpha, flip);
 
-		for(int i = 0; i < labels.Size(); i++)
+		// Arrows at an end with more past it, on the middle of the icons and names.
+		if(scrolls)
 		{
-			double cx = startX + i * cell;
+			double ah = 24 * u, ay = rowY + (h - (Ends(sk, true) + Ends(sk, false)) * u) * 0.5 - ah * 0.5;
+
+			if(firstCell > 0)
+				PDA_Chrome.Chevron(arrowL + (ARROW_W * u - ah * 0.5) * 0.5, ay, ah, sk.accent, 0.85 * alpha, u, true);
+			if(lastCell < labels.Size() - 1)
+				PDA_Chrome.Chevron(arrowR + (ARROW_W * u - ah * 0.5) * 0.5, ay, ah, sk.accent, 0.85 * alpha, u, false);
+		}
+
+		for(int i = 0; i < labels.Size() && i < cellX.Size(); i++)
+		{
+			if(!Shown(i)) continue;
+
+			double cx = cellX[i], cw = cellW[i] - CELL_GAP * u;
 			bool on = i == active, hot = i == hover;
 
-			if(on || hot)
-				PDA_Clip.Fill(on ? sk.select : sk.hover, (on ? 0.92 : 0.75) * alpha,
-							  int(cx), int(y), max(1, int(cell - 3 * u)), max(1, int(h)));
-
-			// Active marker on the edge facing the content.
-			PDA_Clip.Fill(on ? sk.accent : sk.accentDim, (on ? 0.95 : 0.30) * alpha,
-						  int(cx), int(edge == PDA_Layout.NAV_TOP ? y + h - mt : y),
-						  max(1, int(cell - 3 * u)), max(1, int(mt)));
-
-			double mid = cx + (cell - 3 * u) * 0.5;
-
-			// The skin's ring round the icon, a little larger than it; lit when open.
-			if(sk.iconRingArt.IsValid())
+			// Each destination's cell, the open one's in barCellOnArt, and half of it under the pointer;
+			// without cell art or seats, a fill and a line on the edge facing the page.
+			if(celled)
 			{
-				double rs = ico * RING;
-				PDA_Viewport.DrawFitted(PDA_Rect.Make(mid - rs * 0.5, y + PAD * u + (ico - rs) * 0.5, rs, rs),
-										sk.iconRingArt, (on ? 1.0 : hot ? 0.75 : 0.45) * alpha);
+				let art = on && sk.barCellOnArt ? sk.barCellOnArt : sk.barCellArt;
+
+				if(art) art.Draw(int(cx), int(y), int(cw), int(h), u, alpha, flip);
+				if(hot && !on && sk.barCellOnArt) sk.barCellOnArt.Draw(int(cx), int(y), int(cw), int(h), u, 0.45 * alpha, flip);
+			}
+			else if(!seated)
+			{
+				if(on || hot)
+					PDA_Clip.Fill(on ? sk.select : sk.hover, (on ? 0.92 : 0.75) * alpha,
+								  int(cx), int(y), max(1, int(cw)), max(1, int(h)));
+
+				PDA_Clip.Fill(on ? sk.accent : sk.accentDim, (on ? 0.95 : 0.30) * alpha,
+							  int(cx), int(flip ? y : y + h - mt), max(1, int(cw)), max(1, int(mt)));
 			}
 
-			PDA_Viewport.DrawFitted(PDA_Rect.Make(mid - ico * 0.5, y + PAD * u, ico, ico),
-									sk.ResolveIcon(icons[i]), (on ? 1.0 : 0.55) * alpha);
+			double mid = cx + cw * 0.5;
 
-			if(!sk.railIconsOnly)
-				PDA_Text.Draw(f, PDA_Text.Fit(f, labels[i], cell - 6 * u, scl), mid,
-							  y + (PAD + NAME_GAP) * u + ico, on ? Font.CR_WHITE : sk.barText > 0 ? Font.CR_GRAY : Font.CR_DARKGRAY,
+			// Icons over names; at the bottom the bar mirrors, its icons nearest the screen's edge.
+			double gap = NAME_GAP * u;
+			double iconTop = flip && named ? rowY + nameH + gap : rowY;
+			double top = flip || !pics ? rowY : rowY + seat + gap;
+
+			if(pics)
+			{
+				double iy = iconTop + (seat - ico) * 0.5;
+
+				// The seat, lit when open and half lit under the pointer.
+				if(seated)
+				{
+					let box = PDA_Rect.Make(mid - seat * 0.5, iconTop, seat, seat);
+
+					PDA_Viewport.DrawFitted(box, on ? lit : sk.barSeatArt, alpha);
+					if(hot && !on) PDA_Viewport.DrawFitted(box, lit, 0.45 * alpha);
+				}
+
+				// The skin's ring round the icon, a little larger than it; lit when open.
+				if(sk.iconRingArt.IsValid())
+				{
+					double rs = ico * RING;
+					PDA_Viewport.DrawFitted(PDA_Rect.Make(mid - rs * 0.5, iy + (ico - rs) * 0.5, rs, rs),
+											sk.iconRingArt, (on ? 1.0 : hot ? 0.75 : 0.45) * alpha);
+				}
+
+				PDA_Viewport.DrawFitted(PDA_Rect.Make(mid - ico * 0.5, iy, ico, ico),
+										sk.ResolveIcon(icons[i]), (on ? 1.0 : 0.55) * alpha);
+			}
+
+			if(!named) continue;
+
+			// A name the fitted scale still leaves wider than its cell shrinks to it.
+			String s = Said(sk, i);
+			double room = cw - 6 * u, wide = nf.StringWidth(s) * nameScl;
+			double scl = wide > room ? nameScl * room / wide : nameScl;
+
+			if(plain)
+				PDA_Text.Draw(nf, s, mid, PDA_Text.MidTop(nf, scl, top, nameH),
+							  heading ? (on || hot || sk.restText < 0 ? Font.CR_UNTRANSLATED : sk.restText) : on ? Font.CR_WHITE : Font.CR_GRAY,
+							  scl, true, (on ? 1.0 : hot ? 0.9 : heading && sk.restText < 0 ? RESTING : 1.0) * alpha, 0, sk.ringScale);
+			else
+				PDA_Text.Draw(nf, s, mid, top, on ? Font.CR_WHITE : sk.barText > 0 ? Font.CR_GRAY : Font.CR_DARKGRAY,
 							  scl, true, (on ? 1.0 : 0.7) * alpha);
 		}
 	}

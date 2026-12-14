@@ -180,7 +180,7 @@ class PDA_SkinService ui
 	// Changes whenever Resolve would answer differently for the same `palette`.
 	clearscope static String Stamp()
 	{
-		return String.Format("%d|%s|%s", pda_nav, Chosen(), pda_skin_roles);
+		return String.Format("%d|%d|%s|%s", pda_nav, pda_bar_edge, Chosen(), pda_skin_roles);
 	}
 
 	// pda_skin, read by name: the bare identifier resolves to the class PDA_Skin, since
@@ -256,6 +256,13 @@ class PDA_SkinService ui
 
 	// A null `who` is the player's own console cvar, which PDA_Report.Bad would print
 	// as an unknown service.
+	// An edge by name, PDA_Layout.ENavEdge, or -1.
+	private clearscope static int Edge(String v)
+	{
+		return v == "left" ? PDA_Layout.NAV_LEFT : v == "right" ? PDA_Layout.NAV_RIGHT
+			 : v == "top" ? PDA_Layout.NAV_TOP : v == "bottom" ? PDA_Layout.NAV_BOTTOM : -1;
+	}
+
 	clearscope static void Reject(Service who, String request, String rec, String why)
 	{
 		if(who) PDA_Report.Bad(who, request, rec, why);
@@ -344,6 +351,8 @@ class PDA_SkinService ui
 		else if(k == "wheelRimArt") s.wheelRimArt = t;
 		else if(k == "seatArt")     s.seatArt = t;
 		else if(k == "seatOnArt")   s.seatOnArt = t;
+		else if(k == "barSeatArt")  s.barSeatArt = t;
+		else if(k == "barSeatOnArt") s.barSeatOnArt = t;
 		else if(k == "pointerArt")  s.pointerArt = t;
 		else if(k == "emblem")      s.SetEmblem(v);
 		else return false;
@@ -362,7 +371,7 @@ class PDA_SkinService ui
 		double d = v.ToDouble();
 		int n = v.ToInt();
 
-		String eC = okC ? "" : "a colour is RRGGBB or AARRGGBB in hex, such as ff4040.";
+		String eC = okC ? "" : "a color is RRGGBB or AARRGGBB in hex, such as ff4040.";
 		String eD = okD ? "" : "this role takes a number, such as 0.72.";
 		String eI = okI ? "" : "this role takes a whole number, such as 20.";
 		String eB = b >= 0 ? "" : "this role takes true or false.";
@@ -417,7 +426,7 @@ class PDA_SkinService ui
 			{
 				String one = hx[i];
 				one.StripLeftRight();
-				if(one.Length() != 6) return "washes is colours as rrggbb, joined by commas.";
+				if(one.Length() != 6) return "washes is colors as rrggbb, joined by commas.";
 				s.washes.Push(Color(255, one.Left(2).ToInt(16), one.Mid(2, 2).ToInt(16), one.Mid(4, 2).ToInt(16)));
 			}
 			return "";
@@ -446,7 +455,7 @@ class PDA_SkinService ui
 		if(k == "whiteText" || k == "grayText" || k == "dimText" || k == "goldText" || k == "restText")
 		{
 			int col = Font.FindFontColor(v);
-			if(col == Font.CR_UNTRANSLATED) return "no such colour. Declare it in TEXTCOLO.";
+			if(col == Font.CR_UNTRANSLATED) return "no such color. Declare it in TEXTCOLO.";
 
 			if(k == "whiteText")     s.whiteText = col;
 			else if(k == "grayText") s.grayText = col;
@@ -461,6 +470,7 @@ class PDA_SkinService ui
 		if(k == "smallCaps")    { if(b >= 0) s.smallCaps = (b == 1);  return eB; }
 		if(k == "textHalf")     { if(b >= 0) s.textHalf = (b == 1);   return eB; }
 		if(k == "wheelText")    { if(okD) s.wheelText = clamp(d, TEXT_LEAST, TEXT_MOST); return eD; }
+		if(k == "railText")     { if(okD) s.railText = clamp(d, TEXT_LEAST, TEXT_MOST); return eD; }
 
 		// Plate
 		if(k == "headerInk")    { if(okC) s.headerInk = c;       return eC; }
@@ -484,27 +494,37 @@ class PDA_SkinService ui
 		if(k == "railIconsOnly"){ if(b >= 0) s.railIconsOnly = (b == 1); return eB; }
 		if(k == "listIcons")    { if(b >= 0) s.listIcons = (b == 1); return eB; }
 		if(k == "iconSuffix")   { s.iconSuffix = v;              return ""; }
+		if(k == "barIcons")     { if(b >= 0) s.barIcons = (b == 1); return eB; }
+		if(k == "barNames")     { if(b >= 0) s.barNames = (b == 1); return eB; }
 
 		// Navigation
 		if(k == "nav")
 		{
 			int kind = v == "rail" ? PDA_Page.NAV_RAIL : v == "wheel" ? PDA_Page.NAV_WHEEL
-					 : v == "list" ? PDA_Page.NAV_LIST : -1;
+					 : v == "bar" ? PDA_Page.NAV_BAR : v == "list" ? PDA_Page.NAV_LIST : -1;
 
-			if(kind < 0) return "nav is rail, wheel or list.";
+			if(kind < 0) return "nav is rail, list, bar or wheel.";
 
 			s.nav = kind;
 			return "";
 		}
 
-		if(k == "navEdge")
+		if(k == "railEdge" || k == "wheelEdge")
 		{
-			int e = v == "left" ? PDA_Layout.NAV_LEFT : v == "right" ? PDA_Layout.NAV_RIGHT
-				  : v == "top" ? PDA_Layout.NAV_TOP : v == "bottom" ? PDA_Layout.NAV_BOTTOM : -1;
+			int e = Edge(v);
+			if(e != PDA_Layout.NAV_LEFT && e != PDA_Layout.NAV_RIGHT) return k .. " is left or right.";
 
-			if(e < 0) return "navEdge is left, right, top or bottom.";
+			if(k == "railEdge") s.railAt = e;
+			else                s.wheelAt = e;
+			return "";
+		}
 
-			s.navEdge = e;
+		if(k == "rail")
+		{
+			int form = v == "rail" ? PDA_Page.NAV_RAIL : v == "list" ? PDA_Page.NAV_LIST : -1;
+			if(form < 0) return "rail is rail or list.";
+
+			s.railNav = form;
 			return "";
 		}
 
@@ -540,7 +560,8 @@ class PDA_SkinService ui
 
 		// Art
 		if(k == "panelArt" || k == "plateArt" || k == "buttonArt" || k == "buttonOnArt"
-		   || k == "rowArt" || k == "navArt" || k == "iconFrameArt" || k == "chipArt" || k == "chipOnArt")
+		   || k == "rowArt" || k == "navArt" || k == "iconFrameArt" || k == "chipArt" || k == "chipOnArt"
+		   || k == "railCellArt" || k == "railCellOnArt" || k == "barStripArt" || k == "barCellArt" || k == "barCellOnArt")
 		{
 			let art = PDA_Skin.Slice(v);
 			if(!art) return "nine-slice art is path,left,top,right,bottom: a full path and four insets.";
@@ -550,6 +571,11 @@ class PDA_SkinService ui
 			else if(k == "buttonArt") s.buttonArt = art;
 			else if(k == "rowArt")    s.rowArt = art;
 			else if(k == "navArt")    s.navArt = art;
+			else if(k == "railCellArt")   s.railCellArt = art;
+			else if(k == "railCellOnArt") s.railCellOnArt = art;
+			else if(k == "barStripArt")   s.barStripArt = art;
+			else if(k == "barCellArt")    s.barCellArt = art;
+			else if(k == "barCellOnArt")  s.barCellOnArt = art;
 			else if(k == "iconFrameArt") s.iconFrameArt = art;
 			else if(k == "chipArt")  s.chipArt = art;
 			else if(k == "chipOnArt") s.chipOnArt = art;

@@ -112,7 +112,7 @@ class PDA_Strip ui
 		return (i >= 0 && i < icons.Size()) ? i : -1;
 	}
 
-	// Centres the row on `cx` at `top` and returns its height. Cells shrink to
+	// Centers the row on `cx` at `top` and returns its height. Cells shrink to
 	// fit `maxW` when given.
 	double Layout(double cx, double top, double unit, double maxW = 0)
 	{
@@ -203,8 +203,8 @@ class PDA_Strip ui
 				lab = PDA_Text.Fit(f, lab, fit, ls);
 			}
 
-			// Centred in a bare cell; along the bottom under an icon.
-			double ly = bare ? y + (h - f.GetHeight() * ls) * 0.5
+			// Centered in a bare cell; along the bottom under an icon.
+			double ly = bare ? PDA_Text.MidTop(f, ls, y, h)
 							 : y + h - f.GetHeight() * ls - pad;
 
 			Color tint = 0;

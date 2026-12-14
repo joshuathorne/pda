@@ -273,14 +273,14 @@ class PDA_Chrome ui
 		Font hf = sk.headFace ? sk.headFace : f;
 		double ns = PDA_Text.Scale(hf, CAP_PX * 1.6, u);
 
-		PDA_Text.Draw(hf, String.Format("%d", max(0, value)), x + gw + 14 * u, y + (h - hf.GetHeight() * ns) * 0.5,
+		PDA_Text.Draw(hf, String.Format("%d", max(0, value)), x + gw + 14 * u, PDA_Text.MidTop(hf, ns, y, h),
 					  sk.headFace ? col : Font.CR_WHITE, ns, false, alpha, 0, sk.ringScale);
 	}
 
 	// A whole number of screen pixels to an art pixel, where one fits.
 	clearscope static double PixelFit(double k) { return k >= 1.0 ? floor(k) : k; }
 
-	// A percentage over its caption, centred at x.
+	// A percentage over its caption, centered at x.
 	private ui static void Figure(Font f, int value, String caption, double x, double y, double h,
 								  double u, PDA_Skin sk, double alpha)
 	{
@@ -294,7 +294,7 @@ class PDA_Chrome ui
 		PDA_Text.Draw(f, caption, x, ty + nh, Font.CR_GRAY, cs, true, alpha, 0, sk.ringScale);
 	}
 
-	// The colour with its packed alpha scaled by f. SetColorOverlay reads packed
+	// The color with its packed alpha scaled by f. SetColorOverlay reads packed
 	// alpha as blend amount (v_2ddrawer.cpp:400-417); a zero tint stays zero.
 	clearscope static Color Fade(Color c, double f)
 	{
@@ -366,7 +366,7 @@ class PDA_Chrome ui
 		double dh = h * clamp(sk.emblemFrac, 0.05, 2.0);
 		double dw = dh * (sz.x / sz.y);
 
-		// Centre-anchored; may run off the edge.
+		// Center-anchored; may run off the edge.
 		double ex = x + w * clamp(sk.emblemBiasX, 0.0, 1.0);
 		double ey = y + h * 0.5;
 
@@ -669,7 +669,7 @@ class PDA_Chrome ui
 	}
 
 	// Proportion bar: full-width track, fill clamped to [0,1]. `fill` is the
-	// caller's colour because it carries meaning (complete, over par).
+	// caller's color because it carries meaning (complete, over par).
 	ui static void Meter(double x, double y, double w, double h, PDA_Skin sk,
 					  double frac, Color fill, double alpha = 1.0)
 	{
@@ -813,30 +813,45 @@ class PDA_Chrome ui
 	}
 
 	// Two-state toggle. The state is the knob's side and fill, never a hue: a theme's accent may be red
-	// or green. With chip art the track wears chipArt and the knob when on chipOnArt.
+	// or green. With chip art the track wears chipArt, and the knob wears chipOnArt flush to one end at
+	// the track's height and art scale, so its outer end lies on the track's, slanted or square: lit when
+	// on, dimmed when off.
 	ui static void Toggle(double x, double y, double w, double h, PDA_Skin sk,
-					   bool on, bool grey, double alpha = 1.0, double u = 0)
+					   bool on, bool gray, double alpha = 1.0, double u = 0)
 	{
 		if(!sk || w <= 0 || h <= 0 || alpha <= 0.01) return;
 
 		// A caller without u gets one from the toggle's height, which design units fix.
 		if(u <= 0) u = h / TOGGLE_H;
 
+		double ga = gray ? 0.5 : 1.0;
+
+		if(sk.chipArt)
+		{
+			let knob = sk.chipOnArt ? sk.chipOnArt : sk.chipArt;
+			double s = u * clamp(h / (CHIP_H * u), 0.5, 1.0);
+
+			// Wide enough for both of the art's ends unsqueezed (PDA_NineSlice.Draw halves an end that
+			// would cross the middle).
+			double kw = min(w, max(w * 0.5, (knob.left + knob.right) * s));
+
+			sk.chipArt.Draw(x, y, w, h, s, alpha * ga);
+			knob.Draw(on ? x + w - kw : x, y, kw, h, s, alpha * ga * (on ? 1.0 : KNOB_OFF_A));
+			return;
+		}
+
 		double pad = max(1.0, h * 0.16);
 		double kw  = w * 0.5 - pad;
 		double t = max(1.0, floor(h * 0.06));
-		double ga = grey ? 0.5 : 1.0;
 
-		if(sk.chipArt) sk.chipArt.Draw(x, y, w, h, u * clamp(h / (CHIP_H * u), 0.5, 1.0), alpha * ga);
-		else Body(x, y, w, h, u, sk, sk.well, 0.85 * alpha, grey ? sk.rule : sk.inkDim, 0.8 * alpha, true, t);
+		Body(x, y, w, h, u, sk, sk.well, 0.85 * alpha, gray ? sk.rule : sk.inkDim, 0.8 * alpha, true, t);
 
 		double kx = on ? x + w - kw - pad : x + pad;
 		double ky = y + pad;
 		double kh = h - pad * 2;
 
-		if(on && sk.chipOnArt) sk.chipOnArt.Draw(kx, ky, kw, kh, u * clamp(kh / (CHIP_H * u), 0.4, 1.0), alpha * ga);
-		else if(on) Body(kx, ky, kw, kh, u, sk, grey ? sk.rule : sk.ink, 0.95 * alpha, grey ? sk.rule : sk.ink, 0.95 * alpha, false, t);
-		else Body(kx, ky, kw, kh, u, sk, sk.well, 0.0, grey ? sk.rule : sk.inkDim, 0.9 * alpha, false, t);
+		if(on) Body(kx, ky, kw, kh, u, sk, gray ? sk.rule : sk.ink, 0.95 * alpha, gray ? sk.rule : sk.ink, 0.95 * alpha, false, t);
+		else Body(kx, ky, kw, kh, u, sk, sk.well, 0.0, gray ? sk.rule : sk.inkDim, 0.9 * alpha, false, t);
 	}
 
 	// The width a chip's art takes at each end, pixels: its wider side inset, at a chip's height.
@@ -851,16 +866,19 @@ class PDA_Chrome ui
 	const TOGGLE_H = 30.0;
 	const CHIP_H   = 34.0;
 
+	// An art knob's opacity when off, against 1 when on.
+	const KNOB_OFF_A = 0.4;
+
 	// One radio mark, for a group laid out in rows. A one-row group is Segments.
 	ui static void Radio(double x, double y, double d, PDA_Skin sk, bool on,
-					  bool grey, double alpha = 1.0, double u = 0)
+					  bool gray, double alpha = 1.0, double u = 0)
 	{
 		if(!sk || d <= 0 || alpha <= 0.01) return;
 
 		if(u <= 0) u = d / RADIO_D;
 
 		double t = max(1.0, d * 0.12);
-		Color edge = grey ? sk.rule : (on ? sk.accent : sk.inkDim);
+		Color edge = gray ? sk.rule : (on ? sk.accent : sk.inkDim);
 
 		Body(x, y, d, d, u, sk, sk.well, 0.0, edge, 0.9 * alpha, true, t);
 
@@ -868,7 +886,7 @@ class PDA_Chrome ui
 
 		// `in` is a parameter qualifier and fails as a local name.
 		double core = d * 0.3;
-		Color mark = grey ? sk.rule : sk.accent;
+		Color mark = gray ? sk.rule : sk.accent;
 
 		Body(x + core, y + core, d - core * 2, d - core * 2, u * 0.5, sk, mark, 0.95 * alpha, mark, 0.95 * alpha);
 	}
@@ -880,7 +898,7 @@ class PDA_Chrome ui
 	// `scl` is the draw scale, the one SegmentsFit tested.
 	ui static void Segments(Font f, double x, double y, double w, double h,
 						 PDA_Skin sk, Array<String> labels, int active,
-						 bool grey, double scl, double u, double alpha = 1.0)
+						 bool gray, double scl, double u, double alpha = 1.0)
 	{
 		if(!sk || !f || w <= 0 || h <= 0 || alpha <= 0.01) return;
 
@@ -898,7 +916,7 @@ class PDA_Chrome ui
 
 			if(on)
 			{
-				Color lit = grey ? sk.rule : sk.accent;
+				Color lit = gray ? sk.rule : sk.accent;
 				Body(sx, y, sw, h, u, sk, lit, 0.55 * alpha, lit, 0.0, true);
 			}
 
@@ -911,8 +929,8 @@ class PDA_Chrome ui
 			[ox, oy, ow, oh] = PDA_Clip.Push(sx, y, sw, h);
 
 			PDA_Text.Draw(f, labels[i], sx + sw * 0.5,
-						  y + (h - f.GetHeight() * scl) * 0.5,
-						  grey ? Font.CR_DARKGRAY
+						  PDA_Text.MidTop(f, scl, y, h),
+						  gray ? Font.CR_DARKGRAY
 							   : (on ? Font.CR_WHITE : Font.CR_GRAY),
 						  scl, true, alpha);
 
@@ -954,7 +972,7 @@ class PDA_Chrome ui
 	// Current value in a sunken box with a down chevron, for lists too long
 	// to segment.
 	ui static void ValueWell(Font f, double x, double y, double w, double h,
-						  PDA_Skin sk, String value, bool grey, double scl,
+						  PDA_Skin sk, String value, bool gray, double scl,
 						  double u, double alpha = 1.0)
 	{
 		if(!sk || !f || w <= 0 || h <= 0 || alpha <= 0.01) return;
@@ -968,8 +986,8 @@ class PDA_Chrome ui
 
 		// Left-aligned so a clipped value keeps its start.
 		PDA_Text.Draw(f, value, x + WELL_PAD * u,
-					  y + (h - f.GetHeight() * scl) * 0.5,
-					  grey ? Font.CR_DARKGRAY : Font.CR_GOLD, scl, false,
+					  PDA_Text.MidTop(f, scl, y, h),
+					  gray ? Font.CR_DARKGRAY : Font.CR_GOLD, scl, false,
 					  alpha);
 
 		PDA_Clip.Pop(ox, oy, ow, oh);
@@ -977,29 +995,29 @@ class PDA_Chrome ui
 		// Pass `u`, never a text scale: Chevron derives its stroke from it (a
 		// scale draws a ~30px blob).
 		Chevron(x + w - mark * 1.2, y + (h - mark) * 0.5, mark,
-				grey ? sk.rule : sk.accent, (grey ? 0.5 : 0.9) * alpha, u, false, true);
+				gray ? sk.rule : sk.accent, (gray ? 0.5 : 0.9) * alpha, u, false, true);
 	}
 
 	// One value of a list that shows every value: a framed label, filled when selected. The caller lays
 	// chips out and hit-tests their rectangles. `scl` is the label's draw scale.
 	ui static void Chip(Font f, double x, double y, double w, double h, PDA_Skin sk, String label,
-					 bool on, bool grey, double scl, double u, double alpha = 1.0)
+					 bool on, bool gray, double scl, double u, double alpha = 1.0)
 	{
 		if(!sk || !f || w <= 0 || h <= 0 || alpha <= 0.01) return;
 
 		let art = on && sk.chipOnArt ? sk.chipOnArt : sk.chipArt;
 
-		if(art) art.Draw(x, y, w, h, u * clamp(h / (CHIP_H * u), 0.5, 1.0), alpha * (grey ? 0.5 : 1.0));
+		if(art) art.Draw(x, y, w, h, u * clamp(h / (CHIP_H * u), 0.5, 1.0), alpha * (gray ? 0.5 : 1.0));
 		else
 		{
-			Color edge = grey ? sk.rule : (on ? sk.accent : sk.inkDim);
+			Color edge = gray ? sk.rule : (on ? sk.accent : sk.inkDim);
 
 			Body(x, y, w, h, u, sk, edge, (on ? 0.40 : 0.0) * alpha, edge, (on ? 0.95 : 0.6) * alpha, on);
 		}
 
 		// No outline ring: on a filled chip it reads as a muddy halo.
-		PDA_Text.Draw(f, label, x + w * 0.5, y + (h - f.GetHeight() * scl) * 0.5,
-					  grey ? Font.CR_DARKGRAY : (on ? Font.CR_WHITE : Font.CR_GRAY), scl, true, alpha, 0, 0);
+		PDA_Text.Draw(f, label, x + w * 0.5, PDA_Text.MidTop(f, scl, y, h),
+					  gray ? Font.CR_DARKGRAY : (on ? Font.CR_WHITE : Font.CR_GRAY), scl, true, alpha, 0, 0);
 	}
 
 	// An x as two strokes filling the d by d box at x, y.
@@ -1019,7 +1037,7 @@ class PDA_Chrome ui
 	{
 		double w = h * 0.5;
 
-		// Down is wider than tall, centred on the same footprint.
+		// Down is wider than tall, centered on the same footprint.
 		double dw = down ? h * 0.8 : w;
 		double dh = down ? dw * 0.5 : h;
 		double ox = x + w * 0.5 - dw * 0.5;
@@ -1155,20 +1173,20 @@ class PDA_Chrome ui
 		double ts = textScl > 0 ? textScl
 							 : PDA_Text.Scale(f, HEAD_PX, u);
 		double ss = PDA_Text.Resize(f, ts, SMALL_K);
-		double cy = y + (h - f.GetHeight() * ts) * 0.5;
+		double cy = PDA_Text.MidTop(f, ts, y, h);
 
 		// The device's own words are in the heading face.
 		Font hf = sk.headFace ? sk.headFace : f;
 
 		// Brand: PB's UAC badge when its frames are loaded, else "UAC" text.
-		// The badge keeps its own colour (markInk).
+		// The badge keeps its own color (markInk).
 		double markH = h * MARK_FRAC;
 		double brandW = PDA_Mark.Draw(x + pad + PDA_Mark.Width(markH) * 0.5,
 									  y + h * 0.5, markH, sk.markInk, alpha);
 
 		if(brandW <= 0)
 		{
-			PDA_Text.Draw(hf, "UAC", x + pad, y + (h - hf.GetHeight() * ts) * 0.5, Font.CR_ORANGE, ts, false,
+			PDA_Text.Draw(hf, "UAC", x + pad, PDA_Text.MidTop(hf, ts, y, h), Font.CR_ORANGE, ts, false,
 						  alpha, sk.headerInk, ring);
 
 			brandW = hf.StringWidth("UAC") * ts;
@@ -1185,7 +1203,7 @@ class PDA_Chrome ui
 		String caption = sk.deviceName.Length() > 0 ? sk.deviceName
 													: "PERSONAL DATA ASSISTANT";
 
-		PDA_Text.Draw(hf, caption, after + 14 * u, y + (h - hf.GetHeight() * ss) * 0.5,
+		PDA_Text.Draw(hf, caption, after + 14 * u, PDA_Text.MidTop(hf, ss, y, h),
 					  Font.CR_GRAY, ss, false, alpha * 0.9,
 					  Fade(sk.headerInk, 0.80), ring);
 
@@ -1225,7 +1243,7 @@ class PDA_Chrome ui
 
 	const BUTTON_H = 44.0;
 
-	// Button: filled box, border, centred label. `hot` = hovered or focused,
+	// Button: filled box, border, centered label. `hot` = hovered or focused,
 	// decided by the caller. `scl` is the draw scale.
 	ui static void Plate(Font f, PDA_Skin sk, String label, double x, double y,
 					  double w, double h, double u, bool hot,
@@ -1248,14 +1266,15 @@ class PDA_Chrome ui
 			Edges(x, y, w, h, t, edge, (hot ? 0.95 : 0.45) * alpha, (hot ? 0.75 : 0.35) * alpha);
 		}
 
-		PDA_Text.Draw(f, label, x + w * 0.5, y + (h - f.GetHeight() * scl) * 0.5,
+		PDA_Text.Draw(f, label, x + w * 0.5, PDA_Text.MidTop(f, scl, y, h),
 					  hot ? Font.CR_WHITE : Font.CR_GRAY, scl, true, alpha, 0,
 					  sk.ringScale);
 	}
 
 	// The status legend as a readout, for a page with no header bar: a sunk box in the skin's control form, a
-	// lamp in statusInk (statusLiveInk in a level), and the legend in the skin's grey (its gold in a level).
-	// Right-aligned to `right` and centred on a text line whose top is ty; ts is the text's draw scale; `tall`, when
+	// lamp in statusInk (statusLiveInk in a level), and the legend in the skin's gray (its gold in a level).
+	// Right-aligned to `right` and centered on the capitals of a text line whose top is ty (PDA_FaceInk); ts is the
+	// text's draw scale; `tall`, when
 	// set, the box's height, as the button it stands beside. Returns the box's left edge, `right` when the skin has
 	// no legend.
 	ui static double Status(Font f, PDA_Skin sk, bool live, double right, double ty, double u, double ts,
@@ -1274,9 +1293,10 @@ class PDA_Chrome ui
 		double w = pad + lamp + pad * 0.75 + f.StringWidth(legend) * ts + pad;
 		double h = tall > 0 ? tall : th + STATUS_AIR * u * 2;
 		double x = right - w;
+		double mid = ty + th * PDA_FaceInk.Mid(f);
 
-		Body(x, ty + (th - h) * 0.5, w, h, u, sk, sk.well, 0.7 * alpha, ink, 0.6 * alpha, true);
-		PDA_Clip.Fill(ink, 0.95 * alpha, int(x + pad), int(ty + (th - lamp) * 0.5), int(lamp), int(lamp));
+		Body(x, mid - h * 0.5, w, h, u, sk, sk.well, 0.7 * alpha, ink, 0.6 * alpha, true);
+		PDA_Clip.Fill(ink, 0.95 * alpha, int(x + pad), int(mid - lamp * 0.5), int(lamp), int(lamp));
 
 		// No outline: on a filled box a ring smears a pixel face.
 		PDA_Text.Draw(f, legend, x + pad + lamp + pad * 0.75, ty, lit ? Font.CR_GOLD : Font.CR_GRAY, ts, false,
@@ -1305,7 +1325,7 @@ class PDA_Chrome ui
 		double slant = 13 * u;
 
 		// Content starts half a slant in: the leaning edge's position at the
-		// vertical centre, where the lamp and legend sit.
+		// vertical center, where the lamp and legend sit.
 		double inset = slant * 0.5 + 8 * u;
 		double w = inset + lamp + gap + textW + inset;
 
@@ -1349,7 +1369,7 @@ class PDA_Chrome ui
 	// back in after it, while the seeker lines cross out and back.
 	const TRANS_CUT = 0.40;
 
-	// Half-width of the flash centred on the cut, as a fraction of the transition.
+	// Half-width of the flash centered on the cut, as a fraction of the transition.
 	const FLASH_HALF = 0.09;
 
 	// Distance from the cut, 1 at either end of the transition and 0 at the cut.

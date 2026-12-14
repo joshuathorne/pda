@@ -38,7 +38,7 @@ PUNCT = {"+": "PL", "-": "MI", "!": "BG", "%": "PC", ".": "DT", ",": "CM", ":": 
          "#": "HS", "_": "ZU", ";": "SC", "&": "AM", "@": "AT", "$": "DO", "|": "PI"}
 
 # name, lump prefix, Saira width and weight, line height, capital height, capital top, space between
-# letters, capitals only, colour at a capital's top and foot
+# letters, capitals only, color at a capital's top and foot
 FACES = [
     ("UACTEXT", "UCT", 88, 600, 71, 41, 12, 1, False, (255, 255, 255), (214, 214, 214)),
     ("UACHEAD", "UCH", 125, 740, 80, 50, 13, 2, True, (244, 253, 255), (150, 204, 214)),

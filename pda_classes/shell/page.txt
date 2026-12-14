@@ -72,7 +72,7 @@ class PDA_Page : GenericMenu
 	// Top of the key hint under a destination, on the footer button's line.
 	double hintY;
 
-	// Text on the hint line, PText raw scale per u; DrawLegend centres on it.
+	// Text on the hint line, PText raw scale per u; DrawLegend centers on it.
 	const HINT_SCL = 0.26;
 	// Hint legend to the footer button, design units.
 	const LEGEND_GAP = 24.0;
@@ -161,14 +161,13 @@ class PDA_Page : GenericMenu
 		rail = MakeRail();
 		if(!rail) return;
 
-		// A colour or a size that changes while it shows leaves the wheel where it was.
+		// A color or a size that changes while it shows leaves the wheel where it was.
 		let wheel = PDA_Wheel(rail);
 		if(wheel && was) wheel.Carry(was);
 
-		// The wheel's names read along spokes from a side edge, and the list's are stacked.
-		bool side = skin.navEdge == PDA_Layout.NAV_LEFT || skin.navEdge == PDA_Layout.NAV_RIGHT;
-
-		lay.navEdge = side || !(rail is "PDA_Wheel" || rail is "PDA_List") ? skin.navEdge : PDA_Layout.NAV_LEFT;
+		// The bar stands where the player puts it (pda_bar_edge); the rail and the wheel on the skin's side.
+		lay.navEdge = rail is "PDA_Bar" ? (pda_bar_edge == BAR_BOTTOM ? PDA_Layout.NAV_BOTTOM : PDA_Layout.NAV_TOP)
+					: rail is "PDA_Wheel" ? skin.WheelEdge() : skin.RailEdge();
 		rail.edge = lay.navEdge;
 
 		for(int i = 0; i < tabs.Size(); i++)
@@ -182,13 +181,22 @@ class PDA_Page : GenericMenu
 		rail.active = active;
 	}
 
-	// pda_nav; MENUDEF's PDA_Nav lists the same numbers.
+	// pda_nav, MENUDEF's PDA_Nav: the skin's own, its rail, its wheel, its bar. A skin's nav and rail also
+	// name NAV_LIST, a rail of names.
 	enum ENav
 	{
 		NAV_SKIN,
 		NAV_RAIL,
 		NAV_WHEEL,
+		NAV_BAR,
 		NAV_LIST,
+	}
+
+	// pda_bar_edge, MENUDEF's PDA_BarEdge.
+	enum EBarEdge
+	{
+		BAR_TOP,
+		BAR_BOTTOM,
 	}
 
 	// Icon for a framework tab (SAVE, LOAD, SETTINGS), which ship no art and
@@ -201,14 +209,22 @@ class PDA_Page : GenericMenu
 	// Override to replace the rail with a PDA_Tabs subclass.
 	virtual PDA_Tabs MakeRail()
 	{
-		int kind = pda_nav == NAV_SKIN ? skin.nav : pda_nav;
+		int form = Form();
 
-		if(kind == NAV_WHEEL) return PDA_Wheel.MakeWheel(skin.wheelShows);
-		if(kind == NAV_LIST)  return PDA_List.MakeList();
-
-		if(skin.navEdge == PDA_Layout.NAV_TOP || skin.navEdge == PDA_Layout.NAV_BOTTOM) return PDA_Bar.MakeBar();
+		if(form == NAV_WHEEL) return PDA_Wheel.MakeWheel(skin.wheelShows);
+		if(form == NAV_BAR) return PDA_Bar.MakeBar();
+		if(skin.RailForm() == NAV_LIST) return PDA_List.MakeList();
 
 		return PDA_Tabs.Create();
+	}
+
+	// NAV_WHEEL, NAV_BAR or NAV_RAIL: the player's pda_nav, or with Theme's Own the skin's nav. Any other value
+	// of pda_nav is the rail.
+	protected int Form() const
+	{
+		int want = pda_nav == NAV_SKIN ? skin.nav : pda_nav;
+
+		return want == NAV_WHEEL || want == NAV_BAR ? want : NAV_RAIL;
 	}
 
 	// The face a surface draws in: the skin's own, else PDAFACE, else BigFont.
@@ -247,7 +263,7 @@ class PDA_Page : GenericMenu
 
 	// Discovery
 
-	// Collects labelled PDA_Tab subclasses for this page and context. One
+	// Collects labeled PDA_Tab subclasses for this page and context. One
 	// AllClasses walk per page open.
 	private void Discover()
 	{
@@ -562,7 +578,7 @@ class PDA_Page : GenericMenu
 		return Clock(int(round(secs * clamp(p, 0.0, 1.0))));
 	}
 
-	// Outlined text for every PDA surface. `tint` overlays a colour;
+	// Outlined text for every PDA surface. `tint` overlays a color;
 	// 0 = none. `head` draws a heading, as HEAD_SCL and larger always do. FaceK() rescales raw scales tuned to the
 	// 65-unit face when a skin swaps the face. Sites sized in design units call PDA_Text.Draw
 	// directly; routing them here scales them twice. See PDA_Text.Scale.
@@ -589,7 +605,7 @@ class PDA_Page : GenericMenu
 						  max(1, int(high * 0.34)), max(1, int(high * 0.64)));
 		}
 
-		// Thin heading strokes are lost in dark grey.
+		// Thin heading strokes are lost in dark gray.
 		if(hf != f)
 		{
 			if(col == Font.CR_WHITE || col == Font.CR_GRAY) col = Font.CR_UNTRANSLATED;
@@ -637,6 +653,12 @@ class PDA_Page : GenericMenu
 		return f ? HeadFace(f, scl, head).GetHeight() * PScale(f, scl) : 0;
 	}
 
+	// The top to PText a line at raw scale `scl` so its capitals center between top and top + h.
+	double PMidTop(Font f, double scl, double top, double h, bool head = false) const
+	{
+		return f ? PDA_Text.MidTop(HeadFace(f, scl, head), PScale(f, scl), top, h) : top;
+	}
+
 	// `scl`, reduced where PText would draw `s` wider than `room` pixels.
 	double PShrink(Font f, String s, double scl, double room, bool head = false) const
 	{
@@ -666,7 +688,7 @@ class PDA_Page : GenericMenu
 	}
 
 	// True for the engine's patch faces, whose capitals start at the top of the line and leave its foot empty:
-	// centre such a face on GetGlyphHeight of a capital.
+	// center such a face on GetGlyphHeight of a capital.
 	clearscope static bool TopSet(Font f)
 	{
 		return f && (f == BigFont || f == SmallFont);
@@ -1063,10 +1085,11 @@ class PDA_Page : GenericMenu
 				p.moveSeq++;
 			}
 
-			// TAB cycles destinations; MenuEvent sees only MKEY_* keys.
+			// TAB steps to the next destination and Shift+TAB to the one before, each round from the end to
+			// the start; MenuEvent sees only MKEY_* keys.
 			if(ev.Type == UIEvent.Type_KeyDown && ev.KeyChar == UIEvent.Key_Tab)
 			{
-				p.viewSeq++;
+				p.viewSeq += ev.IsShift ? -1 : 1;
 				return true;
 			}
 
@@ -1262,10 +1285,12 @@ class PDA_Page : GenericMenu
 		// OnLeave, which must not run mid-draw.
 		int views = p.viewSeq - seenView;
 		seenView = p.viewSeq;
-		if(views > 0 && tabs.Size() > 0)
+		if(views != 0 && tabs.Size() > 0)
 		{
+			int n = tabs.Size();
+
 			clickAct = CLK_RAIL;
-			clickArg = (active + views) % tabs.Size();
+			clickArg = ((active + views) % n + n) % n;
 		}
 
 		int clicks = p.clickSeq - seenClick;
@@ -1601,7 +1626,7 @@ class PDA_Page : GenericMenu
 		return lay.Region(rail && rail.Strip() ? PDA_Layout.REG_GLASS : PDA_Layout.REG_SCREEN);
 	}
 
-	// Centred on the glass region.
+	// Centered on the glass region.
 	private void DrawAsk(Font f, double u, double h)
 	{
 		if(!skin) return;
@@ -1640,7 +1665,7 @@ class PDA_Page : GenericMenu
 		askNoY = by + bh - pad - lh;
 		askYesY = askNoY - lh;
 
-		// Selection is a bar: $TXT_YES and $TXT_NO carry their own colour codes.
+		// Selection is a bar: $TXT_YES and $TXT_NO carry their own color codes.
 		Screen.Dim(skin.select, 0.85, int(bx + pad * 0.5),
 				   int(askNo ? askNoY : askYesY),
 				   max(1, int(w - pad)), max(1, int(lh)));
@@ -1790,7 +1815,7 @@ class PDA_Page : GenericMenu
 
 		// `scl` is already in design units; PText would scale it again.
 		PDA_Text.Draw(f, msg, r.MidX(),
-					  r.y + (r.h - f.GetHeight() * scl) * 0.5,
+					  PDA_Text.MidTop(f, scl, r.y, r.h),
 					  footHot ? Font.CR_WHITE : Font.CR_GRAY, scl, true,
 					  1.0);
 	}

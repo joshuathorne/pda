@@ -118,7 +118,7 @@ def bar():
     a[0] = CYAN + (255,)
     a[1] = BLUE + (255,)
     a[2] = (0x06, 0x2c, 0x56, 255)
-    save(a, "bar", size=(w * BLOCK, FOOT_BAND))
+    save(a, "footband", size=(w * BLOCK, FOOT_BAND))
 
 
 def gauge(name, rail, dark, mid, pale):

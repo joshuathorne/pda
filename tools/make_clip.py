@@ -51,7 +51,7 @@ def convert(ffmpeg, src, dst, args):
     if args.end is not None:
         cut += ["-t", str(args.end - (args.start or 0))]
 
-    # The engine reads BT.601 colour; captures are BT.709.
+    # The engine reads BT.601 color; captures are BT.709.
     chain = ["crop=" + args.crop] if args.crop else []
     chain += ["fps=%d" % args.fps,
               "scale='min(%d,iw)':-2:flags=lanczos:out_color_matrix=bt601:out_range=tv" % args.width,

@@ -62,7 +62,7 @@ class PDA_Rect ui
 		return Make(x + w - cut, y, cut, h), Make(x, y, w - cut, h);
 	}
 
-	// Shrinks every side by `pad`, clamped at the centre to a zero-size rectangle.
+	// Shrinks every side by `pad`, clamped at the center to a zero-size rectangle.
 	PDA_Rect Inset(double pad) const
 	{
 		double px = min(pad, w * 0.5);
@@ -119,7 +119,7 @@ class PDA_Layout ui
 	const FOOT_H     =  46.0;
 	const FOOT_CLEAR =  24.0;	// gap from the button's top to the bottom chassis rule
 
-	// Catalogue layout (BESTIARY, ARMORY, EQUIPMENT, a module PANEL):
+	// Catalog layout (BESTIARY, ARMORY, EQUIPMENT, a module PANEL):
 	//     |<----- SUBJECT ----->|<-- FACTS -->|<------- SHELF ------->|
 	//      ART_FRAC of the panel              SHELF_FRAC of the width
 	const SHELF_FRAC = 0.46;	// the shelf's share of the content width
@@ -244,7 +244,7 @@ class PDA_Layout ui
 		Region(REG_HEADER).Set(glass.x, glass.y, glass.w,
 							   header ? headerH : 0);
 
-		// Content centres in the glass. Clamped to the glass: on 4:3 the design half-width
+		// Content centers in the glass. Clamped to the glass: on 4:3 the design half-width
 		// exceeds half the screen.
 		double half = min(halfW * unit, glass.w * 0.5 - margin * unit);
 

@@ -1,4 +1,4 @@
-"""Render the PDA's outlined full-colour icons from Font Awesome 6 Free Solid into graphics/.
+"""Render the PDA's outlined full-color icons from Font Awesome 6 Free Solid into graphics/.
 
 Run: python tools/make_icons.py
      python tools/make_icons.py NAME CODEPOINT OUTDIR   (a consumer's rail icon: NAME.png and NAME_r.png)
@@ -35,7 +35,7 @@ ELEMENTS = [
     ("csh_el_ice",   0xF2DC, (90, 215, 255)),   # snowflake
     ("csh_el_elec",  0xF0E7, (255, 232, 40)),   # bolt
     ("csh_el_acid",  0xF780, (140, 255, 40)),   # biohazard
-    # Salmon matches the DamBrick damage-number colour.
+    # Salmon matches the DamBrick damage-number color.
     ("csh_el_blast", 0xE4DC, (255, 120, 95)),   # burst
 ]
 
@@ -70,7 +70,7 @@ CARETS = [
 
 
 def glyph_mask(cp, size=SIZE):
-    """Render one Font Awesome glyph centred on the canvas as an alpha mask."""
+    """Render one Font Awesome glyph centered on the canvas as an alpha mask."""
     px = size * SS
     font = ImageFont.truetype(FA, int(px * GLYPH))
 
@@ -78,7 +78,7 @@ def glyph_mask(cp, size=SIZE):
     d = ImageDraw.Draw(m)
     d.text((px // 2, px // 2), chr(cp), font=font, fill=255, anchor="mm")
 
-    # Re-centre on inked pixels; some glyphs are off-centre in their em box.
+    # Re-center on inked pixels; some glyphs are off-center in their em box.
     bb = m.getbbox()
     if not bb:
         raise SystemExit("glyph U+%04X rendered empty" % cp)
@@ -105,7 +105,7 @@ def finish(mask, fill, hot=False, size=SIZE):
 
 
 def pair(name, cp, out):
-    """Write out/NAME.png (full colour) and out/NAME_r.png (Station skin); return the lit retro cells."""
+    """Write out/NAME.png (full color) and out/NAME_r.png (Station skin); return the lit retro cells."""
     import make_retro_icons
 
     finish(glyph_mask(cp), FILL).save(os.path.join(out, name + ".png"))

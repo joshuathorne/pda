@@ -509,7 +509,7 @@ class PDA_Guide ui
 			}
 
 			PDA_Text.Draw(f, t, listX + PAD * u + lead,
-						  cy + (ch - f.GetHeight() * ts) * 0.5,
+						  PDA_Text.MidTop(f, ts, cy, ch),
 						  on ? Font.CR_GOLD : Font.CR_GRAY, ts, false,
 						  on ? 1.0 : 0.85);
 		}
@@ -741,7 +741,7 @@ class PDA_Guide ui
 			Array<String> p;
 			rows[i].Split(p, "=");
 
-			capW = max(capW, PDA_Keycap.WidthForCommand(bf, p[1], u));
+			capW = max(capW, PDA_Keycap.WidthForCommand(bf, p[1], u, sk));
 			labW = max(labW, bf.StringWidth(p[0]) * scl);
 		}
 
@@ -755,7 +755,7 @@ class PDA_Guide ui
 			double ry = y + i * rowH;
 
 			PDA_Text.Draw(bf, p[0], x,
-						  ry + (capH - bf.GetHeight() * scl) * 0.5,
+						  PDA_Text.MidTop(bf, scl, ry, capH),
 						  Font.CR_WHITE, scl, false, 1.0);
 
 			PDA_Keycap.DrawCommand(bf, sk, p[1], capX, ry, u);
@@ -764,7 +764,7 @@ class PDA_Guide ui
 		return end;
 	}
 
-	// LINK block: the skin's button, labelled. Only the page's first link (FindLink) is live and drawn.
+	// LINK block: the skin's button, labeled. Only the page's first link (FindLink) is live and drawn.
 	private double LinkButton(Font f, PDA_Skin sk, String block, double x, double y, double u, bool show)
 	{
 		if(linkLabel.Length() == 0 || block != "LINK;" .. linkLabel .. "=" .. linkMenu) return y;

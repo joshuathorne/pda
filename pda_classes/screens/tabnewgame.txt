@@ -38,7 +38,7 @@ class PDA_TabNewGame : PDA_SharedTab
 	// Whole-stack map list: PDA_MapData, read once a session.
 	private PDA_MapData maps;
 
-	// Map set handed over by a catalogue (Handoff); replaces the map column
+	// Map set handed over by a catalog (Handoff); replaces the map column
 	// while set. Cleared by an episode change and by DEL.
 	private String setName;
 	private Array<String> setLump;
@@ -207,7 +207,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		return epRow.Size() > 0;
 	}
 
-	// Map column source, by precedence: catalogue set, selected episode, whole
+	// Map column source, by precedence: catalog set, selected episode, whole
 	// stack. Only the whole-stack list gets the leading "where the episode starts" row.
 	private int MapBase() const
 	{
@@ -338,7 +338,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		maps = PDA_MapData.Get();
 	}
 
-	// Takes a catalogue set, SET=<name>|PICK=<lump>|<lump>;<title>|..., built by the catalogue
+	// Takes a catalog set, SET=<name>|PICK=<lump>|<lump>;<title>|..., built by the catalog
 	// template's OpenOf.
 	override void Handoff(String arg)
 	{
@@ -629,7 +629,7 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(c != COL_EPISODE) return;
 
-		// An episode choice also drops a catalogue set.
+		// An episode choice also drops a catalog set.
 		ClearSet();
 
 		ShowEpisode();
@@ -647,7 +647,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		if(sets.NameAt(SetOf(LoadoutRow())) != was) col[COL_LOADOUT].cursor = USUAL_ROW;
 	}
 
-	// DEL drops a catalogue set.
+	// DEL drops a catalog set.
 	override void Remove()
 	{
 		if(!Filtered()) return;
@@ -744,7 +744,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		String pack, row;
 		[pack, row] = PDA_MapName.PackAndMap(lump);
 
-		// A catalogue set shows its own name in place of pack and episode.
+		// A catalog set shows its own name in place of pack and episode.
 		if(Filtered())
 		{
 			crumbLine = setName.MakeUpper();
@@ -959,7 +959,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		let list = PDA_Rect.Make(inner.x, hy + HEAD_GAP * u, inner.w,
 								 max(0.0, inner.Bottom() - hy - HEAD_GAP * u));
 
-		// A catalogue's name is unbounded; the heading ends before the position count.
+		// A catalog's name is unbounded; the heading ends before the position count.
 		double room = inner.w - DrawRows(f, c, list, u, a);
 		String head = ColName(c);
 		double hs = page.PShrink(f, head, HEAD_SCL * u, room, true);
@@ -1050,7 +1050,7 @@ class PDA_TabNewGame : PDA_SharedTab
 				   : sel ? Font.CR_WHITE : Font.CR_GRAY;
 
 			page.PText(f, lab, box.x + 8 * u,
-					   ry + (rh - page.PHeight(f, ls)) * 0.5, tc, ls, false, a);
+					   page.PMidTop(f, ls, ry, rh), tc, ls, false, a);
 		}
 
 		return taken;
@@ -1357,7 +1357,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		PDA_NewGameGrants.TakeLaunch();
 	}
 
-	// True when `lump` is where the selected episode starts. A catalogue set
+	// True when `lump` is where the selected episode starts. A catalog set
 	// names maps of its own, so it never starts an episode.
 	private bool IsEpisodeStart(String lump) const
 	{
@@ -1366,7 +1366,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		return !Filtered() && start.Length() > 0 && lump.MakeUpper() == start.MakeUpper();
 	}
 
-	// Rows greyed in a netgame, where the run kit would apply on one machine only.
+	// Rows grayed in a netgame, where the run kit would apply on one machine only.
 	// LAUNCH refuses a netgame (Start), and a grant row does not toggle.
 	private bool Locked(int c, int i) const
 	{

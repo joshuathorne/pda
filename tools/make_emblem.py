@@ -33,7 +33,7 @@ RING_R = 128
 BAR = (CX - 262, 500, CX + 262, 552)        # left, top, right, bottom
 BAR_R = 26
 
-# text, cap height, centre y, tracking, max width. Clearances: ring ends at 464,
+# text, cap height, center y, tracking, max width. Clearances: ring ends at 464,
 # bar 500..552, caps 590..710, base stroke inner edge 746.
 CAPTION = ("U.A.C.", 120, 650, 26, 620)
 
@@ -66,7 +66,7 @@ def load_font(cap_height):
 
 
 def tracked(d, text, font, cy, track, maxw, fill=255):
-    """Draw `text` centred with `track` px letter-spacing, shrinking the spacing to fit `maxw`."""
+    """Draw `text` centered with `track` px letter-spacing, shrinking the spacing to fit `maxw`."""
     if not font:
         return
 

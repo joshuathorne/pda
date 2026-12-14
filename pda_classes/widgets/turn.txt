@@ -4,7 +4,7 @@
 //   decode  figures fill the page and go out one by one, and its text turns from figures into
 //           letters (PDA_Skin.decode)
 //   melt    the page is a sheet (PDA_Skin.meltArt) whose columns slide off the screen, each after
-//           its neighbour, as Doom's f_wipe.c does
+//           its neighbor, as Doom's f_wipe.c does
 //   rot     the page is a plate (PDA_Skin.rotArt) that is eaten through in patches, down to what lies
 //           under it (rotArt2), and that after it
 //   shatter the page is a window (PDA_Skin.shatterArt) that lights, cracks from one point and falls
@@ -22,7 +22,7 @@ class PDA_Turn ui
 	const ROT_TICS     = 32.0;
 
 	// The decode: a figure's height, design units; the part of the time before the first goes out;
-	// and the tics a letter takes to settle, with the most one waits after its neighbour.
+	// and the tics a letter takes to settle, with the most one waits after its neighbor.
 	const CODE_PX   = 44.0;
 	const CODE_HOLD = 0.12;
 	const CODE_LAG  = 0.55;
@@ -66,7 +66,7 @@ class PDA_Turn ui
 	const BODY_END = 0.74;
 	const COVER    = 0.5;
 
-	// Columns the sheet is drawn in, each falling a little ahead of or behind its neighbours, and
+	// Columns the sheet is drawn in, each falling a little ahead of or behind its neighbors, and
 	// the most it strays, in screen heights.
 	const COLUMNS = 96;
 	const STRAY   = 0.075;
@@ -474,7 +474,7 @@ class PDA_Turn ui
 	{
 		if(waitSeed != seed)
 		{
-			// Each column waits as long as its neighbour, a tic more, or a tic less.
+			// Each column waits as long as its neighbor, a tic more, or a tic less.
 			int r = seed * 7919 + 17;
 			int wait = abs(r) % MELT_WAIT;
 
