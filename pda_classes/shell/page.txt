@@ -43,9 +43,6 @@ class PDA_Page : GenericMenu
 	// The destination left at the last change: the light PDA_Chrome.Lighting fades from.
 	int washFrom;
 
-	// Tab this open landed on. Back returns here before leaving.
-	int homeTab;
-
 	// Page tics. Menu.Ticker runs while a menu pauses the playsim (menu.cpp:801-806).
 	int pageTic;
 	int pageSpan;		// reveal length, measured while drawing
@@ -377,7 +374,6 @@ class PDA_Page : GenericMenu
 		int dead = DeadTab();
 
 		active = (dead >= 0) ? dead : RestoreTab();
-		homeTab = active;
 		if(rail) rail.active = active;
 
 		if(tabs.Size() > 0) tabs[active].OnEnter();
@@ -1215,12 +1211,10 @@ class PDA_Page : GenericMenu
 			{
 				if(!pageFull) { MarkFull(); return true; }
 
-				// The tab may consume Back to unwind its own state.
+				// The tab may consume Back to unwind its own state; otherwise Esc closes
+				// the device from any tab.
 				let t = ActiveTab();
 				if(t && t.Back()) return true;
-
-				// Return to the landing tab; from the landing tab, leave.
-				if(active != homeTab) { Focus(homeTab); return true; }
 
 				return Leave();
 			}

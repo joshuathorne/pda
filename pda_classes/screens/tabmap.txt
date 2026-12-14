@@ -1665,12 +1665,6 @@ class PDA_TabMap : PDA_SharedTab
 			ToggleLayer(chipBit[chipHover]);
 	}
 
-	// Esc resets the view before leaving the tab.
-	override bool Back()
-	{
-		return ResetView();
-	}
-
 	// Switching views keeps the focus.
 	void ToggleView(bool keep = true) { ChooseView(!view3d, keep); }
 
