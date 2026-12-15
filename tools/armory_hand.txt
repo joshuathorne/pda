@@ -1,0 +1,114 @@
+# ARMORY facts PB's files never state. tools/make_equipment.py copies them into pda_equipment.txt and fails
+# when PB changes a state a line names (tools/armory_hand.lock). Text is the card's own copy: no semicolons.
+#
+# WEAPON;KIND;KEY;VALUE;LABELS[;WHEN]
+#   note    KEY: the card group (KEYS under the controls, FIRE, ALT, AKIMBO, PART, RELOAD, OTHER).
+#           VALUE: one line of text
+#   key     KEY: an action. VALUE: the console command whose keys the card shows beside it
+#   gate    KEY: a mode's name on the card. VALUE: the inventory class it needs, or TOKEN>PICKUP
+#   axis    KEY: a mode's name on the card. VALUE: the card group it belongs in
+#   first   KEY: a mode's name on the card, listed first in its group: the weapon's default
+#   page    KEY: the page caption. VALUE: HOLD=, FIRE=, ALT=, RELOAD= state labels ("-" drops a step),
+#           SUB=FROM>TO+... sprite bases the weapon's code swaps, GATE= the inventory class it needs
+#   figure  KEY: a spec figure, or Modes (the Modes key pair). VALUE: "-" hides it
+#   LABELS: the PB states the line describes, space-separated; a page's step labels are added
+#   WHEN:   note and key lines only. Comma-joined, all must hold: gate:TOKEN (the item is held),
+#           mod:WORD (PDA_Presence.Named), on:CVAR or off:CVAR (a declared cvar is true or false).
+#           mode:NAME draws the line indented under that mode's row instead of in its group
+
+# Slot 1
+PB_Axe;figure;Modes;-;WeaponSpecial
+PB_Axe;note;ALT;Hold to wind up, release to throw the axe;Altfire AltHold
+PB_Chainsaw;note;ALT;Release to slash. Press again to chain up to three slashes;AltFire AltHold
+PB_Chainsaw;note;OTHER;Resource Gather: hits spend fuel to heal you up to 200 health;WeaponSpecial
+PB_Chainsaw;figure;PER SHOT;-;CleanAttack
+PB_Fists;note;ALT;Right-hand punch. Alternate with Fire to combo;AltFire RightJab
+PB_Fists;gate;Auto-Execute;PB_PowerStrength>PB_Berserk;WeaponSpecial ReadyFistsLoop
+
+# Slot 2
+PB_Pistol;note;ALT;Aim down sights;AltFire ZoomIn
+PB_SMG;note;ALT;Aim down sights;AltFire ZoomIn
+PB_MP40;note;ALT;Aim down sights;AltFire ZoomIn
+PB_Revolver;note;ALT;Aim down sights;AltFire AltFire_Zoom
+PB_Revolver;note;FIRE;Press again during the recoil to fan the hammer;Fire FanFire AltFan_Hold
+PB_Deagle;note;ALT;Aim down sights;AltFire
+
+# Slot 3
+PB_Shotgun;note;ALT;Aim down sights;AltFire
+PB_Shotgun;page;SLUG;SUB=SH0G>SHTS+SH0F>SH1F+SHT8>SHT6+SSHR>SHTS;ReadyToFire Fire Reload
+PB_Shotgun;page;DRAGON'S BREATH;GATE=DragonBreathUpgrade,SUB=SH0G>SHTD+SH0F>SH2F+SHT8>SHT4+SSHR>SHTD;ReadyToFire Fire Reload
+PB_AutoShotgun;note;ALT;Flak blast: 9 chunks for 2 shells, then a pump;AltFire
+PB_AutoShotgun;page;DRUM MAGAZINE;GATE=AutoshotgunDrumMag,HOLD=ReadyToFireDrum,FIRE=DrumFire,ALT=DrumAltFire,RELOAD=DrumReload;
+PB_SSG;note;ALT;Fires one barrel. Keep holding to fire the second;AltFire AltFire2
+PB_QuadSG;note;FIRE;Half Blast fires two barrels, Full Blast all four;Fire
+PB_QuadSG;note;ALT;Fires one barrel, two in Full Blast;AltFire
+PB_QuadSG;page;FULL BLAST;FIRE=FullBlast;
+
+# Slot 4
+PB_DMR;note;ALT;Aim down sights;AltFire
+PB_DMR;note;ALT;Grenade: an underbarrel grenade, reloaded from explosive rounds;FireGrenade;mode:Secondary Grenade Mode
+PB_DMR;note;FIRE;15 rounds at 2 each, and a 4x scope on alt-fire;Fire_Sniper ZoomIn_Sniper;mode:Sniper Mode
+PB_DMR;key;Thermal scope;thv_scopekey;ZoomIn_Sniper;mode:Sniper Mode,gate:DMRUpgraded,mod:thermal
+PB_DMR;key;Thermal palette;thv_palkey;ZoomIn_Sniper;mode:Sniper Mode,gate:DMRUpgraded,mod:thermal
+PB_DMR;note;KEYS;Thermal scope is off: Options, Thermal Vision, Thermal in the sniper scope;ZoomIn_Sniper;mode:Sniper Mode,gate:DMRUpgraded,off:thv_scope
+PB_DMR;page;HEAVY DMR;GATE=DMRUpgraded,SUB=R0F6>H0F0+R0F8>H0F1+R0F7>H0F2+R1F1>H0F3+R2F0>H0F5+R2F1>H0F6+R2F2>H0F7+R2F3>H0F8+R5F3>H0F9;Ready3 Fire Reload
+PB_DMR;page;SNIPER;GATE=DMRUpgraded,FIRE=Fire_Sniper,ALT=ZoomIn_Sniper,SUB=R0F6>H3F0+R2F0>H5F0+R2F1>H5F1+R2F2>H5F2+R2F3>H5F3+R5F3>H5F4;Ready3 Reload
+PB_DMR;page;GRENADE;GATE=DMRUpgraded,ALT=FireGrenade,SUB=R0F6>H0F0+R0F8>H0F1+R2F0>H0F5+R2F1>H0F6+R2F2>H0F7+R2F3>H0F8+R5F3>H0F9;Ready3 Fire Reload
+PB_Carbine;note;ALT;Aim down sights;AltFire ZoomIn
+PB_LMG;note;ALT;Aim down sights;AltFire
+PB_LMG;first;Bullet;;WeaponSpecial
+PB_LMG;note;FIRE;A 50-round belt at 2 rifle rounds each;WeaponSpecial;mode:Micro Missile
+PB_LMG;page;MICRO MISSILE;HOLD=ReadyMissile,FIRE=FireMissile,SUB=LBAT>LMAT+LBR1>LMR1;AltFire Reload
+
+PB_ChexRifle;figure;Modes;-;WeaponSpecial
+
+# Slot 5
+PB_MG42;figure;Modes;-;WeaponSpecial
+PB_MG42;note;ALT;Aim down sights;AltFire
+PB_MG42;note;RELOAD;Changes an overheated barrel;Reload BarrelChange
+PB_Minigun;note;ALT;Fires twice as fast. 525 RPM: heavy bursts. 6300 RPM: no alt-fire;Altfire AltHold Altfire_Chaingun
+PB_Minigun;page;525 RPM;FIRE=Fire_Chaingun,ALT=Altfire_Chaingun;
+PB_Minigun;page;6300 RPM;GATE=MinigunUpgraded,HOLD=Ready_DeathDealer,FIRE=Fire_DeathDealer,ALT=-;
+PB_Nailgun;note;ALT;Hold to charge, release a fan of 21 nails for 20;Altfire
+PB_Nailgun;note;ALT;Alt-fire: a hot javelin;AltFireJavelin;mode:Javelin
+PB_Nailgun;note;FIRE;A 6-javelin drum, 20 rifle rounds each;WeaponSpecial;mode:Javelin
+PB_Nailgun;page;JAVELIN;FIRE=FireJavelin,ALT=AltFireJavelin,RELOAD=ReloadJavelin,SUB=N1N0>J0N0;Ready3
+
+# Slot 6
+PB_RocketLauncher;note;ALT;Hold to load two or three rockets, release to fire them together. Fire while loading for a spiral;Altfire LoadRocket_Double
+PB_RocketLauncher;note;ALT;Lock-on: tap on a target to paint it, up to three;LockOn
+PB_RocketLauncher;page;IN HAND;ALT=LoadRocket_Double;
+PB_RocketLauncher;page;LOCK-ON;ALT=-,SUB=RL03>RL09+RL06>RL33+RL99>RL34+RL19>RL62;Ready3 Fire Reload
+PB_RocketLauncher;page;LASER GUIDED;ALT=LoadRocket_Double,SUB=RL03>RL10+RL06>RL58+RL99>RL59+RL29>RL42+RL19>RL69;Ready3 Fire Reload
+PB_SuperGL;note;ALT;Detonates all placed grenades;DetonatorLayer
+PB_SuperGL;page;STICKY BOMBS;SUB=SL02>SL12+SL60>SL61+SL03>SL14+SL04>SL15+SL05>SL16+SL72>S072;ReadyToFire Fire Reload
+PB_SuperGL;page;ACID;SUB=SL02>SL22+SL60>SL62+SL03>SL24+SL04>SL25+SL05>SL26+SL72>S272;ReadyToFire Fire Reload
+PB_SuperGL;page;INCENDIARY;SUB=SL02>SL32+SL60>SL63+SL03>SL34+SL04>SL35+SL05>SL36+SL72>S172;ReadyToFire Fire Reload
+PB_SuperGL;page;CRYOGENIC;SUB=SL02>SL42+SL60>SL64+SL03>SL44+SL04>SL45+SL05>SL46+SL72>S372;ReadyToFire Fire Reload
+
+# Slot 7
+PB_M1Plasma;note;ALT;Overload: hold to charge, release a ripping heat wave for 20 cells. Reload cancels;AltFire AltHold AltBlast
+PB_M2Plasma;note;ALT;Sweeps a fan of plasma gas for 10 cells;AltFire LeftToRight
+PB_M2Plasma;note;ALT;Alt-fire: a stun bomb for 25 cells;FireStunBomb;mode:Lightning
+PB_M2Plasma;gate;Lightning;HasLightningGunUpgrade>PB_M2Upgrade;WeaponSpecial
+PB_M2Plasma;page;LIGHTNING;GATE=HasLightningGunUpgrade,HOLD=Ready2,FIRE=FireLightningGun1,ALT=FireStunBomb,RELOAD=CheckLightningReload;
+PB_DTechRifle;note;ALT;Hold to charge. Inferno: a ghost that possesses a weakened monster;AltFire AltFireInferno
+PB_DTechRifle;note;ALT;Alt-fire: a blast that grows with the charge;AltFireCaustic;mode:Caustic
+PB_DTechRifle;page;CAUSTIC;HOLD=AcidLoop,FIRE=FireCaustic,ALT=AltFireCaustic,SUB=D4T0>D6T0+D4T1>D6T1+D4T2>D6T2+D4T3>D6T3+D4T4>D6T4+D4T5>D6T5;Reload
+
+# Slot 8
+PB_CryoRifle;note;ALT;Ice Flak: 5 shards for 2 cells. Ice Spear: one spear for 10;AltFire
+PB_CryoRifle;page;ICE MISSILE;FIRE=FireMissile;
+PB_Flamethrower;note;ALT;Lobs a fireball for 6 fuel. Nukage: a nukage glob for 9;AltFire AltFireNuke
+PB_Flamethrower;page;NUKAGE;HOLD=Ready5,FIRE=FireNuke,ALT=AltFireNuke;
+
+# Slot 9
+PB_Unmaker;note;ALT;Fires soul seekers, faster while held. Their kills fill the soul meter;Altfire Althold
+PB_Unmaker;note;FIRE;Needs a half-full soul meter and drains it. Alt-fire charges a soul blast;WeaponSpecial OverchargeAltfire;mode:Overcharged
+PB_Unmaker;page;OVERCHARGED;HOLD=ReadyOvercharge,FIRE=OverchargeFire,ALT=OverchargeAltfire;
+PB_BFG9000;note;ALT;Hold for a plasma beam, 35 cells a second;AltFire AltFireGreen
+PB_BFG9000;note;ALT;Alt-fire: a gravity bomb;AltFire_Blackhole;mode:Black Hole
+PB_BFG9000;page;BLACK HOLE;FIRE=Fire_Blackhole,ALT=AltFire_Blackhole,SUB=011G>021G+012G>022G;Ready3
+PB_Railgun;note;ALT;Aim down a 4x scope;AltFire ZoomIn
+PB_Railgun;key;Night vision while scoped;+pb_specialwheel;WeaponSpecial ZoomIn
+PB_Railgun;page;LASER;HOLD=ReadyToFire_Red,FIRE=Fire_Laser,SUB=R028>R030+R041>R043+R047>R049+R053>R064+R075>R076;AltFire Reload

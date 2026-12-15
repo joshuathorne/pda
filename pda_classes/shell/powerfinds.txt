@@ -103,9 +103,20 @@ class PDA_Powerups
 			&& GetDefaultByType(up).SpawnState == GetDefaultByType(c).SpawnState;
 	}
 
+	// The Spawn state's first frame; "" for none, or for UNKN, the engine's stand-in for a missing sprite (BlooM's
+	// RUNE QUAKE draws a model, Quake_Stuff.txt).
 	clearscope static String ArtOf(class<Inventory> c)
 	{
-		return PDA_SpriteFrame.FromChain(GetDefaultByType(c).FindState('Spawn'));
+		String art = PDA_SpriteFrame.FromChain(GetDefaultByType(c).FindState('Spawn'));
+		return art.Left(4) ~== "UNKN" ? "" : art;
+	}
+
+	// The inventory icon's name, or "": the picture of ammo whose Spawn state draws nothing of its own (BlooM's,
+	// Blood_Ammo.txt: Inventory.Icon, no Spawn).
+	clearscope static String IconOf(class<Inventory> c)
+	{
+		TextureID t = GetDefaultByType(c).Icon;
+		return t.IsValid() ? TexMan.GetName(t) : "";
 	}
 
 	// The class, or a powerup it descends from, is recorded.

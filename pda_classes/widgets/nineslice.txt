@@ -46,17 +46,19 @@ class PDA_NineSlice ui
 
 	// Corners scale by u (1.0 at 1920x1080), matching PDA_Skin.ruleWeight, and
 	// clamp to half the destination so opposite corners never overlap. `flipY`
-	// mirrors the art top to bottom: the source's bottom band lands at the top.
+	// mirrors the art top to bottom, the source's bottom band landing at the top;
+	// `flipX` left to right, its right band landing at the left.
 	void Draw(double x, double y, double w, double h, double u,
-			  double alpha = 1.0, bool flipY = false)
+			  double alpha = 1.0, bool flipY = false, bool flipX = false)
 	{
 		if (!tex.IsValid() || w <= 0 || h <= 0 || alpha <= 0.01) return;
 
-		// Source bands in screen order, top first.
+		// Source bands in screen order: top first, left first.
 		double st = flipY ? bottom : top, sb = flipY ? top : bottom;
+		double sl = flipX ? right : left, sr = flipX ? left : right;
 
-		double dl = min(left * u, w * 0.5);
-		double dr = min(right * u, w * 0.5);
+		double dl = min(sl * u, w * 0.5);
+		double dr = min(sr * u, w * 0.5);
 		double dt = min(st * u, h * 0.5);
 		double db = min(sb * u, h * 0.5);
 
@@ -66,27 +68,28 @@ class PDA_NineSlice ui
 		double dMidW = w - dl - dr;
 		double dMidH = h - dt - db;
 
-		// Source rows of the top, middle and bottom bands.
+		// Source rows of the top, middle and bottom bands, and columns of the left, middle and right ones.
 		double yt = flipY ? th - bottom : 0, yb = flipY ? 0 : th - bottom;
+		double xl = flipX ? tw - right : 0, xr = flipX ? 0 : tw - right;
 
-		Cell(x,            y, dl,    dt,    0,             yt,       left,  st,     alpha, flipY);
-		Cell(x + dl,       y, dMidW, dt,    left,          yt,       sMidW, st,     alpha, flipY);
-		Cell(x + w - dr,   y, dr,    dt,    tw - right,    yt,       right, st,     alpha, flipY);
+		Cell(x,            y, dl,    dt,    xl,   yt,  sl,    st,    alpha, flipY, flipX);
+		Cell(x + dl,       y, dMidW, dt,    left, yt,  sMidW, st,    alpha, flipY, flipX);
+		Cell(x + w - dr,   y, dr,    dt,    xr,   yt,  sr,    st,    alpha, flipY, flipX);
 
-		Cell(x,          y + dt, dl,    dMidH, 0,          top,      left,  sMidH,  alpha, flipY);
-		Cell(x + dl,     y + dt, dMidW, dMidH, left,       top,      sMidW, sMidH,  alpha, flipY);
-		Cell(x + w - dr, y + dt, dr,    dMidH, tw - right, top,      right, sMidH,  alpha, flipY);
+		Cell(x,          y + dt, dl,    dMidH, xl,   top, sl,    sMidH, alpha, flipY, flipX);
+		Cell(x + dl,     y + dt, dMidW, dMidH, left, top, sMidW, sMidH, alpha, flipY, flipX);
+		Cell(x + w - dr, y + dt, dr,    dMidH, xr,   top, sr,    sMidH, alpha, flipY, flipX);
 
-		Cell(x,          y + h - db, dl,    db, 0,          yb,      left,  sb,     alpha, flipY);
-		Cell(x + dl,     y + h - db, dMidW, db, left,       yb,      sMidW, sb,     alpha, flipY);
-		Cell(x + w - dr, y + h - db, dr,    db, tw - right, yb,      right, sb,     alpha, flipY);
+		Cell(x,          y + h - db, dl,    db, xl,   yb,  sl,    sb,    alpha, flipY, flipX);
+		Cell(x + dl,     y + h - db, dMidW, db, left, yb,  sMidW, sb,    alpha, flipY, flipX);
+		Cell(x + w - dr, y + h - db, dr,    db, xr,   yb,  sr,    sb,    alpha, flipY, flipX);
 	}
 
-	// One source region into one screen rectangle; skips empty extents. DTA_FlipY mirrors
-	// inside the source rect (v_2ddrawer.cpp:458-470).
+	// One source region into one screen rectangle; skips empty extents. DTA_FlipX and DTA_FlipY
+	// mirror inside the source rect (v_2ddrawer.cpp:458-470).
 	private void Cell(double dx, double dy, double dw, double dh,
 					  double sx, double sy, double sw, double sh,
-					  double alpha, bool flipY)
+					  double alpha, bool flipY, bool flipX)
 	{
 		if (dw < 0.5 || dh < 0.5 || sw < 0.5 || sh < 0.5) return;
 
@@ -98,6 +101,7 @@ class PDA_NineSlice ui
 						   DTA_SrcY, sy,
 						   DTA_SrcWidth, sw,
 						   DTA_SrcHeight, sh,
+						   DTA_FlipX, flipX,
 						   DTA_FlipY, flipY,
 						   DTA_Alpha, alpha);
 	}

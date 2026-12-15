@@ -1,5 +1,5 @@
-// UI tab: whether Escape opens the device or the system menu (pda_mainmenu), from the next
-// Escape; the device's theme, at once; and, with Arcade Doom loaded, the arcade's theme beside it.
+// UI tab: whether Escape opens the device or the system menu (pda_mainmenu), from the next Escape; the device's
+// theme and navigation, at once; and, with Arcade Doom loaded, the arcade's theme beside them.
 class PDA_TabReplaceUI : PDA_SharedTab
 {
 	override String Label() { return "UI"; }
@@ -12,73 +12,190 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// Item 0 is the switch; then one item per theme (list 0), then one per arcade theme (list 1).
-	private int cursor, hot;
+	// Items in order: the switch; a row per theme (column 0); a row per navigation setting; with the arcade,
+	// its Follows Theme switch and, while that is off, a row per arcade theme (column 1).
+	enum EKind
+	{
+		K_ESC,
+		K_THEME,
+		K_NAV,
+		K_FOLLOW,
+		K_ARC,
+	}
+
+	// Navigation, Rail And Wheel Position, Bar Position: the rows of PDA Settings, values from MENUDEF.
+	const NAV_ROWS = 3;
+
+	private int cursor, hot, hotChip;
 
 	private Array<String> themes;
-	private Array<String> arcadeThemes;
+	// ArcadeThemes: the arcade's name for following first, then its themes; `arcade` without the first.
+	private Array<String> arcadeThemes, arcade;
 
-	// Set by Draw, screen pixels: the switch, and each list's rows.
+	// Set by Draw, screen pixels: the switch, each list's rows, the navigation rows and their chips, and the
+	// Follows Theme plate.
 	private double px, py, pw, ph;
-	private double ry, rw, rh;
-	private double listX[2];
+	private double rw, rh;
+	private double listX[2], listY[2];
 	private int firstRow[2], rows[2];
+	private double navX, navY[3], navH[3];
+	private Array<double> chipX, chipY, chipW;
+	private Array<int> chipRow, chipVal;
+	private double chipH;
+	private double fy, fh;
 
 	// PText raw scales per u.
 	const PLATE_SCL   = 0.30;
 	const CAPTION_SCL = 0.26;
 	const ROW_SCL     = 0.32;
+	const CHIP_SCL    = 0.28;
 	// Plate width beyond its label, height above it, and least height, design units.
 	const PLATE_PAD_X = 90.0;
 	const PLATE_PAD_Y = 22.0;
 	const PLATE_MIN_H = 46.0;
-	// The toggle inside the plate, and its gap to the state words, design units.
+	// The toggle inside a plate, and its gap to the words, design units.
 	const TOG_W   = 56.0;
 	const TOG_H   = 26.0;
 	const TOG_GAP = 16.0;
 	// List rows: width, height beyond the text, the marker on the one in use, and the gap
-	// between the two lists.
+	// between the two columns.
 	const ROW_W   = 520.0;
 	const ROW_PAD =  14.0;
 	const MARK_W  =   6.0;
 	const LIST_GAP = 60.0;
+	// Navigation rows: the inset of label and chips, a chip's label pad and the gap between chips, the gap from
+	// label to chips, between rows, and above the block.
+	const NAV_INSET = 12.0;
+	const CHIP_PAD  = 12.0;
+	const CHIP_GAP  =  6.0;
+	const LABEL_GAP = 20.0;
+	const NAV_GAP   = 10.0;
+	const BLOCK_GAP = 30.0;
 
 	override void OnEnter()
 	{
 		PDA_SkinService.Titles(themes);
 		PDA_ArcData.ArcadeThemes(arcadeThemes);
+
+		arcade.Clear();
+		for(int i = 1; i < arcadeThemes.Size(); i++) arcade.Push(arcadeThemes[i]);
+
 		cursor = 0;
 		hot = -1;
+		hotChip = -1;
 	}
 
-	private int Count(int list) { return list == 0 ? themes.Size() : arcadeThemes.Size(); }
-	private int First(int list) { return list == 0 ? 1 : 1 + themes.Size(); }
-	private int ListOf(int item) { return item <= themes.Size() ? 0 : 1; }
+	private bool HasArcade() const { return arcadeThemes.Size() > 0; }
+	private int NavItem(int r) const { return 1 + themes.Size() + r; }
+	private int FollowItem() const { return NavItem(NAV_ROWS); }
+	private int ArcItem(int k) const { return FollowItem() + 1 + k; }
+	private int ArcRows() const { return HasArcade() && !PDA_ArcData.ArcadeFollows() ? arcade.Size() : 0; }
+	private int ItemCount() const { return HasArcade() ? ArcItem(ArcRows()) : FollowItem(); }
 
-	// Up and down move within a list and climb from its top to the switch; left and right
-	// cross between the lists at the same row.
+	private int KindOf(int item) const
+	{
+		if(item <= 0) return K_ESC;
+		if(item <= themes.Size()) return K_THEME;
+		if(item < FollowItem()) return K_NAV;
+		return item == FollowItem() ? K_FOLLOW : K_ARC;
+	}
+
+	// The list column an item stands in: 0 the themes, 1 the arcade's; -1 for the switch and the navigation.
+	private int ColumnOf(int item) const
+	{
+		int k = KindOf(item);
+		return k == K_THEME ? 0 : k == K_FOLLOW || k == K_ARC ? 1 : -1;
+	}
+
+	// A list column's items, top down.
+	private void ColumnItems(int col, out Array<int> items)
+	{
+		items.Clear();
+
+		if(col == 0)
+		{
+			for(int i = 0; i < themes.Size(); i++) items.Push(1 + i);
+			return;
+		}
+
+		if(!HasArcade()) return;
+
+		items.Push(FollowItem());
+		for(int k = 0; k < ArcRows(); k++) items.Push(ArcItem(k));
+	}
+
+	// List 0 is the themes, list 1 the arcade's.
+	private int Count(int list) const { return list == 0 ? themes.Size() : ArcRows(); }
+	private int ListItem(int list, int k) const { return list == 0 ? 1 + k : ArcItem(k); }
+
+	private Name NavCvar(int r) const { return r == 0 ? 'pda_nav' : r == 1 ? 'pda_nav_side' : 'pda_bar_edge'; }
+	private Name NavValues(int r) const { return r == 0 ? 'PDA_Nav' : r == 1 ? 'PDA_NavSide' : 'PDA_BarEdge'; }
+	private String NavLabel(int r) const
+	{
+		return StringTable.Localize(r == 0 ? "$PDA_NAV" : r == 1 ? "$PDA_NAV_SIDE" : "$PDA_BAR_EDGE");
+	}
+
+	private int NavNow(int r) const { return r == 0 ? pda_nav : r == 1 ? pda_nav_side : pda_bar_edge; }
+
+	// Row r's value as an index into its OptionValues.
+	private int NavIndex(int r) const
+	{
+		Name vals = NavValues(r);
+		int now = NavNow(r);
+
+		for(int i = 0; i < OptionValues.GetCount(vals); i++)
+			if(int(OptionValues.GetValue(vals, i)) == now) return i;
+
+		return 0;
+	}
+
+	private void SetNav(int r, int v)
+	{
+		let c = CVar.FindCVar(NavCvar(r));
+		if(!c || c.GetInt() == v) return;
+
+		c.SetInt(v);
+		Menu.MenuSound("menu/change");
+	}
+
+	// Moves row r's value `dir` places through its OptionValues, round when `wrap`.
+	private void StepNav(int r, int dir, bool wrap)
+	{
+		Name vals = NavValues(r);
+		int n = OptionValues.GetCount(vals);
+		if(n <= 0) return;
+
+		int at = NavIndex(r);
+		int to = wrap ? (at + dir % n + n) % n : clamp(at + dir, 0, n - 1);
+
+		if(to != at) SetNav(r, int(OptionValues.GetValue(vals, to)));
+	}
+
+	// Up and down step through every item in order: the switch, the themes, the navigation rows, the arcade's
+	// column. Left and right change a navigation row's value, and cross between the two lists at the same place.
 	override void Nav(int dx, int dy)
 	{
 		int was = cursor;
 
-		if(cursor == 0)
+		if(dx != 0 && KindOf(cursor) == K_NAV)
 		{
-			if(dy > 0 && themes.Size() > 0) cursor = First(0) + min(dy - 1, themes.Size() - 1);
+			StepNav(cursor - NavItem(0), dx, false);
+			return;
 		}
+
+		if(dy != 0) cursor = clamp(cursor + dy, 0, ItemCount() - 1);
 		else
 		{
-			int list = ListOf(cursor);
-			int row = cursor - First(list);
+			int col = ColumnOf(cursor), to = col + dx;
 
-			int to = clamp(list + dx, 0, arcadeThemes.Size() > 0 ? 1 : 0);
-			if(to != list)
+			if(col >= 0 && to >= 0 && to <= (HasArcade() ? 1 : 0))
 			{
-				list = to;
-				row = min(row, Count(list) - 1);
-			}
+				Array<int> from, into;
+				ColumnItems(col, from);
+				ColumnItems(to, into);
 
-			row += dy;
-			cursor = row < 0 ? 0 : First(list) + min(row, Count(list) - 1);
+				if(into.Size() > 0) cursor = into[min(from.Find(cursor), into.Size() - 1)];
+			}
 		}
 
 		if(cursor != was) Menu.MenuSound("menu/cursor");
@@ -86,20 +203,36 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 	override void Wheel(int step) { Nav(0, step); }
 
+	private clearscope static bool Inside(double mx, double my, double x, double y, double w, double h)
+	{
+		return w > 0 && mx >= x && mx <= x + w && my >= y && my <= y + h;
+	}
+
 	override void Hover(double mx, double my, bool moved)
 	{
 		hot = -1;
+		hotChip = -1;
 
-		if(pw > 0 && mx >= px && mx <= px + pw && my >= py && my <= py + ph) hot = 0;
-		else if(rh > 0 && my >= ry)
+		if(Inside(mx, my, px, py, pw, ph)) hot = 0;
+		else if(HasArcade() && Inside(mx, my, listX[1], fy, rw, fh)) hot = FollowItem();
+
+		for(int c = 0; hot < 0 && c < chipX.Size(); c++)
 		{
-			for(int list = 0; list < 2; list++)
-			{
-				if(Count(list) == 0 || mx < listX[list] || mx > listX[list] + rw || my >= ry + rh * rows[list])
-					continue;
+			if(!Inside(mx, my, chipX[c], chipY[c], chipW[c], chipH)) continue;
 
-				hot = First(list) + firstRow[list] + int((my - ry) / rh);
-			}
+			hot = NavItem(chipRow[c]);
+			hotChip = c;
+		}
+
+		for(int r = 0; hot < 0 && r < NAV_ROWS; r++)
+			if(Inside(mx, my, navX, navY[r], rw, navH[r])) hot = NavItem(r);
+
+		for(int list = 0; hot < 0 && list < 2 && rh > 0; list++)
+		{
+			if(!Inside(mx, my, listX[list], listY[list], rw, rh * rows[list] - 1)) continue;
+
+			int k = firstRow[list] + int((my - listY[list]) / rh);
+			if(k < Count(list)) hot = ListItem(list, k);
 		}
 
 		if(moved && hot >= 0) cursor = hot;
@@ -108,11 +241,24 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	override void Activate()
 	{
 		int at = ActTarget(hot, cursor);
-		if(at < 0 || at > themes.Size() + arcadeThemes.Size()) return;
+		if(at < 0 || at >= ItemCount()) return;
 
-		if(at == 0)                   CVar.FindCVar("pda_mainmenu").SetBool(!pda_mainmenu);
-		else if(at <= themes.Size())  PDA_SkinService.SetTheme(at - 1);
-		else                          PDA_ArcData.SetArcadeTheme(arcadeThemes, at - First(1));
+		int kind = KindOf(at);
+
+		// A navigation row: a click sets the chip under the pointer; Enter steps to the next value, round.
+		if(kind == K_NAV)
+		{
+			int r = at - NavItem(0);
+
+			if(!ByPointer()) StepNav(r, 1, true);
+			else if(hotChip >= 0 && chipRow[hotChip] == r) SetNav(r, chipVal[hotChip]);
+			return;
+		}
+
+		if(kind == K_ESC)         CVar.FindCVar("pda_mainmenu").SetBool(!pda_mainmenu);
+		else if(kind == K_THEME)  PDA_SkinService.SetTheme(at - 1);
+		else if(kind == K_FOLLOW) PDA_ArcData.SetArcadeFollows(!PDA_ArcData.ArcadeFollows());
+		else                      PDA_ArcData.SetArcadeTheme(arcadeThemes, at - ArcItem(0) + 1);
 
 		Menu.MenuSound("menu/choose");
 	}
@@ -120,6 +266,8 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	override void Draw(Font f, double left, double right, double top, double u)
 	{
 		if(!page) return;
+
+		cursor = clamp(cursor, 0, ItemCount() - 1);
 
 		double y = top;
 		double a = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
@@ -129,22 +277,53 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 		y = DrawSwitch(f, y, u, a) + 44 * u;
 
-		bool both = arcadeThemes.Size() > 0;
+		bool both = HasArcade();
 		double gap = LIST_GAP * u;
 		double room = page.right - page.left;
 
-		rw = both ? min(ROW_W * u, (room - gap) * 0.5) : min(ROW_W * u, room);
-		listX[0] = both ? page.cx - gap * 0.5 - rw : page.cx - rw * 0.5;
-		listX[1] = page.cx + gap * 0.5;
+		// THEME, NAVIGATION and ARCADE THEME side by side while the navigation's chips fit a column; else the
+		// navigation stands under the themes.
+		int cols = both ? 3 : 2;
+		rw = min(ROW_W * u, (room - gap * (cols - 1)) / cols);
+
+		bool apart = rw >= NavWidth(f, u);
+		if(!apart)
+		{
+			cols--;
+			rw = min(ROW_W * u, (room - gap * (cols - 1)) / cols);
+		}
+
+		listX[0] = page.cx - (rw * cols + gap * (cols - 1)) * 0.5;
+		listX[1] = listX[0] + (rw + gap) * (cols - 1);
+		navX = apart ? listX[0] + rw + gap : listX[0];
 
 		String help = both ? PDA_ArcData.ArcadeThemeHelp() : "";
-		double limit = page.bottom - (help.Length() > 0 ? page.PHeight(f, CAPTION_SCL * u) + 16 * u : 0);
+		double low = page.bottom - (help.Length() > 0 ? page.PHeight(f, CAPTION_SCL * u) + 16 * u : 0);
 
-		double foot = DrawList(f, 0, "THEME", themes, PDA_SkinService.Theme(), y, limit, u, a);
+		double foot;
+		if(apart)
+		{
+			foot = DrawList(f, 0, "THEME", themes, PDA_SkinService.Theme(), y, low, u, a);
+			foot = max(foot, y + DrawNav(f, y, u, a, true));
+		}
+		else
+		{
+			// The themes keep room under them for the navigation rows.
+			double block = BLOCK_GAP * u + DrawNav(f, 0, u, a, false);
+			foot = DrawList(f, 0, "THEME", themes, PDA_SkinService.Theme(), y, low - block, u, a) + BLOCK_GAP * u;
+			foot += DrawNav(f, foot, u, a, true);
+		}
 
+		rows[1] = 0;
 		if(both)
 		{
-			foot = max(foot, DrawList(f, 1, "ARCADE THEME", arcadeThemes, PDA_ArcData.ArcadeThemeChosen(arcadeThemes), y, limit, u, a));
+			page.PText(f, "ARCADE THEME", listX[1] + rw * 0.5, y, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, true, a);
+			double ay = DrawFollow(f, y + page.PHeight(f, PDA_Page.TITLE_SCL * u) + 18 * u, u, a);
+
+			if(ArcRows() > 0)
+				ay = DrawList(f, 1, "", arcade, PDA_ArcData.ArcadeThemeChosen(arcadeThemes) - 1, ay + 12 * u, low, u, a);
+
+			foot = max(foot, ay);
 		}
 
 		if(help.Length() > 0)
@@ -181,7 +360,141 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		return y + page.PHeight(f, CAPTION_SCL * u);
 	}
 
-	// One list under its heading, rows down to `limit`, with `used` marked. Returns its foot.
+	// The arcade column's switch: a plate as wide as the column, its toggle and the arcade's name for following.
+	// Returns its foot.
+	private double DrawFollow(Font f, double y, double u, double a)
+	{
+		double tw = TOG_W * u, th = TOG_H * u;
+		bool on = PDA_ArcData.ArcadeFollows(), aimed = cursor == FollowItem();
+
+		fy = y;
+		fh = max(PLATE_MIN_H * u, page.PHeight(f, PLATE_SCL * u) + PLATE_PAD_Y * u);
+
+		double x = listX[1];
+		PDA_Chrome.Plate(f, page.skin, "", x, fy, rw, fh, u, aimed, page.PScale(f, PLATE_SCL * u), a);
+
+		double tx = x + PLATE_PAD_X * u * 0.5;
+		PDA_Chrome.Toggle(tx, fy + (fh - th) * 0.5, tw, th, page.skin, on, false, a, u);
+
+		String said = PDA_Text.Fit(f, arcadeThemes[0], x + rw - (tx + tw + TOG_GAP * u) - NAV_INSET * u,
+								   page.PScale(f, PLATE_SCL * u));
+		page.PText(f, said, tx + tw + TOG_GAP * u, page.PMidTop(f, PLATE_SCL * u, fy, fh),
+				   aimed ? Font.CR_WHITE : Font.CR_GRAY, PLATE_SCL * u, false, a);
+
+		return fy + fh;
+	}
+
+	// The width of navigation row r's chips side by side, chips scaled `cs` with `pad` either side of a word.
+	private double ChipsWide(Font f, int r, double cs, double pad, double u) const
+	{
+		Name vals = NavValues(r);
+		double w = 0;
+
+		for(int k = 0; k < OptionValues.GetCount(vals); k++)
+			w += f.StringWidth(StringTable.Localize(OptionValues.GetText(vals, k))) * cs + pad * 2 + (k > 0 ? CHIP_GAP * u : 0);
+
+		return w;
+	}
+
+	// The narrowest column that holds the navigation rows, each label over its chips.
+	private double NavWidth(Font f, double u)
+	{
+		let sk = Sk();
+		if(!sk) return 0;
+
+		double cs = page.PScale(f, CHIP_SCL * u), pad = max(CHIP_PAD * u, PDA_Chrome.ChipEnd(sk, u));
+		double w = 0;
+
+		for(int r = 0; r < NAV_ROWS; r++)
+			w = max(w, max(ChipsWide(f, r, cs, pad, u), page.PWidth(f, NavLabel(r), ROW_SCL * u)));
+
+		return w + NAV_INSET * u * 2;
+	}
+
+	// The navigation rows under their heading from `y`, at navX: each label with its values as chips, the value
+	// in use lit. The chips stand in one column right of the labels when every row fits so, else under each
+	// label. With `draw` false, only measures. Returns the height.
+	private double DrawNav(Font f, double y, double u, double a, bool draw)
+	{
+		let sk = Sk();
+		if(!sk) return 0;
+
+		double y0 = y, x = navX;
+		double cs = page.PScale(f, CHIP_SCL * u);
+		double pad = max(CHIP_PAD * u, PDA_Chrome.ChipEnd(sk, u));
+		double lh = page.PHeight(f, ROW_SCL * u);
+		double inset = NAV_INSET * u;
+
+		chipH = PDA_Chrome.CHIP_H * u;
+
+		double labW = 0, widest = 0;
+		for(int r = 0; r < NAV_ROWS; r++)
+		{
+			labW = max(labW, page.PWidth(f, NavLabel(r), ROW_SCL * u));
+			widest = max(widest, ChipsWide(f, r, cs, pad, u));
+		}
+
+		bool beside = labW + LABEL_GAP * u + widest <= rw - inset * 2;
+		double h = beside ? max(chipH, lh) + 8 * u : lh + 6 * u + chipH + 8 * u;
+		double chipsX = x + inset + (beside ? labW + LABEL_GAP * u : 0);
+
+		if(draw)
+		{
+			chipX.Clear();
+			chipY.Clear();
+			chipW.Clear();
+			chipRow.Clear();
+			chipVal.Clear();
+
+			page.PText(f, "NAVIGATION", x + rw * 0.5, y, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, true, a);
+		}
+
+		y += page.PHeight(f, PDA_Page.TITLE_SCL * u) + 18 * u;
+
+		for(int r = 0; r < NAV_ROWS; r++)
+		{
+			if(draw)
+			{
+				Name vals = NavValues(r);
+				bool aimed = cursor == NavItem(r);
+				int now = NavNow(r);
+
+				navY[r] = y;
+				navH[r] = h;
+
+				if(aimed) PDA_Clip.Fill(sk.select, 0.92 * a, int(x), int(y), int(rw), int(h));
+
+				page.PText(f, NavLabel(r), x + inset, beside ? page.PMidTop(f, ROW_SCL * u, y, h) : y + 4 * u,
+						   aimed ? Font.CR_WHITE : Font.CR_GRAY, ROW_SCL * u, false, a);
+
+				double cx = chipsX;
+				double cy = beside ? y + (h - chipH) * 0.5 : y + 4 * u + lh + 6 * u;
+
+				for(int k = 0; k < OptionValues.GetCount(vals); k++)
+				{
+					String word = StringTable.Localize(OptionValues.GetText(vals, k));
+					int v = int(OptionValues.GetValue(vals, k));
+					double w = f.StringWidth(word) * cs + pad * 2;
+
+					PDA_Chrome.Chip(f, cx, cy, w, chipH, sk, word, v == now, false, cs, u, a);
+
+					chipX.Push(cx);
+					chipY.Push(cy);
+					chipW.Push(w);
+					chipRow.Push(r);
+					chipVal.Push(v);
+
+					cx += w + CHIP_GAP * u;
+				}
+			}
+
+			y += h + (r < NAV_ROWS - 1 ? NAV_GAP * u : 0);
+		}
+
+		return y - y0;
+	}
+
+	// One list, under its heading when `head` is set, rows down to `limit`, with `used` marked. Returns its foot.
 	private double DrawList(Font f, int list, String head, Array<String> names, int used,
 							double y, double limit, double u, double a)
 	{
@@ -190,18 +503,23 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 		double x = listX[list], mid = x + rw * 0.5;
 
-		page.PText(f, head, mid, y, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, true, a);
-		y += page.PHeight(f, PDA_Page.TITLE_SCL * u) + 18 * u;
+		if(head.Length() > 0)
+		{
+			page.PText(f, head, mid, y, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, true, a);
+			y += page.PHeight(f, PDA_Page.TITLE_SCL * u) + 18 * u;
+		}
 
-		int n = names.Size(), base = First(list);
+		int n = names.Size();
 		double tall = page.PHeight(f, ROW_SCL * u);
 
-		ry = y;
+		listY[list] = y;
 		rh = tall + ROW_PAD * u;
 
-		// The cursor's row in view; `sel` counts from 1, 0 while the cursor is elsewhere.
-		rows[list] = clamp(int((limit - ry) / rh), 1, max(1, n));
-		int sel = cursor >= base && cursor < base + n ? cursor - base + 1 : 0;
+		// The cursor's row in view, else the one in use; `sel` counts from 1, 0 for neither.
+		rows[list] = clamp(int((limit - y) / rh), 1, max(1, n));
+		int sel = 0;
+		for(int i = 0; i < n; i++) if(cursor == ListItem(list, i)) sel = i + 1;
+		if(sel == 0 && used >= 0 && used < n) sel = used + 1;
 		int lo = sel > 0 ? max(0, sel - rows[list]) : 0;
 		int hi = sel > 0 ? clamp(sel - 1, 0, max(0, n - rows[list])) : max(0, n - rows[list]);
 		firstRow[list] = clamp(firstRow[list], lo, hi);
@@ -210,8 +528,8 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		for(k = 0; k < rows[list] && firstRow[list] + k < n; k++)
 		{
 			int i = firstRow[list] + k;
-			double at = ry + k * rh;
-			bool on = i == used, aimed = cursor == base + i;
+			double at = y + k * rh;
+			bool on = i == used, aimed = cursor == ListItem(list, i);
 
 			if(on || aimed)
 				PDA_Clip.Fill(aimed ? sk.select : sk.hover, 0.92 * a, int(x), int(at), int(rw), int(rh - 2 * u));
@@ -223,6 +541,6 @@ class PDA_TabReplaceUI : PDA_SharedTab
 					   on ? Font.CR_GOLD : aimed ? Font.CR_WHITE : Font.CR_GRAY, ROW_SCL * u, true, a);
 		}
 
-		return ry + k * rh;
+		return y + k * rh;
 	}
 }

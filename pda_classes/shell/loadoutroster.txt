@@ -231,16 +231,29 @@ class PDA_LoadoutRoster ui
 
 	// A weapon `give weapons` skips (+WEAPON.CHEATNOTWEAPON, player_cheat.zs) that only its own
 	// SlotNumber slots: a joke or event weapon another mod adds. A weapon KEYCONF slots has none, and PB's
-	// own slots list PB_Fists, PB_SMG and others with the flag.
+	// own slots list PB_Fists, PB_SMG and others with the flag. An upgrade of a slotted weapon is none either.
 	private clearscope static bool Gag(class<Weapon> w, class<PlayerPawn> who)
 	{
 		let wd = GetDefaultByType(w);
-		if(!wd.bCheatNotWeapon || wd.SlotNumber < 0 || !who || InClassSlots(w, who)) return false;
+		if(!wd.bCheatNotWeapon || wd.SlotNumber < 0 || !who || InClassSlots(w, who) || Upgrade(w, who)) return false;
 
 		for(let di = GetDefaultByType(who).GetDropItems(); di; di = di.Next)
 			if(di.Name == w.GetClassName()) return false;
 
 		return true;
+	}
+
+	// w descends from a weapon the player class slots or that slots itself without hiding from cheats: Ashes
+	// Afterglow's workbench gives Ingram3, a child of its Ingram, and seven more such upgrades (Actors/Weapons).
+	private clearscope static bool Upgrade(class<Weapon> w, class<PlayerPawn> who)
+	{
+		for(let up = (class<Weapon>)(w.GetParentClass()); up && up != 'Weapon'; up = (class<Weapon>)(up.GetParentClass()))
+		{
+			let ud = GetDefaultByType(up);
+			if(InClassSlots(up, who) || (ud.SlotNumber >= 0 && !ud.bCheatNotWeapon)) return true;
+		}
+
+		return false;
 	}
 
 	// True when the player class's own slots list the weapon (Player.WeaponSlot).

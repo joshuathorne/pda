@@ -22,6 +22,40 @@ class PDA_Presence
 		return HasClass('CCards_Functions');
 	}
 
+	// Thermal. thv_scope switches its imager in the DMR's sniper scope.
+	clearscope static bool Thermal()
+	{
+		return PDA_Declared.Has('thv_scope');
+	}
+
+	// The game running, as tools/games.py and pda_game_facts.txt name it; "" for Doom and Project Brutality.
+	// A conversion is found by a class only it declares, as Arcade Doom's CSH_Game.Id finds it: BlooMClass
+	// (Actors/Players.txt:24), Ashesmap (E1 POWER.txt:14, E2 :36) with Afterglow's AshesBlueCard (E2
+	// DECORATE.TXT:146), tc_player (ACTORS/player/actions.txt:1), MeleeAttackSlide (Brutal Doom Platinum
+	// ZScript/Weapons/Slot1/Melee.txt:359).
+	clearscope static String Game()
+	{
+		if(gameinfo.gametype & GAME_Hexen)   return "hexen";
+		if(gameinfo.gametype & GAME_Heretic) return "heretic";
+		if(HasClass('BlooMClass'))           return "bloom";
+		if(HasClass('Ashesmap'))             return HasClass('AshesBlueCard') ? "ashes2" : "ashes1";
+		if(HasClass('tc_player'))            return "chaos";
+		if(HasClass('MeleeAttackSlide'))     return "bdp4";
+
+		return "";
+	}
+
+	// The mod a data lump names by word (`mod:thermal` in pda_equipment.txt); false for an unknown word.
+	clearscope static bool Named(String word)
+	{
+		if(word ~== "brutality") return Brutality();
+		if(word ~== "arcade")    return Arcade();
+		if(word ~== "cards")     return Cards();
+		if(word ~== "thermal")   return Thermal();
+
+		return false;
+	}
+
 	private clearscope static bool HasClass(Name cn)
 	{
 		return (class<Object>)(cn) != null;

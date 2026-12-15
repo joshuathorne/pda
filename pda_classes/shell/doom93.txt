@@ -32,11 +32,13 @@ class PDA_Doom93 : Service
 			.. "|statusInk=77ff6f|statusLiveInk=e80000";
 	}
 
-	// NewSmallFont for text, as the options menu's rows; BigFont for headings and the menu, its names gray at
-	// rest. Headings under headLeast stay in NewSmallFont: BigFont is unreadable small.
+	// NewSmallFont for text, as the options menu's rows; the big font for headings and the menu, its names gray
+	// at rest. Headings under headLeast stay in NewSmallFont: the big font is unreadable small. OriginalBigFont is
+	// the IWAD's big font, which no mod replaces (VkDoom doomfont.h:89-96); a game's BigFont can be any size
+	// (Total Chaos defines it from its 9-pixel small font, FontDefs.txt).
 	private clearscope static String Type()
 	{
-		return "|face=NewSmallFont|headFace=BigFont|textPixel=1|textHalf=1|smallCaps=1|textScale=0.85|wheelText=1.65|railText=1.0|headLeast=0.4"
+		return "|face=NewSmallFont|headFace=OriginalBigFont|textPixel=1|textHalf=1|smallCaps=1|textScale=0.85|wheelText=1.65|railText=1.0|headLeast=0.4"
 			.. "|restText=DarkGray|goldText=Gold|dimText=DarkGray";
 	}
 
@@ -47,8 +49,9 @@ class PDA_Doom93 : Service
 			.. "|controlForm=flat|rowArt=graphics/pda93/row9.png,8,4,4,4"
 			.. "|barArt=graphics/pda93/footband.png"
 			.. "|meltArt=graphics/pda93/melt.png"
-			// The bar: the menu's names on the glass, the open one on its red bar (tools/make_bars.py, doom93).
-			.. "|barIcons=0|barStripArt=graphics/pda93/strip9.png,4,4,4,4|barCellOnArt=graphics/pda93/row9.png,8,4,4,4"
+			// The bar: the menu's names on the glass, the open one on its red bar (tools/make_bars.py, doom93), at
+			// the foot where Doom's status bar stands.
+			.. "|barEdge=bottom|barIcons=0|barStripArt=graphics/pda93/strip9.png,4,4,4,4|barCellOnArt=graphics/pda93/row9.png,8,4,4,4"
 			// The wheel: the menu bent round, its red bar at the pointer (tools/make_wheels.py, doom93).
 			.. "|wheelEdge=left|wheelShows=7|wheelArt=graphics/pda93/dial.png"
 			.. "|wheelRimArt=graphics/pda93/dial_rim.png|pointerArt=graphics/pda93/dial_pointer.png"

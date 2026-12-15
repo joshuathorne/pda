@@ -180,29 +180,85 @@ class PDA_Monsters
 		return t;
 	}
 
-	// An item's name: its Tag, else what its pickup message calls it, else NameOf. Brutal Doom Platinum
-	// tags none of its ammo: "Picked up a Pistol Magazine." names Clip1 (DECORATE/ITEMS/Ammo.txt).
+	// An item's name: its Tag, else what its pickup message calls it, else for ammo the shortest name its pickups
+	// give (BlooM names TommyClip's only on them: "Bullets", "Bullet Box", Blood_Ammo.txt), else NameOf. Brutal Doom
+	// Platinum tags none of its ammo: "Picked up a Pistol Magazine." names Clip1 (DECORATE/ITEMS/Ammo.txt).
 	clearscope static String ItemNameOf(class<Inventory> c)
 	{
 		String t = GetDefaultByType(c).GetTag(" ");
-		if(t != " " && t.Left(4) != "TAG_" && t.Left(5) != "$TAG_") return NameOf(c);
 
-		String m = StringTable.Localize(GetDefaultByType(c).PickupMsg).MakeUpper();
+		// A list names the item, not one of it: Ashes tags QuestRadio "An old radio" (Quest.txt:349).
+		if(t != " " && t.Left(4) != "TAG_" && t.Left(5) != "$TAG_")
+		{
+			String n = NameOf(c);
+			n = Behead(n, "A ");
+			n = Behead(n, "AN ");
+			while(n.Length() > 0 && n.Mid(n.Length() - 1) == ".") n = n.Left(n.Length() - 1);
+			return n.Length() > 0 ? n : NameOf(c);
+		}
+
+		bool ammo = c is 'Ammo';
+
+		String m = MessageName(c, ammo);
+		if(m.Length() > 0) return m;
+		if(!ammo) return NameOf(c);
+
+		for(int i = 0; i < AllActorClasses.Size(); i++)
+		{
+			let p = (class<Inventory>)(AllActorClasses[i]);
+			if(!p || p == c || !Inherits(p, c)) continue;
+
+			String n = MessageName(p, true);
+			if(n.Length() > 0 && (m.Length() == 0 || n.Length() < m.Length())) m = n;
+		}
+
+		return m.Length() > 0 ? m : NameOf(c);
+	}
+
+	// The noun of c's pickup message, or "" when it has none of its own (the engine's default, Inventory.PickupMessage
+	// "$TXT_DEFAULTPICKUPMSG", inventory.zs:105) or it reads as a sentence. Ammo drops its container: "Got the box of
+	// heavy bullets" names Ashes' reserve HEAVY BULLETS.
+	private clearscope static String MessageName(class<Inventory> c, bool ammo)
+	{
+		String raw = GetDefaultByType(c).PickupMsg;
+		if(raw.Length() == 0 || raw ~== "$TXT_DEFAULTPICKUPMSG") return "";
+
+		String m = StringTable.Localize(raw).MakeUpper();
 
 		int cut = m.IndexOf("(");
 		if(cut >= 0) m = m.Left(cut);
 
-		m.Replace(".", "");
-		m.Replace("!", "");
+		// Closing marks only: ".308 rounds" keeps its point.
+		m.StripLeftRight();
+		while(m.Length() > 0 && (m.Mid(m.Length() - 1) == "." || m.Mid(m.Length() - 1) == "!"))
+			m = m.Left(m.Length() - 1);
 		m.StripLeftRight();
 
 		m = Behead(m, "YOU PICKED UP ");
 		m = Behead(m, "PICKED UP ");
 		m = Behead(m, "YOU GOT ");
+		m = Behead(m, "GOT ");
+		m = Behead(m, "YOU FOUND ");
+		m = Behead(m, "FOUND ");
+		m = Behead(m, "YOU ACQUIRED ");
+		m = Behead(m, "ACQUIRED ");
 		m = Behead(m, "A ");
 		m = Behead(m, "AN ");
 		m = Behead(m, "THE ");
 		m = Behead(m, "SOME ");
+
+		if(ammo)
+		{
+			m = Behead(m, "BOX OF ");
+			m = Behead(m, "BOXES OF ");
+			m = Behead(m, "CASE OF ");
+			m = Behead(m, "CLIP OF ");
+			m = Behead(m, "BAG OF ");
+			m = Behead(m, "PACK OF ");
+			m = Behead(m, "HANDFUL OF ");
+			m = Behead(m, "BUNDLE OF ");
+			m = Behead(m, "CAN OF ");
+		}
 
 		// A count ahead of the noun: "Picked up 4 shotgun shells."
 		int len = m.Length();
@@ -212,9 +268,15 @@ class PDA_Monsters
 
 		len = m.Length();
 
-		if(len == 0 || len > ITEM_NAME_MAX || m.IndexOf("%") >= 0) return NameOf(c);
+		return (len == 0 || len > ITEM_NAME_MAX || m.IndexOf("%") >= 0) ? "" : m;
+	}
 
-		return m;
+	// c is `from` or descends from it.
+	private clearscope static bool Inherits(class<Actor> c, class<Actor> from)
+	{
+		while(c && c != from) c = (class<Actor>)(c.GetParentClass());
+
+		return c != null;
 	}
 
 	// The longest name ItemNameOf takes from a pickup message; past it the message is a sentence.

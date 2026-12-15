@@ -255,41 +255,42 @@ class PDA_TabBestiary : PDA_GridTab
 				   int(left), int(y), int(right - left), max(1, int(2 * u)));
 		y += 14 * u;
 
-		// Body: picture, facts, shelf in PDA_Layout's catalog proportions.
-		double floorY = page.bottom;
-
-		let body = PDA_Rect.Make(left, y, right - left, max(0.0, floorY - y));
-
-		PDA_Rect panel, shelf;
-		[shelf, panel] = body.SplitRight(body.w * PDA_Layout.SHELF_FRAC);
+		// Body: the species card on the left, the shelf beside it.
+		let body = PDA_Rect.Make(left, y, right - left, max(0.0, page.bottom - y));
+		double cardW = min(CARD_W * u, body.w * CARD_FRAC);
 
 		int colStart = page.revealAt;
 
-		// Shelf first: DrawRoster sets `rosterRow`, which the panel reads.
-		// Reversed, the panel lags the selection by a frame.
-		DrawRoster(f, shelf.x + PDA_Layout.SHELF_GUTTER * u, shelf.Right(), shelf.y, u, "", shelfRows);
+		// Shelf first: DrawRoster sets `rosterRow`, which the card reads.
+		// Reversed, the card lags the selection by a frame.
+		DrawRoster(f, body.x + cardW + PDA_Layout.SHELF_GUTTER * u, body.Right(), body.y, u, "", shelfRows);
 
 		int colEnd = page.revealAt;
 		page.revealAt = colStart;
 
-		PDA_Rect art, facts;
-		[facts, art] = panel.SplitRight(panel.w * (1.0 - PDA_Layout.ART_FRAC));
-
-		DrawSpecies(f, art, u);
-		DrawSpeciesFacts(f, facts.Inset(10 * u), u);
+		DrawCard(f, PDA_Rect.Make(body.x, body.y, cardW, body.h), u);
 
 		page.revealAt = max(page.revealAt, colEnd);
 	}
 
-	// Species card: animated preview and phase caption, from `rosterRow`
-	// (published by the shared renderer).
-	private void DrawSpecies(Font f, PDA_Rect box, double u)
+	// The species card: the animated preview and its phase over the name, band, figures and, with Arcade Doom,
+	// the element strip, from `rosterRow` (published by the shared renderer). Its height is the same for every
+	// species; the art takes at most CARD_ART_H of it, less when `box` is short, and the text keeps its room.
+	private void DrawCard(Font f, PDA_Rect box, double u)
 	{
-		double lx = box.x, w = box.w, y = box.y, h = box.h;
+		if(box.w <= 0 || box.h <= 0) return;
 
-		if(w <= 0 || h <= 0) return;
+		double pad = CARD_PAD * u;
+		double capH = page.PHeight(f, CAP_SCL * u);
+		double factsH = FactsHeight(f, u);
+		double rest = pad * 2 + capH + CAP_GAP * u + RULE_GAP * u * 2 + 2 * u + factsH;
+		double artH = clamp(box.h - rest, 0.0, CARD_ART_H * u);
 
-		PDA_Chrome.Panel(lx, y, w, h, u, Sk(), 0.9);
+		PDA_Chrome.Panel(box.x, box.y, box.w, rest + artH, u, Sk(), 0.9);
+
+		let pic = PDA_Rect.Make(box.x + pad, box.y + pad, box.w - pad * 2, artH);
+		double capY = pic.Bottom() + CAP_GAP * u;
+		double ruleY = capY + capH + RULE_GAP * u;
 
 		Array<String> p;
 		rosterRow.Split(p, ";");
@@ -297,36 +298,35 @@ class PDA_TabBestiary : PDA_GridTab
 		// No selection until the grid has drawn once.
 		if(p.Size() < ROW_MIN_FIELDS)
 		{
-			page.PText(f, "SELECT A SPECIES", lx + w * 0.5, y + h * 0.5,
-					   Font.CR_DARKGRAY, 0.30 * u, true, 1.0);
+			page.PText(f, "SELECT A SPECIES", pic.MidX(), pic.y + pic.h * 0.5, Font.CR_DARKGRAY, 0.30 * u, true, 1.0);
 			return;
 		}
 
-		double pad = 16 * u;
-
-		// Locked: no stats and no preview.
+		// Locked: no preview and no figures.
 		if(CellLocked(grid.cursor))
 		{
 			if(view) view.Show(null);
 
-			page.PText(f, "???", lx + w * 0.5, y + h * 0.36, Font.CR_GRAY,
-					   0.70 * u, true, 0.8);
-
-			page.PText(f, "NOT YET ENCOUNTERED", lx + w * 0.5, y + h * 0.56,
-					   Font.CR_DARKGRAY, 0.26 * u, true, 1.0);
+			page.PText(f, "???", pic.MidX(), pic.y + pic.h * 0.36, Font.CR_GRAY, 0.70 * u, true, 0.8);
+			page.PText(f, "NOT YET ENCOUNTERED", pic.MidX(), pic.y + pic.h * 0.62, Font.CR_DARKGRAY,
+					   0.26 * u, true, 1.0);
 			return;
 		}
 
-		// Caption height is always reserved so the art fit is stable.
-		double footH = page.PHeight(f, CAP_SCL * u) + 6 * u;
+		DrawPreview(f, pic, capY, u, p);
 
-		// CLASS is field 6; rows without it get no preview.
-		double availTop = y + pad;
-		double availH = max(0.0, h - pad * 2 - footH);
-		double artH = availH;
+		Screen.Dim(Sk().divider, 0.5, int(pic.x), int(ruleY), max(1, int(pic.w)), max(1, int(2 * u)));
+
+		DrawSpeciesFacts(f, PDA_Rect.Make(pic.x, ruleY + 2 * u + RULE_GAP * u, pic.w, factsH), u, p);
+	}
+
+	// The species' preview fitted in `pic`, centered, and its animation phase, or the model caption, at `capY`.
+	private void DrawPreview(Font f, PDA_Rect pic, double capY, double u, Array<String> p)
+	{
 		double drawnH = 0;
 		PDA_Outline outline;
 
+		// CLASS is field 6; rows without it get no preview.
 		if(view && p.Size() >= ROW_FIELDS)
 		{
 			// Runtime cast from a stored name; a literal would bind at compile
@@ -335,36 +335,150 @@ class PDA_TabBestiary : PDA_GridTab
 			view.Show(cls);
 
 			if(view.Live())
-				drawnH = view.FitHeight(w - pad * 2, artH);
+				drawnH = view.FitHeight(pic.w, pic.h);
 			else if(cls && (outline = PDA_ModelIndex.OutlineOf(cls)))
-				drawnH = outline.FitHeight(w - pad * 2, artH);
+				drawnH = outline.FitHeight(pic.w, pic.h);
 		}
 		else if(view)
 		{
 			view.Show(null);
 		}
 
-		// PDA_SpriteView.Draw anchors center-bottom; centering needs the drawn
-		// height from FitHeight.
-		double groupTop = availTop + max(0.0, (availH - drawnH) * 0.5);
-
 		if(drawnH <= 0) return;
 
+		// PDA_SpriteView.Draw anchors center-bottom; centering needs the drawn height from FitHeight.
+		double sole = pic.y + (pic.h - drawnH) * 0.5 + drawnH - pic.h;
+
 		// A body drawn as a model: its outline, still, captioned in place of the animation phase.
-		if(outline)
+		String cap = MODEL_CAPTION;
+
+		if(outline) outline.Draw(pic.x, sole, pic.w, pic.h, Sk().ink, 0.9);
+		else
 		{
-			outline.Draw(lx + pad, groupTop + drawnH - artH, w - pad * 2, artH, Sk().ink, 0.9);
-			page.PText(f, MODEL_CAPTION, lx + w * 0.5, y + h - pad - page.PHeight(f, CAP_SCL * u),
-					   Font.CR_DARKGRAY, CAP_SCL * u, true, 0.8);
+			view.Draw(pic.x, sole, pic.w, pic.h, 1.0);
+			cap = view.PhaseName();
+		}
+
+		FitText(f, cap, pic.MidX(), capY, Font.CR_DARKGRAY, page.PShrink(f, cap, CAP_SCL * u, pic.w), pic.w,
+				true, 0.8);
+	}
+
+	// The card, design units: its widest, and its most of the content width; the art's tallest; the inset; the
+	// art to its caption; the rule's gap above and below; the leading under a figure row; the gap between the
+	// card's blocks (name, figures, elements).
+	const CARD_W     = 600.0;
+	const CARD_FRAC  = 0.42;
+	const CARD_ART_H = 320.0;
+	const CARD_PAD   = 24.0;
+	const CAP_GAP    = 8.0;
+	const RULE_GAP   = 14.0;
+	const FIG_LEAD   = 10.0;
+	const BLOCK_GAP  = 16.0;
+
+	// The name's and the figures' scales; the element strip's names and figures.
+	const NAME_SCL = 0.46;
+	const FIG_SCL  = 0.26;
+	const EL_NAME_SCL = 0.21;
+	const EL_FIG_SCL  = 0.25;
+
+	const ELEMENTS_HEAD = "ELEMENTAL WEAKNESSES / RESISTANCES";
+
+	// Name and band, two figure rows, and with Arcade Doom the element strip.
+	private double FactsHeight(Font f, double u) const
+	{
+		double h = page.PHeight(f, NAME_SCL * u, true) + 4 * u + page.PHeight(f, CAP_SCL * u)
+				   + BLOCK_GAP * u + (page.PHeight(f, FIG_SCL * u) + FIG_LEAD * u) * 2;
+
+		return arcade ? h + BLOCK_GAP * u + ElementsHeight(f, u) : h;
+	}
+
+	// The strip's heading, its element names, and two figure lines for an element whose weapons differ.
+	private double ElementsHeight(Font f, double u) const
+	{
+		return page.PHeight(f, CAP_SCL * u) + 8 * u + page.PHeight(f, EL_NAME_SCL * u) + 4 * u
+			   + (page.PHeight(f, EL_FIG_SCL * u) + 3 * u) * 2;
+	}
+
+	// The five elements as cells from `y`: each name over its figure, or over its highest and lowest when its
+	// weapons' damage types differ (PDA_GridTab.ResistRange). The cells are justified to the card's figure
+	// column: the first flush with the labels, the last flush with the figures, equal gaps between. An
+	// unrecorded species says so in place of the cells.
+	private void DrawElements(Font f, double x, double y, double w, double u, String packed)
+	{
+		double hs = page.PShrink(f, ELEMENTS_HEAD, CAP_SCL * u, w);
+		page.PText(f, ELEMENTS_HEAD, x, y, Font.CR_GRAY, hs, false, 1.0);
+		y += page.PHeight(f, CAP_SCL * u) + 8 * u;
+
+		if(packed.Length() == 0)
+		{
+			page.PText(f, "RECORDED AT THE FIRST KILL", x, y, Font.CR_DARKGRAY, EL_NAME_SCL * u, false, 1.0);
 			return;
 		}
 
-		view.Draw(lx + pad, groupTop + drawnH - artH, w - pad * 2, artH, 1.0);
+		int n = PDA_ArcData.EL_COUNT;
+		double ns = EL_NAME_SCL * u, vs = EL_FIG_SCL * u;
 
-		// Animation phase name, pinned to the panel floor.
-		page.PText(f, view.PhaseName(), lx + w * 0.5,
-				   y + h - pad - page.PHeight(f, CAP_SCL * u),
-				   Font.CR_DARKGRAY, CAP_SCL * u, true, 0.8);
+		// Each cell as wide as its name or its widest figure.
+		Array<double> cell;
+		double sum = 0;
+
+		for(int e = 0; e < n; e++)
+		{
+			int lo, hi;
+			[lo, hi] = ResistRange(packed, e);
+
+			double cw = max(page.PWidth(f, PDA_ArcData.ElementLabel(e), ns),
+							max(page.PWidth(f, FigureText(hi, lo != hi), vs), page.PWidth(f, FigureText(lo, lo != hi), vs)));
+			cell.Push(cw);
+			sum += cw;
+		}
+
+		// Too wide for the card: the cells share it by their widths, with no gaps.
+		double squeeze = sum > w ? w / sum : 1.0;
+		double gap = n > 1 ? max(0.0, (w - sum) / (n - 1)) : 0;
+
+		double figY = y + page.PHeight(f, ns) + 4 * u;
+		double figH = page.PHeight(f, vs) + 3 * u;
+		double cx = x;
+
+		for(int e = 0; e < n; e++)
+		{
+			double room = cell[e] * squeeze;
+			int align = e == 0 ? -1 : e == n - 1 ? 1 : 0;
+
+			CellText(f, PDA_ArcData.ElementLabel(e), cx, room, align, y, Font.CR_GRAY, ns);
+
+			int lo, hi;
+			[lo, hi] = ResistRange(packed, e);
+
+			CellText(f, FigureText(hi, lo != hi), cx, room, align, figY, FigureInk(hi, lo != hi), vs);
+			if(lo != hi) CellText(f, FigureText(lo, true), cx, room, align, figY + figH, FigureInk(lo, true), vs);
+
+			cx += room + gap;
+		}
+	}
+
+	// A figure: weakness +N%, resistance -N%, IMMUNE, a dash for normal, or "0%" inside a range.
+	private clearscope static String FigureText(int pct, bool ranged)
+	{
+		return pct == 100 ? (ranged ? "0%" : "-") : ResistPct(pct);
+	}
+
+	// Weakness red, resistance blue, normal gray, a lone dash dimmer.
+	private clearscope static int FigureInk(int pct, bool ranged)
+	{
+		return pct > 100 ? Font.CR_RED : pct < 100 ? Font.CR_LIGHTBLUE : ranged ? Font.CR_GRAY : Font.CR_DARKGRAY;
+	}
+
+	// `s` at scale `scl`, shrunk to the cell from `cx` that is `room` wide: flush left (`align` < 0), centered
+	// (0) or flush right (> 0).
+	private void CellText(Font f, String s, double cx, double room, int align, double y, int col, double scl)
+	{
+		double sc = page.PShrink(f, s, scl, room);
+		double sw = min(room, page.PWidth(f, s, sc));
+		double sx = align < 0 ? cx : align > 0 ? cx + room - sw : cx + (room - sw) * 0.5;
+
+		FitText(f, s, sx, y, col, sc, room, false, 1.0);
 	}
 
 	// Caption scale. Caption(): ENVIRONMENTAL for PDA_Monsters.Hazard, else the
@@ -399,62 +513,45 @@ class PDA_TabBestiary : PDA_GridTab
 		return d.MissileState ? "RANGED" : d.MeleeState ? "MELEE" : "NONE";
 	}
 
-	// Species name, caption and figures, beside the card.
-	private void DrawSpeciesFacts(Font f, PDA_Rect box, double u)
+	// Species name and band; KILLED and HEALTH with Arcade Doom's records, then the element strip; else HEALTH
+	// and ATTACKS. In the card under the preview.
+	private void DrawSpeciesFacts(Font f, PDA_Rect box, double u, Array<String> p)
 	{
-		Array<String> p;
-		rosterRow.Split(p, ";");
-
-		if(p.Size() < ROW_MIN_FIELDS || box.w <= 0) return;
-
-		// Locked slots show no facts.
-		if(CellLocked(grid.cursor)) return;
+		if(box.w <= 0) return;
 
 		double lx = box.x, rx = box.Right();
-		double scl = 0.26 * u;
-		double lh = page.PHeight(f, scl) + 7 * u;
+		double scl = FIG_SCL * u;
+		double lh = page.PHeight(f, scl) + FIG_LEAD * u;
 		double cy = box.y;
 
-		double nameScl = page.PShrink(f, p[F_NAME], 0.52 * u, box.w, true);
+		double nameScl = page.PShrink(f, p[F_NAME], NAME_SCL * u, box.w, true);
 
 		FitText(f, p[F_NAME], lx, cy, Font.CR_GOLD, nameScl, box.w, false, 1.0, true);
-		cy += page.PHeight(f, nameScl, true) + 3 * u;
+		cy += page.PHeight(f, NAME_SCL * u, true) + 4 * u;
 
 		String caption = Caption(p[F_NAME]);
 
 		if(caption.Length() > 0)
-		{
-			page.PText(f, caption, lx, cy, Font.CR_DARKGRAY, CAP_SCL * u,
-					   false, 0.9);
+			page.PText(f, caption, lx, cy, Font.CR_DARKGRAY, CAP_SCL * u, false, 0.9);
 
-			cy += page.PHeight(f, CAP_SCL * u);
-		}
-
-		cy += lh * 0.5;
+		cy += page.PHeight(f, CAP_SCL * u) + BLOCK_GAP * u;
 
 		int kills = p[F_COUNT].ToInt();
 
 		// Arcade Doom has figures for it.
 		bool counted = arcade && (kills > 0 || PDA_Finds.AllUnlocked());
 
-		bool full = p.Size() > F_RESISTS;
-
 		if(counted)
-			cy = Fig(f, lx, rx, cy, lh, scl, "KILLED",
-					 String.Format("%d", kills), Font.CR_WHITE);
-
-		// HP, TOOK and RESISTS are optional; shorter rows stop at the kill count.
-		if(!full) return;
+			cy = Fig(f, lx, rx, cy, lh, scl, "KILLED", String.Format("%d", kills), Font.CR_WHITE);
 
 		// HP 0 means no recorded kill; fall back to the class default health.
-		int hp = p[F_HP].ToInt();
+		int hp = p.Size() > F_HP ? p[F_HP].ToInt() : 0;
 
 		class<Actor> cls = p.Size() >= ROW_FIELDS ? (class<Actor>)(p[F_CLASS]) : null;
 
 		if(hp <= 0 && cls) hp = GetDefaultByType(cls).health;
 
-		cy = Fig(f, lx, rx, cy, lh, scl, "HEALTH",
-				 String.Format("%d", hp), Font.CR_BRICK);
+		cy = Fig(f, lx, rx, cy, lh, scl, "HEALTH", String.Format("%d", hp), Font.CR_BRICK);
 
 		if(!counted)
 		{
@@ -462,14 +559,6 @@ class PDA_TabBestiary : PDA_GridTab
 			return;
 		}
 
-		cy = Fig(f, lx, rx, cy, lh, scl, "YOUR DAMAGE",
-				 String.Format("%d", p[F_TOOK].ToInt()), Font.CR_SAPPHIRE);
-
-		cy = Fig(f, lx, rx, cy, lh, scl, "PER KILL",
-				 String.Format("%d", p[F_TOOK].ToInt() / max(1, kills)), Font.CR_GRAY);
-
-		cy += lh * 0.4;
-
-		DrawResists(f, lx, cy, box.w, scl * 0.85, ResistLine(p[F_RESISTS]));
+		DrawElements(f, lx, box.y + box.h - ElementsHeight(f, u), box.w, u, p.Size() > F_RESISTS ? p[F_RESISTS] : "");
 	}
 }

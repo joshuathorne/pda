@@ -41,8 +41,12 @@ nosave noarchive int pda_find_grace = 2;
 // (c_cvars.cpp:1430-1445).
 nosave noarchive bool pda_dev = false;
 
-// The theme, by name (PDA_SkinService.Themes): PLAIN, UAC STATION or a skin.name. Empty is the
-// page's own, UAC Station.
+// True while the device's active tab is bare and shows the game (SETTINGS WATCH); written by PDA_Page.
+// A mod whose overlays hide under a menu reads it by name and draws them.
+nosave noarchive bool pda_watching = false;
+
+// The theme, by name (PDA_SkinService.Themes): UAC STATION or a skin.name. Empty, or a theme no loaded mod
+// offers, wears DOOM 1993.
 nosave string pda_skin = "";
 
 // The skin's textScale, published by PDA_SkinService.Resolve.
@@ -64,9 +68,10 @@ nosave noarchive int pda_text_gray = -1;
 nosave noarchive int pda_text_dim = -1;
 nosave noarchive int pda_text_gold = -1;
 
-// Navigation, PDA_Page.ENav, and the bar's edge, PDA_Page.EBarEdge.
+// Navigation, PDA_Page.ENav; the bar's edge, PDA_Page.EBarEdge; the rail's and wheel's side, PDA_Page.ENavSide.
 nosave int pda_nav = 0;
 nosave int pda_bar_edge = 0;
+nosave int pda_nav_side = 0;
 
 // Live skin overrides, "role=value|role=value", applied over the current skin.
 // The same format as skin.roles.
@@ -132,11 +137,11 @@ nosave int		pda_map_overlay_view	= 1;
 // Draws the device map over the engine automap.
 nosave bool		pda_map_overlay			= true;
 
-// ARMORY view strip: a chain whose subject ends at least pda_view_return percent of its box from its start,
-// in at most pda_view_return_frames frames, is a toggle and plays back to its start (CSH_Armory.ViewReturnsAt).
-// Selects 7 of the 107 chains in pda_weapon_crops.txt.
-nosave noarchive int	pda_view_return			= 12;
-nosave noarchive int	pda_view_return_frames	= 8;
+// ARMORY in-hand loop, tics: the weapon held before it fires, held between actions, and the least a fire
+// step runs (a shorter shot repeats into a burst).
+nosave noarchive int	pda_armory_hold		= 35;
+nosave noarchive int	pda_armory_gap		= 10;
+nosave noarchive int	pda_armory_burst	= 14;
 
 // Player class chosen in NEW GAME, by class name; empty takes the first.
 nosave string	pda_newgame_class = "";

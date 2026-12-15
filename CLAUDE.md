@@ -197,7 +197,7 @@ Further rules:
 | `LOADACS.txt`, `acs_source/`, `acs/` | Corruption Cards bridge ACS; compile `acs/PDACCB.o` from `acs_source/pda_ccb.acs` with acc by hand. Keep it at 868 bytes: a save refuses to load when a module's size changes |
 | `graphics/` | Rail icons, UI slices, fonts, `tt_spin0-3` |
 | `filter/` | Lumps for one game: `keyconf.slots` in `game-heretic` and `game-hexen` slots those games' weapons for a foreign player class (PB's marine). The arcade carries identical copies; `tools/audit_mapname_copies.py` compares them |
-| `pda_iwadnames.txt`, `pda_loadout_tree.txt`, `pda_loadout_forbidden.txt`, `pda_weapon_art.txt`, `pda_magazines.txt`, `pda_weapon_crops.txt`, `pda_weapon_models.txt`, `pda_equipment.txt`, `pda_faceink.txt` | Data lumps |
+| `pda_iwadnames.txt`, `pda_loadout_tree.txt`, `pda_loadout_forbidden.txt`, `pda_weapon_art.txt`, `pda_magazines.txt`, `pda_weapon_crops.txt`, `pda_weapon_models.txt`, `pda_equipment.txt`, `pda_faceink.txt`, `pda_game_items.txt`, `pda_game_facts.txt` | Data lumps |
 | `tools/` | Pack, audits, generators |
 
 ## Framework
@@ -217,7 +217,7 @@ Further rules:
 - Play code keyed on `consoleplayer` or a `nosave` cvar differs per machine, so it returns when `multiplayer`: the run kit and the autosave. NEW GAME and `map:` refuse a netgame with `PDA_Page.NetRefusal`.
 - A map for which any Service answers `practice.map` keeps no finds and gets no autosave (`PDA_Bridge.Practice`; `../pda_themes/DEVELOPING.md` Practice maps). Arcade Doom asks `ParryRange_Service` the same for its records (`CSH_Records.Practice`); the training range (`Addons/CUSTOM/training_range`) answers for its map.
 - `PDA_TitleQuiet` parks other mods' HUDs on the title map only and restores them from `WorldUnloaded`, from `OnUnregister`, when `pda_title_quiet` turns off, and on `ShowAll` (`shell/titlequiet.txt`).
-- Arcade grid rows: `SPRITE;NAME;COUNT;HP;TOOK;RESISTS;CLASS` joined by `|`, shared by THIS MAP (`csh_last_tally`), BESTIARY (`csh_bestiary`) and PROGRESS. `PDA_GridTab.UsableRow` accepts 3 or more fields. A new grid source uses this format.
+- Arcade grid rows: `SPRITE;NAME;COUNT;HP;TOOK;RESISTS;CLASS` joined by `|`, shared by THIS MAP (`csh_last_tally`), BESTIARY (`csh_bestiary`) and PROGRESS. RESISTS holds each element's damage taken in percent, `LO/HI` where that element's weapons differ, `:`-joined (`PDA_GridTab.ResistRange`; the arcade's AGENTS.md, Species factors). BESTIARY's card draws it as five cells, THIS MAP's and PROGRESS's as one line. `PDA_GridTab.UsableRow` accepts 3 or more fields. A new grid source uses this format.
 
 ### Intermission bridge
 
@@ -280,10 +280,12 @@ Pillow lives at `E:/tmp/pylibs`. Set `PYTHONPATH=E:/tmp/pylibs` and run from a c
 | `make_notice.py` | `graphics/tt_spin*.png` from `tools/art/` |
 | `make_iwadnames.py` | `pda_iwadnames.txt` |
 | `make_loadout_tree.py [pb.pk3]` | `pda_loadout_tree.txt` |
-| `make_magazines.py [archive...]` | `pda_magazines.txt`: weapons whose own code reloads one ammo from the other; NEW GAME fills those magazines. Rerun when a conversion updates |
+| `make_magazines.py [archive...]` | `pda_magazines.txt`: weapons whose own code reloads one ammo from the other, with the size the reload stops at; NEW GAME fills those magazines, ARMORY names the reserve as AMMO and the size as MAGAZINE. Rerun when a conversion updates |
+| `make_game_items.py [uzdoom.pk3]` | `pda_game_items.txt`: every engine inventory class and the games whose DoomEdNums place it; EQUIPMENT drops another game's class that a mod's same-named sprite would picture. Rerun when the engine updates |
 | `make_weapon_models.py [pb.pk3]` | `pda_weapon_models.txt`: the angle sheet PB ships for each weapon and upgrade pickup (`GRAPHICS/voxel-sprite-renders`), for ARMORY |
-| `make_equipment.py [pb.pk3]` | `pda_equipment.txt`: PB's equipment cards, ammo art, fire modes, effect pickups and upgrades, by name, for ARMORY, EQUIPMENT and `PDA_PowerFinds` |
-| `make_weapon_crops.py DUMP` | `pda_weapon_crops.txt`: ARMORY framing boxes from the alpha bounds of the frames a live run lists as `CROP <class> <PHASE> <lump>...` lines. No probe in the tree prints those lines |
+| `make_equipment.py [--accept] [pb.pk3]` | `pda_equipment.txt`: PB's equipment cards, ammo art, weapon modes, effect pickups and upgrades, by name, for ARMORY, EQUIPMENT and `PDA_PowerFinds`; plus ARMORY's notes, pages and figures from `tools/armory_hand.txt` (ARMORY) |
+| `make_game_facts.py [--accept]` | `pda_game_facts.txt`: ARMORY and EQUIPMENT facts per game from `tools/armory_games.txt` (figure, note, page and item lines; ARMORY section), checked against each game's archives (`tools/games.py`). Each line names the states it describes; `tools/armory_games.lock` holds their hashes and a run fails when a game changes one: re-read those states, fix the lines, rerun with `--accept` |
+| `make_weapon_crops.py GAME=LOG ...` | `pda_weapon_crops.txt`: one ARMORY framing box per loop step, from the alpha bounds of the frames a `pda_dev 1` run that opens ARMORY prints as `CROP <class> <step> <lump>...` lines (`PDA_TabArmory.ReportLoops`). One log per game in `GAMES` (pb, heretic, hexen once per class, bdp4, ashes1, ashes2, bloom; the harness's `run_<game>_rN.log`); it reads each game's archives as the engine stacks them, `game_widescreen_gfx.pk3` and `filter/` folders included. A row applies where the step's first frame, that frame's size and its last new frame match (`CSH_Armory.CropAt`); a step without one is framed by its frames' rectangles (`PDA_WeaponView.FramesRect`). Rerun after a change to `armory_hand.txt` pages or to a game's art |
 | `build_catalog.py` | Map-collection catalogs inside their own pk3s (Map catalogs) |
 
 New rail icons need a Font Awesome line in `credits.txt`.
@@ -299,7 +301,7 @@ New rail icons need a Font Awesome line in `credits.txt`.
 | Change a member that other mods' tabs call | `../pda_themes/docs/classes.md` Stable members; compile `hud_arranger` with the PDA in the same change | `shell/`, `widgets/chrome.txt` |
 | Choose a color | A `PDA_Skin` role | `shell/skin.txt` |
 | Add a skin role | A `PDA_Skin` field with its default in `Default()`, a line in `PDA_SkinService.Set` or `ArtSlot`, a row in `../pda_themes/docs/themes.md` Roles or Art roles | `shell/skin.txt`, `shell/skinservice.txt` |
-| Change the navigation | `PDA_Tabs` (rail), `PDA_List`, `PDA_Bar`, `PDA_Wheel`; `PDA_Page.MakeRail` picks the skin's rail, bar or wheel by `pda_nav` (Theme's Own, Rail, Bar, Wheel; `PDA_Page.Form`); the bar's edge is `pda_bar_edge`; `PDA_Skin.RailForm`, `RailEdge`, `WheelEdge`. Every theme has all three (user, 2026-12-14). Bar and rail cell art is nine-slice at the bar's or row's height; `PDA_NineSlice` clamps an inset to half the image, so a frame with a tall band needs a middle. Overflow: `PDA_List` and `PDA_Bar` scroll a window that keeps the open one in view (`Roll` wraps round), `PDA_Tabs` compresses its rows; measured with `E:/tmp/navmx/manytabs` (20 extra destinations, `navprobe_count`). TAB and Shift+TAB step destinations round (`PDA_Page.DrainInput`, `viewSeq`) | `widgets/tabs.txt`, `list.txt`, `bar.txt`, `wheel.txt`, `nineslice.txt` |
+| Change the navigation | `PDA_Tabs` (rail), `PDA_List`, `PDA_Bar`, `PDA_Wheel`; `PDA_Page.MakeRail` picks the skin's rail, bar or wheel by `pda_nav` (Auto, Rail, Bar, Wheel; `PDA_Page.Form`); the bar's edge is `pda_bar_edge`, the rail's and wheel's side `pda_nav_side`, each on Auto the skin's (`BarEdge`, `RailEdge`, `WheelEdge`); UI hosts the three rows beside the theme list (`PDA_TabReplaceUI`, values from MENUDEF's OptionValues); rails, lists and wheels mirror on the right; `PDA_Skin.RailForm`. Every theme has all three (user, 2026-12-14). Bar and rail cell art is nine-slice at the bar's or row's height; `PDA_NineSlice` clamps an inset to half the image, so a frame with a tall band needs a middle. Overflow: `PDA_List` and `PDA_Bar` scroll a window that keeps the open one in view (`Roll` wraps round), `PDA_Tabs` compresses its rows; measured with `E:/tmp/navmx/manytabs` (20 extra destinations, `navprobe_count`). TAB and Shift+TAB step destinations round (`PDA_Page.DrainInput`, `viewSeq`) | `widgets/tabs.txt`, `list.txt`, `bar.txt`, `wheel.txt`, `nineslice.txt` |
 | Shape a theme's controls | Roles `controlForm` (`flat`, `cut`, `pixel`, `bevel`) and `chipArt`/`chipOnArt`; every switch, chip, handle, radio, segment and key cap draws through `PDA_Chrome.Body` or that art | `widgets/chrome.txt`, `widgets/keycap.txt`, `../pda_themes/docs/themes.md` |
 | Change a theme of the PDA's | A `PDA_Skin` constructor, or a Service of roles: DOOM 1993, GHOST | `shell/skin.txt`, `shell/doom93.txt`, `shell/ghost.txt` |
 | List or set the theme | `PDA_SkinService.Themes`, `Theme`, `SetTheme` | `shell/skinservice.txt` |
@@ -319,7 +321,7 @@ New rail icons need a Font Awesome line in `credits.txt`.
 | Change how the map draws actors | `PDA_TabMap.EMapLook` (`pda_map_style`); a value a mod may set is a `PDA_MapTheme` role (`../pda_themes/docs/maps.md`, `shell/maptheme.txt`); `pda_dev 1` prints the cost of lines and figures | `screens/tabmap.txt`, `widgets/mapfigure.txt` |
 | Name a map, list the stack's maps | `PDA_MapName`, `PDA_MapData.Get` | `shell/mapname.txt` |
 | Draw a destination's keys | `page.DrawLegend(f, what, keys, left)`: Action - Key pairs on the hint line (`PDA_Legend`) | `shell/page.txt`, `widgets/legend.txt` |
-| Name an item | `PDA_Monsters.ItemNameOf`: the Tag, else the noun of its pickup message (Brutal Doom Platinum tags no ammo) | `shell/monsters.txt` |
+| Name an item | `PDA_Monsters.ItemNameOf`: the Tag, else the noun of its pickup message (Brutal Doom Platinum tags no ammo), else for ammo the shortest name its pickup subclasses give (BlooM). ARMORY's AMMO and EQUIPMENT both use it | `shell/monsters.txt` |
 | Show a slider's value as words | Subclass `PDA_WordSlider` as `OptionMenuItem<X>`; override `Words` | `widgets/wordslider.txt` |
 | Host an engine option row | `PDA_TabSettings` (`BeginBind`, `RunCommand`, `BeginField`) | `screens/tabsettings.txt`, `screens/borrowedmenus.txt` |
 | Add a settings-backed tab | Subclass `PDA_TabSettings`; override `RootMenu`, `Searchable`, `RowHelp` | `screens/tabsettings.txt` |
@@ -503,6 +505,50 @@ Equip state in `PDA_NewGameGrants`:
 | `PlayerDied` | Set `died` |
 | Player spawn (`PlayerRespawned` has no savegame guard, `p_mobj.cpp:5785-5811`) | In a single-player run, equip from `PDA_RunArm.Current` when `equipped` is clear or `died` is set; then set `equipped`, clear `died` |
 
+## ARMORY
+
+`PDA_TabArmory` (`screens/tabarmory.txt`) reads `CSH_Armory` (`integrations/arcade/weapons.txt`).
+
+- Pages: PICKUP when the weapon lies on a floor (`SpawnsAt`), IN HAND, one page per `@pages` row, UPGRADE. V turns them.
+- IN HAND plays a `PDA_WeaponView` loop: idle `pda_armory_hold` tics, Fire, idle `pda_armory_gap`, AltFire (then `Zoomout`), idle, Reload. A fire step shorter than `pda_armory_burst` repeats. Steps the weapon does not declare itself (`CSH_Armory.OwnLabel`) are left out.
+- `PDA_WeaponView` walks frames as the weapon layer runs them: sprite and frame carry through 0-tic states, `####` and `#` (`p_pspr.cpp:521-531`); frames that paint nothing are skipped. A page's `SUB` swaps sprite bases the weapon's own code swaps (`A_SetWeaponSprite`).
+- The facts column lists the buttons the weapon answers (`ButtonsAt`: own `AltFire`, `Zoom`, `WeaponSpecial`) and the `@keys` rows as Action - Key pairs, then the modes by card group (KEYS, FIRE, ALT, AKIMBO, PART, RELOAD, OTHER) with their `@notes` lines. MAGAZINE shows only with an own `Reload`, or for a `pda_magazines.txt` row, whose reserve is then the AMMO (Ashes keeps loaded rounds in `AmmoType1`); `@figures` hides a figure or the Modes pair.
+- `@keys` and `@notes` rows carry a WHEN list (`CSH_Armory.WhenHolds`): `gate:TOKEN` held, `mod:WORD` loaded (`PDA_Presence.Named`), `on:`/`off:CVAR`. `mode:NAME` draws the row indented under that mode's row (`DrawAnchored`), dimmed while the mode is locked. The heavy DMR shows Thermal's scope and palette keys under Sniper Mode once upgraded, and a line while `thv_scope` is off.
+- UPGRADE draws the pickup while the carried weapon has it or every entry is unlocked; no find is recorded for an upgrade, so its caption is FITTED or NOT FITTED.
+- Facts that overflow first widen the column to `FACTS_MAX` of the panel (`FactsFit` measures with every draw skipped), then scroll in a `PDA_Scroll`: the wheel over the column, PgUp/PgDn (otherwise they page the shelf). Shrinking the type does nothing on pixel faces: `PDA_Text.Snap` rounds small steps back.
+
+Where a weapon's modes come from (PB):
+
+| Source | Read by |
+|---|---|
+| The special wheel (`PB_SpecialWheel_Mode` allocations, comments stripped; a gate is the `if(FindInventory(...))` whose brace follows the condition; `PB_SetUsableWheel` gates the whole wheel) | `make_equipment.py` |
+| The Weapon Special key on a wheelless weapon: the `Label: Value` strings its code prints, in LANGUAGE order; akimbo from `*_NOAKIMBO` | `make_equipment.py` |
+| What alt-fire does, gates PB states only in code, the default of a toggle, pages and their sprite swaps, hidden figures, extra keys (PB's and other mods') | `tools/armory_hand.txt`, by hand. A key's command and a WHEN cvar must exist in PB's or an `Addons/CUSTOM` keyconf or cvarinfo |
+
+Each hand line names the PB states it describes; `tools/armory_hand.lock` holds their hashes and `make_equipment.py` fails when one changes. Re-read those states, fix the lines, rerun with `--accept`. A new page or a change to a game's art needs `make_weapon_crops.py` again.
+
+Runtime facts on every game (`CSH_Armory.SpecFor`, `ButtonsOf`):
+
+| Figure | Rule |
+|---|---|
+| AMMO and its picture | `PDA_Monsters.ItemNameOf`, as EQUIPMENT names it; a `pda_magazines.txt` row names its RESERVE wherever it sits; one attack spending two tagged types (`+WEAPON.PRIMARY_USES_BOTH`, Hexen's fourth weapons) names both and costs both PER SHOT. Picture: `@ammoart`, the Spawn frame, else `Inventory.Icon` |
+| MAGAZINE | the row's SIZE, else an untagged `AmmoType2`'s MaxAmount on a weapon with its own `Reload` |
+| Powered row | a `+WEAPON.POWERED_UP` sister weapon's cost (Heretic), labelled by the pickup that gives `PowerWeaponLevel2` |
+| Key pairs | own `AltFire`, `Zoom`, `WeaponSpecial`, `User1`-`User4`, named by the first KEYCONF `AddMenuKey` for the command (Ashes: Lantern, Bootknife) |
+| Flags | `+WEAPON.MELEEWEAPON`, `+WEAPON.EXPLOSIVE`; never `+WEAPON.AMMO_OPTIONAL`, which PB, Brutal Doom Platinum and Ashes set on guns that spend ammo by hand |
+
+A game's own facts (`tools/armory_games.txt`, `pda_game_facts.txt`) apply only while `PDA_Presence.Game` names that game, PB loaded or not. On ARMORY, `CSH_Armory.ApplyFigures` sets NAME, ART, AMMO, AMMOART, PER SHOT, MAGAZINE and FLAGS over the defaults after `SpecFor`, `CARD -` drops a weapon the game never gives, and `SLOT -` hides the slot label; its notes and pages join PB's. On EQUIPMENT, `CSH_Kit.Push` renames, moves, pictures or drops a row; an ARMOR row other than BasicArmor's counts its own class.
+
+EQUIPMENT on a game without PB's kit (`CSH_Kit.BuildBase`), and beside PB's kit when PB loads over another game or a mod whose weapons PB's class does not slot (`BuildForeign`: items, keys, ammo; PB's armor stays on its HUD):
+
+- A class needs a picture and is one the game places: `pda_game_items.txt` lists every engine inventory class and the games whose DoomEdNums place it (`Here`); a mod's class standing in another's place counts only where that class is placed and while it holds the place (`Placeable`).
+- A key a game replaces with its own pickup keeps its row under the pickup's name and picture (`AddKey`). `+INVENTORY.ISKEYITEM` items list under KEYS.
+- Ammo rows are what the player collects (`AddAmmo`): a magazine (the table's, else an untagged `AmmoType2` of a weapon with its own `Reload`) is no row.
+- Rows that read the same under the same picture are one row counting every class (`alsoRow`). Hexen's flechette is the pawn's own (`Held`).
+- ARMOR is pictured by the item that gives the most; a bonus counts in ArmorBonus's place or another item's (Ashes).
+
+Harness: `E:/tmp/conv_audit/games.ps1 [-Src] -Suffix _rN -Cfg E:/tmp/conv_audit/dump.cfg` prints every card and row (probe `conv_audit/probe`), `readout_diff.py OLD NEW` compares runs; PB alone and Doom II must not change. Evidence per game: `E:/tmp/conv_audit/FINDINGS.md`.
+
 ## Settings tab
 
 `PDA_TabSettings` (`screens/tabsettings.txt`) draws every row of the Options menu tree itself. Rooted at `OptionsMenu` (`Categorized()`), a column lists the categories beside the page; a consumer rooted at its own menu gets one list.
@@ -511,6 +557,8 @@ Equip state in `PDA_NewGameGrants`:
 |---|---|
 | `BuildCategories` | The engine's OptionsMenu doors in their order and gaps (`EngineDoors` reads the first MENUDEF lump with an `OptionMenu "OptionsMenu"` block, the engine's); GENERAL for the root's rows that open no submenu; a mod's option menu its main menu opens (`MainMenuDoors`, PB's `PBSettings`); every other mod door under MODS |
 | `ListSubs`, `OpenSub` | The selected category lists its hostable doors under it in the column on a guide line (`SubsOf`); a click, or Up/Down through them, opens one as its door would. The lit entry is the walk's first step (`ActiveSub`). `ShortenSubs` leaves off a last word every submenu shares (PB's "Settings"); the trail keeps the full label. Leaving a category's page keeps its cursor (`KeepPlace`): Esc back returns to the door |
+| `Keep`, `Resume` | Leaving the tab, by a tab switch or any close of the device, keeps its place in `PDA_Bridge.places` (`PDA_SettingsPlace`, one per tab class, for the session): category and the keyboard's column entry by `CatKey`, the submenu walk, the search, the cursor, each category's cursor and both scroll offsets. The next visit opens there (user, 2026-12-14); the journal still starts empty. A category or menu gone since ends the walk there. Only a tab entered on this page keeps, since closing calls `OnLeave` on every tab. `pda_dev 1` prints `SETTINGS resume`. Probe: `E:/tmp/keepplace/shot.ps1 -Iwad DOOM2.WAD -Map MAP01 -Files @("E:\M.Doom\Addons\CUSTOM\pda") -Out keepplace -Cfg E:/tmp/keepplace/kp.cfg` |
+| `Collect`, `Shows`, `NameMatches` | Search walks the column's categories in order, each menu once, and counts each category's matches (`catHits`); a category also shows when its name, menu name or a submenu's name holds every term (`catNamed`). While searching the column keeps those categories, with their counts, and hides gaps and submenus; Up/Down moves through them and opening one (click, Enter) clears the search and shows its page (user, 2026-12-14). Probe: `E:/tmp/navmx/searchshot.ps1` with `E:/tmp/navmx/searchprobe` (`sp_query`, `sp_x`/`sp_y`) |
 | `LayCats`, `SetEntry` | The column's measured layout, remade on `layDirty` or a new face, width or unit: a label too long for one line, after `PShrink`, sets on up to `ENTRY_LINES` lines at full size. Hit tests and the reveal read `catH`/`subH` |
 | `HeadingHeight` | A heading row (StaticText, a search group) too long for one line takes every line of it in the reading face; `DrawHeading` draws them in that height. Text is never cut where it can wrap |
 | `FlowChips` | Every option list that is no switch shows all its values as chips, beside the label or wrapped on lines under it; binding rows show a chip per key with its x, then the add chip. Rows have their own heights (`LayoutRows`, `rowTop`) |
@@ -522,6 +570,7 @@ Equip state in `PDA_NewGameGrants`:
 | `TipFor` | Author text only: the tab's `RowHelp`, a MENUDEF `Tooltip` line (`ReadTips`; `MenuItemBase.GetTooltip` is version 4.15.1), or a `$<LABEL>_TIP` LANGUAGE string. A MENUDEF `Tooltip` fails the load on GZDoom 4.12.2 and 4.14.2 (measured), so the PDA's mods use the string |
 | `Remove`, `RemoveKey` | Del, or a click on a key's x: on a binding row unbinds that key (`KeyBindings.SetBind(key, "")`); elsewhere `CVar.ResetToDefault`. `SetBind` is a fatal error outside menu code, so every caller runs from input |
 | `FooterLegend`, `PDA_Legend` | Action - Key pairs for where the keyboard is, on the page's hint line from the content's edge (`PDA_Page.DrawLegend`), as every destination's. UNDO, UNDO ALL, WATCH and RESET PAGE are buttons on the page title's row (`DrawPageHead`); none asks first |
+| `TogglePeek`, `DrawBare` | WATCH: the cursor's row alone at the screen foot over the game. `PDA_Page.Ticker` sets `pda_watching` while the active tab is `Bare()` and `OnDestroy` clears it; Arcade Doom reads it to draw its score card and threat panel under the device |
 | `IsHeading` | `!Selectable() && !IsGrayed()`. A press on a grayed row shows THAT SETTING IS NOT AVAILABLE RIGHT NOW |
 | `CanHost(act)` | True for a door to an `OptionMenuDescriptor` with items, except `JoystickConfigMenu`. Other doors draw ENGINE SCREEN and open the engine's screen |
 | `ReportTree` | With `pda_dev 1`: row census, categories, rows with author text, engine doors; then, on change, the center of each key's x on the cursor's row and of UNDO |
@@ -586,7 +635,7 @@ Unheard by ear: the sounds of `pda_themes`' `tools/make_sound.py`.
 | UAC Station (the PDA's `PDA_Skin.Station`) | the default until 2026-12-12. "A bit dull and lifeless", then given a type pass; no complaint since. Its rail is icons only (user, 2026-12-14; `railIconsOnly`) |
 | GHOST (the PDA's `shell/ghost.txt`) | asked for as "more project brutality, a little cleaner, more blues", with "ghost in the shell, rudimentary pda" |
 | DOOM 1993 (the PDA's `shell/doom93.txt`) | The default since 2026-12-12, "for purists": the engine's own fonts (NewSmallFont, BigFont). First "a very good attempt", "a little TOO true to 1994" (stone status bar, skull, bevels, on black); a title-picture backdrop was "too much", cramped. Redone 2026-12-13 as the overlay the user picked from three mockups ("I like B"): the game dimmed behind glass, gray menu names on a red bar, flat controls, a glass foot band, the melt. Asked with it: a footer with more structure, closer spacing checks, and the list's width given back to the page. Its first wheel (stone blocks, rivets, a skull) was rethought at the user's request 2026-12-14: the menu bent round, dark glass and the red bar at the pointer (`dial*`) |
-| Grimoire (`pda_themes/grimoire.zs`) | "I love it". A module of its own: copying it into the PDA "will cause a conflict". 2026-12-14 (user): a bar "top or bottom positioned", "classic fantasy UI": seats on a leather strip with gem-set iron ends (`strip9`); then its side rail, a thumb index of leather tabs in gilt pages (`index9`, `tab9`) |
+| Grimoire (`pda_themes/grimoire.zs`) | "I love it". A module of its own: copying it into the PDA "will cause a conflict". 2026-12-14 (user): a bar "top or bottom positioned", "classic fantasy UI": seats on a leather strip with gem-set iron ends (`strip9`); then its side rail, a thumb index of leather tabs in gilt pages (`index9`, `tab9`). Its grained tabs and gilt pages drew as streaks once stretched and were rejected the same day as "weird created wood textures", with the hover (half of the pulled-out open tab) broken: redone in the bar's smooth steel, gold and black leather, hover in `tab9_hot` (`railCellHotArt`) |
 | Charnel (`pda_themes/charnel.zs`) | for BlooM, after its walls that rot to meat and pipes. "That transition is AWESOME"; later "too slow": `turnPace=1.8` puts the rot at half a second (2026-12-14) |
 | Cybergoth | neon and stained glass. "I love it but it doesn't fit", too near Bloodstained. Kept only at `E:/tmp/cybergoth_backup` |
 | Castle, Codec (`pda_themes/<name>.zs`, art by `tools/make_conversions.py`) | for Brutal Wolfenstein and Siren, after the arcade's themes of those names, whose directions the user approved; each goes on the first time in its game (`PDAThemes_Handler.Own`). No verdict yet |

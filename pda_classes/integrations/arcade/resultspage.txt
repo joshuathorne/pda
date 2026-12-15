@@ -11,7 +11,7 @@ class CSH_ResultsPage : PDA_Page
 	{
 		if(t is "PDA_TabSave")     return "Graphics/pdaicon/csh_tab_save.png";
 		if(t is "PDA_TabLoad")     return "Graphics/pdaicon/csh_tab_load.png";
-		// Exact class: the autosave tab extends PDA_TabSettings with its own icon.
+		// Exact class: a settings-backed tab of another mod subclasses PDA_TabSettings with its own icon.
 		if(t.GetClassName() == 'PDA_TabSettings')
 			return "Graphics/pdaicon/csh_tab_settings.png";
 

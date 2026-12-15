@@ -73,17 +73,17 @@ Listed in rail order. TAB opens the next tab and Shift+TAB the one before, round
 | LOADOUT | Your named weapon sets and every weapon the stack loads, with PB upgrades under their gun. A weapon is locked until you find it; your class's starting weapons are always open | Build and name sets from the weapons you have found; set each set's rules (below) |
 | THIS MAP | The level just finished (end of level only; Arcade Doom) | |
 | PROGRESS | Records for the current mapset (Arcade Doom; appears once a record exists) | |
-| BESTIARY | The monsters of the stack, each grayed until you kill one | |
-| ARMORY | The stack's weapons and upgrades, each weapon grayed until you find it: pick it up in a game and draw it. A weapon from a cheat (`give`), a loadout or ALL FOUND WEAPONS never counts | |
+| BESTIARY | The monsters of the stack, each grayed until you kill one, and a card for the one picked: its health, and with Arcade Doom its kills and, per element, the damage it takes against normal (BLAST +120% red, ACID -5% blue). An element whose weapons hit differently shows both ends: PB's zombies take +120% from rockets and -60% from grenade fragments | |
+| ARMORY | The stack's weapons and upgrades, each weapon grayed until you find it: pick it up in a game and draw it. A weapon from a cheat (`give`), a loadout or ALL FOUND WEAPONS never counts. A card shows the floor pickup, the weapon in hand on a loop (held, fired, alt-fired, reloaded), and the buttons it answers. Project Brutality's weapons add their modes by button (fire modes, alt-fire, akimbo, attachments), what alt-fire does, and a page for each mode drawn differently; V turns the pages | |
 | EQUIPMENT | PB's equipment, or without it your items, ammo, armor and keys; and every powerup, grayed until you pick one up, with the time left on those running | |
 | SKILLS | Guide pages, the PDA's own and those of every loaded mod that offers them | Read text, key binds, pictures and video |
 | MAP | The automap, flat or 3D (in a level and at the end of one) | Drag to orbit (3D) or pan (flat); turn the orbit with the corner dial; pan with WASD; change the style with M or the STYLE button; toggle layers with the chips under the map. Monsters, items and keys show only in rooms you have explored |
-| SETTINGS | The whole Options menu, drawn by the device: the engine's categories in a column, GENERAL for its single rows, a mod with its own main menu entry at the top, every other mod under MODS. A changed setting reads (changed), and each category counts them | Search by typing; change any setting; type a slider's value with Enter, or drag its number; remove one key from a binding with its x or Del; Undo (Backspace) and Undo All; Reset Page; watch a setting change over the game with Shift+Enter or pad Y |
+| SETTINGS | The whole Options menu, drawn by the device: the engine's categories in a column, GENERAL for its single rows, a mod with its own main menu entry at the top, every other mod under MODS. A changed setting reads (changed), and each category counts them | Search by typing: the column keeps the categories with matching settings, each with its count, and those whose own name or a submenu's matches, so a mod or a category is found by name; opening one clears the search and shows its page; change any setting; type a slider's value with Enter, or drag its number; remove one key from a binding with its x or Del; Undo (Backspace) and Undo All; Reset Page; watch a setting change over the game with Shift+Enter or pad Y |
 | HUD MAP | Boxes for other mods' HUD elements (HUD Arranger; in a level or at the title) | Drag or nudge a box to move that element; PLACE lines a box up with the real one when they differ; Del undoes it |
 | AUTOSAVE | The autosave's settings | See [Autosave](#autosave) |
 | SAVE | Your saves (in a level only) | Save to a new slot or over an old one |
 | LOAD | Your saves | Load or delete a save |
-| UI | Whether Escape opens the device, the theme, and Arcade Doom's theme when it is loaded | Turn it on or off; choose a theme; choose an arcade theme |
+| UI | Whether Escape opens the device; the theme and its navigation; Arcade Doom's theme when it is loaded | Turn it on or off; choose a theme; choose the navigation and where it stands; turn Follows Theme off to choose an arcade theme |
 | QUIT | | Leave the game, after a yes/no |
 
 
@@ -102,9 +102,10 @@ Options > PDA Settings.
 
 | Setting | Default | Effect |
 |---|---|---|
-| Theme | DOOM 1993 | The device's theme: DOOM 1993, UAC Station, Ghost, or one from another mod. Also on UI |
-| Navigation | Theme's Own | Every theme has a rail down one side, a bar along the top or bottom and a wheel of its own: Rail, Bar or Wheel shows that one, Theme's Own the one it is made with. The mouse wheel turns a wheel that does not show every destination |
-| Bar Position | Top | Where the bar stands: along the top of the screen or the bottom |
+| Theme | DOOM 1993 | The device's theme: DOOM 1993, UAC Station, Ghost, or one from another mod; while that mod is not loaded, DOOM 1993. Also on UI |
+| Navigation | Auto | Every theme has a rail down one side, a bar along the top or bottom and a wheel of its own: Rail, Bar or Wheel shows that one, Auto the one it is made with. The mouse wheel turns a wheel that does not show every destination. Also on UI |
+| Rail And Wheel Position | Auto | Which side the rail and the wheel stand on: Left, Right, or on Auto each theme's own. On the right a rail is the mirror of itself on the left. Also on UI |
+| Bar Position | Auto | Where the bar stands: along the top of the screen or the bottom, or on Auto each theme's own: the bottom in DOOM 1993 and Grimoire, the top in the others. Also on UI |
 | Theme Effects | On | Off: no page transitions, text effects, frame or status bar |
 | PDA Replaces Main Menu | Off | Escape opens the device in place of the main menu |
 | PDA Map Replaces Automap | On | The device's map draws over the automap |

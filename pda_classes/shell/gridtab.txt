@@ -160,7 +160,6 @@ class PDA_GridTab : PDA_Tab
 	private Array<String> cellRows;
 	private Array<String> cellFields;
 	private Array<int> cellArity;
-	private Array<String> cellResists;
 
 	private void ParseRoster(String src)
 	{
@@ -170,7 +169,6 @@ class PDA_GridTab : PDA_Tab
 		cellRows.Clear();
 		cellFields.Clear();
 		cellArity.Clear();
-		cellResists.Clear();
 
 		Array<String> rows;
 		src.Split(rows, "|");
@@ -187,33 +185,33 @@ class PDA_GridTab : PDA_Tab
 
 			for(int k = 0; k < ROW_FIELDS; k++)
 				cellFields.Push(k < p.Size() ? p[k] : "");
-
-			cellResists.Push(p.Size() > F_RESISTS ? ResistLine(p[F_RESISTS])
-												  : "");
 		}
 	}
 
-	// "FIRE 50%   ICE 150%" from a RESISTS field, for the elements whose multiplier
-	// differs from 100%; "" when none does.
-	protected clearscope static String ResistLine(String packed)
+	// A RESISTS field's figures are the damage a species takes from each element, in percent of normal, lowest
+	// and highest over the damage types that element's weapons deal: "LO/HI", or one figure when they agree,
+	// ":"-joined (joshs_arcade_doom csh_classes/score.txt, ProbeResist and ResistField; ApplyDamageFactor,
+	// VkDoom p_mobj.cpp:7968-7975). Element `e`'s pair; 100 and 100 when the field lacks it.
+	protected clearscope static int, int ResistRange(String packed, int e)
 	{
 		Array<String> v;
 		packed.Split(v, ":");
 
-		String chips = "";
+		if(e < 0 || e >= v.Size() || v[e].Length() == 0) return 100, 100;
 
-		for(int e = 0; e < v.Size() && e < PDA_ArcData.EL_COUNT; e++)
-		{
-			int pct = v[e].ToInt();
-			if(pct == 100) continue;
+		int cut = v[e].IndexOf("/");
+		if(cut < 0) return v[e].ToInt(), v[e].ToInt();
 
-			if(chips.Length() > 0) chips = chips .. "   ";
+		int a = v[e].Left(cut).ToInt(), b = v[e].Mid(cut + 1).ToInt();
+		return min(a, b), max(a, b);
+	}
 
-			chips = chips .. PDA_ArcData.ElementLabel(e) .. " "
-						  .. String.Format("%d%%", pct);
-		}
+	// One figure as damage taken against normal: "+20%", "-60%", "0%", IMMUNE at 0.
+	protected clearscope static String ResistPct(int pct)
+	{
+		if(pct <= 0) return "IMMUNE";
 
-		return chips;
+		return String.Format("%s%d%%", pct > 100 ? "+" : "", pct - 100);
 	}
 
 	private String CellField(int cell, int k) const
@@ -290,14 +288,10 @@ class PDA_GridTab : PDA_Tab
 				   Font.CR_ORANGE);
 		y = SumFig(f, lx, rx, y, lh, scl, "STYLE", sum[PDA_ArcData.SUM_STYLES], Font.CR_PURPLE);
 
-		// Damage prevented by cancels, total and largest single; zero with the intent chain off.
-		if(sum[PDA_ArcData.SUM_DENIED].ToInt() > 0)
-		{
-			y = SumFig(f, lx, rx, y, lh, scl, "DAMAGE DENIED", sum[PDA_ArcData.SUM_DENIED],
+		// Attacks the player's cancels stopped; none without the cancel system.
+		if(sum.Size() > PDA_ArcData.SUM_CANCELS && sum[PDA_ArcData.SUM_CANCELS].ToInt() > 0)
+			y = SumFig(f, lx, rx, y, lh, scl, "ATTACKS CANCELED", sum[PDA_ArcData.SUM_CANCELS],
 					   Font.CR_SAPPHIRE);
-			y = SumFig(f, lx, rx, y, lh, scl, "BIGGEST SAVE", sum[PDA_ArcData.SUM_BIGGEST],
-					   Font.CR_SAPPHIRE);
-		}
 
 		// KILLS + INFIGHTING + ENVIRONMENT partition all deaths (score.txt SlayerOf).
 		y = SumFig(f, lx, rx, y, lh, scl, "INFIGHTING", sum[PDA_ArcData.SUM_INFIGHTS],
@@ -624,9 +618,11 @@ class PDA_GridTab : PDA_Tab
 
 	// Art with its top-left at (x, y), drawn w x h from the source rect (whole texture when sw <= 0).
 	// `hide` passes DTA_FillColor alone, which selects TranslucentStencil and keeps DTA_Alpha (v_draw.cpp:1412-1426).
+	// `who`, when set, lends its default Translation: a monster recolored from another's art looks itself only
+	// through it (PDA_SpriteView, `trans`).
 	protected void DrawArt(TextureID tex, double x, double y, double w, double h,
 						   double alpha, bool hide = false, double sx = 0,
-						   double sy = 0, double sw = 0, double sh = 0)
+						   double sy = 0, double sw = 0, double sh = 0, class<Actor> who = null)
 	{
 		if(sw <= 0 || sh <= 0)
 		{
@@ -641,6 +637,8 @@ class PDA_GridTab : PDA_Tab
 		// The alpha byte is cleared so a white fill cannot equal the unset sentinel ~0u (v_draw.cpp:1080-1083);
 		// only RGB is drawn (v_2ddrawer.cpp:344-346).
 		int stencil = int(Sk().absent) & ~(255 << 24);
+		TranslationID trans;
+		if(who) trans = GetDefaultByType(who).Translation;
 
 		Screen.DrawTexture(tex, false, x, y,
 						   DTA_DestWidthF, w,
@@ -651,6 +649,7 @@ class PDA_GridTab : PDA_Tab
 						   DTA_SrcWidth, sw,
 						   DTA_SrcHeight, sh,
 						   DTA_FillColor, hide ? stencil : NO_FILL,
+						   DTA_TranslationIndex, trans,
 						   DTA_Alpha, hide ? alpha * SILHOUETTE_ALPHA : alpha);
 	}
 
@@ -665,7 +664,8 @@ class PDA_GridTab : PDA_Tab
 		let r = PDA_Viewport.FitIn(box, tex, PDA_Viewport.FIT_BOTTOM);
 		if(r)
 		{
-			DrawArt(tex, r.x, r.y, r.w, r.h, alpha, locked);
+			class<Actor> who = cls;
+			DrawArt(tex, r.x, r.y, r.w, r.h, alpha, locked, 0, 0, 0, 0, who);
 			return;
 		}
 
@@ -721,11 +721,11 @@ class PDA_GridTab : PDA_Tab
 			{
 				artW = (CARD_H - CARD_FOOT) * u - 10 * u;
 
-				view.Draw(lx + pad, y - pad * 0.5, artW, artW, 1.0);
+				// The picture stands on its phase caption, under it.
+				double capH = page.PHeight(f, 0.16 * u);
+				view.Draw(lx + pad, y - pad * 0.5, artW, artW - capH - 2 * u, 1.0);
 
-				// Current animation phase, under the picture.
-				page.PText(f, view.PhaseName(), lx + pad + artW * 0.5,
-						   y - pad * 0.5 + artW - page.PHeight(f, 0.16 * u),
+				page.PText(f, view.PhaseName(), lx + pad + artW * 0.5, y - pad * 0.5 + artW - capH,
 						   Font.CR_DARKGRAY, 0.16 * u, true, 0.8);
 
 				artW += 14 * u;
@@ -753,36 +753,74 @@ class PDA_GridTab : PDA_Tab
 
 		y += page.PHeight(f, nameScl) + 4 * u;
 
-		// HP, TOOK and RESISTS are optional.
+		// HP and RESISTS are optional.
 		if(arity <= F_RESISTS) return;
 
-		int hp = CellField(cell, F_HP).ToInt();
-		int took = CellField(cell, F_TOOK).ToInt();
-		int kills = max(1, CellField(cell, F_COUNT).ToInt());
-
-		String stats = String.Format("HP %d      YOUR DAMAGE %d      PER KILL %d",
-									 hp, took, took / kills);
+		String stats = String.Format("HP %d", CellField(cell, F_HP).ToInt());
 
 		page.PText(f, stats, lx + pad, y, Font.CR_GRAY, lineScl, false, 1.0);
 		y += page.PHeight(f, lineScl) + 4 * u;
 
-		DrawResists(f, lx + pad, y, rx - lx - pad * 2, lineScl, cellResists[cell]);
+		DrawResists(f, lx + pad, y, rx - lx - pad * 2, lineScl, CellField(cell, F_RESISTS));
 	}
 
-	// A ResistLine scaled down to `w`, or NO ELEMENTAL WEAKNESS for "".
-	protected void DrawResists(Font f, double x, double y, double w, double scl,
-							   String chips)
+	// A RESISTS field on one line: ELEMENTS, then each element's weakness in red, then each resistance in blue
+	// (an element whose weapons differ gives one of each), or NONE. Shrunk toward `w`; what still does not fit,
+	// since PText keeps a least size, gives way to "..".
+	protected void DrawResists(Font f, double x, double y, double w, double scl, String packed)
 	{
-		if(chips.Length() == 0)
+		Array<String> piece;
+		Array<int> ink;
+
+		piece.Push("ELEMENTS  ");
+		ink.Push(Font.CR_GRAY);
+
+		// Weaknesses first: what a cut leaves should be what to aim with.
+		for(int side = 0; side < 2; side++)
 		{
-			page.PText(f, "NO ELEMENTAL WEAKNESS", x, y, Font.CR_DARKGRAY, scl,
-					   false, 1.0);
-			return;
+			for(int e = 0; e < PDA_ArcData.EL_COUNT; e++)
+			{
+				int lo, hi;
+				[lo, hi] = ResistRange(packed, e);
+
+				int pct = side == 0 ? hi : lo;
+				if(side == 0 ? pct <= 100 : pct >= 100) continue;
+
+				piece.Push(PDA_ArcData.ElementLabel(e) .. " " .. ResistPct(pct) .. "  ");
+				ink.Push(side == 0 ? Font.CR_RED : Font.CR_LIGHTBLUE);
+			}
 		}
 
-		FitText(f, chips, x, y, Font.CR_ICE, page.PShrink(f, chips, scl, w), w, false,
-				1.0);
+		if(piece.Size() == 1)
+		{
+			piece.Push("NONE");
+			ink.Push(Font.CR_DARKGRAY);
+		}
+
+		double full = 0;
+		for(int i = 0; i < piece.Size(); i++) full += page.PWidth(f, piece[i], scl);
+		if(full > w && full > 0) scl *= max(MIN_SHRINK, w / full);
+
+		double cx = x, dots = page.PWidth(f, "..", scl);
+
+		for(int i = 0; i < piece.Size(); i++)
+		{
+			double pw = page.PWidth(f, piece[i], scl);
+
+			// A piece fits with room for ".." after it, or the last one with none.
+			if(i > 0 && cx + pw + (i < piece.Size() - 1 ? dots : 0) > x + w)
+			{
+				page.PText(f, "..", cx, y, Font.CR_DARKGRAY, scl, false, 1.0);
+				return;
+			}
+
+			page.PText(f, piece[i], cx, y, ink[i], scl, false, 1.0);
+			cx += pw;
+		}
 	}
+
+	// The least share of its scale the element line shrinks to before it cuts.
+	const MIN_SHRINK = 0.75;
 
 	// Scrollbar: track, thumb sized to the visible fraction, end carets lit
 	// when that direction is live, and the range below.

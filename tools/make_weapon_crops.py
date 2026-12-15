@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""Write pda_weapon_crops.txt: one ARMORY framing box per weapon phase, from frame alpha bounds.
-Input is the frame dump printed by E:/tmp/crop_dump.ps1 (run it first).
-Usage: python tools/make_weapon_crops.py [crop_dump.log]
+"""Write pda_weapon_crops.txt: one ARMORY framing box per step of each weapon's in-hand loop, per game.
+Input is, per game, the engine log of a run with `pda_dev 1` that opens ARMORY: PDA_TabArmory.ReportLoops prints a
+`CROP <class> <step> <lump>...` line for every step of every page (PDA_WeaponView.Dump).
+Usage: python tools/make_weapon_crops.py GAME=LOG [GAME=LOG ...]   (games: the keys of GAMES; pb first)
+A row is keyed by class, step, the step's first frame with its size, and its last new frame; two games' weapons of
+one class name keep their own.
 """
 
-# PB weapon frames are screen canvases (median 421x200) with the weapon filling 14-24%.
-# One box per phase; per-frame boxes jitter, and a merged box fills 77.1% of the canvas.
+# PB weapon frames are screen canvases (median 421x200) with the weapon filling 14-24%; Brutal Doom Platinum's
+# are canvases too. One box per step; per-frame boxes jitter, and a merged box fills 77.1% of the canvas.
+# Without a row the PDA frames a step by its frames' rectangles (PDA_WeaponView.FramesRect), which a canvas fills.
 
 import collections
 import io
+import math
 import os
+import re
 import struct
 import sys
 import zipfile
@@ -18,21 +24,19 @@ from pathlib import Path
 sys.path.insert(0, 'E:/tmp/pylibs')
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageFile
 except ImportError:
     sys.exit('Pillow is needed to read pixels. It lives at E:/tmp/pylibs.')
 
+# The engine reads a grAb chunk whose CRC is wrong (58 of BlooM's weapon frames, Sprites/Weapons/Blood); Pillow
+# skips an ancillary chunk's CRC only with this set.
+ImageFile.LOAD_TRUNCATED_IMAGES = True
+
 ROOT = Path(__file__).resolve().parent.parent          # the mod
-TREE = ROOT.parent.parent.parent                       # E:\M.Doom
 OUT = ROOT / 'pda_weapon_crops.txt'
 
-# Load order; the last archive holding a lump wins.
-ARCHIVES = [
-    'Mods/Project Brutality/project_brutality-PB_Staging-11-1-26.pk3',
-    'Addons/MONSTERS/PB/Monster-Pack-LOAD-BEFORE-GK-06-Oct-26.pk3',
-    'Addons/GAMEPLAY/PB/GK_PB_Staging-11-1-26.pk3',
-    'Addons/MONSTERS/PB/Monster-Pack-GK-Patch-LOAD-AFTER-GK-06-Oct-26.pk3',
-]
+sys.path.insert(0, str(ROOT / 'tools'))
+from games import GAMES, TREE, filters_of, pk3_entries  # noqa: E402
 
 # Invisible placeholder frame; excluded from the missing count.
 SKIP = {'TNT1A0'}
@@ -52,28 +56,132 @@ def grab_offset(data):
     return (0, 0)
 
 
-def index_sprites():
-    """basename (upper, no extension) -> (zipfile, entry), last archive wins."""
-    idx = {}
-    for rel in ARCHIVES:
+def picture(raw):
+    """(size, alpha bounds in the picture's own pixels or None, offset) of a PNG or a Doom-format patch; None when
+    unreadable."""
+    if raw[:4] == b'\x89PNG':
+        im = Image.open(io.BytesIO(raw)).convert('RGBA')
+        return im.size, im.getbbox(), grab_offset(raw)
+
+    # Doom patch: width, height, left and top offset, then one post list per column (Heretic's and Hexen's WADs).
+    if len(raw) < 8:
+        return None
+    w, h, ox, oy = struct.unpack_from('<hhhh', raw, 0)
+    if w <= 0 or h <= 0 or w > 4096 or h > 4096 or len(raw) < 8 + 4 * w:
+        return None
+    x0 = y0 = 1 << 30
+    x1 = y1 = -1
+    for x, q in enumerate(struct.unpack_from('<%dI' % w, raw, 8)):
+        posts = 0
+        while q + 1 < len(raw) and raw[q] != 255 and posts < 256:
+            top, ln = raw[q], raw[q + 1]
+            if ln:
+                x0, x1 = min(x0, x), max(x1, x + 1)
+                y0, y1 = min(y0, top), max(y1, top + ln)
+            q += ln + 4
+            posts += 1
+    return (w, h), (x0, y0, x1, y1) if x1 > 0 else None, (ox, oy)
+
+
+def measure(entry, pictures):
+    """(size, alpha bounds in anchor space or None, offset) of a sprite: a picture, or a TEXTURES composite laid out
+    from pictures (Ashes builds its weapon frames so: Sprite CROWA0 of Graphics/crowbar patches)."""
+    if callable(entry):
+        got = picture(entry())
+        if not got:
+            return None
+        size, bb, (ox, oy) = got
+        return size, (bb[0] - ox, bb[1] - oy, bb[2] - ox, bb[3] - oy) if bb else None, (ox, oy)
+
+    w, h, ox, oy, sx, sy, patches = entry
+    box = None
+    for name, px, py in patches:
+        read = pictures.get(name)
+        got = picture(read()) if read else None
+        if not got or not got[1]:
+            continue
+        b = got[1]
+        b = (px + b[0], py + b[1], px + b[2], py + b[3])
+        box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
+    # Scaled pixels, as TexMan.GetScaledSize and GetScaledOffset give them (PDA_Viewport).
+    bb = ((box[0] - ox) / sx, (box[1] - oy) / sy, (box[2] - ox) / sx, (box[3] - oy) / sy) if box else None
+    return (round(w / sx), round(h / sy)), bb, (ox, oy)
+
+
+def textures_sprites(text):
+    """name -> (w, h, offset x, offset y, xscale, yscale, [(patch, x, y)]) for each `Sprite` block of a TEXTURES lump."""
+    out = {}
+    head = re.compile(r'(?i)\bSprite\s+"?([^",\s]+)"?\s*,\s*(\d+)\s*,\s*(\d+)\s*\{')
+    for m in head.finditer(text):
+        depth, i = 1, m.end()
+        while i < len(text) and depth:
+            depth += {'{': 1, '}': -1}.get(text[i], 0)
+            i += 1
+        body = re.sub(r'\{[^{}]*\}', '', text[m.end():i - 1])     # a patch's own block holds no placement
+        off = re.search(r'(?i)\bOffset\s+(-?\d+)\s*,\s*(-?\d+)', body)
+        xs = re.search(r'(?i)\bXScale\s+([\d.]+)', body)
+        ys = re.search(r'(?i)\bYScale\s+([\d.]+)', body)
+        patches = [(os.path.splitext(os.path.basename(p))[0].upper(), int(x), int(y))
+                   for p, x, y in re.findall(r'(?i)\bPatch\s+"?([^",\s]+)"?\s*,\s*(-?\d+)\s*,\s*(-?\d+)', body)]
+        out[m.group(1).upper()] = (int(m.group(2)), int(m.group(3)),
+                                   int(off.group(1)) if off else 0, int(off.group(2)) if off else 0,
+                                   float(xs.group(1)) if xs else 1.0, float(ys.group(1)) if ys else 1.0, patches)
+    return out
+
+
+def wad_sprites(path):
+    """name -> bytes reader for the lumps between a WAD's sprite markers."""
+    data = path.read_bytes()
+    n, off = struct.unpack_from('<ii', data, 4)
+    out, inside = {}, False
+    for i in range(n):
+        pos, size, name = struct.unpack_from('<ii8s', data, off + 16 * i)
+        name = name.rstrip(b'\0').decode('latin-1').upper()
+        if name in ('S_START', 'SS_START'):
+            inside = True
+        elif name in ('S_END', 'SS_END'):
+            inside = False
+        elif inside and size > 0:
+            out[name] = (lambda p=pos, s=size: data[p:p + s])
+    return out
+
+
+def index_sprites(archives, filters):
+    """(sprites, pictures): sprite name -> a bytes reader or a TEXTURES composite, and picture name -> bytes reader
+    for composites' patches; basenames upper-cased without extension, the last archive winning. A pk3's sprites sit
+    under sprites/ at any depth (Brutal Doom Platinum wraps its archive in one folder); a filter/<name>/ folder
+    counts only for the game's `filters`, over the archive's own lumps; brightmaps carry no offset and are left out."""
+    idx, pictures = {}, {}
+    for rel in archives:
         p = TREE / rel
         if not p.exists():
             print(f'  MISSING archive {rel}')
             continue
+        if p.suffix.lower() == '.wad':
+            idx.update(wad_sprites(p))
+            continue
         z = zipfile.ZipFile(p)
-        for n in z.namelist():
-            if not n.lower().endswith('.png'):
+        composites = {}
+        for path, n in pk3_entries(z, filters):
+            low = '/' + path.lower()
+            if '/brightmaps/' in low:
                 continue
-            base = os.path.splitext(os.path.basename(n))[0].upper()
-            idx[base] = (z, n)
-    return idx
+            base = os.path.splitext(os.path.basename(path))[0].upper()
+            read = (lambda z=z, n=n: z.read(n))
+            if base in ('TEXTURES',) and low.count('/') <= 2:
+                composites.update(textures_sprites(z.read(n).decode('latin-1')))
+            elif '/sprites/' in low:
+                idx[base] = read
+            else:
+                pictures[base] = read
+        idx.update(composites)
+    return idx, pictures
 
 
 def read_dump(path):
-    """class -> {phase: [lump, ...]} from `CROP <class> <PHASE> <lump> ...` lines."""
+    """class -> {step: [lump, ...]} from `CROP <class> <step> <lump> ...` lines."""
     out = {}
-    for line in Path(path).read_text(encoding='utf-8',
-                                     errors='replace').splitlines():
+    for line in Path(path).read_text(encoding='utf-8', errors='replace').splitlines():
         if not line.startswith('CROP '):
             continue
         parts = line.split()
@@ -87,149 +195,135 @@ def read_dump(path):
     return out
 
 
-def main(argv):
-    dump = argv[1] if len(argv) > 1 else 'E:/tmp/crop_dump.log'
+def game_rows(game, log):
+    """Rows `CLASS|STEP|x|y|w|h` and the fill report for one game."""
+    idx, pictures = index_sprites(GAMES[game], filters_of(game))
+    weapons = read_dump(log)
+    print(f'  {game}: sprite lumps {len(idx)}, weapons in the dump {len(weapons)}')
 
-    if not Path(dump).exists():
-        sys.exit(f'no dump at {dump} - run E:/tmp/crop_dump.ps1 first')
-
-    print('make_weapon_crops')
-    print('=' * 62)
-
-    idx = index_sprites()
-    print(f'  sprite lumps indexed    {len(idx):6d}')
-
-    weapons = read_dump(dump)
-    print(f'  weapons in the dump     {len(weapons):6d}')
-
-    rows = []
-    missing = 0
-    measured = 0
-    canvases = {}
-    skipped = {}
+    rows, canvases = [], {}
+    missing = measured = 0
 
     for cls in sorted(weapons):
         for phase in sorted(weapons[cls]):
-            lumps = weapons[cls][phase]
-            if not lumps:
-                continue
-
-            frames = []
-            for lump in lumps:
+            frames, first = [], None
+            for lump in weapons[cls][phase]:
                 if lump.upper() in SKIP:
                     continue
-                hit = idx.get(lump.upper())
-                if not hit:
-                    missing += 1
-                    continue
-                z, entry = hit
-                try:
-                    raw = z.read(entry)
-                    im = Image.open(io.BytesIO(raw)).convert('RGBA')
-                except Exception:
+                entry = idx.get(lump.upper())
+                got = None
+                if entry:
+                    try:
+                        got = measure(entry, pictures)
+                    except Exception:
+                        got = None
+                if not got:
                     missing += 1
                     continue
                 measured += 1
-
-                # Anchor space (bbox minus offset), matching PDA_Viewport.
-                ox, oy = grab_offset(raw)
-                bb = im.getbbox()
-
-                if bb:
-                    bb = (bb[0] - ox, bb[1] - oy, bb[2] - ox, bb[3] - oy)
-
-                frames.append((im.size, bb, (ox, oy)))
+                frames.append(got)
+                if first is None and lump.upper() == weapons[cls][phase][0].upper():
+                    first = got[0]
 
             if not frames:
                 continue
 
-            sizes = collections.Counter(sz for sz, _, _ in frames)
-            canvas = sizes.most_common(1)[0][0]
+            canvas = collections.Counter(sz for sz, _, _ in frames).most_common(1)[0][0]
             cw, ch = canvas
-
-            if len(sizes) > 1:
-                skipped[f'{cls} {phase}'] = sum(
-                    n for sz, n in sizes.items() if sz != canvas)
 
             # Union over every frame in anchor space; cw/ch (modal canvas) feed only the fill report.
             box = None
             for sz, bb, off in frames:
                 if not bb:
                     continue
-                box = list(bb) if box is None else [
-                    min(box[0], bb[0]), min(box[1], bb[1]),
-                    max(box[2], bb[2]), max(box[3], bb[3])]
-
+                box = list(bb) if box is None else [min(box[0], bb[0]), min(box[1], bb[1]),
+                                                    max(box[2], bb[2]), max(box[3], bb[3])]
             if box is None:
                 continue        # chain has no visible pixels
 
-            x, y = box[0], box[1]
-            w, h = box[2] - box[0], box[3] - box[1]
+            # Whole pixels, rounded outward: a scaled composite gives fractions.
+            x, y = math.floor(box[0]), math.floor(box[1])
+            w, h = math.ceil(box[2]) - x, math.ceil(box[3]) - y
 
-            # TRAVEL: first-to-last frame center distance, % of the box. High travel plays
-            # ping-pong (PDA_SpriteView.SetPingPong). Measured over 84 chains: 30 at <=6%,
-            # the rest 10-46%; pda_view_return sets the threshold.
-            ends = [bb for _sz, bb, _off in frames if bb]
-            travel = 0
-
-            if len(ends) >= 2:
-                a, b = ends[0], ends[-1]
-                dx = ((b[0] + b[2]) - (a[0] + a[2])) / 2.0
-                dy = ((b[1] + b[3]) - (a[1] + a[3])) / 2.0
-                travel = int(round(100.0 * (dx * dx + dy * dy) ** 0.5
-                                   / max(1, max(w, h))))
-
-            # Boxes under 2% of the canvas are dropped; a missing row means the whole texture.
+            # Boxes under 2% of the canvas are dropped; a missing row frames the step by its frames' rectangles.
             if w * h < 0.02 * cw * ch:
                 continue
 
+            # The step's first frame with its size, and its last new frame, tell apart two games' weapons of one
+            # class name (Ashes' and BlooM's SawedOff) and a step that goes on to other frames (Ashes Afterglow's
+            # pumpaction2 alt-fire).
+            if first is None:
+                continue
+            lumps = weapons[cls][phase]
             canvases[f'{cls} {phase}'] = (cw, ch, w, h)
-            rows.append(f'{cls}|{phase}|{x}|{y}|{w}|{h}|{travel}|{len(frames)}')
+            rows.append(f'{cls}|{phase}|{x}|{y}|{w}|{h}|{lumps[0].upper()}|{first[0]}|{first[1]}|{lumps[-1].upper()}')
+
+    print(f'    frames measured {measured}, not found {missing}, rows {len(rows)}')
+    return rows, canvases
+
+
+def main(argv):
+    pairs = [a.split('=', 1) for a in argv[1:]]
+    if not pairs or any(len(p) != 2 or p[0] not in GAMES or not Path(p[1]).exists() for p in pairs):
+        sys.exit('pass GAME=LOG pairs; games: ' + ', '.join(GAMES))
+
+    print('make_weapon_crops')
+    print('=' * 62)
+
+    # Two games' steps that match on every key field (Ashes 1's and Afterglow's Ingram3) share one row: the
+    # union of their boxes, so neither weapon is cut.
+    order, boxes, canvases = [], {}, {}
+    for game, log in pairs:
+        got, fill = game_rows(game, log)
+        for r in got:
+            f = r.split('|')
+            key = '|'.join(f[:2] + f[6:]).upper()
+            x, y, w, h = (int(v) for v in f[2:6])
+            if key not in boxes:
+                order.append(key)
+                boxes[key] = (f, x, y, x + w, y + h)
+                continue
+            g, x0, y0, x1, y1 = boxes[key]
+            drift = max(abs(x - x0), abs(y - y0), abs(x + w - x1), abs(y + h - y1))
+            if drift > 2:
+                print(f'    {game}: {key} shares a row with an earlier game, {drift} px apart')
+            boxes[key] = (g, min(x0, x), min(y0, y), max(x1, x + w), max(y1, y + h))
+        canvases.update(fill)
+
+    rows = []
+    for key in order:
+        f, x0, y0, x1, y1 = boxes[key]
+        rows.append('|'.join(f[:2] + [str(x0), str(y0), str(x1 - x0), str(y1 - y0)] + f[6:]))
 
     # Build the full text before writing; opening for write truncates the old output.
-    body = [
-        '// GENERATED by tools/make_weapon_crops.py - DO NOT EDIT.',
+    body = ['// GENERATED by tools/make_weapon_crops.py - DO NOT EDIT.', '//']
+    for game, _ in pairs:
+        body += ['// src|%s|%s' % (game, a.rsplit('/', 1)[-1]) for a in GAMES[game]]
+    body += [
         '//',
-        # `src|` names each archive measured. Use `//`: CSH_GenLump.Read skips
-        # `//` lines.
-    ] + ['// src|%s' % a.rsplit('/', 1)[-1] for a in ARCHIVES] + [
+        '// One framing box per step of a weapon\'s in-hand loop: the union of the',
+        '// alpha bounds of the step\'s frames, in anchor space (PDA_Viewport).',
+        '// STEP is PDA_WeaponView.StepKey: the state label, and ~SUB when the',
+        '// page swaps sprites. Per-frame boxes make the weapon leap about.',
+        '// FIRST is the step\'s first frame and FW, FH its size; LAST is the frame that first shows',
+        '// last (the end of its CROP line). A row applies only to a step that matches all four.',
         '//',
-        '// One framing box per weapon: the UNION of the alpha bounds of every',
-        '// frame the ARMORY card animates, in the texture\'s own pixels.',
-        '//',
-        '// Union, never per-frame: a weapon\'s own frames bbox to wildly',
-        '// different rectangles and a per-frame crop makes it leap about while',
-        '// the chain plays.',
-        '//',
-        '// TRAVEL is how far the subject ends from where it started, as a',
-        '// percentage of the box; FRAMES is how many it took. Short and',
-        '// traveling is a toggle and swings back - see pda_view_return.',
-        '//',
-        '// CLASS|PHASE|x|y|w|h|TRAVEL|FRAMES',
+        '// CLASS|STEP|x|y|w|h|FIRST|FW|FH|LAST',
     ]
     body += rows
 
     OUT.write_text('\n'.join(body) + '\n', encoding='utf-8')
 
-    print(f'  frames measured         {measured:6d}')
-    print(f'  frames not found        {missing:6d}')
-    print(f'  rows written            {len(rows):6d}'
-          f'  ({len(set(r.split(chr(124))[0] for r in rows))} weapons)')
+    print(f'  rows written            {len(rows):6d}  ({len(set(r.split(chr(124))[0] for r in rows))} weapons)')
     print(f'  -> {OUT.relative_to(TREE)}')
 
     # Fill before cropping, lowest first.
     if canvases:
-        gains = []
-        for cls, (cw, ch, w, h) in canvases.items():
-            before = (w * h) / float(cw * ch)
-            gains.append((before, cls, cw, ch, w, h))
-        gains.sort()
+        gains = sorted(((w * h) / float(cw * ch), cls, cw, ch, w, h) for cls, (cw, ch, w, h) in canvases.items())
         print('\n  fill BEFORE the crop (subject area / canvas area):')
         for before, cls, cw, ch, w, h in gains[:6]:
             print(f'    {cls:24s} {cw}x{ch} -> {w}x{h}   {100*before:5.1f}%')
-        avg = sum(g[0] for g in gains) / len(gains)
-        print(f'  mean fill before the crop: {100*avg:.1f}%'
-              '  (the crop makes it 100%)')
+        print(f'  mean fill before the crop: {100*sum(g[0] for g in gains)/len(gains):.1f}%  (the crop makes it 100%)')
 
     return 0
 

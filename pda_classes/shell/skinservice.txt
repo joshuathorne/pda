@@ -140,7 +140,8 @@ class PDA_SkinService ui
 	// resolve through here.
 	ui static PDA_Skin Resolve(PDA_Skin palette = null)
 	{
-		let sk = BuiltIn(Chosen());
+		String chosen = Chosen();
+		let sk = BuiltIn(chosen);
 
 		if(!sk)
 		{
@@ -148,13 +149,23 @@ class PDA_SkinService ui
 			if(mod) sk = Build(mod);
 		}
 
+		// A theme its mod no longer offers: a mod unloaded, a theme removed, or a name another mod wrote.
+		bool missing = !sk && chosen.Length() > 0;
+
 		if(!sk) sk = palette;
+
+		String worn = "the page's own";
 
 		if(!sk)
 		{
 			let mod = Named(DEFAULT_THEME);
 			sk = mod ? Build(mod) : PDA_Skin.Station();
+			worn = mod ? DEFAULT_THEME : STATION;
 		}
+
+		if(missing)
+			PDA_Report.Note(String.Format("pda_skin \"%s\": no loaded mod offers that theme; wearing %s",
+										  chosen, worn));
 
 		Apply(sk, pda_skin_roles, null, "pda_skin_roles");
 
@@ -180,7 +191,7 @@ class PDA_SkinService ui
 	// Changes whenever Resolve would answer differently for the same `palette`.
 	clearscope static String Stamp()
 	{
-		return String.Format("%d|%d|%s|%s", pda_nav, pda_bar_edge, Chosen(), pda_skin_roles);
+		return String.Format("%d|%d|%d|%s|%s", pda_nav, pda_bar_edge, pda_nav_side, Chosen(), pda_skin_roles);
 	}
 
 	// pda_skin, read by name: the bare identifier resolves to the class PDA_Skin, since
@@ -495,6 +506,8 @@ class PDA_SkinService ui
 		if(k == "listIcons")    { if(b >= 0) s.listIcons = (b == 1); return eB; }
 		if(k == "iconSuffix")   { s.iconSuffix = v;              return ""; }
 		if(k == "barIcons")     { if(b >= 0) s.barIcons = (b == 1); return eB; }
+		if(k == "iconInk")      { if(okC) { s.iconInk = c; s.iconInked = true; } return eC; }
+		if(k == "iconInkOn")    { if(okC) s.iconInkOn = c;     return eC; }
 		if(k == "barNames")     { if(b >= 0) s.barNames = (b == 1); return eB; }
 
 		// Navigation
@@ -516,6 +529,15 @@ class PDA_SkinService ui
 
 			if(k == "railEdge") s.railAt = e;
 			else                s.wheelAt = e;
+			return "";
+		}
+
+		if(k == "barEdge")
+		{
+			int e = Edge(v);
+			if(e != PDA_Layout.NAV_TOP && e != PDA_Layout.NAV_BOTTOM) return "barEdge is top or bottom.";
+
+			s.barAt = e;
 			return "";
 		}
 
@@ -561,7 +583,8 @@ class PDA_SkinService ui
 		// Art
 		if(k == "panelArt" || k == "plateArt" || k == "buttonArt" || k == "buttonOnArt"
 		   || k == "rowArt" || k == "navArt" || k == "iconFrameArt" || k == "chipArt" || k == "chipOnArt"
-		   || k == "railCellArt" || k == "railCellOnArt" || k == "barStripArt" || k == "barCellArt" || k == "barCellOnArt")
+		   || k == "railCellArt" || k == "railCellOnArt" || k == "railCellHotArt"
+		   || k == "barStripArt" || k == "barCellArt" || k == "barCellOnArt")
 		{
 			let art = PDA_Skin.Slice(v);
 			if(!art) return "nine-slice art is path,left,top,right,bottom: a full path and four insets.";
@@ -573,6 +596,7 @@ class PDA_SkinService ui
 			else if(k == "navArt")    s.navArt = art;
 			else if(k == "railCellArt")   s.railCellArt = art;
 			else if(k == "railCellOnArt") s.railCellOnArt = art;
+			else if(k == "railCellHotArt") s.railCellHotArt = art;
 			else if(k == "barStripArt")   s.barStripArt = art;
 			else if(k == "barCellArt")    s.barCellArt = art;
 			else if(k == "barCellOnArt")  s.barCellOnArt = art;

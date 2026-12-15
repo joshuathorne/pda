@@ -285,8 +285,7 @@ class PDA_Wheel : PDA_Tabs
 		TextureID ic = sk.ResolveIcon(icons[i]);
 
 		if(ic.IsValid())
-			PDA_Viewport.DrawFitted(PDA_Rect.Make(px - ico * 0.5, py - ico * 0.5, ico, ico),
-									ic, (on || hot ? 1.0 : 0.72) * alpha);
+			NavIcon(sk, PDA_Rect.Make(px - ico * 0.5, py - ico * 0.5, ico, ico), ic, on, (on || hot ? 1.0 : 0.72) * alpha);
 
 		// Name, its outer end at LABEL_OUT. It reads left to right on either side.
 		// At most CROWD of the space between two spokes, half way along the names.

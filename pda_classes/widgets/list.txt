@@ -128,11 +128,15 @@ class PDA_List : PDA_Tabs
 
 		double room = x + w - nx;
 
+		// Laid out for the left edge and mirrored on the right (Mx): the art, the names toward the outer edge.
+		bool flip = edge == PDA_Layout.NAV_RIGHT;
+
 		// The box the list stands in.
 		if(sk.navArt)
 		{
 			double pad = NAV_PAD * u;
-			sk.navArt.Draw(int(x - pad * 0.5), int(y - pad), int(w + pad), int(min(rows, labels.Size() - firstRow) * h + pad * 2), u, alpha);
+			sk.navArt.Draw(int(x - pad * 0.5), int(y - pad), int(w + pad), int(min(rows, labels.Size() - firstRow) * h + pad * 2), u, alpha,
+						   false, flip);
 		}
 
 		for(int k = 0; k < rows; k++)
@@ -147,21 +151,27 @@ class PDA_List : PDA_Tabs
 			bool on = i == active, hot = i == hover;
 			double mid = TabTop(i) + h * 0.5;
 
-			if(on && sk.rowArt) sk.rowArt.Draw(int(x), int(TabTop(i)), int(w), int(h), u, alpha);
+			if(on && sk.rowArt) sk.rowArt.Draw(int(x), int(TabTop(i)), int(w), int(h), u, alpha, false, flip);
 
-			PDA_Text.Draw(nf, s, nx, PDA_Text.MidTop(nf, scl, TabTop(i), h),
+			PDA_Text.Draw(nf, s, Mx(nx, nf.StringWidth(s) * scl), PDA_Text.MidTop(nf, scl, TabTop(i), h),
 						  sk.headFace ? (on || hot || sk.restText < 0 ? Font.CR_UNTRANSLATED : sk.restText) : on ? Font.CR_WHITE : Font.CR_GRAY,
 						  scl, false, (on ? 1.0 : hot ? 0.9 : sk.restText < 0 ? RESTING : 1.0) * alpha, 0, sk.ringScale);
 
-			if(sk.listIcons) DrawIcon(sk, i, x + EDGE_GAP * u, mid - box * 0.5, box, on, hot, alpha);
+			if(sk.listIcons) DrawIcon(sk, i, Mx(x + EDGE_GAP * u, box), mid - box * 0.5, box, on, hot, alpha);
 			else if(on && Marked(sk)) DrawMark(sk, mid, full, alpha);
 		}
 
 		// More above and below, centered between the edge gap and the names.
-		double cs = 13 * u, cx = (x + EDGE_GAP * u + nx) * 0.5;
+		double cs = 13 * u, cx = Mx((x + EDGE_GAP * u + nx) * 0.5, cs * 0.5);
 
 		if(firstRow > 0) PDA_Chrome.Chevron(cx, y - cs, cs, sk.accent, 0.7 * alpha, u, true);
 		if(firstRow + rows < labels.Size()) PDA_Chrome.Chevron(cx, y + rows * h, cs, sk.accent, 0.7 * alpha, u, false, true);
+	}
+
+	// Where something laid out at `ex`, `ew` wide, for the left edge stands: there, or mirrored on the right.
+	private double Mx(double ex, double ew) const
+	{
+		return edge == PDA_Layout.NAV_RIGHT ? x * 2 + w - ex - ew : ex;
 	}
 
 	// Opacity of a name at rest.
@@ -176,7 +186,7 @@ class PDA_List : PDA_Tabs
 	// a stencil, in `cursor` when open and `inkDim` at rest.
 	private void DrawIcon(PDA_Skin sk, int i, double bx, double by, double box, bool on, bool hot, double alpha)
 	{
-		if(sk.iconFrameArt) sk.iconFrameArt.Draw(int(bx), int(by), int(box), int(box), u, alpha);
+		if(sk.iconFrameArt) sk.iconFrameArt.Draw(int(bx), int(by), int(box), int(box), u, alpha, false, edge == PDA_Layout.NAV_RIGHT);
 		else
 		{
 			double t = max(1.0, 2 * u);
@@ -206,11 +216,12 @@ class PDA_List : PDA_Tabs
 
 	private void DrawMark(PDA_Skin sk, double mid, double scl, double alpha)
 	{
-		double cx = x + (EDGE_GAP + MARK_W * 0.5) * u;
+		bool flip = edge == PDA_Layout.NAV_RIGHT;
+		double cx = Mx(x + (EDGE_GAP + MARK_W * 0.5) * u, 0);
 
 		if(!sk.cursorArt.IsValid())
 		{
-			PDA_Chrome.Chevron(cx - 12 * u, mid - 14 * u, 28 * u, sk.accent, 0.95 * alpha, u * 2, false);
+			PDA_Chrome.Chevron(flip ? cx - 2 * u : cx - 12 * u, mid - 14 * u, 28 * u, sk.accent, 0.95 * alpha, u * 2, flip);
 			return;
 		}
 
@@ -222,6 +233,7 @@ class PDA_List : PDA_Tabs
 		while(k > 1 && sz.x * k > MARK_W * u * 1.2) k -= 1;
 
 		Screen.DrawTexture(t, false, int(cx - sz.x * k * 0.5), int(mid - sz.y * k * 0.5),
-						   DTA_DestWidthF, sz.x * k, DTA_DestHeightF, sz.y * k, DTA_TopLeft, true, DTA_Alpha, alpha);
+						   DTA_DestWidthF, sz.x * k, DTA_DestHeightF, sz.y * k, DTA_TopLeft, true, DTA_FlipX, flip,
+						   DTA_Alpha, alpha);
 	}
 }

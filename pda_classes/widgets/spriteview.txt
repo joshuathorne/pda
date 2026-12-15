@@ -28,6 +28,10 @@ class PDA_SpriteView ui
 
 	private class<Actor> subject;
 
+	// The subject's default Translation: a monster recolored from another's art (the monster pack's Ice Vile is
+	// PB's Arch-vile frames under "0:255=#[204,202,225]") looks itself only through it.
+	private TranslationID trans;
+
 	// The subject's default Scale, magnitude only. GetSpriteTexture returns its scale argument
 	// unchanged (p_states.cpp:63-90), so the scale comes from the defaults, as playerdisplay.zs:293 passes it.
 	private vector2 sprScale;
@@ -81,7 +85,7 @@ class PDA_SpriteView ui
 	protected void Arm() { phase = -1; }
 
 	// Chains to cycle, in display order. Default: the monster state fields.
-	// Missing chains are dropped by Add. PDA_WeaponView overrides with labels.
+	// Missing chains are dropped by Add. PDA_LabelView overrides with labels.
 	virtual void CollectChains(class<Actor> cls, readonly<Actor> def)
 	{
 		// The engine never draws this class; its frames are stand-ins.
@@ -92,9 +96,6 @@ class PDA_SpriteView ui
 		Add(def.MissileState, "ATTACKING");
 		Add(def.MeleeState, "MELEE");
 	}
-
-	// Repeat a chain that ends before PHASE_TICS, such as a short weapon Fire.
-	virtual bool RepeatShortChains() { return false; }
 
 	// Append a chain with its label. A chain with no state to show is dropped, so
 	// every index below chainCount can play.
@@ -176,57 +177,11 @@ class PDA_SpriteView ui
 		cur = Showable(curBase);
 		frameTics = cur ? cur.Tics : 0;
 		playTic = 0;
-		stepIdx = 0;
-		backward = false;
 		restTics = 0;
-	}
-
-	// Ping-pong for pinned chains: play forward, then step back to the start.
-	// PB's DMR/carbine alt-fire raises the scope in 4 tics then holds 41;
-	// a plain restart drops it 90px in a ninth of a second.
-	private bool pingpong;
-	private bool backward;
-
-	// Rest taken at the far end of a ping-pong, repeated at the start.
-	private int farRest;
-
-	// Showable steps from curBase to cur. States have no predecessor link,
-	// so the walk back re-walks from the base.
-	private int stepIdx;
-
-	void SetPingPong(bool on) { pingpong = on; }
-
-	// Set cur to the k-th showable state of the chain.
-	private void StepTo(int k)
-	{
-		State s = Showable(curBase);
-
-		for (int i = 0; i < k && s; i++)
-			s = Showable(s.NextState);
-
-		cur = s;
-		stepIdx = k;
-
-		// At least one tic, so an infinite frame cannot stall the walk back.
-		frameTics = cur ? max(1, cur.Tics) : 1;
-	}
-
-	// End of a pinned chain: reverse if ping-pong applies, else restart.
-	private void Turn()
-	{
-		if (pingpong && !backward && stepIdx > 0)
-		{
-			backward = true;
-			StepTo(stepIdx - 1);
-			return;
-		}
-
-		Repoint();
 	}
 
 	// Pause before replaying a chain that ran `ran` tics: pads the cycle to
 	// CYCLE_MIN, at least REST_TICS. 0 for a chain of 1 tic or less (held).
-	// Of PB's 37 alt-fire chains, 25 run 6 tics or fewer and 12 run zero.
 	private int RestFor(int ran)
 	{
 		if (ran <= 1) return 0;
@@ -252,6 +207,9 @@ class PDA_SpriteView ui
 		if (cls == subject) return;
 
 		subject = cls;
+		// A declared TranslationID is none; GZDoom 4.12 has no TranslationID(0).
+		TranslationID none;
+		trans = cls ? GetDefaultByType(cls).Translation : none;
 		cur = null;
 		frameTics = 0;
 		phase = -1;
@@ -308,11 +266,10 @@ class PDA_SpriteView ui
 		phaseTic = 0;
 	}
 
-	// Ping-pong belongs to a pin, so both end together. The auto cycle advances only while unpinned.
+	// The auto cycle advances only while unpinned.
 	private void Unpin()
 	{
 		manual = false;
-		pingpong = false;
 	}
 
 	// Skip 0-tic states, which would otherwise show as a blank tic each.
@@ -348,21 +305,6 @@ class PDA_SpriteView ui
 		{
 			restTics--;
 
-			if (restTics <= 0) Turn();
-
-			return;
-		}
-
-		// Ping-pong return pass, one state per expiry, by index.
-		if (backward)
-		{
-			if (--frameTics > 0) return;
-
-			if (stepIdx > 0) { StepTo(stepIdx - 1); return; }
-
-			backward = false;
-			restTics = farRest;
-
 			if (restTics <= 0) Repoint();
 
 			return;
@@ -390,7 +332,6 @@ class PDA_SpriteView ui
 
 		cur = nxt;
 		frameTics = cur.Tics;
-		stepIdx++;
 	}
 
 	private void EndChain()
@@ -408,20 +349,11 @@ class PDA_SpriteView ui
 		// Pinned: rest, then replay the same chain.
 		if (manual)
 		{
-			farRest = RestFor(playTic);
-			restTics = farRest;
-
-			if (restTics <= 0) Turn();
-
-			return;
-		}
-
-		// Early end with RepeatShortChains: rest and replay.
-		if (RepeatShortChains() && phaseTic < PHASE_TICS)
-		{
 			restTics = RestFor(playTic);
 
-			if (restTics > 0) return;
+			if (restTics <= 0) Repoint();
+
+			return;
 		}
 
 		NextPhase();
@@ -548,43 +480,8 @@ class PDA_SpriteView ui
 						   DTA_DestHeight, max(1, int(d.y)),
 						   DTA_CenterBottomOffset, 1,
 						   DTA_FlipX, flip,
+						   DTA_TranslationIndex, trans,
 						   DTA_Alpha, alpha);
-	}
-}
-
-// PDA_WeaponView: the animator over a weapon's state labels. Flash is left out: it is an overlay
-// layer and draws without the gun.
-// Weapon frames are screen canvases; draw through PDA_Viewport, which crops.
-class PDA_WeaponView : PDA_SpriteView
-{
-	ui static PDA_WeaponView CreateWeapon()
-	{
-		let v = new("PDA_WeaponView");
-		v.Arm();
-		return v;
-	}
-
-	// Fire chains end early; see RepeatShortChains in the base.
-	override bool RepeatShortChains() { return true; }
-
-	// Idle chain: Ready3, else Ready. On 11 of PB's 29 weapons `Ready` is one
-	// TNT1A0 frame that gotos `Ready3`, which the phase-exit test will not
-	// follow. Ready3 exists on all 29 PB weapons and no engine weapon.
-	protected void AddIdle(readonly<Actor> def)
-	{
-		State s = def.FindStateByString("Ready3", true);
-
-		if (!s) s = def.FindStateByString("Ready", true);
-
-		Add(s, "READY");
-	}
-
-	override void CollectChains(class<Actor> cls, readonly<Actor> def)
-	{
-		AddIdle(def);
-		AddLabel(def, "Fire", "FIRE");
-		AddLabel(def, "AltFire", "ALT-FIRE");
-		AddLabel(def, "Reload", "RELOAD");
 	}
 }
 

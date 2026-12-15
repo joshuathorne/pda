@@ -47,6 +47,22 @@ class CSH_Kit ui
 	// Pool floor art, from the lump's @ammoart section.
 	private CSH_AmmoArt ammoArtTable;
 
+	// Classes that share a base row with the one it shows, counted into its amount: Ashes' six fight tickets
+	// (Quest.txt:411-422) read alike and are one row.
+	private Array<int> alsoRow;
+	private Array<class<Inventory> > alsoCls;
+
+	// The magazine table's weapons and their magazine classes, which are no ammo rows (AddAmmo).
+	private Array<String> magWeapons, magazines;
+
+	// Engine inventory classes and the games that place them, from pda_game_items.txt (tools/make_game_items.py):
+	// a mod's sprite can share a name with another game's class (Brutal Doom Platinum's ARM4, Strife's LeatherArmor).
+	private Array<String> gameCls, gameIn;
+
+	// The running game's @items rows of pda_game_facts.txt (tools/armory_games.txt): CLASS;KEY;VALUE, where KEY is
+	// NAME, CAT, ART or ROW ("-" drops the row).
+	private Array<String> itemCls, itemKey, itemValue;
+
 	ui static CSH_Kit Create()
 	{
 		return new("CSH_Kit");
@@ -136,15 +152,21 @@ class CSH_Kit ui
 
 		// Push reads the art table.
 		ammoArtTable = CSH_AmmoArt.Load(equipment);
+		ReadGameItems();
+		ReadMagazines();
+		ReadItemFacts();
+		alsoRow.Clear();
+		alsoCls.Clear();
 
 		BuildKit(equipment);
 		if(names.Size() == 0) BuildBase();
+		else BuildForeign();
 
 		Array<class<Inventory> > powers;
 		PDA_Powerups.List(powers);
 
 		for(int i = 0; i < powers.Size(); i++)
-			Push(CAT_POWER, PDA_Monsters.NameOf(powers[i]), powers[i], PDA_Powerups.ArtOf(powers[i]));
+			if(Here(powers[i])) Push(CAT_POWER, PDA_Monsters.NameOf(powers[i]), powers[i], PDA_Powerups.ArtOf(powers[i]));
 
 		kitSize = names.Size();
 
@@ -162,14 +184,23 @@ class CSH_Kit ui
 	{
 		for(int i = 0; i < kitSize; i++)
 		{
-			if(cats[i] == CAT_ARMOR) 
+			// The worn armor's row, or Hexen's pieces; an armor a game's facts move here counts as an item.
+			if(cats[i] == CAT_ARMOR && invs[i] is 'HexenArmor')
 			{
-				if(invs[i] is 'HexenArmor') WearPiece(pm, i);
-				else WearArmor(pm, i);
+				WearPiece(pm, i);
+				continue;
+			}
+
+			if(cats[i] == CAT_ARMOR && invs[i].GetClassName() == 'BasicArmor')
+			{
+				WearArmor(pm, i);
 				continue;
 			}
 
 			amounts[i] = pm.CountInv(invs[i]);
+
+			for(int k = 0; k < alsoRow.Size(); k++)
+				if(alsoRow[k] == i) amounts[i] += pm.CountInv(alsoCls[k]);
 
 			if(cats[i] == CAT_POWER)
 			{
@@ -230,54 +261,254 @@ class CSH_Kit ui
 		}
 	}
 
-	// The game's own inventory-bar items, ammo, armor and keys. The engine defines every game's
-	// classes; those this one lacks have no art.
+	// The game's own inventory-bar items, ammo, armor and keys. The engine defines every game's classes; those this
+	// one places are in pda_game_items.txt (Here).
 	private void BuildBase()
 	{
-		for(int i = 0; i < AllActorClasses.Size(); i++)
-		{
-			let c = (class<Inventory>)(AllActorClasses[i]);
-
-			// MaxAmount 0 is used on pickup (PowerupGiver); an untagged item is a mod's internal token.
-			if(c && GetDefaultByType(c).bInvBar && GetDefaultByType(c).MaxAmount > 0
-			   && PDA_GridTab.TagOf(c.GetClassName()).Length() > 0
-			   && !(c is 'Weapon') && !(c is 'Ammo') && !(c is 'Key') && !PDA_Powerups.Listed(c))
-				PushBase(CAT_KIT, c);
-		}
+		AddItems();
 
 		Array<class<Weapon> > guns;
 		Array<int> at;
 		PDA_LoadoutRoster.SlotTable(guns, at);
 
-		for(int i = 0; i < guns.Size(); i++)
-		{
-			PushBase(CAT_AMMO, GetDefaultByType(guns[i]).AmmoType1);
-			PushBase(CAT_AMMO, GetDefaultByType(guns[i]).AmmoType2);
-		}
+		for(int i = 0; i < guns.Size(); i++) AddAmmo(guns[i]);
 
 		AddArmor();
 
 		for(int i = 0; i < AllActorClasses.Size(); i++)
+			AddKey((class<Key>)(AllActorClasses[i]));
+	}
+
+	// Beside PB's kit, the items, keys and ammo of a game loaded under PB: another game (Heretic, Hexen), or one
+	// whose weapons the player class's Player.WeaponSlot lists leave out (Ashes). PB's armor shows on its own HUD;
+	// PB alone adds nothing.
+	private void BuildForeign()
+	{
+		Array<class<Weapon> > guns;
+		Array<int> at;
+		PDA_LoadoutRoster.SlotTable(guns, at);
+
+		let pt = PDA_LoadoutRoster.PlayerType();
+		Array<class<Weapon> > foreign;
+
+		for(int i = 0; i < guns.Size(); i++)
+			if(!ClassLists(pt, guns[i])) foreign.Push(guns[i]);
+
+		if(foreign.Size() == 0 && (gameinfo.gametype & GAME_DoomChex)) return;
+
+		AddItems();
+
+		for(int i = 0; i < foreign.Size(); i++) AddAmmo(foreign[i]);
+
+		for(int i = 0; i < AllActorClasses.Size(); i++)
+			AddKey((class<Key>)(AllActorClasses[i]));
+	}
+
+	// A weapon's ammo rows: what the player collects for it. A magazine it reloads is part of the gun: an untagged
+	// AmmoType2 of a weapon with its own Reload (ARMORY's MAGAZINE rule; Brutal Doom Platinum's BDPistolAmmo), or the
+	// MAGAZINE of a pda_magazines.txt row (Ashes keeps it in AmmoType1).
+	private void AddAmmo(class<Weapon> g)
+	{
+		let d = GetDefaultByType(g);
+
+		String gn = g.GetClassName();
+		int row = magWeapons.Find(gn.MakeUpper());
+
+		for(int k = 0; k < 2; k++)
 		{
-			let c = (class<Key>)(AllActorClasses[i]);
-			if(c && !PDA_Powerups.Renamed(c)) PushBase(CAT_KEYS, c);
+			class<Ammo> a = k == 0 ? d.AmmoType1 : d.AmmoType2;
+			if(!a) continue;
+
+			String cn = a.GetClassName();
+
+			// The table names its magazine; the other type is the reserve, wherever it sits.
+			if(row < magWeapons.Size())
+			{
+				if(magazines[row] ~== cn) continue;
+			}
+			else if(k == 1 && a != d.AmmoType1 && PDA_GridTab.TagOf(cn).Length() == 0 && CSH_Armory.OwnLabel(g, "Reload"))
+				continue;
+
+			PushBase(CAT_AMMO, a);
 		}
 	}
 
-	// One row for a class the game can show. PB's tagged ammo has no art of its own (@ammoart).
-	private void PushBase(int cat, class<Inventory> c)
+	// The WEAPON and MAGAZINE columns of pda_magazines.txt (tools/make_magazines.py), index-aligned.
+	private void ReadMagazines()
 	{
-		if(!c || invs.Find(c) < invs.Size() || !PDA_Powerups.Spawns(c)) return;
+		magWeapons.Clear();
+		magazines.Clear();
 
-		String art = PDA_Powerups.ArtOf(c);
-		bool tagged = cat == CAT_AMMO && PDA_GridTab.TagOf(c.GetClassName()).Length() > 0;
+		let g = CSH_GenLump.Read("pda_magazines.txt", "#");
+		Array<String> f;
 
-		if(art.Length() > 0 || tagged) Push(cat, PDA_Monsters.ItemNameOf(c), c, art);
+		for(int n = 0; n < g.Size(); n++)
+		{
+			f.Clear();
+			g.RowAt(n).Split(f, ";");
+			if(f.Size() < 3) continue;
+
+			magWeapons.Push(f[0].MakeUpper());
+			magazines.Push(f[1]);
+		}
 	}
 
-	// One row for the armor worn, pictured by the first pickup of the most protective kind. Hexen's
-	// pieces are worn together, so each has a row. Of the bonuses only the one in ArmorBonus's place sets
-	// the cap: Brutal Doom Platinum's scripts give GiveArmor, MaxSaveAmount 9999 (DECORATE/ITEMS/Health2.txt).
+	// The game's own inventory-bar items. MaxAmount 0 is used on pickup (PowerupGiver); an untagged item is a mod's
+	// internal token.
+	private void AddItems()
+	{
+		for(int i = 0; i < AllActorClasses.Size(); i++)
+		{
+			let c = (class<Inventory>)(AllActorClasses[i]);
+
+			if(c && GetDefaultByType(c).bInvBar && GetDefaultByType(c).MaxAmount > 0
+			   && PDA_GridTab.TagOf(c.GetClassName()).Length() > 0
+			   && !(c is 'Weapon') && !(c is 'Ammo') && !(c is 'Key') && !PDA_Powerups.Listed(c) && Placeable(c))
+				PushBase(GetDefaultByType(c).bIsKeyItem ? CAT_KEYS : CAT_KIT, c);
+		}
+	}
+
+	// The player class's own Player.WeaponSlot lists name w (player.zs:31).
+	private clearscope static bool ClassLists(class<PlayerPawn> pt, class<Weapon> w)
+	{
+		if(!pt || !w) return false;
+
+		let pd = GetDefaultByType(pt);
+		String cn = w.GetClassName();
+
+		for(int s = 0; s < PlayerPawn.NUM_WEAPON_SLOTS; s++)
+		{
+			Array<String> want;
+			String list = String.Format("%s", pd.Slot[s]);
+			if(list.Length() > 0 && list != "None") list.Split(want, " ", TOK_SKIPEMPTY);
+
+			for(int k = 0; k < want.Size(); k++)
+				if(want[k] ~== cn) return true;
+		}
+
+		return false;
+	}
+
+	// Here, and a mod's class in another class's place only where that class is placed and while it holds the place:
+	// PB_Bluecard stands in BlueCard's, which Hexen never fills; under PB over Ashes, Ashes' cards hold it.
+	private bool Placeable(class<Inventory> c) const
+	{
+		if(!Here(c)) return false;
+
+		let place = (class<Inventory>)(Actor.GetReplacee(c));
+		if(!place || place == c) return true;
+
+		return Actor.GetReplacement(place) == c && Here(place);
+	}
+
+	// One row per key the player can hold. A key the game puts its own pickup in place of (Brutal Doom Platinum's
+	// DECORATE/ITEMS/Keys.txt, Ashes' Quest.txt: a CustomInventory that gives it) keeps its row, under the pickup's
+	// name and picture; a key another key replaces leaves the row to that key.
+	private void AddKey(class<Key> c)
+	{
+		if(!c || PDA_Powerups.Renamed(c) || !Placeable(c) || invs.Find(c) < invs.Size()) return;
+
+		let by = PDA_Powerups.Placed(c);
+		if(by != c && by is 'Key') return;
+
+		String art = PDA_Powerups.ArtOf(by);
+		if(art.Length() == 0) art = PDA_Powerups.ArtOf(c);
+		if(art.Length() == 0) return;
+
+		Push(CAT_KEYS, PDA_Monsters.ItemNameOf(by), c, art);
+	}
+
+	// What the player holds for item class c: Hexen's flechette becomes the pawn's own (FlechetteType, else the
+	// grenade; flechette.zs:217-230, CreateCopy).
+	private class<Inventory> Held(class<Inventory> c) const
+	{
+		if(c.GetClassName() != 'ArtiPoisonBag') return c;
+
+		let pt = PDA_LoadoutRoster.PlayerType();
+		class<Inventory> own = pt ? GetDefaultByType(pt).FlechetteType : null;
+		if(own) return own;
+
+		Name fallback = 'ArtiPoisonBag3';
+		return (class<Inventory>)(fallback);
+	}
+
+	// The table; a class it does not list is a mod's own.
+	private void ReadGameItems()
+	{
+		gameCls.Clear();
+		gameIn.Clear();
+
+		let g = CSH_GenLump.Read("pda_game_items.txt", "#");
+		Array<String> f;
+
+		for(int n = 0; n < g.Size(); n++)
+		{
+			f.Clear();
+			g.RowAt(n).Split(f, ";");
+			if(f.Size() < 2) continue;
+
+			gameCls.Push(f[0].MakeUpper());
+			gameIn.Push("," .. f[1] .. ",");
+		}
+	}
+
+	// The game being played places c, or c is a mod's own class.
+	private bool Here(class<Inventory> c) const
+	{
+		String cn = c.GetClassName();
+		int k = gameCls.Find(cn.MakeUpper());
+		if(k == gameCls.Size()) return true;
+
+		return gameIn[k].IndexOf("," .. GameName() .. ",") >= 0;
+	}
+
+	// The game's name as pda_game_items.txt spells it.
+	private clearscope static String GameName()
+	{
+		int t = gameinfo.gametype;
+
+		if(t & GAME_Heretic) return "heretic";
+		if(t & GAME_Hexen)   return "hexen";
+		if(t & GAME_Strife)  return "strife";
+		if(t & GAME_Chex)    return "chex";
+		return "doom";
+	}
+
+	// One row for a class the game places, under what the player holds for it (Held). PB's tagged ammo has no art of
+	// its own (@ammoart).
+	private void PushBase(int cat, class<Inventory> placed)
+	{
+		if(!placed || !PDA_Powerups.Spawns(placed) || !Here(placed)) return;
+
+		let c = Held(placed);
+		if(!c || invs.Find(c) < invs.Size()) return;
+
+		// Ammo with no floor sprite of its own shows its inventory icon.
+		String art = PDA_Powerups.ArtOf(c);
+		if(art.Length() == 0 && cat == CAT_AMMO) art = PDA_Powerups.IconOf(c);
+		bool tagged = cat == CAT_AMMO && PDA_GridTab.TagOf(c.GetClassName()).Length() > 0;
+		if(art.Length() == 0 && !tagged) return;
+
+		// A row that reads the same, under the same picture, counts this class too.
+		String nm = PDA_Monsters.ItemNameOf(c).MakeUpper();
+
+		for(int i = 0; i < names.Size(); i++)
+		{
+			if(cats[i] != cat || names[i] != nm || icons[i] != art) continue;
+
+			alsoRow.Push(i);
+			alsoCls.Push(c);
+			return;
+		}
+
+		Push(cat, nm, c, art);
+	}
+
+	// One row for the armor worn, pictured by the item that gives the most. Hexen's pieces are worn together, so
+	// each has a row. A bonus counts when the game places it: in ArmorBonus's place, or in another item's (Ashes'
+	// three armors are bonuses in ArmorBonus's, GreenArmor's and BlueArmor's places, Actors/Items/Armor.txt).
+	// Brutal Doom Platinum's scripts give GiveArmor, MaxSaveAmount 9999, which replaces nothing
+	// (DECORATE/ITEMS/Health2.txt).
 	private void AddArmor()
 	{
 		String art;
@@ -296,12 +527,13 @@ class CSH_Kit ui
 			if(!p && !b) continue;
 
 			let c = (class<Inventory>)(AllActorClasses[i]);
-			if(!PDA_Powerups.Spawns(c) || PDA_Powerups.ArtOf(c).Length() == 0 || (b && c != bonus)) continue;
+			if(!PDA_Powerups.Spawns(c) || !Here(c) || PDA_Powerups.ArtOf(c).Length() == 0) continue;
+			if(b && c != bonus && Actor.GetReplacee(c) == c) continue;
 
-			int most = p ? GetDefaultByType(p).SaveAmount : GetDefaultByType(b).MaxSaveAmount;
-			if(p && most > best) { best = most; art = PDA_Powerups.ArtOf(c); }
+			int gives = p ? GetDefaultByType(p).SaveAmount : GetDefaultByType(b).SaveAmount;
+			if(gives > best) { best = gives; art = PDA_Powerups.ArtOf(c); }
 
-			armorCap = max(armorCap, most);
+			armorCap = max(armorCap, p ? gives : GetDefaultByType(b).MaxSaveAmount);
 		}
 
 		if(art.Length() > 0) Push(CAT_ARMOR, "ARMOR", 'BasicArmor', art);
@@ -354,7 +586,7 @@ class CSH_Kit ui
 			if(seenName[k].Length() == 0) return;
 
 			at = names.Size();
-			Push(CAT_POWER, seenName[k], c, seenArt[k]);
+			if(!Push(CAT_POWER, seenName[k], c, seenArt[k])) return;
 		}
 
 		maxima[at] = 0;
@@ -408,10 +640,67 @@ class CSH_Kit ui
 		return most >= UNCAPPED ? 0 : most;
 	}
 
-	// Amount and capacity start at 0 until Refresh.
-	private void Push(int cat, String nm, class<Inventory> c, String icon)
+	// The @items rows of the running game's facts.
+	private void ReadItemFacts()
+	{
+		itemCls.Clear();
+		itemKey.Clear();
+		itemValue.Clear();
+
+		let facts = CSH_GenLump.GameFacts();
+		Array<String> f;
+
+		for(int i = 0; i < facts.Size(); i++)
+		{
+			if(facts.SectionAt(i) != "items") continue;
+
+			// Split appends and never clears (zstring.cpp:1265-1291).
+			f.Clear();
+			facts.RowAt(i).Split(f, ";");
+			if(f.Size() < 3) continue;
+
+			itemCls.Push(f[0]);
+			itemKey.Push(f[1]);
+			itemValue.Push(f[2]);
+		}
+	}
+
+	// A game's fact about an item class, the last row winning; "" when none.
+	private String ItemFact(String cls, String key) const
+	{
+		String v = "";
+
+		for(int k = 0; k < itemCls.Size(); k++)
+			if(itemCls[k] ~== cls && itemKey[k] ~== key) v = itemValue[k];
+
+		return v;
+	}
+
+	// The category CatLabel names, or -1.
+	private clearscope static int CatNamed(String label)
+	{
+		for(int c = 0; c < CAT_COUNT; c++)
+			if(CatLabel(c) ~== label) return c;
+
+		return -1;
+	}
+
+	// Amount and capacity start at 0 until Refresh. The game's facts rename the row, move it, picture it or drop
+	// it; false when dropped.
+	private bool Push(int cat, String nm, class<Inventory> c, String icon)
 	{
 		String cls = c.GetClassName();
+
+		if(ItemFact(cls, "ROW") == "-") return false;
+
+		String v = ItemFact(cls, "NAME");
+		if(v.Length() > 0) nm = v;
+
+		int moved = CatNamed(ItemFact(cls, "CAT"));
+		if(moved >= 0) cat = moved;
+
+		v = ItemFact(cls, "ART");
+		if(v.Length() > 0) icon = v;
 
 		cats.Push(cat);
 		names.Push(nm.MakeUpper());
@@ -424,6 +713,8 @@ class CSH_Kit ui
 		ammoArt.Push(cat == CAT_KIT ? ammoArtTable.FrameFor(cls) : "");
 
 		status.Push("");
+
+		return true;
 	}
 }
 

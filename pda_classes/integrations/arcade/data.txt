@@ -35,7 +35,7 @@ class PDA_ArcData
 		return c ? c.GetString() : "";
 	}
 
-	// The arcade's theme choices in its menu order ("Auto", "Doom", then every offered theme), from
+	// The arcade's theme choices in its menu order (Follows Theme, "Doom", then every offered theme), from
 	// CSH_Service's "themes" answer (the arcade's csh_classes/service.txt). Empty without the arcade.
 	ui static void ArcadeThemes(out Array<String> names)
 	{
@@ -49,7 +49,7 @@ class PDA_ArcData
 		s.GetStringUI("themes").Split(names, "|", TOK_SKIPEMPTY);
 	}
 
-	// The index in ArcadeThemes of the choice the arcade holds: csh_theme_choice by name, "" for Auto (0).
+	// The index in ArcadeThemes of the choice the arcade holds: csh_theme_choice by name, "" for Follows Theme (0).
 	ui static int ArcadeThemeChosen(Array<String> names)
 	{
 		String now = Str('csh_theme_choice');
@@ -63,6 +63,33 @@ class PDA_ArcData
 	{
 		let c = Find('csh_theme_choice');
 		if(c && i >= 0 && i < names.Size()) c.SetString(i == 0 ? "" : names[i]);
+	}
+
+	// Whether the arcade's theme follows the PDA's: csh_theme_choice "", or a theme no loaded mod offers, which the
+	// arcade follows too (its csh_classes/themeservice.txt, CSH_ThemeRegistry.Active).
+	ui static bool ArcadeFollows()
+	{
+		Array<String> names;
+		ArcadeThemes(names);
+		return ArcadeThemeChosen(names) == 0;
+	}
+
+	// Turns following on, or off by choosing the theme the arcade wears now (the name csh_theme_active
+	// publishes first, "" for Doom's), so the screen stays as it is.
+	ui static void SetArcadeFollows(bool on)
+	{
+		let c = Find('csh_theme_choice');
+		if(!c) return;
+
+		String worn = "";
+		String now = Str('csh_theme_active');
+		if(!on && now.Left(5) == "name=")
+		{
+			int bar = now.IndexOf("|");
+			worn = now.Mid(5, (bar < 0 ? now.Length() : bar) - 5);
+		}
+
+		c.SetString(on ? "" : worn.Length() > 0 ? worn : "Doom");
 	}
 
 	// The arcade's one-line help for its theme setting; "" when its LANGUAGE lacks the key.
@@ -97,15 +124,18 @@ class PDA_ArcData
 		SUM_SET_BEST,
 		SUM_SET_MEAN,
 		SUM_CLEARED,
-		SUM_DENIED,
-		SUM_BIGGEST,
+		SUM_SPARE3,			// empty; hold the later fields in place
+		SUM_SPARE4,
 		SUM_SCOPED,
 		SUM_SIGHTED,
 		SUM_INFIGHTS,
 		SUM_MAP_DEATHS,
 		SUM_MONSTERS,
 
-		SUM_COUNT			// a record with fewer fields is no record
+		SUM_COUNT,			// a record with fewer fields is no record
+
+		// Appended later: read it only where Size() holds it (an older arcade, a map banked before it).
+		SUM_CANCELS = SUM_COUNT
 	}
 
 	// Column list must match CSH_Records.OpenScores; a missing column is appended

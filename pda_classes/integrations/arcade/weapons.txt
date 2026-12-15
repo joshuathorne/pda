@@ -8,6 +8,8 @@ class CSH_Armory ui
 	private Array<String> sprites;
 	// True when sprites[i] is the floor pickup; false for a first-person fallback (see ArtFor).
 	private Array<bool> floorArt;
+	// True when the weapon's own Spawn state draws a frame: it lies on a floor somewhere.
+	private Array<bool> spawns;
 	private Array<String> classes;
 
 	// Spec sheet from class defaults (weapons.zs:14-39); PB need not be loaded.
@@ -16,15 +18,23 @@ class CSH_Armory ui
 	private Array<String> ammoArt;	// the pool's own floor sprite, or ""
 	private Array<int> magCap;		// the magazine's capacity, or 0
 	private Array<int> use1;		// per shot
+	private Array<int> use2;		// the second type's cost per shot, when one attack spends both
+	private Array<String> ammoAnd;	// that second type's name, or ""
+	private Array<int> powUse;		// the powered sister's cost per shot (Heretic's Tome of Power), or -1 for none
+
+	// What powers a weapon up: the name of the pickup that gives PowerWeaponLevel2, or "".
+	private String poweredBy;
+
+	// KEYCONF AddMenuKey commands and their labels, index-aligned (MenuLabel).
+	private Array<String> menuCmd, menuName;
 	private Array<int> kick;
 	private Array<String> flags;	// displayed WEAPON.* flags
 
-	// Crop boxes from the generated pda_weapon_crops lump, keyed CLASS|PHASE. A missing key means the whole texture.
-	private Array<String> cropKey;
-	private Array<int> cropX, cropY, cropW, cropH;
-
-	// Subject travel and frame count per chain; short traveling chains are toggles (see ViewReturnsAt).
-	private Array<int> cropTravel, cropFrames;
+	// Crop boxes from the generated pda_weapon_crops lump, keyed CLASS|STEP (PDA_WeaponView.StepKey), the step's
+	// first frame with its size, and its last new frame. A missing key leaves the step its frames' bounds
+	// (PDA_WeaponView.FramesRect).
+	private Array<String> cropKey, cropFirst, cropLast;
+	private Array<int> cropX, cropY, cropW, cropH, cropFW, cropFH;
 
 	// Pickup model angle sheets PB ships in GRAPHICS/voxel-sprite-renders, listed by tools/make_weapon_models.py;
 	// ZScript cannot render a model in a menu.
@@ -32,15 +42,37 @@ class CSH_Armory ui
 	private Array<String> mdlCls, mdlSheet;
 	private Array<int> mdlFrames, mdlCols, mdlCell;
 
-	// Fire modes from the lump's @weaponmodes section (PB's weapon wheel): 46 rows over 10 weapons.
-	// GATE is an inventory class the mode requires, checked live in ModeHeldAt.
-	private Array<String> modeWeap, modeName, modeIcon, modeGate;
+	// Modes from the lump's @weaponmodes section: PB's wheel faces and the toggles its Weapon Special key
+	// cycles. GATE is an inventory class the mode requires, checked live in ModeHeldAt; AXIS is the card
+	// group (FIRE, ALT, AKIMBO, PART, OTHER); GROUP is PB's own name for a toggle ("Ammo Type").
+	private Array<String> modeWeap, modeName, modeIcon, modeGate, modeAxis, modeGroup;
+
+	// Card lines from @notes: WEAPON;AXIS;TEXT;WHEN, shown under the group AXIS while WHEN holds.
+	private Array<String> noteWeap, noteAxis, noteText, noteWhen;
+
+	// Extra controls from @keys: WEAPON;ACTION;COMMAND;WHEN, drawn as Action - Key while WHEN holds.
+	private Array<String> keyWeap, keyAction, keyCmd, keyWhen;
+
+	// Spec figures a weapon hides, from @figures: WEAPON;FIGURE;VALUE.
+	private Array<String> figWeap, figName, figValue;
+
+	// In-hand pages, from @pages: WEAPON;CAPTION;GATE;HOLD;FIRE;ALT;RELOAD;SUB. Caption IN HAND overrides
+	// the default page's labels; "-" drops a step.
+	private Array<String> pgWeap, pgCaption, pgGate, pgHold, pgFire, pgAlt, pgReload, pgSub;
+
+	// Inputs the weapon's own states answer (BTN_*), beyond Fire.
+	private Array<int> buttons;
 
 	// Upgrades from the lump's @upgrades section: 8 pickups over 8 weapons. upCls also keys the model table; TOKEN is checked live.
 	private Array<String> upWeap, upCls, upToken, upSprite;
 
 	// Ammo pool floor art, for AmmoArtFor.
 	private CSH_AmmoArt ammoArtTable;
+
+	// Weapons whose own code reloads a magazine from a reserve, from pda_magazines.txt (tools/make_magazines.py):
+	// WEAPON;MAGAZINE;RESERVE;SIZE. Ashes keeps the loaded rounds in AmmoType1 and the reserve in AmmoType2.
+	private Array<String> magWeap, magMag, magRes;
+	private Array<int> magSize;
 
 	// Discovery gate, and kills from csh_weapons, written by CSH_WeaponLog.
 	private Array<int> kills;
@@ -61,21 +93,35 @@ class CSH_Armory ui
 	String AmmoArtAt(int i) const { return (i >= 0 && i < ammoArt.Size()) ? ammoArt[i] : ""; }
 	int MagCapAt(int i) const  { return (i >= 0 && i < magCap.Size()) ? magCap[i] : 0; }
 	int Use1At(int i) const   { return (i >= 0 && i < use1.Size()) ? use1[i] : 0; }
+	int Use2At(int i) const   { return (i >= 0 && i < use2.Size()) ? use2[i] : 0; }
+	String AmmoAndAt(int i) const { return (i >= 0 && i < ammoAnd.Size()) ? ammoAnd[i] : ""; }
+	int PoweredUseAt(int i) const { return (i >= 0 && i < powUse.Size()) ? powUse[i] : -1; }
+	String PowerName() const  { return poweredBy; }
 	int KickAt(int i) const   { return (i >= 0 && i < kick.Size()) ? kick[i] : 0; }
 	// The weapon's player-relevant flags, joined by "|".
 	String FlagsAt(int i) const { return (i >= 0 && i < flags.Size()) ? flags[i] : ""; }
 
-	// Crop box for one weapon phase in texture pixels; null means draw the whole texture.
-	PDA_Rect CropAt(int i, String phase) const
+	// Crop box for one step of a weapon's loop, in anchor space, for the step that starts on frame `first` at the
+	// size the table measured and ends on `last` (PDA_WeaponView.StepLast); null when the table has none. Two games'
+	// weapons of one class name start on their own frames (Ashes' and BlooM's SawedOff); Ashes Afterglow's
+	// pumpaction2 alt-fire shares Ashes 1's first frame and goes on to other frames.
+	PDA_Rect CropAt(int i, String key, String first, String last) const
 	{
-		if(i < 0 || i >= classes.Size() || phase.Length() == 0) return null;
+		if(i < 0 || i >= classes.Size() || key.Length() == 0) return null;
 
-		String want = classes[i] .. "|" .. phase;
+		String want = classes[i] .. "|" .. key;
 		want = want.MakeUpper();
+
+		TextureID tex = TexMan.CheckForTexture(first, TexMan.Type_Sprite);
+		if(!tex.IsValid()) return null;
+
+		// A composite's scaled size is rounded in the table.
+		vector2 sz = TexMan.GetScaledSize(tex);
 
 		for(int k = 0; k < cropKey.Size(); k++)
 		{
-			if(cropKey[k] != want) continue;
+			if(cropKey[k] != want || !(cropFirst[k] ~== first) || !(cropLast[k] ~== last)) continue;
+			if(abs(cropFW[k] - sz.x) > 1 || abs(cropFH[k] - sz.y) > 1) continue;
 			if(cropW[k] <= 0 || cropH[k] <= 0) return null;
 
 			return PDA_Rect.Make(cropX[k], cropY[k], cropW[k], cropH[k]);
@@ -84,22 +130,268 @@ class CSH_Armory ui
 		return null;
 	}
 
-	// True for a short chain that travels (a toggle), which plays back to its start. Thresholds are cvars.
-	bool ViewReturnsAt(int i, String phase) const
+	// Inputs, BTN_* bits.
+	const BTN_ALT     = 1;
+	const BTN_RELOAD  = 2;
+	const BTN_ZOOM    = 4;
+	const BTN_SPECIAL = 8;
+	const BTN_USER1   = 16;	// BTN_USER1 << n is User(n+1), to User4
+
+	int ButtonsAt(int i) const { return (i >= 0 && i < buttons.Size()) ? buttons[i] : 0; }
+
+	// The game's own name for a command's key, from a KEYCONF AddMenuKey line (Ashes: "Lantern" +zoom,
+	// "Bootknife" +user1, KEYCONF.txt:3-4), else `fallback`. The first lump that names it wins: PB loaded over
+	// Ashes names +user1 "Activate Equipment", and Ashes' weapons still stab on it.
+	String MenuLabel(String cmd, String fallback) const
 	{
-		if(i < 0 || i >= classes.Size() || phase.Length() == 0) return false;
+		for(int k = 0; k < menuCmd.Size(); k++)
+			if(menuCmd[k] ~== cmd) return menuName[k];
 
-		String want = classes[i] .. "|" .. phase;
-		want = want.MakeUpper();
+		return fallback;
+	}
 
-		for(int k = 0; k < cropKey.Size(); k++)
+	// AddMenuKey "Label" command, from every KEYCONF lump.
+	private void ReadMenuKeys()
+	{
+		for(int lump = Wads.FindLump("KEYCONF"); lump >= 0; lump = Wads.FindLump("KEYCONF", lump + 1))
 		{
-			if(cropKey[k] != want) continue;
+			Array<String> lines;
+			Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
 
-			return cropTravel[k] >= pda_view_return && cropFrames[k] <= pda_view_return_frames;
+			for(int i = 0; i < lines.Size(); i++)
+			{
+				String l = lines[i];
+				l.Replace("\r", "");
+				l.Replace("\t", " ");
+				l.StripLeftRight();
+				if(!(l.Left(11) ~== "AddMenuKey ")) continue;
+
+				// "Label" then the command, quoted or bare.
+				int q1 = l.IndexOf("\"");
+				int q2 = q1 >= 0 ? l.IndexOf("\"", q1 + 1) : -1;
+				if(q2 < 0) continue;
+
+				String cmd = l.Mid(q2 + 1);
+				cmd.Replace("\"", "");
+				cmd.StripLeftRight();
+				if(cmd.Length() == 0) continue;
+
+				menuCmd.Push(cmd);
+				menuName.Push(StringTable.Localize(l.Mid(q1 + 1, q2 - q1 - 1)));
+			}
+		}
+	}
+
+	// True when `cls` declares `label` itself rather than inheriting it: its state differs from the parent's.
+	clearscope static bool OwnLabel(class<Actor> cls, String label)
+	{
+		if(!cls) return false;
+
+		State s = GetDefaultByType(cls).FindStateByString(label, true);
+		if(!s) return false;
+
+		class<Actor> up = (class<Actor>)(cls.GetParentClass());
+		if(!up) return true;
+
+		return GetDefaultByType(up).FindStateByString(label, true) != s;
+	}
+
+	private clearscope static int ButtonsOf(class<Actor> cls)
+	{
+		int b = 0;
+
+		if(OwnLabel(cls, "AltFire"))       b |= BTN_ALT;
+		if(OwnLabel(cls, "Reload"))        b |= BTN_RELOAD;
+		if(OwnLabel(cls, "Zoom"))          b |= BTN_ZOOM;
+		if(OwnLabel(cls, "WeaponSpecial")) b |= BTN_SPECIAL;
+
+		for(int n = 0; n < 4; n++)
+			if(OwnLabel(cls, String.Format("User%d", n + 1))) b |= BTN_USER1 << n;
+
+		return b;
+	}
+
+	// Notes
+
+	// Notes and keys belong to a group, or with `mode:NAME` in their WHEN to that mode's row (`anchor`).
+	// `axis` "" matches every group.
+	private bool NoteFits(int k, String c, String axis, String anchor) const
+	{
+		return noteWeap[k] ~== c && (axis.Length() == 0 || noteAxis[k] ~== axis)
+			&& WhenMode(noteWhen[k]) ~== anchor && WhenHolds(noteWhen[k]);
+	}
+
+	// Lines for weapon i whose WHEN holds.
+	int NoteCount(int i, String axis = "", String anchor = "") const
+	{
+		String c = ClassAt(i);
+		int n = 0;
+
+		for(int k = 0; k < noteWeap.Size(); k++)
+			if(NoteFits(k, c, axis, anchor)) n++;
+
+		return n;
+	}
+
+	String NoteAt(int i, String axis, int m, String anchor = "") const
+	{
+		String c = ClassAt(i);
+		int n = 0;
+
+		for(int k = 0; k < noteWeap.Size(); k++)
+		{
+			if(!NoteFits(k, c, axis, anchor)) continue;
+			if(n == m) return noteText[k];
+			n++;
 		}
 
+		return "";
+	}
+
+	// Extra controls of weapon i whose WHEN holds.
+	int KeyCount(int i, String anchor = "") const
+	{
+		String c = ClassAt(i);
+		int n = 0;
+
+		for(int k = 0; k < keyWeap.Size(); k++)
+			if(keyWeap[k] ~== c && WhenMode(keyWhen[k]) ~== anchor && WhenHolds(keyWhen[k])) n++;
+
+		return n;
+	}
+
+	// The m-th extra control: its action and the console command whose keys it shows.
+	String, String KeyAt(int i, int m, String anchor = "") const
+	{
+		String c = ClassAt(i);
+		int n = 0;
+
+		for(int k = 0; k < keyWeap.Size(); k++)
+		{
+			if(!(keyWeap[k] ~== c) || !(WhenMode(keyWhen[k]) ~== anchor) || !WhenHolds(keyWhen[k])) continue;
+			if(n == m) return keyAction[k], keyCmd[k];
+			n++;
+		}
+
+		return "", "";
+	}
+
+	// The mode a WHEN list anchors its row under (`mode:NAME`), or "".
+	clearscope static String WhenMode(String when)
+	{
+		Array<String> terms;
+		when.Split(terms, ",", TOK_SKIPEMPTY);
+
+		for(int k = 0; k < terms.Size(); k++)
+			if(terms[k].Left(5) ~== "mode:") return terms[k].Mid(5);
+
+		return "";
+	}
+
+	// A WHEN list, comma-joined, every term true: gate:TOKEN held (or every entry unlocked), mod:WORD loaded
+	// (PDA_Presence.Named), on:CVAR / off:CVAR a declared cvar that is true / false. mode:NAME places the
+	// row (WhenMode) and always holds.
+	bool WhenHolds(String when) const
+	{
+		if(when.Length() == 0) return true;
+
+		Array<String> terms;
+		when.Split(terms, ",", TOK_SKIPEMPTY);
+
+		for(int k = 0; k < terms.Size(); k++)
+		{
+			int at = terms[k].IndexOf(":");
+			if(at < 0) return false;
+
+			String kind = terms[k].Left(at);
+			String arg = terms[k].Mid(at + 1);
+
+			if(kind ~== "gate")
+			{
+				if(PDA_Finds.AllUnlocked()) continue;
+
+				let pm = PDA_Bridge.RunPawn();
+				Name g = arg;
+				if(!pm || pm.CountInv(g) <= 0) return false;
+			}
+			else if(kind ~== "mod")
+			{
+				if(!PDA_Presence.Named(arg)) return false;
+			}
+			else if(kind ~== "mode") continue;
+			else if(kind ~== "on" || kind ~== "off")
+			{
+				let cv = PDA_Declared.Find(arg);
+				if(!cv || cv.GetBool() != (kind ~== "on")) return false;
+			}
+			else return false;
+		}
+
+		return true;
+	}
+
+	// True when the card leaves out spec figure `fig` for weapon i.
+	bool FigureHidden(int i, String fig) const
+	{
+		String c = ClassAt(i);
+
+		for(int k = 0; k < figWeap.Size(); k++)
+			if(figWeap[k] ~== c && figName[k] ~== fig && figValue[k] == "-") return true;
+
 		return false;
+	}
+
+	// In-hand pages
+
+	int PageCount(int i) const
+	{
+		String c = ClassAt(i);
+		int n = 0;
+
+		for(int k = 0; k < pgWeap.Size(); k++)
+			if(pgWeap[k] ~== c) n++;
+
+		return n;
+	}
+
+	private int PageRow(int i, int m) const
+	{
+		String c = ClassAt(i);
+		int n = 0;
+
+		for(int k = 0; k < pgWeap.Size(); k++)
+		{
+			if(!(pgWeap[k] ~== c)) continue;
+			if(n == m) return k;
+			n++;
+		}
+
+		return -1;
+	}
+
+	// The m-th page row: caption, gate, the hold, fire, alt and reload labels, and the sprite swap.
+	String, String, String, String, String, String, String PageAt(int i, int m) const
+	{
+		int r = PageRow(i, m);
+		if(r < 0) return "", "", "", "", "", "", "";
+
+		return pgCaption[r], pgGate[r], pgHold[r], pgFire[r], pgAlt[r], pgReload[r], pgSub[r];
+	}
+
+	String PageCaptionAt(int i, int m) const { int r = PageRow(i, m); return r < 0 ? "" : pgCaption[r]; }
+
+	// True when the page's gate is held, or the page has none.
+	bool PageOpenAt(int i, int m) const
+	{
+		int r = PageRow(i, m);
+		if(r < 0) return false;
+		if(pgGate[r].Length() == 0 || PDA_Finds.AllUnlocked()) return true;
+
+		let pm = PDA_Bridge.RunPawn();
+		if(!pm) return false;
+
+		Name g = pgGate[r];
+		return pm.CountInv(g) > 0;
 	}
 
 	// Angle sheet by class name; an empty path means no model. Case-folded: PB declares PB_Autoshotgun but lists PB_AutoShotgun in Player.WeaponSlot.
@@ -160,6 +452,9 @@ class CSH_Armory ui
 		return r < 0 ? "" : PDA_GridTab.TextOr(modeName[r], String.Format("MODE %d", m + 1));
 	}
 
+	String ModeAxisAt(int i, int m) const { int r = ModeRow(i, m); return r < 0 ? "" : modeAxis[r]; }
+	String ModeGroupAt(int i, int m) const { int r = ModeRow(i, m); return r < 0 ? "" : modeGroup[r]; }
+
 	String ModeIconAt(int i, int m) const
 	{
 		int r = ModeRow(i, m);
@@ -167,6 +462,13 @@ class CSH_Armory ui
 
 		return TexMan.CheckForTexture(modeIcon[r], TexMan.Type_Any).IsValid()
 			 ? modeIcon[r] : "";
+	}
+
+	// A gate is TOKEN or TOKEN>PICKUP; the token is what the pawn must hold.
+	private clearscope static String GateToken(String gate)
+	{
+		int at = gate.IndexOf(">");
+		return at < 0 ? gate : gate.Left(at);
 	}
 
 	// Ungated modes are always available; a gated one needs its gate item in the pawn's inventory.
@@ -181,20 +483,41 @@ class CSH_Armory ui
 		let pm = PDA_Bridge.RunPawn();
 		if(!pm) return false;
 
-		Name g = modeGate[r];
+		Name g = GateToken(modeGate[r]);
 		return pm.CountInv(g) > 0;
+	}
+
+	// True when the weapon lies on a floor: its Spawn state draws, or it has a model sheet.
+	bool SpawnsAt(int i) const
+	{
+		if(i >= 0 && i < spawns.Size() && spawns[i]) return true;
+
+		String sheet;
+		int frames, cols, cell;
+		[sheet, frames, cols, cell] = ModelFor(ClassAt(i));
+
+		return sheet.Length() > 0;
+	}
+
+	// Class of the upgrade pickup whose token is `tok`, or "".
+	String UpgradeOfToken(String tok) const
+	{
+		if(tok.Length() == 0) return "";
+
+		for(int k = 0; k < upToken.Size(); k++)
+			if(upToken[k] ~== tok) return upCls[k];
+
+		return "";
 	}
 
 	// Class of the upgrade pickup that grants a mode's gate item, or "".
 	String ModeUpgradeAt(int i, int m) const
 	{
 		int r = ModeRow(i, m);
-		if(r < 0 || modeGate[r].Length() == 0) return "";
+		if(r < 0) return "";
 
-		for(int k = 0; k < upToken.Size(); k++)
-			if(upToken[k] ~== modeGate[r]) return upCls[k];
-
-		return "";
+		int at = modeGate[r].IndexOf(">");
+		return at < 0 ? UpgradeOfToken(modeGate[r]) : modeGate[r].Mid(at + 1);
 	}
 
 	// Upgrades
@@ -377,7 +700,7 @@ class CSH_Armory ui
 										  slots[i], classes[i],
 										  art.Length() > 0 ? art : "NONE",
 										  floorArt[i] ? "OBJECT" : "FIRST-PERSON",
-										  CropAt(i, "READY") ? "cropped" : "no crop row",
+										  (ButtonsAt(i) & BTN_ALT) ? "alt" : "-",
 										  sheet.Length() > 0 ? "MODEL" : "flat",
 										  ammoArt[i].Length() > 0 ? ammoArt[i] : "NONE"));
 		}
@@ -397,8 +720,22 @@ class CSH_Armory ui
 		let equipment = CSH_GenLump.Equipment();
 
 		LoadModes(equipment);
+		LoadNotes(equipment);
+		LoadKeys(equipment);
+		LoadFigures(equipment);
+		LoadPages(equipment);
 		LoadUpgrades(equipment);
+
+		// The running game's own facts, after PB's: the same sections, read the same way.
+		let facts = CSH_GenLump.GameFacts();
+		LoadNotes(facts);
+		LoadFigures(facts);
+		LoadPages(facts);
+
 		ammoArtTable = CSH_AmmoArt.Load(equipment);
+		ReadMagazines();
+		poweredBy = PowerGiverName();
+		ReadMenuKeys();
 
 		if(!PDA_Presence.Brutality() || !FromClass(PDA_LoadoutRoster.PlayerType())) FromSlots();
 
@@ -415,10 +752,11 @@ class CSH_Armory ui
 		String cn = String.Format("%s", w.GetClassName());
 
 		// A name declared in two slots is one weapon; a script weapon's variants (Total Chaos's razor tools)
-		// share their word, and are one weapon too.
+		// share their word, and are one weapon too. A weapon the game never gives has no card.
 		for(int i = 0; i < classes.Size(); i++)
 			if(classes[i] == cn) return;
 		if(own.Length() > 0 && names.Find(own) != names.Size()) return;
+		if(FigureOf(cn, "CARD") == "-") return;
 
 		slots.Push(slot);
 		names.Push(own.Length() > 0 ? own : PDA_GridTab.NameOf(w));
@@ -429,9 +767,77 @@ class CSH_Armory ui
 
 		sprites.Push(art);
 		floorArt.Push(onFloor);
+		spawns.Push(PDA_SpriteFrame.FromChain(GetDefaultByType(w).FindState('Spawn'), true).Length() > 0);
 		classes.Push(cn);
+		buttons.Push(ButtonsOf(w));
 
 		SpecFor(w);
+		ApplyFigures(classes.Size() - 1);
+	}
+
+	// A game's facts over what its weapon's defaults say (tools/armory_games.txt): name, pictures, ammo, cost,
+	// magazine and flags. "-" on PER SHOT hides it through FigureHidden.
+	private void ApplyFigures(int i)
+	{
+		String c = classes[i];
+
+		String v = FigureOf(c, "NAME");
+		if(v.Length() > 0) names[i] = v.MakeUpper();
+
+		v = FigureOf(c, "ART");
+		if(v.Length() > 0)
+		{
+			sprites[i] = v;
+			floorArt[i] = true;
+		}
+
+		v = FigureOf(c, "AMMO");
+		if(v.Length() > 0) ammo1[i] = v.MakeUpper();
+
+		v = FigureOf(c, "AMMOART");
+		if(v.Length() > 0) ammoArt[i] = v;
+
+		v = FigureOf(c, "PER SHOT");
+		if(v.Length() > 0 && v != "-") use1[i] = v.ToInt();
+
+		v = FigureOf(c, "MAGAZINE");
+		if(v.Length() > 0) magCap[i] = v == "-" ? 0 : v.ToInt();
+
+		v = FigureOf(c, "FLAGS");
+		if(v.Length() > 0) flags[i] = FlagsEdited(flags[i], v);
+	}
+
+	// The @figures value for a weapon class and figure, the last row winning; "" when none.
+	private String FigureOf(String cls, String fig) const
+	{
+		String v = "";
+
+		for(int k = 0; k < figWeap.Size(); k++)
+			if(figWeap[k] ~== cls && figName[k] ~== fig) v = figValue[k];
+
+		return v;
+	}
+
+	// FlagsAt's "|"-joined flags with "+WORD" and "-WORD" edits applied, space-separated.
+	private clearscope static String FlagsEdited(String have, String edits)
+	{
+		Array<String> on, ed;
+		have.Split(on, "|", TOK_SKIPEMPTY);
+		edits.Split(ed, " ", TOK_SKIPEMPTY);
+
+		for(int k = 0; k < ed.Size(); k++)
+		{
+			String word = ed[k].Mid(1);
+			int at = on.Find(word);
+
+			if(ed[k].Left(1) == "+" && at == on.Size()) on.Push(word);
+			else if(ed[k].Left(1) == "-" && at < on.Size()) on.Delete(at);
+		}
+
+		String joined = "";
+		for(int k = 0; k < on.Size(); k++) joined = joined .. (k > 0 ? "|" : "") .. on[k];
+
+		return joined;
 	}
 
 	// Roster from the class's Player.WeaponSlot list, in its order; then each slot's other weapons from the
@@ -513,8 +919,7 @@ class CSH_Armory ui
 		return false;
 	}
 
-	// Crop boxes, generated by tools/make_weapon_crops.py from the Ready chain's alpha bounds.
-	// A weapon with no row draws the whole texture.
+	// Crop boxes, generated by tools/make_weapon_crops.py from the frames each loop step plays.
 	private void ReadCrops()
 	{
 		let g = CSH_GenLump.Read("pda_weapon_crops.txt", "//");
@@ -527,18 +932,88 @@ class CSH_Armory ui
 			f.Clear();
 			g.RowAt(n).Split(f, "|");
 
-			if(f.Size() < 8) continue;
+			if(f.Size() < 10) continue;
 
 			String key = f[0] .. "|" .. f[1];
 
 			cropKey.Push(key.MakeUpper());
+			cropFirst.Push(f[6]);
+			cropFW.Push(f[7].ToInt());
+			cropFH.Push(f[8].ToInt());
+			cropLast.Push(f[9]);
 			cropX.Push(f[2].ToInt());
 			cropY.Push(f[3].ToInt());
 			cropW.Push(f[4].ToInt());
 			cropH.Push(f[5].ToInt());
-			cropTravel.Push(f[6].ToInt());
-			cropFrames.Push(f[7].ToInt());
 		}
+	}
+
+	// The name of the pickup that powers weapons up (gives PowerWeaponLevel2: Heretic's ArtiTomeOfPower), or "".
+	private clearscope static String PowerGiverName()
+	{
+		for(int i = 0; i < AllActorClasses.Size(); i++)
+		{
+			let g = (class<PowerupGiver>)(AllActorClasses[i]);
+			if(!g || !(GetDefaultByType(g).PowerupType is 'PowerWeaponLevel2')) continue;
+
+			if(!PDA_Powerups.Spawns(g) || PDA_Powerups.ArtOf(g).Length() == 0) continue;
+
+			// An untagged giver is named for its class; "Power..." names the effect, and the pickup drops the word
+			// (BlooM's GunsAkimbo gives PowerGunsAkimbo, Powerups.txt:95-121).
+			String n = PDA_Monsters.NameOf(g);
+			return n.Left(6) == "POWER " ? n.Mid(6) : n;
+		}
+
+		return "";
+	}
+
+	// The magazine table; a row with no SIZE stores 0.
+	private void ReadMagazines()
+	{
+		let g = CSH_GenLump.Read("pda_magazines.txt", "#");
+
+		Array<String> f;
+
+		for(int n = 0; n < g.Size(); n++)
+		{
+			f.Clear();
+			g.RowAt(n).Split(f, ";");
+
+			if(f.Size() < 3) continue;
+
+			magWeap.Push(f[0].MakeUpper());
+			magMag.Push(f[1]);
+			magRes.Push(f[2]);
+			magSize.Push(f.Size() > 3 ? f[3].ToInt() : 0);
+		}
+	}
+
+	// The reserve and the magazine's size for weapon `w` when the table lists it with its own two ammo types; a null
+	// reserve otherwise. A row of another game's weapon of the same name (BlooM and Brutal Wolfenstein both have a
+	// Colt) names ammo `w` does not use.
+	private class<Ammo>, int MagazineOf(class<Weapon> w)
+	{
+		let def = GetDefaultByType(w);
+		String cn = String.Format("%s", w.GetClassName());
+		cn = cn.MakeUpper();
+
+		for(int k = 0; k < magWeap.Size(); k++)
+		{
+			if(magWeap[k] != cn) continue;
+
+			Name mn = magMag[k];
+			Name rn = magRes[k];
+			class<Ammo> mag = (class<Ammo>)(mn);
+			class<Ammo> res = (class<Ammo>)(rn);
+
+			bool own = mag && res && ((def.AmmoType1 == mag && def.AmmoType2 == res)
+									  || (def.AmmoType1 == res && def.AmmoType2 == mag));
+			if(!own) return null, 0;
+
+			return res, magSize[k] > 0 ? magSize[k] : GetDefaultByType(mag).MaxAmount;
+		}
+
+		return null, 0;
 	}
 
 	// Generated angle sheets (pda_weapon_models.txt), same format as ReadCrops.
@@ -572,13 +1047,11 @@ class CSH_Armory ui
 		String art = ammoArtTable.FrameFor(a.GetClassName());
 		if(art.Length() > 0) return art;
 
-		readonly<Actor> ad = GetDefaultByType(a);
-		if(!ad) return "";
-
-		return PDA_SpriteFrame.FromChain(ad.FindState('Spawn'));
+		art = PDA_Powerups.ArtOf(a);
+		return art.Length() > 0 ? art : PDA_Powerups.IconOf(a);
 	}
 
-	// The @weaponmodes section: WEAPON;ALIAS;ICON;GATE, in wheel order.
+	// The @weaponmodes section: WEAPON;ALIAS;ICON;GATE;AXIS;GROUP, in wheel order.
 	private void LoadModes(CSH_GenLump equipment)
 	{
 		for(int i = 0; i < equipment.Size(); i++)
@@ -595,6 +1068,87 @@ class CSH_Armory ui
 			modeName.Push(f[1]);
 			modeIcon.Push(f[2]);
 			modeGate.Push(f[3]);
+			modeAxis.Push(f.Size() > 4 && f[4].Length() > 0 ? f[4] : "FIRE");
+			modeGroup.Push(f.Size() > 5 ? f[5] : "");
+		}
+	}
+
+	// The @notes section: WEAPON;AXIS;TEXT;WHEN.
+	private void LoadNotes(CSH_GenLump equipment)
+	{
+		for(int i = 0; i < equipment.Size(); i++)
+		{
+			if(equipment.SectionAt(i) != "notes") continue;
+
+			Array<String> f;
+			equipment.RowAt(i).Split(f, ";");
+
+			if(f.Size() < 3 || f[0].Length() == 0 || f[2].Length() == 0) continue;
+
+			noteWeap.Push(f[0]);
+			noteAxis.Push(f[1]);
+			noteText.Push(f[2]);
+			noteWhen.Push(f.Size() > 3 ? f[3] : "");
+		}
+	}
+
+	// The @keys section: WEAPON;ACTION;COMMAND;WHEN.
+	private void LoadKeys(CSH_GenLump equipment)
+	{
+		for(int i = 0; i < equipment.Size(); i++)
+		{
+			if(equipment.SectionAt(i) != "keys") continue;
+
+			Array<String> f;
+			equipment.RowAt(i).Split(f, ";");
+
+			if(f.Size() < 3 || f[0].Length() == 0 || f[1].Length() == 0 || f[2].Length() == 0) continue;
+
+			keyWeap.Push(f[0]);
+			keyAction.Push(f[1]);
+			keyCmd.Push(f[2]);
+			keyWhen.Push(f.Size() > 3 ? f[3] : "");
+		}
+	}
+
+	// The @figures section: WEAPON;FIGURE;VALUE.
+	private void LoadFigures(CSH_GenLump equipment)
+	{
+		for(int i = 0; i < equipment.Size(); i++)
+		{
+			if(equipment.SectionAt(i) != "figures") continue;
+
+			Array<String> f;
+			equipment.RowAt(i).Split(f, ";");
+
+			if(f.Size() < 3 || f[0].Length() == 0) continue;
+
+			figWeap.Push(f[0]);
+			figName.Push(f[1]);
+			figValue.Push(f[2]);
+		}
+	}
+
+	// The @pages section: WEAPON;CAPTION;GATE;HOLD;FIRE;ALT;RELOAD;SUB.
+	private void LoadPages(CSH_GenLump equipment)
+	{
+		for(int i = 0; i < equipment.Size(); i++)
+		{
+			if(equipment.SectionAt(i) != "pages") continue;
+
+			Array<String> f;
+			equipment.RowAt(i).Split(f, ";");
+
+			if(f.Size() < 8 || f[0].Length() == 0 || f[1].Length() == 0) continue;
+
+			pgWeap.Push(f[0]);
+			pgCaption.Push(f[1]);
+			pgGate.Push(f[2]);
+			pgHold.Push(f[3]);
+			pgFire.Push(f[4]);
+			pgAlt.Push(f[5]);
+			pgReload.Push(f[6]);
+			pgSub.Push(f[7]);
 		}
 	}
 
@@ -624,37 +1178,59 @@ class CSH_Armory ui
 
 		if(!def)
 		{
-			ammo1.Push(""); ammo2.Push(""); ammoArt.Push(""); magCap.Push(0);
-			use1.Push(0);
+			ammo1.Push(""); ammoAnd.Push(""); ammo2.Push(""); ammoArt.Push(""); magCap.Push(0);
+			use1.Push(0); use2.Push(0); powUse.Push(-1);
 			kick.Push(0); flags.Push("");
 			return;
 		}
 
-		ammo1.Push(PDA_GridTab.NameOf(def.AmmoType1));
-		ammoArt.Push(AmmoArtFor(def.AmmoType1));
+		// A weapon the magazine table lists names its reserve, whichever slot holds it, and shows the table's size.
+		class<Ammo> reserve;
+		int size;
+		[reserve, size] = MagazineOf(w);
+
+		// One attack that spends two real ammo types (Hexen's Quietus, Wraithverge and Bloodscourge:
+		// +WEAPON.PRIMARY_USES_BOTH and mana tagged) names both as AMMO and costs both PER SHOT.
+		bool both = def.bPrimary_Uses_Both && def.AmmoType2 && !reserve
+					&& PDA_GridTab.TagOf(def.AmmoType2.GetClassName()).Length() > 0;
+
+		// Named as EQUIPMENT names it, so the two screens agree.
+		class<Ammo> pool = reserve ? reserve : def.AmmoType1;
+		ammo1.Push(pool ? PDA_Monsters.ItemNameOf(pool) : "");
+		ammoAnd.Push(both ? PDA_Monsters.ItemNameOf(def.AmmoType2) : "");
+		ammoArt.Push(AmmoArtFor(pool));
 
 		// An AmmoType2 with no tag is a magazine: its capacity is reported instead.
 		String a2 = "";
-		int cap = 0;
+		int cap = size;
 
-		if(def.AmmoType2)
+		if(def.AmmoType2 && !reserve && !both)
 		{
 			a2 = PDA_GridTab.TagOf(def.AmmoType2.GetClassName());
 
-			if(a2.Length() == 0) cap = GetDefaultByType(def.AmmoType2).MaxAmount;
+			// A magazine is reloaded: AmmoType2 of a weapon with no Reload of its own is a counter
+			// (PB's Unmaker keeps its overcharge meter there).
+			if(a2.Length() == 0 && OwnLabel(w, "Reload")) cap = GetDefaultByType(def.AmmoType2).MaxAmount;
 		}
 
 		ammo2.Push(a2);
 		magCap.Push(cap);
 		use1.Push(def.AmmoUse1);
+		use2.Push(both ? def.AmmoUse2 : 0);
 		kick.Push(def.Kickback);
 
-		// Player-relevant WEAPON.* flags, each after a "|".
+		// The powered form is the sister weapon with +WEAPON.POWERED_UP (Heretic: BlasterPowered spends 5,
+		// weaponblaster.zs:99-107).
+		class<Weapon> sis = def.SisterWeaponType;
+		powUse.Push(sis && GetDefaultByType(sis).bPowered_Up ? GetDefaultByType(sis).AmmoUse1 : -1);
+
+		// Player-relevant WEAPON.* flags, each after a "|". +WEAPON.AMMO_OPTIONAL is no such flag: PB, Brutal Doom
+		// Platinum and Ashes set it on guns that spend ammo by hand.
 		String fl = "";
 
 		if(def.bMeleeWeapon)       fl = fl .. "|MELEE";
 		if(PDA_EngineCaps.Explosive(w))  fl = fl .. "|EXPLOSIVE";
-		if(def.bPrimary_Uses_Both) fl = fl .. "|USES BOTH AMMO";
+		if(def.bPrimary_Uses_Both && !both) fl = fl .. "|USES BOTH AMMO";
 
 		flags.Push(fl.Mid(1));
 	}
@@ -750,6 +1326,29 @@ class CSH_GenLump
 	clearscope static CSH_GenLump Equipment()
 	{
 		return Read("pda_equipment.txt", "#");
+	}
+
+	// pda_game_facts.txt (tools/make_game_facts.py): the running game's rows (PDA_Presence.Game) without their
+	// game field, so each section reads as Equipment()'s section of the same name.
+	clearscope static CSH_GenLump GameFacts()
+	{
+		let all = Read("pda_game_facts.txt", "#");
+		let g = new("CSH_GenLump");
+
+		String game = PDA_Presence.Game();
+		if(game.Length() == 0) return g;
+
+		String head = game .. ";";
+
+		for(int i = 0; i < all.rows.Size(); i++)
+		{
+			if(!(all.rows[i].Left(head.Length()) ~== head)) continue;
+
+			g.rows.Push(all.rows[i].Mid(head.Length()));
+			g.sections.Push(all.sections[i]);
+		}
+
+		return g;
 	}
 
 	int Size() const { return rows.Size(); }

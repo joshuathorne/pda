@@ -105,6 +105,9 @@ class PDA_Page : GenericMenu
 	// Pointer is over REG_FOOTER.
 	private bool footHot;
 
+	// The value this page last wrote to pda_watching; see Ticker.
+	private bool watching;
+
 	// Device-drawn text entry; see OpenEntry.
 	private String entryBuf;
 	private bool entryOn;
@@ -165,8 +168,11 @@ class PDA_Page : GenericMenu
 		let wheel = PDA_Wheel(rail);
 		if(wheel && was) wheel.Carry(was);
 
-		// The bar stands where the player puts it (pda_bar_edge); the rail and the wheel on the skin's side.
-		lay.navEdge = rail is "PDA_Bar" ? (pda_bar_edge == BAR_BOTTOM ? PDA_Layout.NAV_BOTTOM : PDA_Layout.NAV_TOP)
+		// The bar stands at the edge the player puts it (pda_bar_edge), the rail and the wheel on the side the
+		// player picks (pda_nav_side); on Auto, the skin's.
+		lay.navEdge = rail is "PDA_Bar" ? (pda_bar_edge == BAR_TOP ? PDA_Layout.NAV_TOP
+										   : pda_bar_edge == BAR_BOTTOM ? PDA_Layout.NAV_BOTTOM : skin.BarEdge())
+					: pda_nav_side == SIDE_LEFT ? PDA_Layout.NAV_LEFT : pda_nav_side == SIDE_RIGHT ? PDA_Layout.NAV_RIGHT
 					: rail is "PDA_Wheel" ? skin.WheelEdge() : skin.RailEdge();
 		rail.edge = lay.navEdge;
 
@@ -195,8 +201,17 @@ class PDA_Page : GenericMenu
 	// pda_bar_edge, MENUDEF's PDA_BarEdge.
 	enum EBarEdge
 	{
+		BAR_SKIN,
 		BAR_TOP,
 		BAR_BOTTOM,
+	}
+
+	// pda_nav_side, MENUDEF's PDA_NavSide.
+	enum ENavSide
+	{
+		SIDE_SKIN,
+		SIDE_LEFT,
+		SIDE_RIGHT,
 	}
 
 	// Icon for a framework tab (SAVE, LOAD, SETTINGS), which ship no art and
@@ -218,7 +233,7 @@ class PDA_Page : GenericMenu
 		return PDA_Tabs.Create();
 	}
 
-	// NAV_WHEEL, NAV_BAR or NAV_RAIL: the player's pda_nav, or with Theme's Own the skin's nav. Any other value
+	// NAV_WHEEL, NAV_BAR or NAV_RAIL: the player's pda_nav, or on Auto the skin's nav. Any other value
 	// of pda_nav is the rail.
 	protected int Form() const
 	{
@@ -442,7 +457,18 @@ class PDA_Page : GenericMenu
 		for(int i = 0; i < tabs.Size(); i++)
 			if(tabs[i]) tabs[i].OnLeave();
 
+		if(watching) SetWatching(false);
+
 		Super.OnDestroy();
+	}
+
+	// pda_watching is true while the active tab is bare and the game shows through, so a mod whose
+	// overlays hide under a menu draws them (Arcade Doom's CSH_Art.Previewing). A mod cvar may be
+	// written outside menu code (vmnatives.cpp:889-894).
+	private void SetWatching(bool on)
+	{
+		watching = on;
+		CVar.GetCVar('pda_watching').SetBool(on);
 	}
 
 	override void Ticker()
@@ -472,6 +498,8 @@ class PDA_Page : GenericMenu
 
 		for(int i = 0; i < tabs.Size(); i++)
 			if(tabs[i]) tabs[i].Tick();
+
+		if(IsBare() != watching) SetWatching(!watching);
 
 		// Published every tic because MarkFull has several callers.
 		if(br && ownedByScreen) br.revealDone = pageFull;

@@ -385,8 +385,7 @@ class PDA_Bar : PDA_Tabs
 											sk.iconRingArt, (on ? 1.0 : hot ? 0.75 : 0.45) * alpha);
 				}
 
-				PDA_Viewport.DrawFitted(PDA_Rect.Make(mid - ico * 0.5, iy, ico, ico),
-										sk.ResolveIcon(icons[i]), (on ? 1.0 : 0.55) * alpha);
+				NavIcon(sk, PDA_Rect.Make(mid - ico * 0.5, iy, ico, ico), sk.ResolveIcon(icons[i]), on, (on ? 1.0 : 0.55) * alpha);
 			}
 
 			if(!named) continue;

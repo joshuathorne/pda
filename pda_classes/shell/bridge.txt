@@ -50,6 +50,10 @@ class PDA_Bridge : StaticEventHandler
 	ui Name lastTabLevel;
 	ui Name lastTabTitle;
 
+	// Each settings tab's place for its next visit, one per tab class (PDA_TabSettings.Keep,
+	// Resume). Session lifetime only.
+	ui Array<PDA_SettingsPlace> places;
+
 	// Must be StaticEventHandler.Find: EventHandler.Find searches the level
 	// list (events.cpp:1638) and returns null for a static handler (:1649).
 	clearscope static PDA_Bridge Get()
@@ -121,4 +125,46 @@ class PDA_Bridge : StaticEventHandler
 
 		valid = true;
 	}
+
+	// The place kept for tab class `cls`; null when none is kept, unless `make` adds one.
+	ui PDA_SettingsPlace PlaceOf(Name cls, bool make = false)
+	{
+		for(int i = 0; i < places.Size(); i++)
+			if(places[i].owner == cls) return places[i];
+
+		if(!make) return null;
+
+		let p = new("PDA_SettingsPlace");
+		p.owner = cls;
+		places.Push(p);
+
+		return p;
+	}
+}
+
+// Where a settings tab was when it was left: the shown category and the keyboard's column entry by
+// PDA_TabSettings.CatKey, the submenu walk, the search, the cursor, and both scroll offsets in design
+// units. `mem` holds each category's cursor by CatKey.
+class PDA_SettingsPlace ui
+{
+	Name owner;
+
+	String catKey, columnKey;
+	Array<String> trail, crumbs;
+	String query;
+	int cursor, subCursor;
+	bool onCats;
+	double rowsY, catsY;
+
+	private Map<String, int> mem;
+
+	void SetWalk(in Array<String> menus, in Array<String> labels)
+	{
+		trail.Copy(menus);
+		crumbs.Copy(labels);
+	}
+
+	void SetMem(String key, int at) { mem.Insert(key, at); }
+
+	int MemOf(String key) { return mem.CheckKey(key) ? mem.Get(key) : 0; }
 }

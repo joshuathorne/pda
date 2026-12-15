@@ -525,9 +525,10 @@ class PDA_NewGameGrants : StaticEventHandler
 
 	const MAGAZINE_LUMP = "pda_magazines.txt";
 
-	// Fills the empty magazine of each kept weapon that MAGAZINE_LUMP lists: WEAPON;MAGAZINE;RESERVE rows,
+	// Fills the empty magazine of each kept weapon that MAGAZINE_LUMP lists: WEAPON;MAGAZINE;RESERVE;SIZE rows,
 	// written by tools/make_magazines.py where the weapon's own code reloads MAGAZINE from RESERVE. A give leaves
-	// it empty (Ashes' revolver: revolverloaded 0); the game's own start loads it.
+	// it empty (Ashes' revolver: revolverloaded 0); the game's own start loads it. SIZE is the weapon's own: variants
+	// share a magazine class sized for the largest, and Ashes resets a musket loaded past 1 (Musket.txt:58-63, CheetReset).
 	private void LoadMagazines(PlayerPawn pm, in Array<Name> keep)
 	{
 		int lump = Wads.CheckNumForFullName(MAGAZINE_LUMP);
@@ -557,7 +558,8 @@ class PDA_NewGameGrants : StaticEventHandler
 			if(w.Ammo1 && w.Ammo1.GetClass() == mag) held = w.Ammo1;
 			else if(w.Ammo2 && w.Ammo2.GetClass() == mag) held = w.Ammo2;
 
-			if(held && held.Amount == 0) held.Amount = held.MaxAmount;
+			int full = f.Size() > 3 ? f[3].ToInt() : 0;
+			if(held && held.Amount == 0) held.Amount = full > 0 ? min(full, held.MaxAmount) : held.MaxAmount;
 		}
 	}
 

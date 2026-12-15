@@ -1,7 +1,12 @@
-"""Generate pda_equipment.txt: PB equipment cards, ammo art, fire modes and upgrades as name data.
-Run: python tools/make_equipment.py [project_brutality*.pk3]  (default: newest staging pk3 under Mods/).
+"""Generate pda_equipment.txt: PB equipment cards, ammo art, weapon modes, ARMORY notes and pages, upgrades.
+Run: python tools/make_equipment.py [--accept] [project_brutality*.pk3]  (default: newest staging pk3 under Mods/).
+
+Facts PB's files never state come from tools/armory_hand.txt. Each line names the PB state labels it was
+written against; tools/armory_hand.lock holds their hashes, and a run fails when one changed. Re-check the
+listed lines against PB, then rerun with --accept to record the new hashes.
 """
 import glob
+import hashlib
 import os
 import re
 import sys
@@ -10,6 +15,8 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 OUT = os.path.join(ROOT, "pda_equipment.txt")
+HAND = os.path.join(HERE, "armory_hand.txt")
+LOCK = os.path.join(HERE, "armory_hand.lock")
 
 # Every script lump is scanned; cards have lived in EquipmentMenu.zs and gearbox/pb/tokens.zs.
 SCAN_EXT = (".zs", ".zsc", ".zc", ".dec", ".txt")
@@ -42,10 +49,34 @@ HEADER = "CLASS;TAG;TOKEN;OWNED;AMMO;ICON"
 AMMO_SECTION = "@ammoart"
 AMMO_HEADER = "CLASS;SPRITE"
 
-# Fire modes: PB_WeaponBase.WheelInfo names a container whose GetSpecials()
-# allocates one PB_SpecialWheel_Mode per mode. GATE is a FindInventory class.
+# Modes: PB_WeaponBase.WheelInfo names a container whose GetSpecials() allocates
+# one PB_SpecialWheel_Mode per mode; a weapon with no wheel cycles toggles on its
+# Weapon Special key and prints "Label: Value" strings. GATE is an inventory class,
+# or TOKEN>PICKUP naming the pickup that grants it. AXIS is the card group.
 MODE_SECTION = "@weaponmodes"
-MODE_HEADER = "WEAPON;ALIAS;ICON;GATE"
+MODE_HEADER = "WEAPON;ALIAS;ICON;GATE;AXIS;GROUP"
+
+NOTE_SECTION = "@notes"
+NOTE_HEADER = "WEAPON;AXIS;TEXT;WHEN"
+KEY_SECTION = "@keys"
+KEY_HEADER = "WEAPON;ACTION;COMMAND;WHEN"
+
+# Mod words CSH_Armory.WhenHolds accepts after `mod:` (PDA_Presence.Named).
+MOD_WORDS = ("brutality", "arcade", "cards", "thermal")
+CUSTOM = os.path.join(ROOT, "..")
+PAGE_SECTION = "@pages"
+PAGE_HEADER = "WEAPON;CAPTION;GATE;HOLD;FIRE;ALT;RELOAD;SUB"
+FIGURE_SECTION = "@figures"
+FIGURE_HEADER = "WEAPON;FIGURE;VALUE"
+
+AXES = ("KEYS", "FIRE", "ALT", "AKIMBO", "PART", "RELOAD", "OTHER")
+
+# `PB_SetUsableWheel(CountInv("DMRUpgraded") > 0)`: the whole wheel needs the item.
+USABLEWHEEL = re.compile(r'(?i)PB_SetUsableWheel\s*\(\s*CountInv\s*\(\s*"(\w+)"')
+
+# A printed mode string, "Ammo Type: Micro Missile": title-case label, then the value.
+MODESTR = re.compile(r"^([A-Z][a-z]+(?:[ -][A-Z][a-z]+)*):\s*(.+)$")
+LANGREF = re.compile(r'\$([A-Z][A-Z0-9_]+)')
 
 # Powerups: the inventory effect each PB_Inventory pickup grants, directly or
 # through a PowerupGiver. The effect carries no tag or art; the pickup does.
@@ -207,9 +238,12 @@ def _mode_rows(body):
     regions = []         # (start, end, gate, is_else)
 
     for pos, g in sorted(gates.items()):
-        open_brace = body.find("{", g.end())
-        if open_brace < 0:
+        # The gate's own block: the brace right after the condition. A braceless
+        # `if(...) return 3;` gates nothing here (PB_MinigunWheel.GetSPCount).
+        head = re.match(r"\s*\)*\s*\{", body[g.end():])
+        if not head:
             continue
+        open_brace = g.end() + head.end() - 1
 
         d, j = 0, open_brace
         while j < len(body):
@@ -305,7 +339,7 @@ def weapon_modes(pk3):
         if not name.lower().endswith(SCAN_EXT):
             continue
         try:
-            src = z.read(name).decode("latin-1")
+            src = strip_comments(z.read(name).decode("latin-1"))
         except Exception:
             continue
 
@@ -334,6 +368,197 @@ def weapon_modes(pk3):
             out.append((weap, alias, icon, gate))
 
     return out, len(wheel_of), len(modes_of)
+
+
+def strip_comments(src):
+    """Source with // and /* */ comments blanked; string literals kept. PB comments out wheel faces
+    (PB_RocketLauncherWheel's scope and multi-rocket entries)."""
+    out, i, n = [], 0, len(src)
+    while i < n:
+        c = src[i]
+        if c == '"':
+            j = i + 1
+            while j < n and src[j] != '"':
+                j += 2 if src[j] == "\\" else 1
+            out.append(src[i:j + 1])
+            i = j + 1
+        elif src.startswith("//", i):
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+        elif src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def language(z):
+    """LANGUAGE key -> text with color escapes removed."""
+    out = {}
+    for n in z.namelist():
+        if os.path.basename(n).lower() != "language.enu":
+            continue
+        for line in z.read(n).decode("utf-8", "replace").splitlines():
+            m = re.match(r'\s*([A-Za-z0-9_]+)\s*=\s*"(.*)";', line)
+            if m:
+                out[m.group(1).upper()] = re.sub(r"\\c(\[[^\]]*\]|.)", "", m.group(2))
+    return out
+
+
+def class_bodies(z):
+    """Lowercased class name -> body text with comments stripped, first definition wins."""
+    out = {}
+    for name in z.namelist():
+        if not name.lower().endswith(SCAN_EXT):
+            continue
+        try:
+            src = strip_comments(z.read(name).decode("latin-1"))
+        except Exception:
+            continue
+        heads = list(CLASSLINE.finditer(src))
+        for i, h in enumerate(heads):
+            end = heads[i + 1].start() if i + 1 < len(heads) else len(src)
+            out.setdefault(h.group(1).lower(), src[h.start():end])
+    return out
+
+
+# A whole header line, so ZScript's `Actor proj = Spawn(...)` starts no class.
+CLASSLINE = re.compile(r"(?im)^[ \t]*(?:actor|class)[ \t]+(\w+)(?:[ \t]*:[ \t]*\w+)?"
+                       r"(?:[ \t]+replaces[ \t]+\w+)?(?:[ \t]+\d+)?[ \t]*(?:native|abstract)?[ \t]*\{?[ \t]*\r?$")
+
+STATELABEL = re.compile(r"(?im)^[ \t]*([A-Za-z_][\w.]*)[ \t]*:[ \t]*\r?$")
+
+
+def label_block(body, label):
+    """Source of one state label up to the next label that has a body, whitespace-normalized
+    (`AltFire:` straight above `AltFireInferno:` shares its body); "" if absent."""
+    heads = list(STATELABEL.finditer(body))
+    for i, h in enumerate(heads):
+        if h.group(1).lower() != label.lower():
+            continue
+        for j in range(i + 1, len(heads) + 1):
+            end = heads[j].start() if j < len(heads) else len(body)
+            text = " ".join(body[heads[j - 1].end():end].split())
+            if text:
+                return text
+        return ""
+    return ""
+
+
+def fingerprint(body, label):
+    block = label_block(body, label)
+    return hashlib.sha1(block.encode("utf-8")).hexdigest()[:12] if block else ""
+
+
+def axis_of(alias, lang):
+    """Card group of a wheel face, from its LANGUAGE key and text."""
+    key = alias[1:].upper() if alias.startswith("$") else ""
+    text = lang.get(key, alias)
+    if "_AKIMBO" in key:
+        return "AKIMBO"
+    if "SUPPRESS" in key:
+        return "PART"
+    if text.lower().startswith("secondary"):
+        return "ALT"
+    return "FIRE"
+
+
+def weapon_toggles(bodies, lang, roster, wheeled):
+    """Modes of weapons with no wheel: the "Label: Value" strings their code prints, and akimbo
+    where the class names a NOAKIMBO string. Rows are (weapon, alias, icon, gate, axis, group)."""
+    rows = []
+    keypos = {k: i for i, k in enumerate(lang)}
+    for low, weap in sorted(roster.items()):
+        body = bodies.get(low, "")
+        if not body:
+            continue
+
+        refs = []
+        for k in LANGREF.findall(body):
+            if k not in refs:
+                refs.append(k)
+
+        if low not in wheeled:
+            groups = {}
+            order = []
+            # LANGUAGE order lists a weapon's default value first (Rail before Laser).
+            for k in sorted(refs, key=lambda k: keypos.get(k, len(keypos))):
+                m = MODESTR.match(lang.get(k, ""))
+                if not m:
+                    continue
+                label, value = m.group(1), m.group(2).strip()
+                if label not in groups:
+                    groups[label] = []
+                    order.append(label)
+                if value not in groups[label]:
+                    groups[label].append(value)
+
+            for label in order:
+                values = groups[label]
+                if set(v.lower() for v in values) <= {"enabled", "disabled"}:
+                    axis = "PART" if label == "Suppressor" else "OTHER"
+                    rows.append((weap, label, "", "", axis, ""))
+                    continue
+                axis = "ALT" if label.startswith("Secondary") else "FIRE"
+                group = "" if label in ("Firemode", "Secondary Firemode") else label
+                for v in values:
+                    rows.append((weap, v, "", "", axis, group))
+
+        if any(k.endswith("_NOAKIMBO") for k in refs):
+            rows.append((weap, "Akimbo", "", "", "AKIMBO", ""))
+    return rows
+
+
+def read_hand(path):
+    """Rows of tools/armory_hand.txt: (weapon, kind, key, value, [labels], when, line)."""
+    rows = []
+    for n, line in enumerate(open(path, encoding="utf-8"), 1):
+        line = line.rstrip("\n")
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        f = line.split(";")
+        if len(f) not in (5, 6):
+            raise SystemExit("%s:%d: %d fields, want 5 or 6" % (os.path.basename(path), n, len(f)))
+        when = f[5].strip() if len(f) == 6 else ""
+        rows.append((f[0].strip(), f[1].strip(), f[2].strip(), f[3].strip(), f[4].split(), when, n))
+    return rows
+
+
+def known_names(z):
+    """Console commands and cvars a hand line may name: PB's KEYCONF and CVARINFO, and every
+    keyconf and cvarinfo under Addons/CUSTOM, so a rename in another mod fails this run."""
+    cmds, cvars = set(), set()
+
+    def take(text):
+        for m in re.finditer(r'(?im)^\s*(?:alias|addmenukey\s+"[^"]*")\s+"?([+\w]+)', text):
+            cmds.add(m.group(1).lower())
+        for m in re.finditer(r'(?im)^\s*(?:(?:server|user|nosave|noarchive|cheat|latch)\s+)*'
+                             r'(?:bool|int|float|string|color)\s+(\w+)', text):
+            cvars.add(m.group(1).lower())
+
+    for n in z.namelist():
+        if os.path.basename(n).lower().split(".")[0] in ("keyconf", "cvarinfo"):
+            take(z.read(n).decode("latin-1"))
+    for path in glob.glob(os.path.join(CUSTOM, "*", "*.txt")):
+        if os.path.basename(path).lower().split(".")[0] in ("keyconf", "cvarinfo"):
+            take(open(path, encoding="latin-1").read())
+    return cmds, cvars
+
+
+def check_when(when, cvars):
+    """Problems with a WHEN list, as text; empty when it is well formed."""
+    bad = []
+    for term in filter(None, when.split(",")):
+        kind, _, arg = term.partition(":")
+        if kind == "mod" and arg not in MOD_WORDS:
+            bad.append("mod word %s" % arg)
+        elif kind in ("on", "off") and arg.lower() not in cvars:
+            bad.append("no cvar %s" % arg)
+        elif kind not in ("gate", "mod", "on", "off", "mode") or not arg:
+            bad.append("term %s" % term)
+    return bad
 
 
 def weapon_roster(z):
@@ -414,6 +639,11 @@ def weapon_upgrades(pk3):
                 token = g
                 break
 
+            # A pickup that grants the weapon and no token is the weapon's own pickup (PB_ChainsawPickup).
+            if not token:
+                skipped.append((cls, "grants %s itself" % weapon))
+                continue
+
             tag = SETTAG.search(body)
             spr = EDSPRITE.search(body)
 
@@ -457,8 +687,119 @@ def powerups(pk3):
     return rows
 
 
+def hand_facts(z, modes, roster, accept):
+    """Apply tools/armory_hand.txt to the mode rows; return (notes, pages, figures). Fails on drift."""
+    bodies = class_bodies(z)
+    lock = {}
+    if os.path.exists(LOCK):
+        for line in open(LOCK, encoding="utf-8"):
+            f = line.strip().split(";")
+            if len(f) == 2:
+                lock[f[0]] = f[1]
+
+    notes, pages, figures, keys = [], [], [], []
+    cmds, cvars = known_names(z)
+    seen = {}
+    errors = []
+
+    def name_of(alias):
+        return LANGTEXT.get(alias[1:].upper(), alias) if alias.startswith("$") else alias
+
+    for weap, kind, key, value, labels, when, n in read_hand(HAND):
+        w = roster.get(weap.lower())
+        body = bodies.get(weap.lower(), "")
+        if not w or not body:
+            errors.append("line %d: %s is not a slotted PB weapon" % (n, weap))
+            continue
+
+        need = list(labels)
+
+        errors += ["line %d: %s" % (n, b) for b in check_when(when, cvars)]
+        for term in filter(None, when.split(",")):
+            if term.startswith("mode:") and not any(
+                    r[0].lower() == w.lower() and name_of(r[1]).lower() == term[5:].lower() for r in modes):
+                errors.append("line %d: %s has no mode %s to sit under" % (n, w, term[5:]))
+        if when and kind not in ("note", "key"):
+            errors.append("line %d: only note and key lines take a WHEN" % n)
+
+        if kind == "note":
+            if key not in AXES:
+                errors.append("line %d: note axis %s" % (n, key))
+            notes.append((w, key, value, when))
+        elif kind == "key":
+            if value.lower() not in cmds:
+                errors.append("line %d: no console command %s in a keyconf" % (n, value))
+            keys.append((w, key, value, when))
+        elif kind in ("gate", "axis"):
+            hit = [i for i, r in enumerate(modes)
+                   if r[0].lower() == w.lower() and name_of(r[1]).lower() == key.lower()]
+            if not hit:
+                errors.append("line %d: %s has no mode %s" % (n, w, key))
+            for i in hit:
+                r = list(modes[i])
+                if kind == "gate":
+                    r[3] = value
+                else:
+                    r[4] = value
+                modes[i] = tuple(r)
+        elif kind == "page":
+            spec = dict(kv.split("=", 1) for kv in value.split(",") if "=" in kv)
+            row = [w, key, spec.get("GATE", "")]
+            for step in ("HOLD", "FIRE", "ALT", "RELOAD"):
+                lab = spec.get(step, "")
+                row.append(lab)
+                if lab and lab != "-":
+                    need.append(lab)
+            row.append(spec.get("SUB", ""))
+            pages.append(tuple(row))
+        elif kind == "first":
+            hit = [i for i, r in enumerate(modes)
+                   if r[0].lower() == w.lower() and name_of(r[1]).lower() == key.lower()]
+            if not hit:
+                errors.append("line %d: %s has no mode %s" % (n, w, key))
+            else:
+                row = modes[hit[0]]
+                same = [i for i, r in enumerate(modes)
+                        if r[0].lower() == w.lower() and r[4] == row[4] and r[5] == row[5]]
+                del modes[hit[0]]
+                modes.insert(same[0], row)
+        elif kind == "figure":
+            figures.append((w, key, value))
+        else:
+            errors.append("line %d: kind %s" % (n, kind))
+
+        for lab in need:
+            h = fingerprint(body, lab)
+            if not h:
+                errors.append("line %d: %s has no state %s" % (n, w, lab))
+                continue
+            seen["%s|%s" % (w, lab)] = h
+
+    if errors:
+        raise SystemExit("armory_hand.txt:\n  " + "\n  ".join(errors))
+
+    drift = sorted(k for k, h in seen.items() if k in lock and lock[k] != h)
+    fresh = sorted(k for k in seen if k not in lock)
+
+    if drift and not accept:
+        raise SystemExit("PB changed the code these armory_hand.txt lines describe; re-check them, "
+                         "then rerun with --accept:\n  " + "\n  ".join(drift))
+
+    if accept or set(lock) != set(seen):
+        with open(LOCK, "w", encoding="utf-8", newline="\n") as f:
+            for k in sorted(seen):
+                f.write("%s;%s\n" % (k, seen[k]))
+
+    return notes, pages, figures, keys, len(seen), len(drift)
+
+
+LANGTEXT = {}
+
+
 def main():
-    pk3 = sys.argv[1] if len(sys.argv) > 1 else find_pk3()
+    args = [a for a in sys.argv[1:] if a != "--accept"]
+    accept = "--accept" in sys.argv[1:]
+    pk3 = args[0] if args else find_pk3()
 
     if not pk3 or not os.path.exists(pk3):
         raise SystemExit("no Project Brutality pk3 found - pass one as argv[1]")
@@ -485,6 +826,28 @@ def main():
     art, ncases, ntypes = ammo_art(pk3)
 
     modes, nweap, nwheel = weapon_modes(pk3)
+
+    z = zipfile.ZipFile(pk3)
+    LANGTEXT.update(language(z))
+    roster = weapon_roster(z)
+    bodies = class_bodies(z)
+
+    wheeled = {w.lower() for w, _a, _i, _g in modes}
+    whole = {}
+    for w in wheeled:
+        m = USABLEWHEEL.search(bodies.get(w, ""))
+        if m:
+            whole[w] = m.group(1)
+
+    modes = [(w, a, i, g or whole.get(w.lower(), ""), axis_of(a, LANGTEXT), "")
+             for w, a, i, g in modes]
+
+    akimbo = {r[0].lower() for r in modes if r[4] == "AKIMBO"}
+    toggles = [r for r in weapon_toggles(bodies, LANGTEXT, roster, wheeled)
+               if not (r[4] == "AKIMBO" and r[0].lower() in akimbo)]
+    modes += toggles
+
+    notes, pages, figures, keys, nlocked, ndrift = hand_facts(z, modes, roster, accept)
 
     upgrades, upskipped = weapon_upgrades(pk3)
 
@@ -540,14 +903,51 @@ def main():
             f.write("%s;%s\n" % (cls, spr))
 
         f.write("\n")
-        f.write("# Fire modes, per weapon, in wheel order. GATE is an\n")
-        f.write("# inventory class that must be held for the mode to be\n")
-        f.write("# available - empty when the mode always is.\n")
+        f.write("# Modes per weapon: wheel faces in wheel order, then the toggles\n")
+        f.write("# a wheelless weapon's Weapon Special key cycles. GATE is an\n")
+        f.write("# inventory class the mode needs (TOKEN>PICKUP names the pickup\n")
+        f.write("# that grants it); AXIS the card group; GROUP PB's name for a toggle.\n")
         f.write("%s\n" % MODE_SECTION)
         f.write("# %s\n" % MODE_HEADER)
 
-        for weap, alias, icon, gate in modes:
-            f.write("%s;%s;%s;%s\n" % (weap, alias, icon, gate))
+        for row in modes:
+            f.write(";".join(row) + "\n")
+
+        f.write("\n")
+        f.write("# Card lines from tools/armory_hand.txt, under the group AXIS,\n")
+        f.write("# while WHEN holds (CSH_Armory.WhenHolds).\n")
+        f.write("%s\n" % NOTE_SECTION)
+        f.write("# %s\n" % NOTE_HEADER)
+
+        for row in notes:
+            f.write(";".join(row) + "\n")
+
+        f.write("\n")
+        f.write("# Extra controls from tools/armory_hand.txt: an action and the\n")
+        f.write("# console command whose keys the card shows, while WHEN holds.\n")
+        f.write("%s\n" % KEY_SECTION)
+        f.write("# %s\n" % KEY_HEADER)
+
+        for row in keys:
+            f.write(";".join(row) + "\n")
+
+        f.write("\n")
+        f.write("# In-hand pages from tools/armory_hand.txt: the state labels\n")
+        f.write("# each step plays and the sprite bases the weapon's code swaps\n")
+        f.write("# (FROM>TO+...). Caption IN HAND overrides the default loop.\n")
+        f.write("%s\n" % PAGE_SECTION)
+        f.write("# %s\n" % PAGE_HEADER)
+
+        for row in pages:
+            f.write(";".join(row) + "\n")
+
+        f.write("\n")
+        f.write("# Spec figures the card hides (-) or replaces, from tools/armory_hand.txt.\n")
+        f.write("%s\n" % FIGURE_SECTION)
+        f.write("# %s\n" % FIGURE_HEADER)
+
+        for row in figures:
+            f.write(";".join(row) + "\n")
 
         f.write("\n")
         f.write("# The pickup that names and pictures each inventory effect.\n")
@@ -578,8 +978,12 @@ def main():
 
     print("  ammo art: %d rows (%d sprite cases, %d classes with an ammotype)"
           % (len(art), ncases, ntypes))
-    print("  modes:    %d rows (%d weapons name a wheel, %d wheels parsed)"
-          % (len(modes), nweap, nwheel))
+    print("  modes:    %d rows (%d weapons name a wheel, %d wheels parsed, %d toggle rows)"
+          % (len(modes), nweap, nwheel, len(toggles)))
+    for w, g in sorted(whole.items()):
+        print("    whole wheel of %s needs %s" % (w, g))
+    print("  hand:     %d notes, %d keys, %d pages, %d figures; %d labels locked, %d accepted changes"
+          % (len(notes), len(keys), len(pages), len(figures), nlocked, ndrift))
 
     print("  powerups: %d" % len(powers))
     print("  upgrades: %d" % len(upgrades))

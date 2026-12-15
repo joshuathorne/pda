@@ -1,0 +1,303 @@
+// PDA_WeaponView: a weapon in the hand on a loop of steps (held, fired, alt-fired, reloaded), drawn through
+// a crop that eases from step to step. Each step's frames are walked once, when it is added.
+//
+// The walk follows the weapon layer as the engine runs it: sprite and frame carry through 0-tic states and
+// through "####" and "#" (p_pspr.cpp:521-531), gotos are followed, A_Jump takes its fall-through, and frames
+// that paint nothing (TNT1, a frame drawn by an overlay) are skipped.
+class PDA_WeaponView ui
+{
+	// Sprite indices with no art: "----" keeps sprite and frame, "####" keeps the sprite (info.cpp:387-393).
+	const SPR_FIXED    = 1;
+	const SPR_NOCHANGE = 2;
+
+	const WALK_MAX   = 400;	// states walked per step
+	const FRAMES_MAX = 150;	// frames kept per step
+	const ONCE_MAX   = 175;	// tics a played-once step runs at most
+	const EASE_TICS  = 8;	// crop travel between steps
+
+	// Frames of every step, flat: lump name and tics.
+	private Array<String> fName;
+	private Array<int> fTics;
+
+	// Per step: first frame, frame count, hold tics (0 plays the frames once), the tics a short
+	// once-step repeats to, its crop key and crop.
+	private Array<int> sFirst, sCount, sHold, sMin;
+	private Array<String> sKey;
+	private Array<PDA_Rect> sCrop;
+
+	// Playback.
+	private int step, frame, left, stepTic;
+
+	// Camera: the crop eases from camFrom to the step's crop over EASE_TICS.
+	private PDA_Rect camFrom;
+	private int camTic;
+
+	ui static PDA_WeaponView Create()
+	{
+		return new("PDA_WeaponView");
+	}
+
+	void Clear()
+	{
+		fName.Clear(); fTics.Clear();
+		sFirst.Clear(); sCount.Clear(); sHold.Clear(); sMin.Clear(); sKey.Clear(); sCrop.Clear();
+		step = 0; frame = 0; left = 0; stepTic = 0;
+		camFrom = null; camTic = EASE_TICS;
+	}
+
+	int Steps() const { return sFirst.Size(); }
+	bool Live() const { return sFirst.Size() > 0; }
+	String StepKey(int i) const { return (i >= 0 && i < sKey.Size()) ? sKey[i] : ""; }
+	int StepFrames(int i) const { return (i >= 0 && i < sCount.Size()) ? sCount[i] : 0; }
+	String StepFirst(int i) const { return (i >= 0 && i < sFirst.Size()) ? fName[sFirst[i]] : ""; }
+
+	// The step's frame that first shows last: the end of its Dump line.
+	String StepLast(int i) const
+	{
+		if (i < 0 || i >= sFirst.Size()) return "";
+
+		Array<String> uniq;
+		for (int k = sFirst[i]; k < sFirst[i] + sCount[i]; k++)
+			if (uniq.Find(fName[k]) == uniq.Size()) uniq.Push(fName[k]);
+
+		return uniq[uniq.Size() - 1];
+	}
+
+	void SetCrop(int i, PDA_Rect r) { if (i >= 0 && i < sCrop.Size()) sCrop[i] = r; }
+
+	// Appends the chain from `label` as a step; false when it shows nothing.
+	// hold > 0 loops the frames for that many tics; otherwise they play once, repeating while shorter
+	// than minTics. `idle` ends a played-once chain where it reaches it. `sub` swaps sprite bases,
+	// "FROM>TO" pairs joined by "+", for art a weapon swaps in its action code.
+	bool AddStep(readonly<Actor> def, String label, int hold, String idle = "", String sub = "",
+				 int minTics = 0)
+	{
+		if (!def || label.Length() == 0) return false;
+
+		State s = def.FindStateByString(label, true);
+		if (!s) return false;
+
+		State idleBase = (hold <= 0 && idle.Length() > 0) ? def.FindStateByString(idle, true) : null;
+
+		int first = fName.Size();
+		int n = Walk(s, idleBase, sub);
+		if (n <= 0) return false;
+
+		sFirst.Push(first);
+		sCount.Push(n);
+		sHold.Push(max(0, hold));
+		sMin.Push(max(0, minTics));
+		sKey.Push(sub.Length() > 0 ? label .. "~" .. sub : label);
+		sCrop.Push(FramesRect(first, n));
+
+		if (sFirst.Size() == 1) Restart();
+
+		return true;
+	}
+
+	// The union of frames first..first+count in anchor space (PDA_Viewport.Draw): a crop that holds the weapon at
+	// one scale across the step. A generated crop replaces it (SetCrop); without one, each frame would be fitted
+	// alone and the weapon would jump in size from frame to frame (Heretic's staff, Brutal Doom Platinum's shotgun).
+	private PDA_Rect FramesRect(int first, int count) const
+	{
+		double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+
+		for (int k = first; k < first + count; k++)
+		{
+			TextureID tex = TexMan.CheckForTexture(fName[k], TexMan.Type_Sprite);
+			if (!tex.IsValid()) continue;
+
+			vector2 sz = TexMan.GetScaledSize(tex);
+			vector2 off = TexMan.GetScaledOffset(tex);
+
+			x0 = min(x0, -off.x);
+			y0 = min(y0, -off.y);
+			x1 = max(x1, sz.x - off.x);
+			y1 = max(y1, sz.y - off.y);
+		}
+
+		return (x1 > x0 && y1 > y0) ? PDA_Rect.Make(x0, y0, x1 - x0, y1 - y0) : null;
+	}
+
+	// Walks from `s`, appending painted frames; returns how many.
+	private int Walk(State s, State idleBase, String sub)
+	{
+		Array<State> seen;
+		String base = "";
+		int frm = 0;
+		int added = 0, ran = 0;
+
+		for (int i = 0; i < WALK_MAX && s; i++)
+		{
+			if (seen.Find(s) != seen.Size()) break;
+			seen.Push(s);
+
+			if (i > 0 && idleBase && s.InStateSequence(idleBase)) break;
+
+			if (s.sprite != SPR_FIXED)
+			{
+				if (!s.bSameFrame) frm = s.Frame;
+				if (s.sprite != SPR_NOCHANGE) base = BaseOf(s);
+			}
+
+			if (s.Tics != 0)
+			{
+				String nm = NameOf(base, frm, sub);
+
+				if (nm.Length() > 0)
+				{
+					int t = s.Tics > 0 ? s.Tics : ONCE_MAX;
+
+					fName.Push(nm);
+					fTics.Push(t);
+					added++;
+					ran += t;
+				}
+
+				if (s.Tics < 0) break;
+			}
+
+			if (added >= FRAMES_MAX || ran >= ONCE_MAX) break;
+
+			s = s.NextState;
+		}
+
+		return added;
+	}
+
+	// The four-character sprite base a state names, or "" when its frame has no lump.
+	private clearscope static String BaseOf(State s)
+	{
+		if (!s.ValidateSpriteFrame()) return "";
+
+		TextureID tex = s.GetSpriteTexture(0);
+		if (!tex.IsValid()) return "";
+
+		return TexMan.GetName(tex).Left(4);
+	}
+
+	// Rotation-0 lump of a sprite base and frame, after `sub`; "" when it paints nothing.
+	private clearscope static String NameOf(String base, int frm, String sub)
+	{
+		if (base.Length() != 4) return "";
+
+		if (sub.Length() > 0)
+		{
+			Array<String> pairs;
+			sub.Split(pairs, "+", TOK_SKIPEMPTY);
+
+			for (int i = 0; i < pairs.Size(); i++)
+			{
+				Array<String> ft;
+				pairs[i].Split(ft, ">");
+
+				if (ft.Size() == 2 && ft[0] ~== base) { base = ft[1]; break; }
+			}
+		}
+
+		String nm = String.Format("%s%c0", base, 65 + frm);
+
+		return PDA_SpriteFrame.Paints(TexMan.CheckForTexture(nm, TexMan.Type_Sprite)) ? nm : "";
+	}
+
+	void Restart()
+	{
+		step = 0;
+		frame = 0;
+		stepTic = 0;
+		left = Live() ? fTics[sFirst[0]] : 0;
+		camFrom = null;
+		camTic = EASE_TICS;
+	}
+
+	// From the owner's Menu.Ticker, which runs while a menu pauses the playsim (menu.cpp:801-806).
+	void Tick()
+	{
+		if (!Live()) return;
+
+		stepTic++;
+		if (camTic < EASE_TICS) camTic++;
+
+		int hold = sHold[step];
+
+		if ((hold > 0 && stepTic >= hold) || (hold <= 0 && stepTic >= ONCE_MAX))
+		{
+			NextStep();
+			return;
+		}
+
+		if (--left > 0) return;
+
+		frame++;
+
+		if (frame >= sCount[step])
+		{
+			if (hold <= 0 && stepTic >= sMin[step])
+			{
+				NextStep();
+				return;
+			}
+
+			frame = 0;
+		}
+
+		left = fTics[sFirst[step] + frame];
+	}
+
+	private void NextStep()
+	{
+		camFrom = Camera();
+		camTic = 0;
+
+		step = (step + 1) % sFirst.Size();
+		frame = 0;
+		stepTic = 0;
+		left = fTics[sFirst[step]];
+	}
+
+	// The crop on screen: the step's own, eased in from the last; null draws the whole frame.
+	private PDA_Rect Camera() const
+	{
+		PDA_Rect to = sCrop[step];
+
+		if (!to || !camFrom || camTic >= EASE_TICS) return to;
+
+		double t = double(camTic) / EASE_TICS;
+		t = t * t * (3 - 2 * t);
+
+		return PDA_Rect.Make(camFrom.x + (to.x - camFrom.x) * t, camFrom.y + (to.y - camFrom.y) * t,
+							 camFrom.w + (to.w - camFrom.w) * t, camFrom.h + (to.h - camFrom.h) * t);
+	}
+
+	// The frame on screen, cropped into `box`; `fill` draws it as a silhouette (PDA_Viewport.Draw).
+	// False when nothing drew.
+	bool Draw(PDA_Rect box, double alpha, int fill = -1)
+	{
+		if (!Live()) return false;
+
+		int at = sFirst[step] + frame;
+		TextureID tex = TexMan.CheckForTexture(fName[at], TexMan.Type_Sprite);
+
+		return PDA_Viewport.Draw(box, tex, Camera(), alpha, false, fill);
+	}
+
+	// pda_dev readout and tools/make_weapon_crops.py input: `CROP <class> <key> <lump>...` per step.
+	void Dump(String cls) const
+	{
+		for (int i = 0; i < sFirst.Size(); i++)
+		{
+			Array<String> uniq;
+			String line = String.Format("CROP %s %s", cls, sKey[i]);
+
+			for (int k = sFirst[i]; k < sFirst[i] + sCount[i]; k++)
+			{
+				if (uniq.Find(fName[k]) != uniq.Size()) continue;
+
+				uniq.Push(fName[k]);
+				line = line .. " " .. fName[k];
+			}
+
+			Console.Printf("%s", line);
+		}
+	}
+}

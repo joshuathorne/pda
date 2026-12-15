@@ -139,10 +139,10 @@ class PDA_TabSettings : PDA_SharedTab
 	// Matching rows, excluding the group headings in work.mItems.
 	private int hits;
 
-	// While searching: each category's matching rows (Collect), and the category the results are narrowed
-	// to, -1 for all of them. A category with none leaves the column until the search is cleared.
+	// While searching: each category's matching rows, and whether its own name matches (Collect). A category
+	// with neither leaves the column until the search is cleared.
 	private Array<int> catHits;
-	private int scope;
+	private Array<bool> catNamed;
 
 	private int cursor;
 
@@ -272,6 +272,13 @@ class PDA_TabSettings : PDA_SharedTab
 	private int subHover;
 	private bool catRevealDue;			// DrawCats scrolls the keyboard's entry into view
 
+	// The kept place (Resume): the list's and the column's scroll, design units, applied by the first Draw
+	// that knows the body's height; -1 is none. A page change drops the list's (Rebuild).
+	private double rowsResume, catsResume;
+
+	// OnEnter ran on this page; only a visited tab keeps its place (Keep).
+	private bool entered;
+
 	// The journal. `steps`: newest last, Undo pops one. `firsts`: each row's value when first changed
 	// (each key's, on a binding row), for "(changed)" where the engine cannot read defaults.
 	private Array<PDA_SetStep> steps;
@@ -323,7 +330,6 @@ class PDA_TabSettings : PDA_SharedTab
 		catScroll = PDA_Scroll.Create();
 
 		query = "";
-		scope = -1;
 		cursor = 0;
 		rowH = 16;
 		category = -1;
@@ -332,6 +338,8 @@ class PDA_TabSettings : PDA_SharedTab
 		subHover = -1;
 		btnHot = -1;
 		keyPick = -1;
+		rowsResume = -1;
+		catsResume = -1;
 
 		// -1: row 0 is a valid row.
 		typing = -1;
@@ -346,9 +354,10 @@ class PDA_TabSettings : PDA_SharedTab
 
 	override void OnEnter()
 	{
-		// Each visit starts in the category column, on the first category, with an empty search and journal.
+		// Each visit opens where this tab's last visit left (Resume), else in the category column on the first
+		// category; the journal starts empty.
+		entered = true;
 		query = "";
-		scope = -1;
 		cursor = 0;
 		trail.Clear();
 		crumbs.Clear();
@@ -364,12 +373,114 @@ class PDA_TabSettings : PDA_SharedTab
 		catCursor = category;
 		subCursor = -1;
 		onCats = category >= 0;
+
+		let kept = Resume();
+
 		ListSubs();
+		if(subCursor >= subAct.Size()) subCursor = -1;
 
 		Rebuild();
 		Remark();
 
+		if(kept)
+		{
+			rowsResume = kept.rowsY;
+			catsResume = kept.catsY;
+
+			if(Searching() && !Shows(catCursor)) catCursor = max(FirstShown(), 0);
+
+			if(PDA_Report.On())
+				PDA_Report.Note(String.Format("SETTINGS resume %s walk %d \"%s\" cursor %d column %d scroll %.0f/%.0f",
+					CatKey(category), trail.Size(), query, cursor, onCats, rowsResume, catsResume));
+		}
+
 		if(PDA_Report.On()) ReportTree();
+	}
+
+	// A category's identity across visits: its kind and menu. "" for none.
+	private String CatKey(int c) const
+	{
+		if(c < 0 || c >= catKind.Size()) return "";
+
+		return String.Format("%d:%s", catKind[c], catAct[c]);
+	}
+
+	private int CatIndex(String key) const
+	{
+		if(key.Length() == 0) return -1;
+
+		for(int c = 0; c < catKind.Size(); c++)
+			if(CatKey(c) == key) return c;
+
+		return -1;
+	}
+
+	// Takes the place this tab class kept (Keep): its category, walk, search, cursor and the keyboard's
+	// column entry. A category or menu gone since ends the walk there. Returns the place, or null.
+	private PDA_SettingsPlace Resume()
+	{
+		let br = PDA_Bridge.Get();
+		let at = br ? br.PlaceOf(GetClassName()) : null;
+		if(!at) return null;
+
+		if(Categorized())
+		{
+			int c = CatIndex(at.catKey);
+			if(!CatLands(c)) return null;
+
+			category = c;
+
+			for(int i = 0; i < catKind.Size(); i++)
+				if(CatLands(i)) catMem[i] = at.MemOf(CatKey(i));
+
+			int k = CatIndex(at.columnKey);
+			catCursor = CatLands(k) ? k : c;
+		}
+
+		for(int i = 0; i < at.trail.Size() && i < at.crumbs.Size(); i++)
+		{
+			String act = at.trail[i];
+
+			FillReverb(act);
+			if(!CanHost(act)) break;
+
+			trail.Push(act);
+			crumbs.Push(at.crumbs[i]);
+		}
+
+		bool whole = trail.Size() == at.trail.Size();
+
+		query = Searchable() ? at.query : "";
+		cursor = whole ? at.cursor : 0;
+		onCats = at.onCats && category >= 0;
+		subCursor = catCursor == category ? at.subCursor : -1;
+
+		return at;
+	}
+
+	// Keeps this visit's place for the next (Resume).
+	private void Keep()
+	{
+		let br = PDA_Bridge.Get();
+		let at = br ? br.PlaceOf(GetClassName(), true) : null;
+		if(!at) return;
+
+		KeepPlace();
+
+		at.catKey = CatKey(category);
+		at.columnKey = CatKey(catCursor);
+		at.SetWalk(trail, crumbs);
+		at.query = query;
+		at.cursor = cursor;
+		at.subCursor = subCursor;
+		at.onCats = onCats;
+
+		for(int c = 0; c < catKind.Size(); c++)
+			if(CatLands(c)) at.SetMem(CatKey(c), catMem[c]);
+
+		// An offset no Draw has applied yet is still the one to keep.
+		at.rowsY = rowsResume >= 0 ? rowsResume : (geoU > 0 && scroll ? scroll.scroll / geoU : 0);
+		at.catsY = catsResume >= 0 ? catsResume : (geoU > 0 && catScroll ? catScroll.scroll / geoU : 0);
 	}
 
 	// Fills ReverbSelect or ReverbSave, as their engine menus do on opening (reverbedit.zs, Init).
@@ -484,11 +595,13 @@ class PDA_TabSettings : PDA_SharedTab
 		if(peeking && !CurPeekable()) LeavePeek();
 	}
 
-	// Releases borrowed state. A pending key capture would leave mWaiting set on the engine's
-	// item, showing PRESS A KEY in the stock menu.
+	// Releases borrowed state, then keeps the place. A pending key capture would leave mWaiting set on the
+	// engine's item, showing PRESS A KEY in the stock menu. Closing the device calls this on every tab.
 	override void OnLeave()
 	{
 		Release();
+
+		if(entered) Keep();
 	}
 
 	private void Release()
@@ -801,7 +914,7 @@ class PDA_TabSettings : PDA_SharedTab
 		if(category < 0) return;
 
 		onCats = true;
-		catCursor = !Searching() ? category : scope >= 0 ? scope : max(FirstShown(), 0);
+		catCursor = !Searching() ? category : max(FirstShown(), 0);
 		subCursor = Searching() ? -1 : ActiveSub();
 	}
 
@@ -929,6 +1042,8 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		if(!work) return;
 
+		rowsResume = -1;
+
 		Release();
 		Fill();
 	}
@@ -945,8 +1060,6 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(query.Length() == 0)
 		{
-			scope = -1;
-
 			Array<OptionMenuItem> src;
 			SourceRows(src);
 
@@ -966,16 +1079,6 @@ class PDA_TabSettings : PDA_SharedTab
 			query.MakeUpper().Split(terms, " ", TOK_SKIPEMPTY);
 
 			Collect();
-
-			// A narrowing to a category the query no longer reaches widens to every category.
-			if(scope >= 0 && (scope >= catHits.Size() || catHits[scope] == 0))
-			{
-				scope = -1;
-				work.mItems.Clear();
-				workMenu.Clear();
-				hits = 0;
-				Collect();
-			}
 
 			if(PDA_Report.On())
 				PDA_Report.Note(String.Format(
@@ -1074,11 +1177,13 @@ class PDA_TabSettings : PDA_SharedTab
 	}
 
 	// Fills `work` with the rows that match, each group under its menu's title. With categories, the walk is
-	// theirs, in the column's order and each menu once, and counts each category's matches in catHits; with a
-	// scope, only that category's rows are kept. Without them it walks from the root.
+	// theirs, in the column's order and each menu once; it counts each category's matches in catHits and tests
+	// its name, its menu's and its submenus' (catNamed), so a mod or a category is found by name. Without
+	// categories it walks from the root.
 	private void Collect()
 	{
 		catHits.Clear();
+		catNamed.Clear();
 
 		Array<String> seen;
 
@@ -1088,7 +1193,7 @@ class PDA_TabSettings : PDA_SharedTab
 			Reachable(RootMenu(), seen, menus, 0);
 
 			for(int m = 0; m < menus.Size(); m++)
-				Gather(menus[m].mItems, String.Format("%s", menus[m].mMenuName), StringTable.Localize(menus[m].mTitle), true);
+				Gather(menus[m].mItems, String.Format("%s", menus[m].mMenuName), StringTable.Localize(menus[m].mTitle));
 
 			return;
 		}
@@ -1096,13 +1201,14 @@ class PDA_TabSettings : PDA_SharedTab
 		for(int c = 0; c < catKind.Size(); c++)
 		{
 			catHits.Push(0);
+			catNamed.Push(false);
 			if(!CatLands(c)) continue;
 
-			bool keep = scope < 0 || scope == c;
+			catNamed[c] = NameMatches(c);
 
 			if(catKind[c] == CAT_GENERAL)
 			{
-				catHits[c] = Gather(general, RootMenu(), catText[c], keep);
+				catHits[c] = Gather(general, RootMenu(), catText[c]);
 				continue;
 			}
 
@@ -1111,16 +1217,30 @@ class PDA_TabSettings : PDA_SharedTab
 
 			for(int m = 0; m < menus.Size(); m++)
 				catHits[c] += Gather(menus[m].mItems, String.Format("%s", menus[m].mMenuName),
-									 StringTable.Localize(menus[m].mTitle), keep);
+									 StringTable.Localize(menus[m].mTitle));
 		}
 	}
 
-	// The rows of `items` (menu `menuName`) that match, under the heading `title`, kept in `work` when `keep`
-	// is set. Returns how many match.
-	private int Gather(in Array<OptionMenuItem> items, String menuName, String title, bool keep)
+	// Every term in category `c`'s name, its menu's name or a submenu's name.
+	private bool NameMatches(int c) const
+	{
+		Array<String> subs, subLabels;
+		if(catKind[c] == CAT_MENU) SubsOf(catAct[c], subs, subLabels);
+
+		String hay = catText[c].MakeUpper() .. " " .. catAct[c].MakeUpper();
+		for(int k = 0; k < subLabels.Size(); k++) hay = hay .. " " .. subLabels[k].MakeUpper();
+
+		for(int t = 0; t < terms.Size(); t++)
+			if(hay.IndexOf(terms[t]) < 0) return false;
+
+		return true;
+	}
+
+	// The rows of `items` (menu `menuName`) that match, under the heading `title`. Returns how many.
+	private int Gather(in Array<OptionMenuItem> items, String menuName, String title)
 	{
 		// Heading pushed first and popped below if no row matches; menus without a Title get none.
-		if(keep && title.Length() > 0)
+		if(title.Length() > 0)
 		{
 			let head = new("OptionMenuItemStaticText");
 			head.Init(title, 1);
@@ -1145,14 +1265,13 @@ class PDA_TabSettings : PDA_SharedTab
 			if(!Matches(item, roomKey)) continue;
 
 			found++;
-			if(!keep) continue;
 
 			work.mItems.Push(item);
 			workMenu.Push(menuName);
 			hits++;
 		}
 
-		if(keep && work.mItems.Size() == mark && mark > 0 && IsHeading(work.mItems[mark - 1]))
+		if(work.mItems.Size() == mark && mark > 0 && IsHeading(work.mItems[mark - 1]))
 		{
 			work.mItems.Pop();
 			workMenu.Pop();
@@ -1163,8 +1282,8 @@ class PDA_TabSettings : PDA_SharedTab
 
 	private bool Searching() const { return query.Length() > 0; }
 
-	// Whether column entry `c` shows: every one while browsing; while searching, a category with matches,
-	// and the MODS heading over one, but no gap.
+	// Whether column entry `c` shows: every one while browsing; while searching, a category with matches or
+	// whose name matches, and the MODS heading over one, but no gap.
 	private bool Shows(int c) const
 	{
 		if(!Searching()) return true;
@@ -1178,7 +1297,7 @@ class PDA_TabSettings : PDA_SharedTab
 			return false;
 		}
 
-		return CatLands(c) && c < catHits.Size() && catHits[c] > 0;
+		return CatLands(c) && c < catHits.Size() && (catHits[c] > 0 || catNamed[c]);
 	}
 
 	// The first category that shows, or -1.
@@ -1188,21 +1307,6 @@ class PDA_TabSettings : PDA_SharedTab
 			if(CatLands(c) && Shows(c)) return c;
 
 		return -1;
-	}
-
-	// Narrows the results to category `c`, or widens them again when they are already narrowed to it.
-	private void ScopeTo(int c, bool toggle)
-	{
-		if(!CatLands(c) || !Shows(c)) return;
-
-		catCursor = c;
-		subCursor = -1;
-		catRevealDue = true;
-		scope = toggle && scope == c ? -1 : c;
-		cursor = 0;
-		if(scroll) scroll.Home();
-
-		Rebuild();
 	}
 
 	// Readout: with pda_dev 1, entering the tab prints a tally of the whole tree, names every door
@@ -1844,17 +1948,6 @@ class PDA_TabSettings : PDA_SharedTab
 			return true;
 		}
 
-		// Narrowed results widen to every category, then the search clears.
-		if(Searching() && scope >= 0)
-		{
-			scope = -1;
-			cursor = 0;
-			if(scroll) scroll.Home();
-			Rebuild();
-
-			return true;
-		}
-
 		if(query.Length() > 0)
 		{
 			query = "";
@@ -1945,7 +2038,7 @@ class PDA_TabSettings : PDA_SharedTab
 	}
 
 	// Up and down in the category column, through the open category's submenus; the page follows. While
-	// searching, through the categories with matches, each narrowing the results to it.
+	// searching, through the categories it found, the results staying until one is opened.
 	private void MoveCategory(int dy)
 	{
 		int n = catKind.Size();
@@ -1963,7 +2056,9 @@ class PDA_TabSettings : PDA_SharedTab
 
 				if(CatLands(from) && Shows(from))
 				{
-					ScopeTo(from, false);
+					catCursor = from;
+					subCursor = -1;
+					catRevealDue = true;
 					Menu.MenuSound("menu/cursor");
 					return;
 				}
@@ -1999,17 +2094,10 @@ class PDA_TabSettings : PDA_SharedTab
 		}
 	}
 
-	// Enter or Right in the column: the page of the keyboard's entry, with the keyboard in it; while searching,
-	// its results.
+	// Enter or Right in the column: the page of the keyboard's entry, with the keyboard in it. Opening a
+	// category clears the search.
 	private void OpenColumnPlace()
 	{
-		if(Searching())
-		{
-			if(catCursor != scope) ScopeTo(catCursor, false);
-			EnterPage();
-			return;
-		}
-
 		if(catCursor != category) SelectCategory(catCursor);
 		else if(subCursor >= 0)   OpenSub(subCursor);
 		else                      SelectCategory(category);
@@ -2295,10 +2383,7 @@ class PDA_TabSettings : PDA_SharedTab
 			if(c >= 0)
 			{
 				onCats = true;
-
-				if(Searching()) ScopeTo(c, true);
-				else            SelectCategory(c);
-
+				SelectCategory(c);
 				Menu.MenuSound("menu/choose");
 				return;
 			}
@@ -3513,6 +3598,12 @@ class PDA_TabSettings : PDA_SharedTab
 		scroll.Draw(null, page.skin, u, 1.0);
 
 		// The body's height is known from here; the scroll shows next frame.
+		if(rowsResume >= 0)
+		{
+			scroll.scroll = clamp(int(rowsResume * u), 0, scroll.MaxScroll());
+			rowsResume = -1;
+		}
+
 		if(revealDue)
 		{
 			revealDue = false;
@@ -3676,13 +3767,13 @@ class PDA_TabSettings : PDA_SharedTab
 				continue;
 			}
 
-			// While searching, the category the results are narrowed to, with each one's count.
-			bool here = open ? c == category : c == scope;
+			bool here = c == category && open;
 
-			DrawEntry(f, catText[c], catSet[c], catScl[c], lx, rx, CAT_PAD, 0, sy, h, here && (!open || inSub < 0),
+			DrawEntry(f, catText[c], catSet[c], catScl[c], lx, rx, CAT_PAD, 0, sy, h, here && inSub < 0,
 					  onCats && c == catCursor && subCursor < 0, c == catHover, here, u);
 
-			if(!open && c < catHits.Size())
+			// While searching, each category's matching settings; one found by its name alone shows none.
+			if(!open && c < catHits.Size() && catHits[c] > 0)
 			{
 				String count = String.Format("%d", catHits[c]);
 				double cs = CAT_SCL * u;
@@ -3713,6 +3804,12 @@ class PDA_TabSettings : PDA_SharedTab
 		catScroll.Draw(null, page.skin, u, 1.0);
 
 		// The scroll shows next frame.
+		if(catsResume >= 0)
+		{
+			catScroll.scroll = clamp(int(catsResume * u), 0, catScroll.MaxScroll());
+			catsResume = -1;
+		}
+
 		if(catRevealDue)
 		{
 			catRevealDue = false;
@@ -3765,7 +3862,7 @@ class PDA_TabSettings : PDA_SharedTab
 	// for a row that can be watched, and the count of changed settings. Returns the y below.
 	private double DrawPageHead(Font f, double lx, double rx, double y, double u)
 	{
-		String title = Searching() ? (scope >= 0 && scope < catText.Size() ? "RESULTS IN " .. catText[scope].MakeUpper() : "RESULTS")
+		String title = Searching() ? "RESULTS"
 					 : (category >= 0 && category < catText.Size() ? catText[category] : RootLabel());
 
 		double scl = PAGE_SCL * u;
@@ -3773,8 +3870,6 @@ class PDA_TabSettings : PDA_SharedTab
 
 		double bs = HINT_SCL * u;
 		double bh = max(th, PDA_Legend.Height(u) * 0.85);
-
-		LabelText(f, title, lx + 10 * u, MidTop(y, bh, th), Font.CR_WHITE, scl, 1.0, true);
 
 		bool any = false;
 
@@ -3798,9 +3893,13 @@ class PDA_TabSettings : PDA_SharedTab
 		if(moved > 0)
 		{
 			String c = String.Format("%d CHANGED", moved);
-			page.PText(f, c, x - 6 * u - page.PWidth(f, c, bs), MidTop(y, bh, page.PHeight(f, bs)), Font.CR_GOLD, bs,
-					   false, 1.0);
+			x -= 6 * u + page.PWidth(f, c, bs);
+			page.PText(f, c, x, MidTop(y, bh, page.PHeight(f, bs)), Font.CR_GOLD, bs, false, 1.0);
 		}
+
+		// The title, after the buttons, shrunk to the room they leave.
+		double ts = page.PShrink(f, title, scl, x - lx - 10 * u - ACTION_GAP * u, true);
+		LabelText(f, title, lx + 10 * u, MidTop(y, bh, page.PHeight(f, ts, true)), Font.CR_WHITE, ts, 1.0, true);
 
 		// pda_dev 1: the center of UNDO, on change.
 		if(PDA_Report.On())

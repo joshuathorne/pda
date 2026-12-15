@@ -177,12 +177,12 @@ class PDA_Skin ui
 	// capitals, or its capitals alone are hard to read.
 	bool smallCaps;
 
-	// The navigation pda_nav's Theme's Own shows, PDA_Page.ENav.
+	// The navigation pda_nav's Auto shows, PDA_Page.ENav.
 	int nav;
 
-	// The rail's form (NAV_RAIL or NAV_LIST) and side, and the wheel's side, PDA_Layout.ENavEdge; -1 until a
-	// role sets one (RailForm, RailEdge, WheelEdge). The bar's edge is the player's (pda_bar_edge).
-	int railNav, railAt, wheelAt;
+	// The rail's form (NAV_RAIL or NAV_LIST) and side, the wheel's side and the bar's edge, PDA_Layout.ENavEdge;
+	// -1 until a role sets one (RailForm, RailEdge, WheelEdge, BarEdge).
+	int railNav, railAt, wheelAt, barAt;
 
 	// The most destinations the wheel shows at once; 0 is all of them.
 	int wheelShows;
@@ -243,6 +243,12 @@ class PDA_Skin ui
 	// Icon set suffix: the rail tries `<stem><suffix>.png` first, then the declared path.
 	String iconSuffix;
 
+	// The rail's, bar's and wheel's icons as stencils: iconInk at rest, iconInkOn for the open destination
+	// (alpha 0 follows iconInk). For an icon set that vanishes on the theme's seats; without iconInked the icons
+	// draw as they are.
+	Color iconInk, iconInkOn;
+	bool iconInked;
+
 	// Icon lookup with the suffix fallback; an invalid TextureID when neither resolves.
 	TextureID ResolveIcon(String path) const
 	{
@@ -289,8 +295,8 @@ class PDA_Skin ui
 	bool barIcons, barNames;
 
 	// The bar's art, drawn for the top edge and mirrored at the bottom: behind it, and each destination's
-	// cell and the open one's. A side rail's (PDA_Tabs) rows the same.
-	PDA_NineSlice barStripArt, barCellArt, barCellOnArt, railCellArt, railCellOnArt;
+	// cell and the open one's. A side rail's (PDA_Tabs) rows the same, and the row under the pointer's.
+	PDA_NineSlice barStripArt, barCellArt, barCellOnArt, railCellArt, railCellOnArt, railCellHotArt;
 
 	// Headings drawn at a raw scale under this are set in `face`; 0 sets every heading in `headFace`.
 	double headLeast;
@@ -364,9 +370,10 @@ class PDA_Skin ui
 		return railNav >= 0 ? railNav : nav == PDA_Page.NAV_LIST ? nav : PDA_Page.NAV_RAIL;
 	}
 
-	// The rail's side and the wheel's: their own, else the left.
+	// The rail's side and the wheel's: their own, else the left. The bar's edge: its own, else the top.
 	int RailEdge() const { return railAt >= 0 ? railAt : PDA_Layout.NAV_LEFT; }
 	int WheelEdge() const { return wheelAt >= 0 ? wheelAt : PDA_Layout.NAV_LEFT; }
+	int BarEdge() const { return barAt >= 0 ? barAt : PDA_Layout.NAV_TOP; }
 
 	ui static PDA_Skin Default()
 	{
@@ -418,6 +425,7 @@ class PDA_Skin ui
 		s.railNav     = -1;
 		s.railAt      = -1;
 		s.wheelAt     = -1;
+		s.barAt       = -1;
 		s.whiteText   = -1;
 		s.grayText    = -1;
 		s.dimText     = -1;
@@ -444,6 +452,7 @@ class PDA_Skin ui
 		s.railIconsOnly = false;
 		s.barIcons    = true;
 		s.barNames    = true;
+		s.iconInked   = false;
 
 		s.grid        = Color(120, 170, 210);
 		s.gridAlpha   = 0.16;
