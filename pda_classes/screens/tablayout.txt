@@ -55,8 +55,10 @@ class PDA_TabLayout : PDA_TabSettings
 	const PICTURE_ACT = "*picture";
 	const PLAY_ACT = "*play";
 
-	// CONTROLLER's pages: the engine's options, "*controller"; a connected controller's, "*pad<index>".
+	// CONTROLLER's pages: the engine's options, "*controller"; its rumble, "*rumble"; a connected controller's,
+	// "*pad<index>".
 	const CONTROLLER_ACT = "*controller";
+	const RUMBLE_ACT = "*rumble";
 	const PAD_ACT = "*pad";
 
 	// The sticks' readout: each square's side, design units.
@@ -169,6 +171,12 @@ class PDA_TabLayout : PDA_TabSettings
 		AddCat(CAT_MENU, CONTROLLER_ACT, "Options");
 		catElem.Push(-1);
 
+		if(pads.rumble.Size() > 0)
+		{
+			AddCat(CAT_MENU, RUMBLE_ACT, "Rumble");
+			catElem.Push(-1);
+		}
+
 		for(int i = 0; i < pads.names.Size(); i++)
 		{
 			AddCat(CAT_MENU, String.Format("%s%d", PAD_ACT, i), pads.names[i]);
@@ -222,6 +230,7 @@ class PDA_TabLayout : PDA_TabSettings
 	override bool OwnRows(String here, out Array<OptionMenuItem> rows, out Array<String> menus) const
 	{
 		if(pads && here == CONTROLLER_ACT) return pads.OptionRows(rows, menus);
+		if(pads && here == RUMBLE_ACT) return pads.RumbleRows(rows, menus);
 		if(pads && here.IndexOf(PAD_ACT) == 0) return pads.PadRows(here.Mid(PAD_ACT.Length()).ToInt(), rows, menus);
 
 		if(!found) return false;
@@ -345,11 +354,11 @@ class PDA_TabLayout : PDA_TabSettings
 	}
 
 	// The look stick's view. On a CONTROLLER page in a level, a turn or look from the stick asks PDA_PadHold to
-	// hold the player and freeze the level; once the hold is in place the menu lets play run (Menu.OnNoPause,
-	// p_tick.cpp:110-127), so the turn shows behind the panel. The stick reaches play under a menu: UZDoom 5 polls
-	// bound axes every tic (c_buttons.cpp:141-153, ButtonMap::GetAxes) while the menu takes every button press
-	// (menu.cpp:751-850). REST_TICS at rest pause play again and end the hold. A netgame never pauses (p_tick.cpp:113),
-	// so its view turns without one.
+	// hold the player and freeze the level; once the hold is in place the menu lets play run (Menu.OnNoPause), so the
+	// turn shows behind the panel. The stick reaches play under a menu: UZDoom 5 polls bound axes every tic while the
+	// menu takes every button press. REST_TICS at rest pause play again and end the hold. A netgame runs under menus,
+	// so its view turns as it is. UZDoom 5.0.3 source: p_tick.cpp:110-127, c_buttons.cpp:141-153 (ButtonMap::GetAxes),
+	// menu.cpp:751-838.
 	private void UpdateLive()
 	{
 		bool can = OnPads() && ready && !multiplayer && !demoplayback && !page.Asking() && !page.Entering();
@@ -984,7 +993,8 @@ class PDA_TabLayout : PDA_TabSettings
 		if(on && !on.GetBool())                                      return "CONTROLLER SUPPORT IS OFF";
 		if(!pads || pads.names.Size() == 0)                          return "NO CONTROLLER FOUND";
 		if(pads.Unbound() == PDA_LayoutPads.STICK_KEYS)              return "STICKS UNBOUND: BIND STICKS ON OPTIONS";
-		if(!ready)                                                   return "LOOK STICK: TURNS THE VIEW IN A LEVEL";
+		if(gamestate != GS_LEVEL || !PDA_Bridge.LevelIsRun())        return "LOOK STICK: TURNS THE VIEW IN A LEVEL";
+		if(!ready)                                                   return "LOOK STICK: " .. why;
 		if(multiplayer)                                              return "LOOK STICK: TURNS THE VIEW";
 
 		return "LOOK STICK: TURNS THE VIEW, MONSTERS WAIT";
@@ -1962,15 +1972,22 @@ class PDA_LayoutFinder ui
 // CONTROLLER's pages. Options: the engine's controller options (JoystickOptions) less its controller doors and the
 // notes that name them, with Bind sticks under the switch that turns controllers on. Each connected controller: the
 // rows the engine's own builder gives it (OptionMenuItemJoyConfigMenu.SetController), which hold its engine object.
-// The engine fills JoystickOptions with new doors whenever a controller comes, goes or is switched off
-// (joystickmenu.cpp:207-262, UpdateJoystickMenu), and switching XInput off deletes the objects at once
-// (i_xinput.cpp:1050-1059); a page whose door is gone is built again (Stale). Also each tic's stick output (Sample).
+// The engine fills JoystickOptions with new doors whenever a controller comes, goes or is switched off, and switching
+// XInput off deletes the objects at once; a page whose door is gone is built again (Stale). UZDoom 5.0.3 source:
+// joystickmenu.cpp:207-262 (UpdateJoystickMenu), i_xinput.cpp:1050-1059. Also each tic's stick output (Sample).
 class PDA_LayoutPads ui
 {
 	Array<OptionMenuItem> options;
 	Array<String> names;
 	Array<OptionMenuDescriptor> pages;
 	PDA_StickBindRow bindRow;
+
+	// Rumble: the engine's haptics rows (HapticsOptions, UZDoom 5), then a one-second test pulse at full strength
+	// on every motor through the engine's rumble command (UZDoom 5.0.3 source, m_haptics.cpp CCMD rumble), which
+	// the strength rows scale. Empty where the engine has no haptics.
+	Array<OptionMenuItem> rumble;
+	OptionMenuItemCommand testRow;
+	const TEST_LINE = "rumble 35 1 1 1 1";
 
 	// The door each page was built from, in JoystickOptions' order.
 	private Array<OptionMenuItem> doors;
@@ -1996,8 +2013,19 @@ class PDA_LayoutPads ui
 		names.Clear();
 		pages.Clear();
 		doors.Clear();
+		rumble.Clear();
 
 		if(!bindRow) bindRow = new("PDA_StickBindRow").Make();
+
+		let hm = OptionMenuDescriptor(MenuDescriptor.GetDescriptor('HapticsOptions'));
+
+		if(hm)
+		{
+			for(int i = 0; i < hm.mItems.Size(); i++) rumble.Push(hm.mItems[i]);
+
+			if(!testRow) testRow = new("OptionMenuItemCommand").Init("Test rumble", TEST_LINE);
+			rumble.Push(testRow);
+		}
 
 		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor('JoystickOptions'));
 		if(!om) return;
@@ -2021,8 +2049,8 @@ class PDA_LayoutPads ui
 		}
 	}
 
-	// A controller's page, its rows named in player terms. Class names stay strings: below UZDoom 5 the curve,
-	// threshold and reset rows have no classes.
+	// A controller's page, its rows named in player terms. Class names stay strings: the curve, threshold and reset
+	// row classes exist from UZDoom 5 on.
 	private void AddPage(OptionMenuItemJoyConfigMenu door)
 	{
 		let d = OptionMenuDescriptor(new("OptionMenuDescriptor"));
@@ -2045,7 +2073,7 @@ class PDA_LayoutPads ui
 	}
 
 	// The custom curve's points, labeled X1 Y1 X2 Y2 by the engine: the push and speed of two Bezier control points
-	// between rest (0,0) and a full push (1,1) (m_joy.cpp:496-504).
+	// between rest (0,0) and a full push (1,1) (UZDoom 5.0.3 source, m_joy.cpp:496-504).
 	private clearscope static String CurveLabel(String lab)
 	{
 		if(lab == "X1") return "Curve point 1 push";
@@ -2119,6 +2147,17 @@ class PDA_LayoutPads ui
 		return true;
 	}
 
+	bool RumbleRows(out Array<OptionMenuItem> rows, out Array<String> menus) const
+	{
+		for(int i = 0; i < rumble.Size(); i++)
+		{
+			rows.Push(rumble[i]);
+			menus.Push("HapticsOptions");
+		}
+
+		return true;
+	}
+
 	bool PadRows(int at, out Array<OptionMenuItem> rows, out Array<String> menus) const
 	{
 		if(at < 0 || at >= pages.Size()) return true;
@@ -2137,6 +2176,7 @@ class PDA_LayoutPads ui
 	{
 		if(!item) return "";
 		if(item == bindRow) return "Binds the stick directions without a bind: left stick moves, right stick turns and looks.";
+		if(item == testRow) return "One second on every motor at full pattern strength, scaled by the strength above.";
 
 		Name cls = item.GetClassName();
 
@@ -2152,6 +2192,13 @@ class PDA_LayoutPads ui
 		[act, unused] = item.GetAction();
 
 		if(act == 'm_blockcontrollers')  return "The controller does nothing in menus, this device included.";
+		if(act == 'cl_analog_sensitivity_yaw')   return "How fast a full push turns you: at 1.0 about 246 degrees a second.";
+		if(act == 'cl_analog_sensitivity_pitch') return "How fast a full push looks up or down: at 1.0 as fast as turning at 1.0.";
+		if(act == 'haptics_compat')      return "A sound with no rumble of its own: Match guesses one from its name, All gives a medium pulse, None stays still, Warn guesses and prints it.";
+		if(act == 'haptics_do_menus')    return "Menu sounds rumble.";
+		if(act == 'haptics_do_action')   return "The sounds you and your shots make rumble: weapons, melee, pickups.";
+		if(act == 'haptics_do_damage')   return "Getting hurt and dying rumble.";
+		if(act == 'haptics_do_world')    return "Landing, quakes, being pushed, teleporting and secrets rumble.";
 		if(act == 'cl_analog_run')       return "A full push on the move stick runs.";
 		if(act == 'cl_analog_straferun') return "A diagonal push runs as fast as a straight one.";
 
@@ -2159,8 +2206,8 @@ class PDA_LayoutPads ui
 	}
 
 	// This tic's stick output. A played tic leaves the command as the player's think changed it (CF_FROZEN zeroes
-	// the move), with the command as built in original_cmd (p_user.cpp:1676-1677); a paused tic leaves the command
-	// as built (G_Ticker copies it in every tic, g_game.cpp:1336-1345).
+	// the move), with the command as built in original_cmd; a paused tic leaves the command as built, since G_Ticker
+	// copies it in every tic. UZDoom 5.0.3 source: p_user.cpp:1676-1677, g_game.cpp:1337-1348.
 	void Sample()
 	{
 		bool ran = level.maptime != sampledAt;
@@ -2183,7 +2230,7 @@ class PDA_LayoutPads ui
 			side = players[consoleplayer].cmd.sidemove;
 		}
 
-		// A full run is the game's run speed shifted into the command (g_game.cpp:900-901).
+		// A full run is the game's run speed shifted into the command (UZDoom 5.0.3 source, g_game.cpp:900-901).
 		double runF = max(1.0, gameinfo.normforwardmove[1] * 256);
 		double runS = max(1.0, gameinfo.normsidemove[1] * 256);
 

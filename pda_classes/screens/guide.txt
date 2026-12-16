@@ -1,4 +1,5 @@
-// PDA_Guide: entry list on the left, page of text, images and video on the right.
+// PDA_Guide: entry list on the left, page of text, images and video on the right. A page's MEDIA
+// block puts its images and video in a column on the left or right of its text.
 // The guide.* protocol and the page blocks are pda_themes docs/skills.md. One nesting level.
 class PDA_Guide ui
 {
@@ -9,6 +10,7 @@ class PDA_Guide ui
 	const GUTTER   =  24.0;		// list to page
 	const COL_GAP  =  54.0;		// prose to media
 	const MEDIA_PART = 0.60;	// the media's share of the pane beside prose
+	const MEDIA_SIDE = 0.45;	// its share when the page places it (MEDIA;LEFT or MEDIA;RIGHT)
 	const MEDIA_GAP  = 14.0;	// prose to the media under it
 	const OVER_MOST  = 0.45;	// most of the pane's height for prose over media
 	const PAD      =  42.0;		// inside the panel frame
@@ -561,6 +563,19 @@ class PDA_Guide ui
 			return;
 		}
 
+		// A page that places its media gets a column on that side, beside the prose.
+		int side = MediaSide();
+		if(side != 0)
+		{
+			double colW = (inner - COL_GAP * u) * MEDIA_SIDE;
+			double proseW = inner - COL_GAP * u - colW;
+
+			// Drawn before the prose so the scroll clip, edge rules and scrollbar never cross it.
+			DrawMedia(f, sk, side < 0 ? left : left + inner - colW, innerY, colW, innerH, VID_MAX * u, u);
+			DrawProse(f, sk, side < 0 ? left + colW + COL_GAP * u : left, innerY, proseW, innerH, u);
+			return;
+		}
+
 		// Short prose is over its media; longer prose beside it.
 		double tall = Prose(f, sk, left, 0, inner - BAR_LANE * u, u, false) + MEDIA_GAP * u;
 
@@ -661,6 +676,22 @@ class PDA_Guide ui
 		}
 
 		return y;
+	}
+
+	// The side a MEDIA block places the page's media: -1 left, 1 right, 0 the page's own layout.
+	private int MediaSide() const
+	{
+		for(int i = 0; i < blocks.Size(); i++)
+		{
+			Array<String> p;
+			blocks[i].Split(p, ";");
+
+			if(p.Size() < 2 || p[0] != "MEDIA") continue;
+			if(p[1] ~== "LEFT") return -1;
+			if(p[1] ~== "RIGHT") return 1;
+		}
+
+		return 0;
 	}
 
 	// Whether the page has an IMAGE or VIDEO block. Tests the split blocks so payload text
