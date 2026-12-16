@@ -350,9 +350,9 @@ New rail icons need a Font Awesome line in `credits.txt`.
 
 The order and its rules are in README.md Load order; consumer load errors are in `../pda_themes/DEVELOPING.md` Load order.
 
-- The end-of-level tally draws Doom's layout in Doom and Chex Quest and `RavenStatusScreen`'s in the other games (`DrawRaven`, in `PDA_StatusScreen` and the arcade's `CSH_ResultsScreen`).
-- `statscreen_single`: last archive wins (`gi.cpp:477`; read at `wi_stuff.cpp:1168`). The PDA names `CSH_StatusScreen`; the arcade names its device-free `CSH_ResultsScreen`.
-- Three archives set `statscreen_single`: `joshs_arcade_doom.pk3`, `pda.pk3`, The City of the Damned. ZScript cannot read the settled value; check it at a real intermission in a live run.
+- The end-of-level tally draws Doom's layout in Doom and Chex Quest and `RavenStatusScreen`'s in the other games (`DrawRaven`, in `PDA_StatusScreen`).
+- `statscreen_single`: last archive wins (`gi.cpp:477`; read at `wi_stuff.cpp:1168`). The PDA names `CSH_StatusScreen`; the arcade sets none.
+- Three archives set `statscreen_single`: `pda.pk3`, Project Brutality (`PB_DoomStatusScreen`, loaded before the PDA), The City of the Damned. ZScript cannot read the settled value; check it at a real intermission in a live run.
 - `temporal_teleportation.pk3` and `pda.pk3` both declare `Temporal_Handler`.
 - Player profile: `E:/M.Doom/roms/Project Brutality.zdl`.
 
@@ -700,7 +700,7 @@ Unheard by ear: the sounds of `pda_themes`' `tools/make_sound.py`.
 | Wasteland (`pda_themes/wasteland.zs`; CODEC until 2026-12-15) | made after Siren's codec calls; "now the ashes theme", renamed WASTELAND by the user's pick (2026-12-15; the arcade's Wasteland pairs with it by `theme.skin`, the arcade's Codec stays Siren's and pairs with none): `skin.for` Ashes, goes on first in Ashes (`Ashesmap`), the wheel on the left by default. Its text was "not easily readable" in SETTINGS: VT323 is no true pixel font (a 40-unit dot grid), so its faces are rasterized at 25 px, where a dot is a pixel, 2 units a dot (`textPixel=2`), and `textPairAt=1200` keeps it at 1 screen pixel a dot below 1200 (1080p fits) and 2 above (1440p). Side rail frame off (`railFrame=0`, the user via m-doom-e3) |
 | Console, Brutal | removed at the user's request. `PDA_Skin.Default` stays as the base of the others |
 | PRAETOR (`pda_themes/praetor.zs`, art by `tools/make_praetor.py`) | for the Doom 4 conversions; the user named Embers of Armageddon the best of them (2026-12-15), so it follows Embers: menus in Michroma (Embers' own menu face, OFL), the game dimmed red as behind its menus, the open name boxed in red with `>>` chevrons, HUD-style frosted glass, dossier tabs along the top, the rot as a burn (char, then glowing coal). Research frames: `E:/tmp/d4look` (Embers title, menus and six Doom II maps; `run.ps1 -Game X -Mode title|maps`). Its weapon wheel was rejected the same day: "no wheel. Too corny"; it has no wheel. Goes on first in any D4 game (`Playing()`, the presence markers) |
-| The Dark Sanctum (`pda_themes/sanctum.zs`) | Doom's hell in church, a wheel and the shatter. Removed 2026-12-12, restored 2026-12-14 at the user's request from the 12-12 copy. Its first rail (a boxed list of stained-glass roundels) was rethought at the user's request the same day: a hymn board of black marble (`board9`, `slot9`) |
+| The Dark Sanctum | removed at the user's request (2026-12-15: "drop dark sanctum, though I do like the darkness transition"), after "cute rather than scary". Its darkness transition (`bleedArt` `shadow.png`, a near-black sheet with no texture in its body; `shadow_sheet` in `make_sanctum.py`) is saved inactive at the user's request (2026-12-15: "drop the darkness transition, or save it inactive"), used by no theme; the whole theme is in `E:/tmp/removed_themes/2026-12-15/pda_themes_before_sanctum.tar` |
 | Lost Levels, Decay | removed at the user's request (2026-12-14); copies in `E:/tmp/removed_themes/2026-12-14` (scripts, art, faces, sounds, and the shared files before the edit) |
 | Wasteland, PLAIN | removed at the user's request (2026-12-12); copies in `E:/tmp/removed_themes`. `PDA_Skin.Plain` stays as the base the themes name |
 

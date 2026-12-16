@@ -96,6 +96,7 @@ class PDA_TabNewGame : PDA_SharedTab
 	const BODY_SCL   = 0.24;	// and its text
 	const COUNT_GAP  = 12.0;	// heading to that position
 	const ROW_H      = 34.0;
+	const BAR_GAP    = 4.0;		// a row's highlight to the next row
 	const HEAD_H     = 30.0;
 	const COL_GUTTER = 28.0;	// between two columns
 	const HEAD_GAP   = 8.0;		// heading rule to the first row
@@ -1080,7 +1081,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		for(int i = first; i < last && i < n; i++)
 		{
 			double ry = g.CellTop(i);
-			double rh = ROW_H * u;
+			double bh = (ROW_H - BAR_GAP) * u;
 
 			// Divider skipped on the top visible row, where it reads as the list border.
 			if(i == cut && i > first)
@@ -1098,12 +1099,12 @@ class PDA_TabNewGame : PDA_SharedTab
 				Screen.Dim(sel ? Sk().select : Sk().hover,
 						   (live ? 0.9 : (sel ? 0.7 : 0.3)) * a,
 						   int(box.x), int(ry),
-						   max(1, int(box.w)), max(1, int(rh - 4 * u)));
+						   max(1, int(box.w)), max(1, int(bh)));
 
 			if(sel)
 				Screen.Dim(Sk().accent, a,
 						   int(box.x), int(ry),
-						   max(1, int(3 * u)), max(1, int(rh - 4 * u)));
+						   max(1, int(3 * u)), max(1, int(bh)));
 
 			// A game option's state stands whole at the right; its name gives way.
 			String tail = c == COL_OPTIONS ? OptionState(i) : "";
@@ -1115,7 +1116,7 @@ class PDA_TabNewGame : PDA_SharedTab
 			int tc = Locked(c, i) ? Font.CR_DARKGRAY
 				   : sel ? Font.CR_WHITE : Font.CR_GRAY;
 
-			double ty = page.PMidTop(f, ls, ry, rh);
+			double ty = page.PMidTop(f, ls, int(ry), int(bh));
 
 			page.PText(f, lab, box.x + 8 * u, ty, tc, ls, false, a);
 

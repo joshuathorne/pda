@@ -70,10 +70,11 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	const TOG_W   = 56.0;
 	const TOG_H   = 26.0;
 	const TOG_GAP = 16.0;
-	// List rows: width, height beyond the text, the marker on the one in use, and the gap
-	// between the two columns.
+	// List rows: width, height beyond the text, the highlight's gap to the next row, the marker on the one in use,
+	// and the gap between the two columns.
 	const ROW_W   = 520.0;
 	const ROW_PAD =  14.0;
+	const BAR_GAP =   2.0;
 	const MARK_W  =   6.0;
 	const LIST_GAP = 60.0;
 	// Navigation rows: the inset of label and chips, a chip's label pad and the gap between chips, the gap from
@@ -625,6 +626,7 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 		listY[list] = y;
 		rh = tall + ROW_PAD * u;
+		double bh = rh - BAR_GAP * u;
 
 		// The cursor's row in view, else the one in use; `sel` counts from 1, 0 for neither.
 		rows[list] = clamp(int((limit - y) / rh), 1, max(1, n));
@@ -643,12 +645,12 @@ class PDA_TabReplaceUI : PDA_SharedTab
 			bool on = i == used, aimed = cursor == ListItem(list, i);
 
 			if(on || aimed)
-				PDA_Clip.Fill(aimed ? sk.select : sk.hover, 0.92 * a, int(x), int(at), int(rw), int(rh - 2 * u));
+				PDA_Clip.Fill(aimed ? sk.select : sk.hover, 0.92 * a, int(x), int(at), int(rw), int(bh));
 
-			if(on) PDA_Clip.Fill(sk.accent, 0.95 * a, int(x), int(at), max(1, int(MARK_W * u)), int(rh - 2 * u));
+			if(on) PDA_Clip.Fill(sk.accent, 0.95 * a, int(x), int(at), max(1, int(MARK_W * u)), int(bh));
 
 			page.PText(f, PDA_Text.Fit(f, names[i], rw - 40 * u, page.PScale(f, ROW_SCL * u)),
-					   mid, at + (rh - 2 * u - tall) * 0.5,
+					   mid, page.PMidTop(f, ROW_SCL * u, int(at), int(bh)),
 					   on ? Font.CR_GOLD : aimed ? Font.CR_WHITE : Font.CR_GRAY, ROW_SCL * u, true, a);
 		}
 

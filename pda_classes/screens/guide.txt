@@ -5,6 +5,7 @@ class PDA_Guide ui
 	// Design units.
 	const LIST_W   = 300.0;		// entry list
 	const ROW_H    =  42.0;
+	const BAR_GAP  =   3.0;		// a row's highlight to the next row; the row's text centers on its highlight
 	const GUTTER   =  24.0;		// list to page
 	const COL_GAP  =  54.0;		// prose to media
 	const MEDIA_PART = 0.60;	// the media's share of the pane beside prose
@@ -477,16 +478,16 @@ class PDA_Guide ui
 			int e = vis[i];
 
 			double cy = list.CellTop(i);
-			double ch = list.cellH;
+			double bh = list.cellH - BAR_GAP * u;
 
 			bool on = (i == list.cursor);
 
 			if(on)
 				PDA_Clip.Fill(sk.select, 0.55, int(listX), int(cy),
-						      max(1, int(listW)), max(1, int(ch - 3 * u)));
+						      max(1, int(listW)), max(1, int(bh)));
 			else if(i == list.hover)
 				PDA_Clip.Fill(sk.hover, 0.30, int(listX), int(cy),
-						      max(1, int(listW)), max(1, int(ch - 3 * u)));
+						      max(1, int(listW)), max(1, int(bh)));
 
 			// Group prefix "- " open, "+ " closed (ASCII, present in every font). Children indent.
 			String t = titles[e];
@@ -509,7 +510,7 @@ class PDA_Guide ui
 			}
 
 			PDA_Text.Draw(f, t, listX + PAD * u + lead,
-						  PDA_Text.MidTop(f, ts, cy, ch),
+						  PDA_Text.MidTop(f, ts, int(cy), int(bh)),
 						  on ? Font.CR_GOLD : Font.CR_GRAY, ts, false,
 						  on ? 1.0 : 0.85);
 		}

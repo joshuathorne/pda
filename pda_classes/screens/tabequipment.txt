@@ -236,7 +236,7 @@ class PDA_TabEquipment : PDA_GridTab
 					   int(x), int(y + chipH + 2 * u), max(1, int(w)),
 					   max(1, int(1.6 * u)));
 
-			page.PText(f, labs[i], x + pad, y,
+			page.PText(f, labs[i], x + pad, page.PMidTop(f, scl, int(y - 3 * u), int(chipH + 6 * u)),
 					   on ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
 					   (on ? 1.0 : 0.6) * a);
 

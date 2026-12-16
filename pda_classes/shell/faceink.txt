@@ -1,7 +1,8 @@
 // PDA_FaceInk: where a face's capitals stand in its line, so centered text centers on its capitals. A FONTDEFS
 // face and the engine's Unicode faces draw every glyph as a full cell and report the cell (GetGlyphHeight),
 // with descender room under the capitals; each archive lists its faces in pda_faceink.txt
-// (pda_themes tools/make_faceink.py). The engine's patch faces draw their capitals from the line's top.
+// (pda_themes tools/make_faceink.py). A patch face (BigFont, OriginalBigFont, SmallFont) reports its capital's
+// own glyph, which Measure reads.
 class PDA_FaceInk : StaticEventHandler
 {
 	const LUMP = "pda_faceink.txt";
@@ -28,7 +29,7 @@ class PDA_FaceInk : StaticEventHandler
 		return m;
 	}
 
-	// The row naming f in every pda_faceink.txt, the last loaded winning; else a patch face's capital glyph.
+	// The row naming f in every pda_faceink.txt, the last loaded winning; else f's capital E as the engine draws it.
 	private ui static double Measure(Font f)
 	{
 		double mid = -1;
@@ -64,11 +65,15 @@ class PDA_FaceInk : StaticEventHandler
 
 		if(mid >= 0) return mid;
 
-		if(PDA_Page.TopSet(f)) return min(f.GetHeight(), f.GetGlyphHeight(0x45)) * 0.5 / max(1, f.GetHeight());
+		// A glyph draws GetDisplayTopOffset above the pen (SetTextureParms, VkDoom v_draw.cpp:650; DrawTextCommon,
+		// v_drawtext.cpp:338). A face that reports its whole cell there gives 0.5: its line centers.
+		double tall = f.GetGlyphHeight(0x45);
+		mid = tall > 0 ? clamp((tall * 0.5 - f.GetDisplayTopOffset(0x45)) / max(1, f.GetHeight()), 0.0, 1.0) : 0.5;
 
 		if(PDA_Report.On())
-			PDA_Report.Note(String.Format("FACE INK: no row for a face %d high; its line centers", f.GetHeight()));
+			PDA_Report.Note(String.Format("FACE INK: no row for a face %d high; its E centers at %.3f of the line",
+										  f.GetHeight(), mid));
 
-		return 0.5;
+		return mid;
 	}
 }

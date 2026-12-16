@@ -743,13 +743,6 @@ class PDA_Page : GenericMenu
 		return NewSmallFont ? NewSmallFont : f;
 	}
 
-	// True for the engine's patch faces, whose capitals start at the top of the line and leave its foot empty:
-	// center such a face on GetGlyphHeight of a capital.
-	clearscope static bool TopSet(Font f)
-	{
-		return f && (f == BigFont || f == SmallFont);
-	}
-
 	// Face that has a glyph for code point `c`: `f`, else the engine's Unicode faces, else null. A missing
 	// glyph has height 0 (vmnatives.cpp, GetGlyphHeight).
 	clearscope static Font GlyphFace(Font f, int c)
@@ -1755,10 +1748,10 @@ class PDA_Page : GenericMenu
 				   int(askNo ? askNoY : askYesY),
 				   max(1, int(w - pad)), max(1, int(lh)));
 
-		PText(f, Stringtable.Localize("$TXT_YES"), bx + w * 0.5, askYesY,
+		PText(f, Stringtable.Localize("$TXT_YES"), bx + w * 0.5, PMidTop(f, scl, int(askYesY), int(lh)),
 			  Font.CR_WHITE, scl, true, 1.0);
 
-		PText(f, Stringtable.Localize("$TXT_NO"), bx + w * 0.5, askNoY,
+		PText(f, Stringtable.Localize("$TXT_NO"), bx + w * 0.5, PMidTop(f, scl, int(askNoY), int(lh)),
 			  Font.CR_WHITE, scl, true, 1.0);
 	}
 

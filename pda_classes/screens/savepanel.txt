@@ -14,6 +14,7 @@ class PDA_SavePanel ui
 	const NOTE_PX    = 14.3;	// refusals under the list
 	const NOTE_GAP   = 10.0;	// list to that line
 	const PAD        = 16.0;	// a row's text inset
+	const BAR_GAP    =  2.0;	// a row's highlight to the next row; the row's text centers on its highlight
 
 	SavegameManager mgr;
 	PDA_Grid list;
@@ -792,6 +793,7 @@ class PDA_SavePanel ui
 	private void DrawList(Font f, Font bodyFace, double alpha)
 	{
 		double rowH = ROW_H * u;
+		double bh = rowH - BAR_GAP * u;
 		double pad = PAD * u;
 
 		PDA_Chrome.Panel(lx, ly, lw, lh, u, skin, alpha);
@@ -821,10 +823,10 @@ class PDA_SavePanel ui
 
 			if(on)
 				PDA_Clip.Fill(skin.select, 0.92 * alpha,
-						   int(lx), int(ry), int(lw), int(rowH - 2 * u));
+						   int(lx), int(ry), int(lw), int(bh));
 			else if(hot)
 				PDA_Clip.Fill(skin.hover, 0.70 * alpha,
-						   int(lx), int(ry), int(lw), int(rowH - 2 * u));
+						   int(lx), int(ry), int(lw), int(bh));
 
 			// Red: old engine version. Yellow: missing wads. Same as loadsavemenu.zs:242-249.
 			int col = Font.CR_TAN;
@@ -853,7 +855,7 @@ class PDA_SavePanel ui
 				col = on ? Font.CR_GOLD : Font.CR_DARKGRAY;
 
 			int rx0, ry0, rw0, rh0;
-			[rx0, ry0, rw0, rh0] = PDA_Clip.Push(lx, ry, lw, rowH - 2 * u);
+			[rx0, ry0, rw0, rh0] = PDA_Clip.Push(lx, ry, lw, bh);
 
 			// The autosave the engine writes over next; the title stops short of the tag.
 			double room = lw;
@@ -863,21 +865,21 @@ class PDA_SavePanel ui
 				double tagW = f.StringWidth(REPLACED_NEXT) * tagScl;
 				double tagX = lx + lw - pad - PDA_Grid.BAR_W * u - tagW;
 
-				PDA_Text.Draw(f, REPLACED_NEXT, tagX, PDA_Text.MidTop(f, tagScl, ry, rowH),
+				PDA_Text.Draw(f, REPLACED_NEXT, tagX, PDA_Text.MidTop(f, tagScl, int(ry), int(bh)),
 							  Font.CR_GOLD, tagScl, false, rowA);
 
 				room = tagX - pad - lx;
 			}
 
 			int rx1, ry1, rw1, rh1;
-			[rx1, ry1, rw1, rh1] = PDA_Clip.Push(lx, ry, room, rowH - 2 * u);
+			[rx1, ry1, rw1, rh1] = PDA_Clip.Push(lx, ry, room, bh);
 
 			Font face = FaceFor(f, bodyFace, title);
 			double scl = TextScale(face, TITLE_PX);
 
 			double tx = lx + pad;
 
-			double ty = PDA_Text.MidTop(face, scl, ry, rowH);
+			double ty = PDA_Text.MidTop(face, scl, int(ry), int(bh));
 
 			// The typed row slides left to keep its caret on screen.
 			if(typing)

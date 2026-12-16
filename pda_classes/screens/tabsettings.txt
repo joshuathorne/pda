@@ -4138,7 +4138,7 @@ class PDA_TabSettings : PDA_SharedTab
 				String count = String.Format("%d", catHits[c]);
 				double cs = CAT_SCL * u;
 
-				page.PText(f, count, rx - CAT_END * u - page.PWidth(f, count, cs), MidTop(sy, h, page.PHeight(f, cs)),
+				page.PText(f, count, rx - CAT_END * u - page.PWidth(f, count, cs), page.PMidTop(f, cs, int(sy), int(h)),
 						   here ? Font.CR_WHITE : Font.CR_DARKGRAY, cs, false, 1.0);
 			}
 
@@ -4203,9 +4203,10 @@ class PDA_TabSettings : PDA_SharedTab
 		Array<String> lines;
 		set.Split(lines, "\n");
 
+		// The lines' capitals center on the entry: the first line's top, raised half a line for each further line.
 		double lineH = page.PHeight(f, ls);
 		double tx = lx + indent * u;
-		double ty = MidTop(sy, h, lines.Size() * lineH);
+		double ty = page.PMidTop(f, ls, y, hh) - (lines.Size() - 1) * lineH * 0.5;
 		int col = lit ? Font.CR_WHITE : Font.CR_GRAY;
 
 		if(icon.Length() > 0)

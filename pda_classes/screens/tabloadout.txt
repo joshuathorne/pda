@@ -56,6 +56,7 @@ class PDA_TabLoadout : PDA_SharedTab
 
 	const ROW_H     = 34.0;
 	const ITEM_H    = 48.0;	// fits a pickup sprite
+	const BAR_GAP   = 2.0;	// a row's highlight to the next row; the row centers on its highlight
 	const ICON_W    = 84.0;
 	const INDENT    = 30.0;	// one tree level
 	const X2_COL    = 230.0;	// x2 box inset from the right edge
@@ -243,17 +244,19 @@ class PDA_TabLoadout : PDA_SharedTab
 
 		g.Layout(lx, rx, y, floorY, u, SetRows());
 
+		int barH = max(1, int(g.cellH - BAR_GAP * u));
+
 		for(int i = g.FirstVisible(); i < g.LastVisible(); i++)
 		{
 			double cy = g.CellTop(i);
+			int barY = int(cy);
 			bool sel = (i == g.cursor);
 			bool hot = (i == g.hover);
 
 			if(sel || hot)
 				Screen.Dim(sel ? Sk().select : Sk().hover,
 						   (sel ? 0.9 : 0.5) * a,
-						   int(lx), int(cy), max(1, int(rx - lx)),
-						   max(1, int(g.cellH - 2 * u)));
+						   int(lx), barY, max(1, int(rx - lx)), barH);
 
 			// Divider between defaults and custom sets; skipped at the list's visible edge.
 			int cut = sets.FirstCustom();
@@ -296,17 +299,18 @@ class PDA_TabLoadout : PDA_SharedTab
 			if(typing) room -= PDA_Text.CaretRoom(u);
 
 			double ns = page.PShrink(f, lab, NAME_SCL * u, room);
+			double ty = page.PMidTop(f, ns, barY, barH);
 
-			page.PText(f, lab, lx + 10 * u, cy + 7 * u, ink, ns, false, a);
+			page.PText(f, lab, lx + 10 * u, ty, ink, ns, false, a);
 
 			if(typing)
-				PDA_Text.Caret(lx + 10 * u + page.PWidth(f, lab, ns), cy + 7 * u,
+				PDA_Text.Caret(lx + 10 * u + page.PWidth(f, lab, ns), ty,
 							   page.PHeight(f, ns), u, Sk().ink, a);
 
 			if(isNew) continue;
 
 			// Right-aligned by measurement; PText draws from its x.
-			page.PText(f, cnt, cntX, cy + 7 * u, Font.CR_DARKGRAY, HEAD_SCL * u, false, a,
+			page.PText(f, cnt, cntX, page.PMidTop(f, HEAD_SCL * u, barY, barH), Font.CR_DARKGRAY, HEAD_SCL * u, false, a,
 					   Sk().accentDim);
 		}
 	}
@@ -338,17 +342,19 @@ class PDA_TabLoadout : PDA_SharedTab
 
 		g.Layout(lx, rx, y, floorY, u, ItemRows());
 
+		int barH = max(1, int(g.cellH - BAR_GAP * u));
+
 		for(int i = g.FirstVisible(); i < g.LastVisible(); i++)
 		{
 			double cy = g.CellTop(i);
+			int barY = int(cy);
 			bool sel = (i == g.cursor && focus == COL_ITEMS);
 			bool hot = (i == g.hover);
 
 			if(sel || hot)
 				Screen.Dim(sel ? Sk().select : Sk().hover,
 						   (sel ? 0.9 : 0.5) * a,
-						   int(lx), int(cy), max(1, int(rx - lx)),
-						   max(1, int(g.cellH - 2 * u)));
+						   int(lx), barY, max(1, int(rx - lx)), barH);
 
 			// Rule rows (strip, hardcore), navigable like any other row.
 			if(i == MODE_ROW || i == HARD_ROW)
@@ -356,7 +362,7 @@ class PDA_TabLoadout : PDA_SharedTab
 				bool on = (i == MODE_ROW) ? sets.StripAt(editing)
 										  : sets.HardAt(editing);
 
-				PDA_Chrome.Radio(lx + 8 * u, cy + 8 * u, 14 * u, Sk(),
+				PDA_Chrome.Radio(lx + 8 * u, barY + barH * 0.5 - 7 * u, 14 * u, Sk(),
 								 on, false, a, u);
 
 				String lab = (i == MODE_ROW) ? "ONLY THESE WEAPONS" : "NO NEW WEAPONS";
@@ -366,10 +372,10 @@ class PDA_TabLoadout : PDA_SharedTab
 
 				int ink = on ? Font.CR_WHITE : Font.CR_DARKGRAY;
 				double wx = lx + 32 * u + page.PWidth(f, lab, NAME_SCL * u) + 24 * u;
+				double ws = page.PShrink(f, what, HEAD_SCL * u, rx - 12 * u - wx);
 
-				page.PText(f, lab, lx + 32 * u, cy + 7 * u, ink, NAME_SCL * u, false, a);
-				page.PText(f, what, wx, cy + 9 * u, ink,
-						   page.PShrink(f, what, HEAD_SCL * u, rx - 12 * u - wx), false, a);
+				page.PText(f, lab, lx + 32 * u, page.PMidTop(f, NAME_SCL * u, barY, barH), ink, NAME_SCL * u, false, a);
+				page.PText(f, what, wx, page.PMidTop(f, ws, barY, barH), ink, ws, false, a);
 				continue;
 			}
 
@@ -389,7 +395,8 @@ class PDA_TabLoadout : PDA_SharedTab
 		return roster.Valid(k) && !roster.HeadingAt(k) && !gate.Open(roster.ClassAt(k));
 	}
 
-	// One roster row: radio, sprite, name, side label. Upgrades indent one level with an elbow.
+	// One roster row: radio, sprite, name, side label, centered on the row's highlight. Upgrades indent one level
+	// with an elbow.
 	// A locked row draws its sprite as a silhouette, and its name only when the set holds it.
 	private void DrawItemRow(Font f, int k, double lx, double rx, double cy,
 							 double cellH, double u, double a, bool divider)
@@ -398,7 +405,8 @@ class PDA_TabLoadout : PDA_SharedTab
 		bool shut = Shut(k);
 		int depth = roster.DepthAt(k);
 		double x = lx + 8 * u + depth * INDENT * u;
-		double mid = cy + cellH * 0.5;
+		int barY = int(cy), barH = max(1, int(cellH - BAR_GAP * u));
+		double mid = barY + barH * 0.5;
 		double lineT = max(1, int(PDA_Chrome.RuleT(Sk(), u)));
 
 		// Rule above each slot group, skipped at the list's top edge.
@@ -434,11 +442,11 @@ class PDA_TabLoadout : PDA_SharedTab
 		// Pickup sprite in a fixed box so names align. The stencil's alpha byte is clear: a white fill
 		// would equal the unset sentinel ~0u (v_draw.cpp:1080-1083).
 		double ix = x + 22 * u;
-		let box = PDA_Rect.Make(ix, cy + 4 * u, ICON_W * u, cellH - 8 * u);
+		let box = PDA_Rect.Make(ix, barY + 3 * u, ICON_W * u, barH - 6 * u);
 		PDA_Viewport.Draw(box, roster.IconAt(k), null, (shut ? 0.75 : on ? 1.0 : 0.55) * a, false,
 						  shut ? int(Sk().absent) & ~(255 << 24) : -1);
 
-		double ty = mid - page.PHeight(f, NAME_SCL * u) * 0.5;
+		double ty = page.PMidTop(f, NAME_SCL * u, barY, barH);
 
 		String nm = (shut && !on) ? "???" : roster.TagAt(k).MakeUpper();
 
@@ -446,7 +454,7 @@ class PDA_TabLoadout : PDA_SharedTab
 				   shut ? Font.CR_DARKGRAY : on ? Font.CR_WHITE : Font.CR_GRAY, NAME_SCL * u, false, a);
 
 		String side = shut ? "LOCKED" : SideFor(k);
-		double sy = mid - page.PHeight(f, HEAD_SCL * u) * 0.5;
+		double sy = page.PMidTop(f, HEAD_SCL * u, barY, barH);
 
 		// Dual-wield x2 box, fixed column.
 		x2L = rx - X2_COL * u;
@@ -459,8 +467,8 @@ class PDA_TabLoadout : PDA_SharedTab
 					 && col[COL_ITEMS].cursor == k + RULE_ROWS;
 
 			if(live)
-				Screen.Dim(Sk().select, 0.9 * a, int(x2L - 6 * u), int(cy + 3 * u),
-						   int(x2R - x2L + 6 * u), max(1, int(cellH - 6 * u)));
+				Screen.Dim(Sk().select, 0.9 * a, int(x2L - 6 * u), int(barY + 2 * u),
+						   int(x2R - x2L + 6 * u), max(1, int(barH - 4 * u)));
 
 			PDA_Chrome.Radio(x2L, mid - 7 * u, 14 * u, Sk(), dbl, !on || shut, a, u);
 			page.PText(f, "X2", x2L + 20 * u, sy,

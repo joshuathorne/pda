@@ -1355,10 +1355,11 @@ class PDA_ModuleTab : PDA_SharedTab
 
 		double bw = min(PACE_W * u, (box.w - PACE_LBL_W * u) / n);
 		double bh = (compact ? STRIP_ROW : PACE_H) * u;
+		double chipH = bh - 3 * u;
 
 		double lblScl = KeyScl(compact, u);
 
-		page.PText(f, "PACE", box.x, page.PMidTop(f, lblScl, box.y, bh),
+		page.PText(f, "PACE", box.x, page.PMidTop(f, lblScl, int(box.y), int(chipH)),
 				   Font.CR_GRAY, lblScl, false, a);
 
 		double bx = box.x + PACE_LBL_W * u;
@@ -1379,14 +1380,14 @@ class PDA_ModuleTab : PDA_SharedTab
 				Screen.Dim(on ? sk.select : (hot ? sk.hover : sk.glass),
 						   (on ? 0.75 : (hot ? 0.55 : 0.22)) * a,
 						   int(bx + k * bw), int(box.y),
-						   max(1, int(bw - 5 * u)), max(1, int(bh - 3 * u)));
+						   max(1, int(bw - 5 * u)), max(1, int(chipH)));
 			}
 
 			double ns = MoveScl(compact, u);
 
 			page.PText(f, String.Format("%d", k + 1),
 					   bx + k * bw + (bw - 5 * u) * 0.5,
-					   page.PMidTop(f, ns, box.y, bh),
+					   page.PMidTop(f, ns, int(box.y), int(chipH)),
 					   on || hot ? Font.CR_WHITE : Font.CR_GRAY, ns, true, a);
 
 			paceX.Push(bx + k * bw);
@@ -1403,6 +1404,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (n <= 1 || box.Empty()) return box.y;
 
 		double rowH = (compact ? STRIP_ROW : MOVE_ROW) * u;
+		double barH = rowH - 4 * u;
 		int perCol;
 		int cols = MoveCols(n, box.h, box.w, compact, u, perCol);
 		double colW = box.w / cols;
@@ -1435,14 +1437,14 @@ class PDA_ModuleTab : PDA_SharedTab
 				Screen.Dim(on ? sk.select : (hot ? sk.hover : sk.glass),
 						   (on ? 0.75 : (hot ? 0.55 : 0.22)) * a,
 						   int(x), int(ly), max(1, int(colW - 6 * u)),
-						   max(1, int(rowH - 4 * u)));
+						   max(1, int(barH)));
 			}
 
 			// Digit key label for moves 1-9.
 			if (i < 9)
 			{
 				page.PText(f, String.Format("%d", i + 1), x + 9 * u,
-						   page.PMidTop(f, keyScl, ly, rowH),
+						   page.PMidTop(f, keyScl, int(ly), int(barH)),
 						   on ? Font.CR_WHITE : Font.CR_DARKGRAY, keyScl,
 						   false, a);
 			}
@@ -1450,7 +1452,7 @@ class PDA_ModuleTab : PDA_SharedTab
 			double tx = x + 30 * u;
 
 			page.PText(f, PDA_Text.Fit(f, v.LabelAt(i), colW - 42 * u, page.PScale(f, scl)), tx,
-					   page.PMidTop(f, scl, ly, rowH),
+					   page.PMidTop(f, scl, int(ly), int(barH)),
 					   on || hot ? Font.CR_WHITE : Font.CR_GRAY, scl, false,
 					   a);
 
