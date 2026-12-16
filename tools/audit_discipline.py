@@ -50,6 +50,8 @@ ENGINE_OBJECT = {"Object", "Thinker", "SectorEffect", "EventHandler",
                  "StaticEventHandler", "Service", "Menu", "GenericMenu", "ListMenu",
                  "OptionMenu", "StatusScreen", "DoomStatusScreen",
                  "RavenStatusScreen", "BaseStatusBar", "LevelPostProcessor",
+                 # A Thinker, no Actor (visualthinker.zs: Class VisualThinker : Thinker native).
+                 "VisualThinker",
                  # Project Brutality's Gearbox wheel container, an Object (gearbox/pb/tokens.zs).
                  "WheelInfoContainer"}
 ENGINE_OBJECT_PREFIX = ("OptionMenuItem", "ListMenuItem")
