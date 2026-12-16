@@ -10,7 +10,7 @@ class PDA_Pages : Service
 		if(request == "guide.entries")
 			return "PDA;pda|AUTOSAVE;pda.autosave;pda|LOADOUTS;pda.loadouts;pda|SAVES;pda.saves;pda"
 				.. "|MAP;pda.map;pda|SETTINGS;pda.settings;pda|LAYOUT;pda.layout;pda|THEMES;pda.themes;pda"
-				.. "|UNLOCKS;pda.unlocks;pda"
+				.. "|UNLOCKS;pda.unlocks;pda|INTEGRATIONS;pda.integrations;pda"
 				.. "|DEVELOPERS;pda.developers;pda";
 
 		if(request != "guide.page") return "";
@@ -61,7 +61,8 @@ class PDA_Pages : Service
 				.. "|TEXT;CONTROLLER: the squares show each stick. In a level the look stick turns the view; monsters wait."
 				.. "|TEXT;P: move the panel left, center or right."
 				.. "|NOTE;HUD elements and IN PLAY list in a level. PICTURE and CONTROLLER work anywhere."
-				.. "|RULE;|KEYS;Layout=+pda_layout,Lower=pda_layout_lower,Raise=pda_layout_raise";
+				.. "|RULE;|KEYS;Layout=+pda_layout,Lower=pda_layout_lower,Raise=pda_layout_raise"
+				.. Clip("layout");
 
 		if(s == "pda.themes") return Themes();
 
@@ -70,10 +71,27 @@ class PDA_Pages : Service
 				.. "|TEXT;Bestiary, Armory and Equipment entries are gated on first discovery or pickup."
 				.. Clip("unlocks");
 
+		// Main examples, never every one (owner, 2026-12-16: "we don't need exhaustive lists, D4 with 1-2
+		// main examples is good enough for that family"): LAYOUT's HUD adapters are pda_themes layout.zs,
+		// the games tools/games.py.
+		if(s == "pda.integrations")
+			return "HEAD;INTEGRATIONS"
+				.. "|TEXT;Corruption Cards: CARDS tab."
+				.. "|TEXT;HUD mods: placed in LAYOUT."
+				.. "|NOTE;Project Brutality, Glory Kills, Target Spy, Ultimate Classic Minimap and more."
+				.. "|HEAD;GAMES"
+				.. "|TEXT;Doom, Heretic, Hexen"
+				.. "|TEXT;Project Brutality, Brutal Doom Platinum"
+				.. "|TEXT;Doom 4 family: D4D, Embers of Armageddon"
+				.. "|TEXT;Doom 64: Unseen Evil, Retribution"
+				.. "|TEXT;Ashes 2063, BlooM, Total Chaos, Siren"
+				.. "|TEXT;Brutal Wolfenstein, Golden Souls, Legacy of Rust";
+
 		if(s == "pda.developers")
 			return "HEAD;DEVELOPERS"
 				.. "|TEXT;Any mod can define:"
 				.. "|TEXT;- Themes"
+				.. "|TEXT;- Map styles"
 				.. "|TEXT;- Custom tabs"
 				.. "|TEXT;- Skills (tutorials)"
 				.. "|TEXT;Download pda_themes from GitHub for the guide and examples."
