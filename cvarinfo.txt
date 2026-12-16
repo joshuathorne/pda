@@ -48,6 +48,10 @@ nosave noarchive bool pda_watching = false;
 // The theme, by its skin.name (PDA_SkinService.Themes). Empty, or a theme no loaded mod offers, wears DEFAULT.
 nosave string pda_skin = "";
 
+// Set once PDA_SkinPairing has put on the theme made for the game being played, so a player who takes it off keeps
+// it off.
+nosave bool pda_skin_paired = false;
+
 // The skin's textScale, published by PDA_SkinService.Resolve.
 nosave noarchive float pda_text_gain = 1.0;
 

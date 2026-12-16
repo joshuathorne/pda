@@ -75,6 +75,16 @@ class PDA_Presence
 		return "";
 	}
 
+	// The Doom 2016 family, by Game's words: D4D, Embers of Armageddon, Titan, Death Foretold, Argent, Zion and
+	// Doom 4 Vanilla.
+	clearscope static bool Doom2016()
+	{
+		// A String method needs a variable: called on a literal it reads address zero (measured).
+		String family = "|d4d|embers|titan|foretold|argent|zion|d4v|";
+
+		return family.IndexOf("|" .. Game() .. "|") >= 0;
+	}
+
 	// The mod a data lump names by word (`mod:thermal` in pda_equipment.txt); false for an unknown word.
 	clearscope static bool Named(String word)
 	{

@@ -36,7 +36,10 @@ class PDA_LayoutPlay : StaticEventHandler
 	ui bool scanned;
 
 	// The level's hold of the player while LAYOUT's look stick turns the view (PDA_PadHold), or null.
-	PDA_PadHold hold;
+	PDA_PadHold padHold;
+
+	// gametic + 1 of LAYOUT's last tic with play running under the device; 0 for none (PDA_TabLayout.UpdateLive).
+	ui int liveTic;
 
 	// Strip metrics, design units.
 	const STRIP_W = 900.0;
@@ -171,6 +174,15 @@ class PDA_LayoutPlay : StaticEventHandler
 	// pinned it closed. A menu eats the Layout key's release (menu.cpp:775-783), so it ends the hold at least.
 	override void UiTick()
 	{
+		// LAYOUT let play run and stopped ticking: another menu over the device, or the device gone. A menu still up
+		// pauses play again; the hold ends.
+		if(liveTic > 0 && gametic + 1 - liveTic > 1)
+		{
+			liveTic = 0;
+			if(menuactive == Menu.OnNoPause && Menu.GetCurrentMenu()) menuactive = Menu.On;
+			EventHandler.SendNetworkEvent(PDA_PadHold.EVENT, 0);
+		}
+
 		if(!pinned) return;
 
 		if(gamestate != GS_LEVEL || !PDA_Bridge.LevelIsRun())
@@ -195,19 +207,19 @@ class PDA_LayoutPlay : StaticEventHandler
 	// LAYOUT's hold renewals and its end (PDA_PadHold); a typed netevent is refused.
 	override void NetworkProcess(ConsoleEvent e)
 	{
-		if(e.Name ~== PDA_PadHold.EVENT && !e.IsManual) hold = PDA_PadHold.Take(e.Player, e.Args[0] != 0);
+		if(e.Name ~== PDA_PadHold.EVENT && !e.IsManual) padHold = PDA_PadHold.Take(e.Player, e.Args[0] != 0);
 	}
 
 	// A saved level brings its hold back; a level left lets go of the player, whose cheats travel with them.
 	override void WorldLoaded(WorldEvent e)
 	{
-		hold = PDA_PadHold.Find(false);
+		padHold = PDA_PadHold.Find(false);
 	}
 
 	override void WorldUnloaded(WorldEvent e)
 	{
-		if(hold) hold.Release();
-		hold = null;
+		if(padHold) padHold.Release();
+		padHold = null;
 	}
 
 	override bool InputProcess(InputEvent e)

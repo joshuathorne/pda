@@ -1,0 +1,27 @@
+// PDA_SkinPairing: the first time the PDA loads in a game made for one of its themes, puts that theme on: FACET in
+// Siren, PRAETOR in the Doom 2016 family. pda_skin_paired keeps it to that once, so a player who takes the theme off
+// keeps it off. The game is PDA_Presence's word for it.
+class PDA_SkinPairing : StaticEventHandler
+{
+	override void OnRegister()
+	{
+		if(pda_skin_paired) return;
+
+		String theme = Paired();
+		if(theme.Length() == 0) return;
+
+		CVar.GetCVar('pda_skin').SetString(theme);
+		CVar.GetCVar('pda_skin_paired').SetBool(true);
+
+		if(PDA_Report.On()) PDA_Report.Note(String.Format("theme for the game \"%s\": %s", PDA_Presence.Game(), theme));
+	}
+
+	// The PDA's theme made for the game being played; "" leaves the player's.
+	clearscope static String Paired()
+	{
+		if(PDA_Presence.Game() == "siren") return PDA_Facet.THEME;
+		if(PDA_Presence.Doom2016()) return PDA_Praetor.THEME;
+
+		return "";
+	}
+}

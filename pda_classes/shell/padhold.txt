@@ -1,7 +1,7 @@
 // PDA_PadHold: the player held in place over a frozen level while LAYOUT lets the look stick turn the view behind
 // its CONTROLLER pages. LAYOUT sends "pda_pad_hold" 1 every RENEW tics while the look stick moves and 0 once it rests;
 // PDA_LayoutPlay.NetworkProcess hands both here. A hold lapses after LAPSE played tics without a renewal, and a
-// Thinker rides in a save, so a save taken during one loads and lets go.
+// Thinker rides in a save, so a save taken during one loads and lets go; a hold let go leaves the level.
 // The level freezes as Gearbox's wheel freezes it (gearbox-v0.7.2.pk3 zscript/gearbox/freezer.zs, gb_Freezer): the
 // setFrozen bit kept and given back. The player's timefreezer spares the player from that bit (actorinlines.h:174-195,
 // AActor::isFrozen), and CF_FROZEN zeroes the move and keeps the turn and look (player.zs:1119-1124, CheckFrozen).
@@ -69,24 +69,27 @@ class PDA_PadHold : Thinker
 		held = true;
 	}
 
-	// Gives back what the hold changed.
+	// Gives back what the hold changed and leaves the level, so only a save taken during a hold carries one.
 	void Release()
 	{
-		if(!held) return;
-
-		held = false;
-
-		if(who >= 0 && who < MAXPLAYERS)
+		if(held)
 		{
-			if(froze)     players[who].timefreezer = wasFreezer;
-			if(!wasStill) players[who].cheats &= ~CF_FROZEN;
+			held = false;
+
+			if(who >= 0 && who < MAXPLAYERS)
+			{
+				if(froze)     players[who].timefreezer = wasFreezer;
+				if(!wasStill) players[who].cheats &= ~CF_FROZEN;
+			}
+
+			if(froze) level.setFrozen(false);
 		}
 
-		if(froze) level.setFrozen(false);
+		Destroy();
 	}
 
 	override void Tick()
 	{
-		if(held && ++idle > LAPSE) Release();
+		if(!held || ++idle > LAPSE) Release();
 	}
 }
