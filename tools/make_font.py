@@ -3,20 +3,30 @@
 Run: python tools/make_font.py (Pillow in E:/tmp/pylibs). Each font generator rewrites only its own block.
 Glyphs are solid white; PDA_Text.Draw draws the outline at runtime, so it stays black under any CR_ color.
 render() also draws the arcade's CSHARCADE (joshs_arcade_doom/tools/make_font.py).
+
+The face is Anton (SIL OFL 1.1, OFL.txt), fetched from github.com/google/fonts into PDA_FONTS and fitted to the
+Impact metrics every PDA and arcade text scale was tuned to (measured 2026-12-16): at 66 pt its 46 glyphs fill the
+same 65 px band, WIDTH brings them to Impact's total width, and FIT enlarges the plus onto the cap height and
+narrows the percent.
 """
 import os
 import string
 import sys
+import urllib.request
 
 sys.path.insert(0, "E:/tmp/pylibs")
 from PIL import Image, ImageDraw, ImageFont
 
-FONT = "C:/Windows/Fonts/impact.ttf"
-PT = 72              # source size; every PDA text scale is tuned to the 65-unit glyph height it yields
+FONTS = os.environ.get("PDA_FONTS", "E:/tmp/grim/fonts")
+FONT = os.path.join(FONTS, "Anton-Regular.ttf")
+FETCH = "https://raw.githubusercontent.com/google/fonts/main/ofl/anton/Anton-Regular.ttf"
+PT = 66              # source size; every PDA text scale is tuned to the 65-unit glyph height it yields
+WIDTH = 1.094        # Anton's glyphs are 91.4% as wide as Impact's
+FIT = {"+": (1.5, 1.5), "%": (0.72, 1.0)}   # extra (x, y) scale: Anton's plus is small and low, its percent wide
 SHEAR = 0.22         # forward lean
 SS = 4               # supersample
 PAD = 1              # horizontal padding, final pixels
-SPACE = 0.22         # space width as a fraction of PT
+SPACEWIDTH = 16      # final pixels
 KERNING = -2
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -49,7 +59,7 @@ SUFFIX.update({
 })
 
 
-def render_glyph(ch, font):
+def draw_glyph(ch, font):
     """Glyph on a tall canvas at a fixed baseline, sheared, supersampled."""
     W, H = PT * SS * 3, PT * SS * 3
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -65,10 +75,36 @@ def render_glyph(ch, font):
                          resample=Image.BICUBIC)
 
 
+def render_glyph(ch, font):
+    """draw_glyph scaled by WIDTH and FIT, on its left edge and vertical center; a glyph FIT scales vertically
+    centers on the cap height instead."""
+    im = draw_glyph(ch, font)
+    bb = im.getbbox()
+    if not bb:
+        return im
+    fx, fy = FIT.get(ch, (1.0, 1.0))
+    glyph = im.crop(bb)
+    glyph = glyph.resize((max(1, round(glyph.width * WIDTH * fx)), max(1, round(glyph.height * fy))), Image.BICUBIC)
+    mid = (bb[1] + bb[3]) / 2
+    if fy != 1.0:
+        cap = draw_glyph("H", font).getbbox()
+        mid = (cap[1] + cap[3]) / 2
+    out = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    out.paste(glyph, (bb[0], round(mid - glyph.height / 2)), glyph)
+    return out
+
+
+def font_file():
+    if not os.path.isfile(FONT):
+        os.makedirs(FONTS, exist_ok=True)
+        urllib.request.urlretrieve(FETCH, FONT)
+    return FONT
+
+
 def render(prefix, out):
     """Write out/<prefix><suffix>.png for every glyph, replacing the old set; return the FONTDEFS body lines."""
     os.makedirs(out, exist_ok=True)
-    font = ImageFont.truetype(FONT, PT * SS)
+    font = ImageFont.truetype(font_file(), PT * SS)
 
     rendered = {ch: render_glyph(ch, font) for ch in SUFFIX}
 
@@ -100,7 +136,7 @@ def render(prefix, out):
         body.append("\t%s %s" % (ch, prefix + suffix))
 
     print("%d glyphs -> %s   band %dpx" % (len(body), os.path.normpath(out), round((bot - top) / SS)))
-    return body + ["\tSPACEWIDTH %d" % max(6, round(PT * SPACE)),
+    return body + ["\tSPACEWIDTH %d" % SPACEWIDTH,
                    "\tKERNING %d" % KERNING]
 
 

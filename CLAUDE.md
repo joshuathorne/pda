@@ -131,7 +131,7 @@ python Addons/CUSTOM/pda/tools/pack.py Addons/CUSTOM/pda Addons/GAMEPLAY/pda.pk3
 
 - Diff the `.new` against the live pk3, back up the live one, then rename over it.
 - Never pack while the engine might launch.
-- `pack.py` skips `.git`, `tools/`, `__pycache__`, `.ruff_cache`, `.gitignore`, `.gitattributes`, and every `.md` except `README.md`, `DEVELOPING.md` and those in `docs/` (`tools/pack.py`, `SKIP_DIRS`, `SKIP_FILES`, `KEEP_DOCS`). `credits.txt` ships; it carries the Font Awesome attribution. `OFL.txt` ships; it carries the license and copyright lines of FACET's and PRAETOR's typefaces.
+- `pack.py` skips `.git`, `tools/`, `__pycache__`, `.ruff_cache`, `.gitignore`, `.gitattributes`, and every `.md` except `README.md`, `DEVELOPING.md` and those in `docs/` (`tools/pack.py`, `SKIP_DIRS`, `SKIP_FILES`, `KEEP_DOCS`). `credits.txt` ships; it carries the Font Awesome attribution. `OFL.txt` ships; it carries the license and copyright lines of PDAFACE's, FACET's and PRAETOR's typefaces.
 - If a compile error appears in a file you did not edit, check its mtime: another session may be editing the tree. Then pack only your files: copy the installed pk3 and replace your files in the copy.
 
 ## Audits
@@ -197,7 +197,7 @@ Further rules:
 | `fontdefs.txt` | `PDAFACE` (display face, `tools/make_font.py`), and the themes' faces |
 | `sndinfo.txt`, `sounds/` | What the themes play between destinations (`cue`): PRAETOR's `pda/burn` (`tools/make_sound.py`) |
 | `LOADACS.txt`, `acs_source/`, `acs/` | Corruption Cards bridge ACS; compile `acs/PDACCB.o` from `acs_source/pda_ccb.acs` with acc by hand. Keep it at 868 bytes: a save refuses to load when a module's size changes |
-| `graphics/` | Rail icons, UI slices, fonts, `tt_spin0-3`, the themes' art (`pda93`, `pdaghost`, `pdafacet`, `pdapraetor`) |
+| `graphics/` | Rail icons, UI slices, fonts, `tt_spin0-7`, the themes' art (`pda93`, `pdaghost`, `pdafacet`, `pdapraetor`) |
 | `filter/` | Lumps for one game: `keyconf.slots` in `game-heretic` and `game-hexen` slots those games' weapons for a foreign player class (PB's marine). The arcade carries identical copies; `tools/audit_mapname_copies.py` compares them |
 | `pda_iwadnames.txt`, `pda_loadout_tree.txt`, `pda_loadout_forbidden.txt`, `pda_weapon_art.txt`, `pda_magazines.txt`, `pda_kit_ammo.txt`, `pda_weapon_crops.txt`, `pda_weapon_walks.txt`, `pda_weapon_models.txt`, `pda_equipment.txt`, `pda_faceink.txt`, `pda_game_items.txt`, `pda_game_facts.txt`, `pda_game_options.txt` | Data lumps |
 | `tools/` | Pack, audits, generators |
@@ -278,7 +278,7 @@ Pillow lives at `E:/tmp/pylibs`. Set `PYTHONPATH=E:/tmp/pylibs` and run from a c
 | `make_bars.py [theme...]` | The bars of GHOST and DEFAULT (`pdaghost/strip9`, `bracket9`, `pda93/strip9`); DEFAULT's open name uses its list's `row9.png` |
 | `../pda_themes/tools/make_faceink.py MOD_DIR [--engine PK3]` | `pda_faceink.txt`: each FONTDEFS face's capitals in its line, and with `--engine "Source Ports/UZDoom 5.0.3/uzdoom.pk3"` NewSmallFont's and NewConsoleFont's. Rerun for the PDA with `--engine`, and for `pda_themes`, when a face changes |
 | `make_turnart.py` | `graphics/pdaui/turn_shade.png` (`PDA_Turn`) |
-| `make_notice.py` | `graphics/tt_spin*.png` from `tools/art/` |
+| `make_notice.py` | `graphics/tt_spin0-7.png`, the autosave notice: a turning bronze cube faced with Font Awesome's skull; prints `temporal.zs`' `NOTE_*` constants |
 | `make_iwadnames.py` | `pda_iwadnames.txt` |
 | `make_loadout_tree.py [pb.pk3]` | `pda_loadout_tree.txt` |
 | `make_magazines.py [archive...]` | `pda_magazines.txt`: weapons whose own code reloads one ammo from the other, with the size the reload stops at; NEW GAME fills those magazines, ARMORY names the reserve as AMMO and the size as MAGAZINE. Rerun when a conversion updates |

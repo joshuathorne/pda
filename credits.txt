@@ -9,18 +9,11 @@ the compiled ACS (`acc` over `acs_source/`). What follows is everything else.
 Typefaces — the device faces
 -----------------------------------------------------------------
 
-PDAFACE is a bitmap that `tools/` rasterizes from a font installed with
-Windows. The typeface belongs to its owner:
+PDAFACE is drawn by `make_font.py`, and FACET's and PRAETOR's faces by
+`make_fontthemes.py`, from typefaces under the SIL Open Font License 1.1;
+`OFL.txt` carries the license and their copyright lines:
 
-  PDAFACE (graphics/pdafont)   Impact, designed by Geoffrey Lee.
-                               (c) 2011 The Monotype Corporation; Impact is a
-                               trademark of Stephenson Blake (Holdings) Ltd.
-                               Rasterized by `make_font.py`.
-
-FACET's and PRAETOR's faces are drawn by `make_fontthemes.py` from typefaces
-under the SIL Open Font License 1.1; `OFL.txt` carries the license and their
-copyright lines:
-
+  PDAFACE (graphics/pdafont)           Anton, The Anton Project Authors
   FACTEXT (graphics/pdafacet/font)     IBM Plex Sans Condensed, IBM Corp.
   FACHEAD (graphics/pdafacet/font)     Chakra Petch, Cadson Demak
   PRATEXT (graphics/pdapraetor/font)   Saira, The Saira Project Authors
@@ -37,8 +30,8 @@ Clips and the autosave notice
 -----------------------------------------------------------------
 
 `clips/` are recordings of the game being played, and show its owners' art.
-`graphics/tt_spin*.png`, the autosave notice, is cut from a GIF of Doom's art
-(`make_notice.py`), which is id Software's.
+`graphics/tt_spin*.png`, the autosave notice, is drawn by `make_notice.py`: a
+turning bronze cube faced with Font Awesome's skull (below).
 
 
 Font Awesome 6 Free Solid — the icons
@@ -80,7 +73,11 @@ of the 1-bit rail icon set, which a theme asks for with `iconSuffix=_r`, and
   pdaicon/csh_caretup              U+F0D8  caret-up
   pdaicon/csh_caretdn              U+F0D7  caret-down
 
-Generators: `tools/make_icons.py` (full-color frames) and
+  graphics/<stem>                  <stem>.png
+  tt_spin0-7                       U+F54C  skull, on each face of the notice's cube
+
+Generators: `tools/make_icons.py` (full-color frames), `make_notice.py` (the
+spinner) and
 `make_retro_icons.py` (1-bit `_r` frames on an 18-pixel grid).
 `make_retro_icons.py` records why its glyphs differ.
 
@@ -94,6 +91,10 @@ Software, Raven Software and Digital Café, and are taken from the engine's
 own string table (`HUSTR`, `HHUSTR`, `PHUSTR`, `THUSTR`) rather than from any
 IWAD: Doom, Doom II, No Rest for the Living, Plutonia, TNT, Heretic and Chex
 Quest.
+
+`pda_game_options.txt` — Brutal Doom Platinum's modifier names and
+descriptions, read out of its archive by `make_game_options.py` so NEW GAME
+offers them as the game does. They belong to its authors.
 
 
 Mods this device reads, and ships nothing of

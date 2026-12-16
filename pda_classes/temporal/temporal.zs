@@ -543,15 +543,14 @@ class Temporal_Handler : EventHandler
 		return max(0, c);
 	}
 
-	// Autosave notice. Frame count and size are printed by tools/make_notice.py
-	// (source: tools/art/doomspinskullbox.gif).
-	const NOTE_FRAMES = 4;
+	// Autosave notice. Frame count, time and shape are printed by tools/make_notice.py, which draws them.
+	const NOTE_FRAMES = 8;
 
-	// Frame time in ms (mean of the gif's 120/100 ms). Uses MSTime, independent of the playsim.
-	const NOTE_MS = 110;
+	// Frame time in ms: a quarter turn in 0.44 s. Uses MSTime, independent of the playsim.
+	const NOTE_MS = 55;
 
-	// Frame width / height, 37 / 36.
-	const NOTE_ASPECT = 1.0278;
+	// Frame width / height, 64 / 64.
+	const NOTE_ASPECT = 1.0;
 	// Icon height in canvas units.
 	const NOTE_ICON_H = 32.2;
 
