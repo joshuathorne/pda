@@ -1,4 +1,4 @@
-"""Generate the 1-bit <stem>_r rail icons the UAC Station skin draws (PDA_Skin iconSuffix "_r") into graphics/.
+"""Generate the 1-bit rail icon set, <stem>_r, into graphics/: a theme asks for it with iconSuffix=_r.
 
 Run: python tools/make_retro_icons.py (Pillow + fontawesomefree in E:/tmp/pylibs).
 """

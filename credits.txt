@@ -17,13 +17,8 @@ Windows. The typeface belongs to its owner:
                                trademark of Stephenson Blake (Holdings) Ltd.
                                Rasterized by `make_font.py`.
 
-UACTEXT and UACHEAD (graphics/pdauac/font) are drawn by `make_fontuac.py` from
-Saira, (c) 2016 The Saira Project Authors
-(https://github.com/Omnibus-Type/Saira), SIL Open Font License 1.1
-(https://openfontlicense.org).
-
 The GHOST theme's faces (graphics/pdaghost/font) are drawn by
-`make_fontghost.py` and are the mod's own, as is the themes' art. DOOM 1993's
+`make_fontghost.py` and are the mod's own, as is the themes' art. DEFAULT's
 fonts are the engine's own (NewSmallFont, BigFont), and its menu cursor and the
 face on the bar are the player's own game's, resolved at draw time.
 
@@ -43,7 +38,7 @@ Icons CC BY 4.0, fonts SIL OFL 1.1.  https://fontawesome.com
 
 Every glyph is rasterized out of the OTF and recolored into this device's
 treatment. `<stem>.png` is the full-color frame; `<stem>_r.png` is the frame
-the UAC Station skin asks for through `PDA_Skin.iconSuffix`, and
+of the 1-bit rail icon set, which a theme asks for with `iconSuffix=_r`, and
 `PDA_Skin.ResolveIcon` falls back to the full-color frame without it.
 
   graphics/<stem>                  <stem>.png               <stem>_r.png

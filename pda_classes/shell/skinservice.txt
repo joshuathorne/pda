@@ -15,11 +15,10 @@ class PDA_SkinService ui
 	// Longest skin name a settings row fits.
 	const NAME_MAX = 24;
 
-	// The PDA's own theme by the name pda_skin holds, and the theme an empty or unknown pda_skin wears.
-	const STATION = "UAC STATION";
+	// The PDA's default theme, which an empty pda_skin, or one naming a theme no loaded mod offers, wears.
 	const DEFAULT_THEME = PDA_Doom93.THEME;
 
-	// Contributed skins, sorted by name: names and services, index-aligned.
+	// The themes offered, DEFAULT_THEME first and the others by name: names and services, index-aligned.
 	private ui static void Collect(out Array<String> names, out Array<Service> mods, bool tell = true)
 	{
 		names.Clear();
@@ -48,15 +47,18 @@ class PDA_SkinService ui
 				continue;
 			}
 
-			if(n ~== STATION)
+			bool own = s is "PDA_Doom93";
+
+			if(n ~== DEFAULT_THEME && !own)
 			{
-				if(tell) PDA_Report.Bad(s, "skin.name", n, "a theme of the PDA's own has this name.");
+				if(tell) PDA_Report.Bad(s, "skin.name", n, "the PDA's default theme has this name.");
 				continue;
 			}
 
 			String key = n.MakeUpper();
 			int at = 0;
-			while(at < names.Size() && names[at].MakeUpper() < key) at++;
+			if(!own)
+				while(at < names.Size() && (names[at] == DEFAULT_THEME || names[at].MakeUpper() < key)) at++;
 			names.Insert(at, n);
 			mods.Insert(at, s);
 		}
@@ -64,40 +66,27 @@ class PDA_SkinService ui
 		if(tell) PDA_Report.Found("skins (skin.*)", names.Size(), offered);
 	}
 
-	// Contributed skin names, without a report: the settings row asks every frame.
-	ui static void Names(out Array<String> names)
-	{
-		Array<Service> mods;
-		Collect(names, mods, false);
-	}
-
 	// Themes, each with the game it is made for: "GRIMOIRE (Hexen)".
 	ui static void Titles(out Array<String> titles)
 	{
-		Themes(titles);
-
-		Array<String> names;
 		Array<Service> mods;
-		Collect(names, mods, false);
-
-		int own = int(titles.Size()) - int(names.Size());
+		Collect(titles, mods, false);
 
 		for(int i = 0; i < titles.Size(); i++)
 		{
 			titles[i] = titles[i].MakeUpper();
 
-			String game = i >= own ? mods[i - own].GetStringUI("skin.for") : "";
+			String game = mods[i].GetStringUI("skin.for");
 			if(game.Length() > 0) titles[i] = titles[i] .. " (" .. game .. ")";
 		}
 	}
 
-	// Themes the player can choose: the PDA's own, then the contributed ones. Theme and
-	// SetTheme count in this order.
+	// Themes the player can choose, without a report: the settings row asks every frame. Theme and SetTheme
+	// count in this order.
 	ui static void Themes(out Array<String> themes)
 	{
-		Names(themes);
-
-		themes.Insert(0, STATION);
+		Array<Service> mods;
+		Collect(themes, mods, false);
 	}
 
 	// The theme pda_skin names; DEFAULT_THEME for "" and for a theme not loaded.
@@ -107,10 +96,7 @@ class PDA_SkinService ui
 		Themes(themes);
 
 		int at = themes.Find(Chosen());
-		if(at < themes.Size()) return at;
-
-		at = themes.Find(DEFAULT_THEME);
-		return at < themes.Size() ? at : themes.Find(STATION);
+		return at < themes.Size() ? at : themes.Find(DEFAULT_THEME);
 	}
 
 	ui static void SetTheme(int i)
@@ -122,53 +108,39 @@ class PDA_SkinService ui
 		if(i >= 0 && i < themes.Size()) CVar.GetCVar('pda_skin').SetString(themes[i]);
 	}
 
-	// The skin a mod describes.
+	// The skin a mod describes: its roles over the parent, PDA_Skin.Plain.
 	private ui static PDA_Skin Build(Service s)
 	{
-		let sk = PDA_Skin.Base(s.GetStringUI("skin.base"));
+		String base = s.GetStringUI("skin.base");
+		if(base.Length() > 0 && base != PDA_Skin.NAME_PLAIN)
+			Reject(s, "skin.base", base, "the one base is \"plain\"; the theme is built on it.");
+
+		let sk = PDA_Skin.Plain();
 
 		Apply(sk, s.GetStringUI("skin.roles"), s, "skin.roles");
 
 		return sk;
 	}
 
-	// The PDA's own theme named `n`, or null.
-	private ui static PDA_Skin BuiltIn(String n)
-	{
-		if(n == STATION) return PDA_Skin.Station();
-
-		return null;
-	}
-
-	// The device's skin: the theme pda_skin names, else `palette`, else DEFAULT_THEME, else UAC Station;
-	// pda_skin_roles applies last. The device, the picker and the automap overlay
-	// resolve through here.
+	// The device's skin: the theme pda_skin names, else `palette`, else DEFAULT_THEME; pda_skin_roles applies
+	// last. The device, the picker and the automap overlay resolve through here.
 	ui static PDA_Skin Resolve(PDA_Skin palette = null)
 	{
 		String chosen = Chosen();
-		let sk = BuiltIn(chosen);
-
-		if(!sk)
-		{
-			let mod = Contributor();
-			if(mod) sk = Build(mod);
-		}
-
-		// A theme its mod no longer offers: a mod unloaded, a theme removed, or a name another mod wrote.
-		bool missing = !sk && chosen.Length() > 0;
-
-		if(!sk) sk = palette;
+		let mod = Named(chosen);
+		let sk = mod ? Build(mod) : palette;
 
 		String worn = "the page's own";
 
 		if(!sk)
 		{
-			let mod = Named(DEFAULT_THEME);
-			sk = mod ? Build(mod) : PDA_Skin.Station();
-			worn = mod ? DEFAULT_THEME : STATION;
+			Service own = new("PDA_Doom93");
+			sk = Build(own);
+			worn = DEFAULT_THEME;
 		}
 
-		if(missing)
+		// A theme its mod no longer offers: a mod unloaded, a theme removed, or a name another mod wrote.
+		if(!mod && chosen.Length() > 0)
 			PDA_Report.Note(String.Format("pda_skin \"%s\": no loaded mod offers that theme; wearing %s",
 										  chosen, worn));
 
@@ -207,13 +179,16 @@ class PDA_SkinService ui
 		return CVar.GetCVar('pda_skin').GetString();
 	}
 
-	// The Service behind the contributed skin in use, or null.
+	// The Service of the theme worn where no page wears its own: the one pda_skin names, else DEFAULT_THEME's.
 	ui static Service Contributor()
 	{
-		return Named(Chosen());
+		let mod = Named(Chosen());
+		if(!mod) mod = new("PDA_Doom93");
+
+		return mod;
 	}
 
-	// The Service of the contributed skin named `want`, or null.
+	// The Service of the theme named `want`, or null.
 	private ui static Service Named(String want)
 	{
 		if(want.Length() == 0) return null;

@@ -106,7 +106,7 @@ def finish(mask, fill, hot=False, size=SIZE):
 
 
 def pair(name, cp, out):
-    """Write out/NAME.png (full color) and out/NAME_r.png (Station skin); return the lit retro cells."""
+    """Write out/NAME.png (full color) and out/NAME_r.png (the 1-bit rail icon set); return the lit retro cells."""
     import make_retro_icons
 
     finish(glyph_mask(cp), FILL).save(os.path.join(out, name + ".png"))

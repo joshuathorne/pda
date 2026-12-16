@@ -25,6 +25,13 @@ class PDA_NewGameGrants : StaticEventHandler
 	// ALL FOUND WEAPONS is due on the player's first tic (WorldTick).
 	private bool arsenalDue;
 
+	// Hardcore's new guns, hidden when spawned and removed on the next tic (DiscardPending).
+	private Array<Inventory> pending;
+
+	// The kit's held guns as last equipped; on the player's first tic, none held means a script cleared them (Stripped).
+	private Array<Name> kitKept;
+	private bool kitCheck;
+
 	// Grant bits, archived in `pda_newgame_grants` and in each save's PDA_RunKit.
 	const G_GOD      = 1;
 	const G_GUNS     = 2;
@@ -175,6 +182,8 @@ class PDA_NewGameGrants : StaticEventHandler
 		dying = died ? run : null;
 		run = null;
 		arsenalDue = false;
+		kitCheck = false;
+		pending.Clear();
 	}
 
 	// Every new game consumes `pda_launch`. G_InitNew has already destroyed any
@@ -261,7 +270,21 @@ class PDA_NewGameGrants : StaticEventHandler
 
 		if(!Hardcore() || !NewGun(it)) return;
 
-		Discard(it);
+		// Hidden now, destroyed on the next tic: a destroy here hands every later handler a null Thing, which Brutal Doom
+		// Platinum (Artifacts.txt, SalInvisHandler) and Doom 64 Unseen Evil (events.zsc:493) read unchecked (measured: VM abort).
+		it.bSpecial = false;
+		it.bInvisible = true;
+		pending.Push(it);
+	}
+
+	// Hardcore's hidden guns. WorldTick runs before the thinkers (p_tick.cpp:171-173), so a gun hidden during one tic goes
+	// at the start of the next. One another mod destroyed reads null; one a script handed over is left.
+	private void DiscardPending()
+	{
+		for(int i = 0; i < pending.Size(); i++)
+			if(pending[i] && !pending[i].owner) Discard(pending[i]);
+
+		pending.Clear();
 	}
 
 	// Removes a pickup. One a map can act on, by special or tid, leaves a stand-in: the engine
@@ -431,7 +454,7 @@ class PDA_NewGameGrants : StaticEventHandler
 		if(!pm) return;
 
 		Array<Name> keep;
-		GiveLoadout(pm, kit.loadout, keep);
+		GiveLoadout(pm, kit.loadout, keep, reset);
 
 		// After giving, and only when a held weapon is kept: a weaponless pawn delays the
 		// intro past PB_EventHandler.PlayerEntered (PBHandler.zc), leaving 207 tics of invulnerability (measured).
@@ -439,6 +462,7 @@ class PDA_NewGameGrants : StaticEventHandler
 		if(whole && (reset || !Carried(pm))) StripExcept(pm, keep);
 
 		LoadMagazines(pm, keep);
+		LoadKitAmmo(pm, keep);
 
 		if(kit.grants & G_UPGRADES) GiveUpgrades(pm, whole);
 
@@ -450,6 +474,59 @@ class PDA_NewGameGrants : StaticEventHandler
 
 		// Every game has the class (uzdoom.pk3 doom/doomammo.zs).
 		if(kit.grants & G_PACK) pm.GiveInventoryType("Backpack");
+
+		kitKept.Copy(keep);
+		kitCheck = keep.Size() > 0;
+	}
+
+	// True when the kit's guns are all gone: a script cleared the inventory after the equip.
+	private bool Stripped(PlayerPawn pm) const
+	{
+		for(int i = 0; i < kitKept.Size(); i++)
+			if(pm.FindInventory(FindInv(kitKept[i]))) return false;
+
+		return kitKept.Size() > 0;
+	}
+
+	// The player class gives this item at its start (DropItems), as a reset inventory does again (player.zs:2039-2063).
+	private bool StartItem(PlayerPawn pm, class<Inventory> c) const
+	{
+		for(let di = GetDefaultByType(pm.GetClass()).GetDropItems(); di; di = di.Next)
+			if(di.Name == c.GetClassName()) return true;
+
+		return false;
+	}
+
+	// The ammo a fresh give of the weapon brings (weapons.zs:751-756, AttachToOwner). A reset inventory keeps a
+	// +UNDROPPABLE weapon and empties its ammo (inventory_util.zs:329-354; D4D's Doom4Weapon).
+	private void Refill(PlayerPawn pm, Weapon w)
+	{
+		if(!w) return;
+
+		AddPickupAmmo(pm, w, w.AmmoType1, w.AmmoGive1);
+		AddPickupAmmo(pm, w, w.AmmoType2, w.AmmoGive2);
+	}
+
+	// Weapon.AddAmmo, which is protected (weapons.zs:780-815): the skill factor unless the weapon ignores skill (Death
+	// Foretold's do; an ammo pickup would apply it, ammo.zs:87-91), capped at the pool's MaxAmount. Single player only.
+	private void AddPickupAmmo(PlayerPawn pm, Weapon w, class<Ammo> type, int amount)
+	{
+		if(!type || amount <= 0) return;
+
+		if(!w.bIgnoreSkill) amount = int(amount * (G_SkillPropertyFloat(SKILLP_AmmoFactor) * sv_ammofactor));
+
+		let pool = pm.FindInventory(type);
+		if(pool)
+		{
+			pool.Amount = min(pool.Amount + amount, pool.MaxAmount);
+			return;
+		}
+
+		pool = Inventory(Actor.Spawn(type));
+		if(!pool) return;
+
+		pool.Amount = min(amount, pool.MaxAmount);
+		pool.AttachToOwner(pm);
 	}
 
 	// True when the pawn's weapons predate this spawn: a resurrect (p_user.cpp:709-743), or a
@@ -464,8 +541,9 @@ class PDA_NewGameGrants : StaticEventHandler
 
 	// Gives each listed class by name (misses skipped), with the ammo its pickup holds. LAUNCH lists
 	// only this stack's weapons (PDA_LoadoutSets.ActivateAt). `keep` returns
-	// the held weapons the list names or upgrades; PB's upgrade pickups give their own gun.
-	private void GiveLoadout(PlayerPawn pm, String list, out Array<Name> keep)
+	// the held weapons the list names or upgrades; PB's upgrade pickups give their own gun. After a reset
+	// inventory, a listed gun the reset kept and the class does not give again gets its pickup's ammo (Refill).
+	private void GiveLoadout(PlayerPawn pm, String list, out Array<Name> keep, bool reset)
 	{
 		keep.Clear();
 
@@ -498,6 +576,8 @@ class PDA_NewGameGrants : StaticEventHandler
 				GiveUpgradeItem(pm, inv, gun);
 			else if(!pm.FindInventory(inv))
 				GiveReplacing(pm, inv, gun);
+			else if(reset && !StartItem(pm, inv))
+				Refill(pm, Weapon(pm.FindInventory(inv)));
 
 			let kept = wcls ? inv : gun;
 			if(kept) keep.Push(kept.GetClassName());
@@ -563,6 +643,39 @@ class PDA_NewGameGrants : StaticEventHandler
 		}
 	}
 
+	const KIT_AMMO_LUMP = "pda_kit_ammo.txt";
+
+	// Gives each kept weapon whose own pickup holds no ammo what the game's pickup gives with it, into an empty pool:
+	// KIT_AMMO_LUMP lists WEAPON;AMMO;AMOUNT rows, written by tools/make_kit_ammo.py from the CustomInventory pickups that
+	// hand over the weapon (BlooM's DTNTBox: 3 DTNTAmmo with the ProximityDynamite, whose AmmoGive is 0).
+	private void LoadKitAmmo(PlayerPawn pm, in Array<Name> keep)
+	{
+		int lump = Wads.CheckNumForFullName(KIT_AMMO_LUMP);
+		if(lump < 0) return;
+
+		Array<String> lines;
+		Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			String l = lines[i];
+			l.Replace("\r", "");
+			if(l.Left(1) == "#") continue;
+
+			Array<String> f;
+			l.Split(f, ";");
+			if(f.Size() < 3) continue;
+
+			Name gun = f[0];
+			let ammo = FindInv(f[1]);
+			int amount = f[2].ToInt();
+			if(keep.Find(gun) == keep.Size() || !ammo || amount <= 0) continue;
+			if(!pm.FindInventory(FindInv(gun)) || pm.CountInv(ammo) > 0) continue;
+
+			pm.GiveInventory(ammo, amount);
+		}
+	}
+
 	// Destroys every weapon not in `keep` or the sister of one; ClearInventory (inventory_util.zs:316)
 	// would also remove PB's state tokens. Collected first: losing the weapon in hand selects another,
 	// and PB's select removes tokens from the inventory (ResetKick, measured).
@@ -607,15 +720,35 @@ class PDA_NewGameGrants : StaticEventHandler
 			if(it is "Ammo") it.Amount = it.MaxAmount;
 	}
 
-	// ALL FOUND WEAPONS, after the pawn's first tic: PostBeginPlay fills the slot table
-	// (player.zs:202); given at spawn, PB aborts the VM 36 tics later (measured).
+	// Hardcore's hidden guns go; after the pawn's first tic, the kit check, then ALL FOUND WEAPONS: PostBeginPlay fills
+	// the slot table (player.zs:202), and the arsenal given at spawn makes PB abort the VM 36 tics later (measured).
 	override void WorldTick()
 	{
-		if(!arsenalDue) return;
+		if(pending.Size() > 0) DiscardPending();
+
+		if(!arsenalDue && !kitCheck) return;
 
 		// Read now: at a voodoo doll's spawn the pawn is the doll (p_mobj.cpp:5640-5659).
 		let pm = players[consoleplayer].mo;
 		if(!pm || pm.GetAge() < 1) return;
+
+		// A map's ENTER script that clears the inventory runs after PlayerSpawned's equip (Ashes: Afterglow's MAP10,
+		// ClearInventory; measured: the kit gone, the arsenal given here kept). Equip again, once.
+		if(kitCheck)
+		{
+			kitCheck = false;
+
+			if(Stripped(pm))
+			{
+				if(PDA_Report.On())
+					PDA_Report.Note(String.Format("equip again on %s: a script cleared the kit", level.MapName));
+
+				Equip(consoleplayer, true);
+				kitCheck = false;
+			}
+		}
+
+		if(!arsenalDue) return;
 
 		arsenalDue = false;
 		GiveArsenal(pm);

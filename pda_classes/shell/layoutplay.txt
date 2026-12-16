@@ -35,6 +35,9 @@ class PDA_LayoutPlay : StaticEventHandler
 	ui Array<String> declared;
 	ui bool scanned;
 
+	// The level's hold of the player while LAYOUT's look stick turns the view (PDA_PadHold), or null.
+	PDA_PadHold hold;
+
 	// Strip metrics, design units.
 	const STRIP_W = 900.0;
 	const STRIP_TOP = 24.0;
@@ -187,6 +190,24 @@ class PDA_LayoutPlay : StaticEventHandler
 	{
 		if(e.Name ~== "pda_layout_hold")      Hold(e.Args[0] != 0);
 		else if(e.Name ~== "pda_layout_step") Step(e.Args[0]);
+	}
+
+	// LAYOUT's hold renewals and its end (PDA_PadHold); a typed netevent is refused.
+	override void NetworkProcess(ConsoleEvent e)
+	{
+		if(e.Name ~== PDA_PadHold.EVENT && !e.IsManual) hold = PDA_PadHold.Take(e.Player, e.Args[0] != 0);
+	}
+
+	// A saved level brings its hold back; a level left lets go of the player, whose cheats travel with them.
+	override void WorldLoaded(WorldEvent e)
+	{
+		hold = PDA_PadHold.Find(false);
+	}
+
+	override void WorldUnloaded(WorldEvent e)
+	{
+		if(hold) hold.Release();
+		hold = null;
 	}
 
 	override bool InputProcess(InputEvent e)

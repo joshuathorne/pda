@@ -10,9 +10,6 @@ class PDA_Skin ui
 	// A color's alpha byte; OR it in to make the color opaque.
 	const OPAQUE  = 0xFF000000;
 
-	// The built-in base this skin was made from, as Base() spells it; "" is Default.
-	String baseName;
-
 	// Device
 	Color ground;		// the whole-screen ground the device sits on
 	Color chassis;		// the title bar's own fill
@@ -337,18 +334,7 @@ class PDA_Skin ui
 								  p[4].ToDouble());
 	}
 
-	// Insets are in the art's own pixels.
-	void SetPanelArt(String path, double l, double t, double r, double b)
-	{
-		panelArt = PDA_NineSlice.Make(path, l, t, r, b);
-	}
-
-	void SetPlateArt(String path, double l, double t, double r, double b)
-	{
-		plateArt = PDA_NineSlice.Make(path, l, t, r, b);
-	}
-
-	// Watermark under the glass content, set with SetEmblem(); Station() carries one.
+	// Watermark under the glass content, set with SetEmblem() (the emblem role).
 	// An unresolved path leaves it empty.
 	TextureID emblem;
 	double emblemAlpha;		// 0 is off
@@ -383,7 +369,6 @@ class PDA_Skin ui
 		emblemBiasX = biasX;
 	}
 
-	// The base of every skin: instrument blue on near-black.
 	// The menu's edge and the rail's: their own, else the left.
 	int MenuEdge() const { return menuAt >= 0 ? menuAt : PDA_Layout.NAV_LEFT; }
 	int RailEdge() const { return railAt >= 0 ? railAt : PDA_Layout.NAV_LEFT; }
@@ -394,29 +379,34 @@ class PDA_Skin ui
 	// The color headFace shows its own colors in (headText).
 	int HeadColor() const { return headText >= 0 ? headText : Font.CR_UNTRANSLATED; }
 
-	ui static PDA_Skin Default()
+	// skin.base spells the parent this way.
+	const NAME_PLAIN = "plain";
+
+	// The parent of every theme: plain grays, the device's behavior without a look. No player chooses it; a role a
+	// theme leaves unset keeps the value here.
+	ui static PDA_Skin Plain()
 	{
 		let s = new("PDA_Skin");
 
 		s.ground    = Color(0, 0, 0);
-		s.chassis   = Color(24, 32, 42);
-		s.glass     = Color(16, 22, 30);
-		s.glassEdge = Color(120, 165, 200);
-		s.well      = Color(10, 10, 14);
+		s.chassis   = Color(28, 28, 28);
+		s.glass     = Color(18, 18, 18);
+		s.glassEdge = Color(140, 140, 140);
+		s.well      = Color(8, 8, 8);
 
-		s.rule      = Color(150, 200, 235);
-		s.divider   = Color(120, 120, 120);
+		s.rule      = Color(170, 170, 170);
+		s.divider   = Color(110, 110, 110);
 		s.scan      = Color(120, 170, 210);
 
-		s.accent    = Color(170, 215, 245);
-		s.accentDim = Color(90, 110, 130);
-		s.select    = Color(46, 62, 78);
-		s.hover     = Color(34, 44, 56);
+		s.accent    = Color(220, 220, 220);
+		s.accentDim = Color(110, 110, 110);
+		s.select    = Color(56, 56, 56);
+		s.hover     = Color(40, 40, 40);
 
-		s.glow      = Color(90, 150, 200);
-		s.seek      = Color(170, 225, 255);
-		s.flash     = Color(200, 240, 255);
-		s.flare     = Color(176, 224, 255);
+		s.glow      = Color(120, 120, 120);
+		s.seek      = Color(210, 210, 210);
+		s.flash     = Color(240, 240, 240);
+		s.flare     = Color(230, 230, 230);
 
 		s.ink       = Color(230, 230, 240);
 		s.inkDim    = Color(150, 150, 160);
@@ -429,9 +419,9 @@ class PDA_Skin ui
 		s.markInk     = Color(255, 0, 191, 255);
 
 		s.dim         = 0.72;
-		s.scanAlpha   = 0.16;
+		s.scanAlpha   = 0.0;
 
-		s.ruleWeight  = RULE_WEIGHT;
+		s.ruleWeight  = 1.0;
 
 		// Lit readout: orange plate, ringed lettering.
 		s.headerInk   = 0;
@@ -456,8 +446,8 @@ class PDA_Skin ui
 		s.statusLive  = "CRISIS IN PROGRESS";
 		s.statusLiveInk = Color(255, 240, 160, 32);
 
-		// Solid square panels.
-		s.panelFill   = PANEL_FILL;
+		// Square panels over the game at a little over half.
+		s.panelFill   = 0.55;
 		s.panelScan   = 0.0;
 		s.cornerCut   = 0.0;
 		s.controlForm = FORM_FLAT;
@@ -471,8 +461,9 @@ class PDA_Skin ui
 		s.railFrame   = true;
 		s.iconInked   = false;
 
+		// No graticule, wash or watermark until a theme gives them an alpha.
 		s.grid        = Color(120, 170, 210);
-		s.gridAlpha   = 0.16;
+		s.gridAlpha   = 0.0;
 		s.gridDiv     = 20;
 		s.gridSquare  = false;
 		s.gridMajor   = 5;
@@ -482,7 +473,7 @@ class PDA_Skin ui
 		s.washAlpha   = 0.0;
 		s.washFromTop = false;
 
-		// No watermark; placement defaults for SetEmblem().
+		// Placement defaults for SetEmblem().
 		s.emblemAlpha = 0.0;
 		s.emblemFrac  = EMBLEM_FRAC;
 		s.emblemBiasX = EMBLEM_BIAS_X;
@@ -490,177 +481,5 @@ class PDA_Skin ui
 		s.wire        = s.grid;
 
 		return s;
-
-	}
-
-	// Base names: skin.base and pick.skin spell a base this way.
-	const NAME_PLAIN   = "plain";
-	const NAME_STATION = "station";
-
-	// Built-in base by name (skin.base); any other name is Default.
-	ui static PDA_Skin Base(String n)
-	{
-		if(n == NAME_PLAIN)   return Plain();
-		if(n == NAME_STATION) return Station();
-
-		return Default();
-	}
-
-	// UAC Station: slate, square 28-cell grid, hairline rules, no wash or scanlines.
-	ui static PDA_Skin Station()
-	{
-		let s = Default();
-		s.baseName = NAME_STATION;
-
-		// Slate ground; its luminance (19) is the device's floor.
-		s.ground    = Color(14, 20, 23);
-
-		s.chassis   = Color(40, 53, 60);
-		s.glass     = Color(14, 21, 25);
-		s.glassEdge = Color(206, 226, 232);
-
-		// Panel scanlines draw in `well`; at (12,18,21) they darken the panel by 1 unit
-		// per channel and are invisible (measured).
-		s.well      = Color(2, 5, 7);
-
-		s.rule      = Color(150, 176, 183);
-		s.divider   = Color(76, 94, 99);
-		s.scan      = Color(120, 148, 155);
-
-		s.accent    = Color(96, 206, 214);
-		s.accentDim = Color(50, 80, 86);
-		s.select    = Color(30, 88, 96);
-		s.hover     = Color(22, 58, 66);
-
-		s.glow      = Color(68, 148, 158);
-		s.seek      = Color(152, 230, 238);
-		s.flash     = Color(214, 240, 245);
-		s.flare     = Color(140, 222, 230);
-
-		// Body text and the header emboss highlight.
-		s.ink       = Color(238, 249, 251);
-		s.inkDim    = Color(140, 162, 168);
-		s.cursor    = Color(64, 214, 110);	// status green
-		s.absent    = Color(68, 84, 89);
-
-		s.inkHover  = Color(255, 255, 255, 255);
-
-		// Opaque: the device covers the game behind it.
-		s.dim         = 1.0;
-
-		s.scanAlpha   = 0.0;
-
-		s.ruleWeight  = 1.0;
-
-		// Light lettering on the dark plate; replaces the orange UAC.
-		s.headerInk   = Color(255, 214, 232, 238);
-
-		// Plate covers two thirds; a darker band holds the context string.
-		s.headerSplit = 0.66;
-
-		s.deviceName  = "EMPLOYEE DATA DEVICE";
-
-		// Thin ring; see ringScale.
-		s.ringScale   = 0.38;
-
-		// Idle lamp in green, live lamp in the amber the device uses for change.
-		s.statusInk     = Color(255, 64, 214, 110);
-		s.statusLiveInk = Color(255, 240, 150, 40);
-
-		// Outline panels with the grid running through.
-		s.panelFill   = 0.0;
-
-		// 0.55 of `well` composites to about (8,12,14) on (16,22,25) and drops a minor
-		// grid line from (41,55,60) to (18,25,27) under text.
-		s.panelScan   = 0.55;
-
-		s.cornerCut   = 14.0;
-		s.controlForm = FORM_CUT;
-
-		// tools/make_fontuac.py: one family, condensed for text and expanded for headings.
-		s.face      = Font.FindFont("UACTEXT");
-		s.headFace  = Font.FindFont("UACHEAD");
-		s.textScale = 1.25;
-		s.wheelText = 1.3;
-		s.typeOn    = true;
-
-		// Cool text, and the amber of the status lamp for what stands out.
-		s.whiteText = Font.FindFontColor('PDAIce');
-		s.grayText  = Font.FindFontColor('PDASteel');
-		s.dimText   = Font.FindFontColor('PDASlate');
-		s.goldText  = Font.FindFontColor('PDAAmber');
-
-		s.SetEmblem("Graphics/pdaui/pda_emblem.png");
-
-		// Insets are art pixels, printed by tools/make_ui_slices.py.
-		s.SetPanelArt("Graphics/pdaui/pda_panel9.png", 28, 28, 28, 28);
-		s.SetPlateArt("Graphics/pdaui/pda_plate9.png", 6, 23, 30, 23);
-
-		s.edgeGround    = 0.55;
-
-		// 1-bit icon set; a missing `_r` icon falls back to the declared art.
-		s.iconSuffix    = "_r";
-
-		// The rail shows icons alone; the page title names the destination.
-		s.railIconsOnly = true;
-
-		// Along the top or bottom: icons in slanted tabs on a slate strip (tools/make_bars.py, uac).
-		s.barStripArt   = PDA_NineSlice.Make("graphics/pdaui/uac_strip9.png", 32, 4, 32, 6);
-		s.barCellArt    = PDA_NineSlice.Make("graphics/pdaui/uac_tab9.png", 16, 22, 16, 22);
-		s.barCellOnArt  = PDA_NineSlice.Make("graphics/pdaui/uac_tab9_on.png", 16, 22, 16, 22);
-
-
-		s.grid        = Color(90, 120, 128);
-		s.gridAlpha   = 0.17;
-		s.gridDiv     = 28;
-		s.gridSquare  = true;
-
-		// 28 divides by 4, so major lines land on the frame at both ends.
-		s.gridMajor   = 4;
-		s.regMarks    = true;
-
-		s.washAlpha   = 0.0;
-
-		return s;
-	}
-
-	// Plain grays: the device's behavior without its look.
-	ui static PDA_Skin Plain()
-	{
-		let s = Default();
-		s.baseName = NAME_PLAIN;
-
-		s.ground    = Color(0, 0, 0);
-		s.chassis   = Color(28, 28, 28);
-		s.glass     = Color(18, 18, 18);
-		s.glassEdge = Color(140, 140, 140);
-		s.well      = Color(8, 8, 8);
-
-		s.rule      = Color(170, 170, 170);
-		s.divider   = Color(110, 110, 110);
-
-		s.accent    = Color(220, 220, 220);
-		s.accentDim = Color(110, 110, 110);
-		s.select    = Color(56, 56, 56);
-		s.hover     = Color(40, 40, 40);
-
-		s.glow      = Color(120, 120, 120);
-		s.seek      = Color(210, 210, 210);
-		s.flash     = Color(240, 240, 240);
-		s.flare     = Color(230, 230, 230);
-
-		s.inkHover  = Color(255, 255, 255, 255);
-
-		s.scanAlpha = 0.0;
-
-		s.gridAlpha = 0.0;
-		s.washAlpha = 0.0;
-
-		s.ruleWeight = 1.0;
-		s.panelFill  = 0.55;
-		s.cornerCut  = 0.0;
-
-		return s;
-
 	}
 }

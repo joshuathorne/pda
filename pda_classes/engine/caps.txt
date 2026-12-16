@@ -234,6 +234,17 @@ class PDA_CapsNative
 
 		return false;
 	}
+
+	ui static bool ResetPad(JoystickConfig joy)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			joy.Reset();
+			return true;
+		}
+
+		return false;
+	}
 }
 
 // The same calls from the GZDoom 4.12 API.
@@ -324,13 +335,14 @@ class PDA_CapsPortable
 	}
 
 	// Below UZDoom 5 no option row hides, resets, scales or carries a unit, and weapons have
-	// no Explosive flag.
+	// no Explosive flag, and a controller has no reset.
 	ui static bool RowVisible(OptionMenuItem item)	{ return true; }
 	ui static int Differs(CVar c)	{ return -1; }
 	ui static double DefaultFloat(CVar c)	{ return 0; }
 	ui static double SliderScale(OptionMenuSliderBase sl) { return 1.0; }
 	ui static String SliderUnit(OptionMenuSliderBase sl) { return ""; }
 	clearscope static bool Explosive(class<Weapon> w) { return false; }
+	ui static bool ResetPad(JoystickConfig joy) { return false; }
 }
 
 // Indexed calls take 0 to their count - 1. Both counts are 0 when the portable reader
@@ -346,6 +358,13 @@ class PDA_EngineCaps
 	// True where a menu's Drawer may run commands, start games and write engine cvars.
 	// GZDoom through 4.14.2 and UZDoom 4.14.3 set DMenu::InMenu for events alone (measured).
 	clearscope static bool DrawerActs()
+	{
+		return HasLists();
+	}
+
+	// True where a stick moves the player only through binds such as "LStickUp +forward" (UZDoom 5,
+	// c_buttons.cpp:257 FButtonStatus::AddAxes); below it the controller maps its axes itself (GetAxisMap).
+	clearscope static bool StickBinds()
 	{
 		return HasLists();
 	}
@@ -462,5 +481,11 @@ class PDA_EngineCaps
 	clearscope static bool Explosive(class<Weapon> w)
 	{
 		return HasLists() ? PDA_CapsNative.Explosive(w) : PDA_CapsPortable.Explosive(w);
+	}
+
+	// Sets a controller's every setting to the engine's default (JoystickConfig.Reset); false where it has none.
+	ui static bool ResetPad(JoystickConfig joy)
+	{
+		return HasLists() ? PDA_CapsNative.ResetPad(joy) : PDA_CapsPortable.ResetPad(joy);
 	}
 }

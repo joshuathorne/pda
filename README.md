@@ -122,7 +122,7 @@ Options > PDA Settings.
 
 | Setting | Default | Effect |
 |---|---|---|
-| Theme | DOOM 1993 | The device's theme: DOOM 1993, UAC Station, Ghost, or one from another mod; while that mod is not loaded, DOOM 1993. Also on UI |
+| Theme | DEFAULT | The device's theme: DEFAULT, Ghost, or one from another mod; while that mod is not loaded, DEFAULT. Also on UI |
 | Navigation | Auto | Menu: the destinations' names, as a game's menu. Rail: their icons, with or without names. Wheel, on themes that have one (Grimoire, Charnel, Wasteland): a wheel on the left, which the mouse wheel turns when it does not show every destination. Auto shows the one the theme is made with. Also on UI, which shows only the rows the navigation in use takes |
 | Position | Auto | Where the menu or the rail stands: Left, Right, Top or Bottom, or on Auto each theme's own. On the right a menu or rail is the mirror of itself on the left; along the top or bottom it is a bar. Also on UI |
 | Rail Shows | Auto | A rail's icons alone, or its icons and names, or on Auto each theme's own. Also on UI |

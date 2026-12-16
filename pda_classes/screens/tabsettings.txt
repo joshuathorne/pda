@@ -577,6 +577,9 @@ class PDA_TabSettings : PDA_SharedTab
 		return false;
 	}
 
+	// Enter or a click on a row a subclass acts on itself, from the tab's input (menu code); true when it acted.
+	protected virtual bool ActRow(OptionMenuItem item) { return false; }
+
 	// The rows the current menu lists, without the omitted ones: a subclass's own (OwnRows), GENERAL's, or the
 	// menu's; and the menu each came from.
 	private void SourceRows(out Array<OptionMenuItem> rows, out Array<String> menus) const
@@ -2090,6 +2093,34 @@ class PDA_TabSettings : PDA_SharedTab
 		Remark();
 	}
 
+	// Forgets every step of a row that is going away: a subclass drops a row whose engine object dies, and an undo
+	// would write through it.
+	protected void DropSteps(OptionMenuItem item)
+	{
+		if(pending && pending.item == item) pending = null;
+
+		for(int i = steps.Size() - 1; i >= 0; i--)
+		{
+			if(steps[i].item != item) continue;
+
+			// A joined step after it now heads its group.
+			if(i + 1 < steps.Size() && !steps[i].joined) steps[i + 1].joined = false;
+
+			steps.Delete(i);
+		}
+
+		for(int i = firsts.Size() - 1; i >= 0; i--)
+			if(firsts[i].item == item) firsts.Delete(i);
+
+		for(int i = settling.Size() - 1; i >= 0; i--)
+		{
+			if(settling[i].item != item) continue;
+
+			settling.Delete(i);
+			settleTics.Delete(i);
+		}
+	}
+
 	// Engine cvars change only inside menu code (vmnatives.cpp:952-962); Undo runs from the tab's input.
 	private void Undo()
 	{
@@ -2681,6 +2712,8 @@ class PDA_TabSettings : PDA_SharedTab
 
 		onCats = false;
 		SetCursor(at);
+
+		if(ActRow(item)) return;
 
 		// The slider's own MKEY_Enter opens the engine's text-entry menu (OptionMenuSliderBase.MenuEvent).
 		let sl = OptionMenuSliderBase(item);

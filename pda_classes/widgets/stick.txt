@@ -1,0 +1,30 @@
+// PDA_Stick: a stick's output as a mark in a square: x right, y up, each from -1 to 1 at the edges.
+class PDA_Stick ui
+{
+	const MARK_K = 0.16;	// the mark's side, as a share of the square's
+
+	// The square at x, y, `s` pixels a side, with its center cross and the mark at dx, dy; past 1 the mark rests
+	// on the edge.
+	ui static void Draw(double x, double y, double s, double dx, double dy, PDA_Skin sk, double u)
+	{
+		if(!sk || s <= 0) return;
+
+		double t = PDA_Chrome.RuleT(sk, u);
+		int it = max(1, int(t));
+
+		PDA_Clip.Fill(sk.well, 0.5, int(x), int(y), int(s), int(s));
+		PDA_Chrome.Edges(x, y, s, s, t, sk.divider, 0.9, 0.9);
+
+		int mid = int(s * 0.5);
+		PDA_Clip.Fill(sk.divider, 0.45, int(x), int(y) + mid, int(s), it);
+		PDA_Clip.Fill(sk.divider, 0.45, int(x) + mid, int(y), it, int(s));
+
+		bool rests = dx == 0 && dy == 0;
+		double m = max(2.0, s * MARK_K);
+		double room = (s - m) * 0.5;
+		double mx = x + room + clamp(dx, -1.0, 1.0) * room;
+		double my = y + room - clamp(dy, -1.0, 1.0) * room;
+
+		PDA_Clip.Fill(rests ? sk.inkDim : sk.accent, rests ? 0.6 : 1.0, int(mx), int(my), int(m), int(m));
+	}
+}

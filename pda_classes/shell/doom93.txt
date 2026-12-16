@@ -1,9 +1,10 @@
-// The DOOM 1993 theme, the PDA's default: skin.* (pda_themes docs/themes.md). The engine's own fonts, as its
-// options menu sets them, over the game dimmed behind dark glass: gray menu names, the open one on a red bar,
-// flat controls, a glass band along the foot and the screen melt. Colors are PLAYPAL's.
+// The DEFAULT theme, which an empty or unknown pda_skin wears: skin.* (pda_themes docs/themes.md), on the parent
+// like every theme. Doom's own menus of 1993: the engine's fonts, as its options menu sets them, over the game
+// dimmed behind dark glass: gray menu names, the open one on a red bar, flat controls, a glass band along the foot
+// and the screen melt. Colors are PLAYPAL's.
 class PDA_Doom93 : Service
 {
-	const THEME = "DOOM 1993";
+	const THEME = "DEFAULT";
 
 	override String GetStringUI(String request, String s, int i, double d, Object o, Name n)
 	{

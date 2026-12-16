@@ -121,9 +121,9 @@ class PDA_MapOverlay : EventHandler
 
 		if(rehint && PDA_Report.On())
 			PDA_Report.Note(String.Format(
-				"map overlay: skin \"%s\" (%s), face %d units, chips %.1f px, "
+				"map overlay: skin (%s), face %d units, chips %.1f px, "
 				.. "controls %.1f px at %dx%d, %s automap, hint \"%s\"",
-				skin.baseName, skinWas, f.GetHeight(), f.GetHeight() * chipScl,
+				skinWas, f.GetHeight(), f.GetHeight() * chipScl,
 				f.GetHeight() * noteScl, int(W), int(H),
 				viewactive ? "overlay" : "fullscreen", HintText()));
 

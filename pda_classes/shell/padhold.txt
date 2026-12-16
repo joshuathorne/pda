@@ -1,0 +1,92 @@
+// PDA_PadHold: the player held in place over a frozen level while LAYOUT lets the look stick turn the view behind
+// its CONTROLLER pages. LAYOUT sends "pda_pad_hold" 1 every RENEW tics while the look stick moves and 0 once it rests;
+// PDA_LayoutPlay.NetworkProcess hands both here. A hold lapses after LAPSE played tics without a renewal, and a
+// Thinker rides in a save, so a save taken during one loads and lets go.
+// The level freezes as Gearbox's wheel freezes it (gearbox-v0.7.2.pk3 zscript/gearbox/freezer.zs, gb_Freezer): the
+// setFrozen bit kept and given back. The player's timefreezer spares the player from that bit (actorinlines.h:174-195,
+// AActor::isFrozen), and CF_FROZEN zeroes the move and keeps the turn and look (player.zs:1119-1124, CheckFrozen).
+class PDA_PadHold : Thinker
+{
+	const EVENT = "pda_pad_hold";
+	const STATNUM = STAT_USER + 23;
+	const RENEW = 10;	// tics between LAYOUT's renewals
+	const LAPSE = 35;	// played tics a hold lasts without one
+
+	int who;			// the held player's number
+	bool held;
+	int idle;			// played tics since the last renewal
+	bool froze;			// the hold froze the level: its setFrozen bit was clear
+	int wasFreezer;		// the player's timefreezer before the hold
+	bool wasStill;		// CF_FROZEN was set before the hold
+
+	// The level's hold; a new one when `make` and none exists.
+	play static PDA_PadHold Find(bool make)
+	{
+		let it = ThinkerIterator.Create("PDA_PadHold", STATNUM);
+		let h = PDA_PadHold(it.Next());
+
+		if(!h && make)
+		{
+			h = new("PDA_PadHold");
+			h.ChangeStatNum(STATNUM);
+		}
+
+		return h;
+	}
+
+	// A renewal (on) or the end (off) for player `pnum`; returns the level's hold. One machine's view: refused in
+	// a netgame, where a menu pauses nothing.
+	play static PDA_PadHold Take(int pnum, bool on)
+	{
+		if(multiplayer || pnum < 0 || pnum >= MAXPLAYERS || !playeringame[pnum]) return Find(false);
+
+		let h = Find(on);
+		if(!h) return null;
+
+		if(on) h.Hold(pnum);
+		else   h.Release();
+
+		return h;
+	}
+
+	private void Hold(int pnum)
+	{
+		idle = 0;
+		if(held || !players[pnum].mo) return;
+
+		who = pnum;
+		froze = (level.isFrozen() & 1) == 0;
+		wasFreezer = players[pnum].timefreezer;
+		wasStill = (players[pnum].cheats & CF_FROZEN) != 0;
+
+		if(froze)
+		{
+			level.setFrozen(true);
+			players[pnum].timefreezer |= 1 << pnum;
+		}
+
+		players[pnum].cheats |= CF_FROZEN;
+		held = true;
+	}
+
+	// Gives back what the hold changed.
+	void Release()
+	{
+		if(!held) return;
+
+		held = false;
+
+		if(who >= 0 && who < MAXPLAYERS)
+		{
+			if(froze)     players[who].timefreezer = wasFreezer;
+			if(!wasStill) players[who].cheats &= ~CF_FROZEN;
+		}
+
+		if(froze) level.setFrozen(false);
+	}
+
+	override void Tick()
+	{
+		if(held && ++idle > LAPSE) Release();
+	}
+}
