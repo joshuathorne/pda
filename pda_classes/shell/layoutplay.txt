@@ -1,0 +1,379 @@
+// PDA_LayoutPlay: LAYOUT's edit in play. LAYOUT pins an element (Pin) or a setting (PinSetting) and closes the
+// device. While the Layout key (+pda_layout) is held the mouse moves the element and the wheel sizes it; the Lower and
+// Raise keys (pda_layout_lower, pda_layout_raise) step the setting. Each writes its cvar directly, and a strip at the
+// top of the screen names it. The next menu to open, Esc's included, ends it (UiTick). Only a mod's cvar is pinned: an
+// engine cvar takes a write only inside menu code (VkDoom vmnatives.cpp:952-962). Level handlers see input first
+// (events.cpp:905-914), so a mod's handler that takes the wheel, as Gearbox does while its menu is open, keeps it.
+class PDA_LayoutPlay : StaticEventHandler
+{
+	// The pinned element: its name, and per axis its cvar, range, span (0 for the range, capped at the screen's
+	// pixels, as PDA_TabLayout.Slide) and direction; its size cvar's range and step.
+	ui String title;
+	ui String xCv, yCv, sizeCv;
+	ui double xMin, xMax, xSpan, yMin, yMax, ySpan, sizeMin, sizeMax, sizeStep;
+	ui bool xFlip, yFlip;
+	ui bool pinned, holding;
+
+	// A tic without a menu has passed since Pin: the device that pinned it has closed.
+	ui bool clear;
+
+	// The unrounded values a hold moves, so a whole-number cvar moves once the travel adds up to a unit.
+	ui double xNow, yNow;
+
+	// The size the wheel last wrote and the map time it wrote it (StepFrom).
+	ui double sizeNow;
+	ui int grownAt;
+
+	// A pinned setting in place of an element: its cvar, range, step and decimals, the value last written and the
+	// map time it was written at (Step).
+	ui bool tuning;
+	ui String tuneCv;
+	ui double tuneMin, tuneMax, tuneStep, tuneNow;
+	ui int tuneDigits, tunedAt;
+
+	// Cvars every loaded CVARINFO declares, lower case; read once (Declares).
+	ui Array<String> declared;
+	ui bool scanned;
+
+	// Strip metrics, design units.
+	const STRIP_W = 900.0;
+	const STRIP_TOP = 24.0;
+	const PAD = 14.0;
+	const GAP = 8.0;
+	const TITLE_PX = 26.0;
+
+	ui static PDA_LayoutPlay Get()
+	{
+		return PDA_LayoutPlay(StaticEventHandler.Find("PDA_LayoutPlay"));
+	}
+
+	// Pins `e`. Returns "", or why it cannot be edited in play.
+	ui String Pin(PDA_LayoutElem e)
+	{
+		if(!e || (!e.xSlider && !e.ySlider)) return "NOTHING TO MOVE";
+
+		if(!Ours(e.xSlider) || !Ours(e.ySlider) || !Ours(e.sizeSlider))
+			return "AN ENGINE SETTING CHANGES ONLY IN THE DEVICE";
+
+		title = e.title;
+		[xCv, xMin, xMax] = Axis(e.xSlider);
+		[yCv, yMin, yMax] = Axis(e.ySlider);
+		[sizeCv, sizeMin, sizeMax] = Axis(e.sizeSlider);
+		if(e.xSlider) [xMin, xMax] = e.RangeOf(0);
+		if(e.ySlider) [yMin, yMax] = e.RangeOf(1);
+		sizeStep = e.sizeSlider ? e.sizeSlider.mStep : 0;
+		xSpan = e.spanX;
+		ySpan = e.spanY;
+		xFlip = e.flipX;
+		yFlip = e.flipY;
+		grownAt = -1;
+
+		tuning = false;
+		pinned = true;
+		holding = false;
+		clear = false;
+		return "";
+	}
+
+	// Pins a setting's slider row. Returns "", or why it cannot be tuned in play.
+	ui String PinSetting(OptionMenuSliderBase sl)
+	{
+		if(!sl) return "PICK A SETTING FIRST";
+		if(!Ours(sl)) return "AN ENGINE SETTING CHANGES ONLY IN THE DEVICE";
+
+		title = PDA_Text.Plain(StringTable.Localize(sl.mLabel));
+		tuneCv = sl.GetAction();
+		tuneMin = sl.mMin;
+		tuneMax = sl.mMax;
+		tuneStep = sl.mStep;
+		tuneDigits = sl.mShowValue;
+		tunedAt = -1;
+
+		tuning = true;
+		pinned = true;
+		holding = false;
+		clear = false;
+		return "";
+	}
+
+	ui void Unpin()
+	{
+		pinned = false;
+		holding = false;
+	}
+
+	// A slider's cvar and range; "" for none.
+	private ui static String, double, double Axis(OptionMenuSliderBase sl)
+	{
+		if(!sl) return "", 0, 0;
+
+		String cv = sl.GetAction();
+		return cv, sl.mMin, sl.mMax;
+	}
+
+	// True for no slider, or one whose cvar a loaded mod declares.
+	private ui bool Ours(OptionMenuSliderBase sl)
+	{
+		if(!sl) return true;
+
+		String cv = sl.GetAction();
+		return Declares(cv);
+	}
+
+	// True when a CVARINFO lump declares `cv`: its name stands alone, followed by "=" or ";". Engine cvars live in
+	// the engine's code and in no CVARINFO.
+	ui bool Declares(String cv)
+	{
+		if(!scanned)
+		{
+			scanned = true;
+
+			for(int l = Wads.FindLump("CVARINFO"); l >= 0; l = Wads.FindLump("CVARINFO", l + 1))
+			{
+				String text = Wads.ReadLump(l);
+				declared.Push(text.MakeLower());
+			}
+		}
+
+		String want = cv.MakeLower();
+		if(want.Length() == 0) return false;
+
+		for(int i = 0; i < declared.Size(); i++)
+		{
+			String t = declared[i];
+			int len = t.Length();
+
+			for(int at = t.IndexOf(want); at >= 0; at = t.IndexOf(want, at + 1))
+			{
+				if(at > 0 && Word(t.ByteAt(at - 1))) continue;
+
+				int k = at + want.Length();
+				while(k < len && (t.ByteAt(k) == 32 || t.ByteAt(k) == 9)) k++;
+
+				int c = k < len ? t.ByteAt(k) : 0;
+				if(c == 61 || c == 59) return true;
+			}
+		}
+
+		return false;
+	}
+
+	// A character of an identifier: letter, digit or underscore.
+	private clearscope static bool Word(int c)
+	{
+		return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
+	}
+
+	// The pin ends with play (the title map, a demo, an intermission) and when a menu opens after the device that
+	// pinned it closed. A menu eats the Layout key's release (menu.cpp:775-783), so it ends the hold at least.
+	override void UiTick()
+	{
+		if(!pinned) return;
+
+		if(gamestate != GS_LEVEL || !PDA_Bridge.LevelIsRun())
+		{
+			Unpin();
+			return;
+		}
+
+		if(!Menu.GetCurrentMenu()) clear = true;
+		else if(clear)              Unpin();
+		else                        holding = false;
+	}
+
+	// "event pda_layout_hold 1" and "0", from +pda_layout; "event pda_layout_step -1" and "1", from
+	// pda_layout_lower and pda_layout_raise (KEYCONF).
+	override void ConsoleProcess(ConsoleEvent e)
+	{
+		if(e.Name ~== "pda_layout_hold")      Hold(e.Args[0] != 0);
+		else if(e.Name ~== "pda_layout_step") Step(e.Args[0]);
+	}
+
+	override bool InputProcess(InputEvent e)
+	{
+		if(!pinned || !holding || tuning || gamestate != GS_LEVEL) return false;
+
+		// The engine scales the mouse's counts by m_sensitivity_x/y, turns y to look up and flips an inverted axis
+		// (d_event.cpp:185-193); the element moves by the counts, as the desktop pointer does. The screen's y grows
+		// down.
+		if(e.Type == InputEvent.Type_Mouse)
+		{
+			Travel(Counts(e.MouseX, "m_sensitivity_x", "invertmousex"), -Counts(e.MouseY, "m_sensitivity_y", "invertmouse"));
+			return true;
+		}
+
+		bool up = e.KeyScan == InputEvent.Key_MWheelUp;
+
+		if(up || e.KeyScan == InputEvent.Key_MWheelDown)
+		{
+			if(e.Type == InputEvent.Type_KeyDown) Grow(up ? 1 : -1);
+			return true;
+		}
+
+		return false;
+	}
+
+	// A mouse event's axis back in the mouse's counts, y up.
+	private ui static double Counts(double v, String sens, String invert)
+	{
+		let s = CVar.FindCVar(sens);
+		let inv = CVar.FindCVar(invert);
+
+		if(s && s.GetFloat() > 0) v /= s.GetFloat();
+		if(inv && inv.GetBool()) v = -v;
+
+		return v;
+	}
+
+	// The pinned element moved by screen pixels.
+	ui void Travel(double dx, double dy)
+	{
+		xNow = Slide(xCv, xNow, dx, Screen.GetWidth(), xMin, xMax, xSpan, xFlip);
+		yNow = Slide(yCv, yNow, dy, Screen.GetHeight(), yMin, yMax, ySpan, yFlip);
+	}
+
+	// One size step, larger or smaller.
+	ui void Grow(int dir)
+	{
+		if(sizeCv.Length() == 0 || sizeStep <= 0 || dir == 0) return;
+
+		sizeNow = StepFrom(sizeCv, sizeNow, grownAt, dir, sizeStep, sizeMin, sizeMax);
+		grownAt = level.maptime;
+		Put(sizeCv, sizeNow);
+	}
+
+	// The pinned setting one step lower (dir below 0) or higher.
+	ui void Step(int dir)
+	{
+		if(!pinned || !tuning || dir == 0 || tuneStep <= 0 || gamestate != GS_LEVEL) return;
+
+		tuneNow = StepFrom(tuneCv, tuneNow, tunedAt, dir, tuneStep, tuneMin, tuneMax);
+		tunedAt = level.maptime;
+		Put(tuneCv, tuneNow);
+	}
+
+	// One step of `cv` on its step's grid: from `last` while that write may still be queued, else from the cvar.
+	private ui static double StepFrom(String cv, double last, int at, int dir, double step, double lo, double hi)
+	{
+		double want = (Pending(at) ? last : Value(cv)) + (dir > 0 ? step : -step);
+		return clamp(lo + round((want - lo) / step) * step, lo, hi);
+	}
+
+	// True on the map time of a write `at` and the one after: a server cvar's write lands a tic later
+	// (d_netinfo.cpp:654). A load that turns the clock back ends it.
+	private ui static bool Pending(int at)
+	{
+		return at >= 0 && (level.maptime == at || level.maptime == at + 1);
+	}
+
+	// The hold as the Layout key starts or ends it.
+	ui void Hold(bool on)
+	{
+		holding = pinned && !tuning && on;
+
+		if(holding)
+		{
+			xNow = Value(xCv);
+			yNow = Value(yCv);
+		}
+	}
+
+	// One axis moved by `travel` screen pixels; returns the unrounded value written.
+	private ui static double Slide(String cv, double now, double travel, double pixels, double lo, double hi,
+								   double span, bool flip)
+	{
+		if(cv.Length() == 0) return now;
+
+		pixels = max(1.0, pixels);
+		if(span <= 0) span = min(hi - lo, pixels);
+		if(flip) travel = -travel;
+
+		now = clamp(now + travel / pixels * span, lo, hi);
+		Put(cv, now);
+
+		return now;
+	}
+
+	private ui static double Value(String cv)
+	{
+		let c = cv.Length() > 0 ? CVar.FindCVar(cv) : null;
+		return c ? c.GetFloat() : 0;
+	}
+
+	// Writes in the cvar's own type.
+	private ui static void Put(String cv, double v)
+	{
+		let c = CVar.FindCVar(cv);
+		if(!c) return;
+
+		int k = c.GetRealType();
+
+		if(k == CVar.CVAR_Int || k == CVar.CVAR_Bool) c.SetInt(int(floor(v + 0.5)));
+		else if(k == CVar.CVAR_Float)                 c.SetFloat(v);
+	}
+
+	// The pinned setting's value as its slider shows it.
+	private ui String ValueText() const
+	{
+		double v = Pending(tunedAt) ? tuneNow : Value(tuneCv);
+		return String.Format(String.Format("%%.%df", clamp(tuneDigits, 0, 3)), v);
+	}
+
+	// The strip: the pinned element's or setting's name and the keys, at the top of the screen, over play only.
+	override void RenderOverlay(RenderEvent e)
+	{
+		if(!pinned || automapactive || gamestate != GS_LEVEL || Menu.GetCurrentMenu()) return;
+
+		let skin = PDA_SkinService.Resolve();
+		if(!skin) return;
+
+		Font f = PDA_Page.DeviceFace(skin);
+		if(!f) return;
+
+		double W = Screen.GetWidth(), H = Screen.GetHeight();
+		double u = PDA_Layout.Scale(W, H);
+
+		Array<String> what, keys;
+
+		// In play Esc is the keyboard's on either device; PDA_Legend's pad B stands for Esc only in a menu.
+		if(tuning)
+		{
+			what.Push("Lower");	keys.Push(KeyFor("pda_layout_lower"));
+			what.Push("Raise");	keys.Push(KeyFor("pda_layout_raise"));
+		}
+		else
+		{
+			what.Push("Hold");		keys.Push(KeyFor("+pda_layout"));
+			what.Push("Move");		keys.Push("Mouse");
+			if(sizeCv.Length() > 0) { what.Push("Size"); keys.Push("Wheel"); }
+		}
+
+		what.Push("Done");		keys.Push("Esc|Esc");
+
+		double scl = PDA_Text.Scale(f, TITLE_PX, u);
+		double lineH = f.GetHeight() * scl;
+		double band = PDA_Legend.Height(u);
+		double stripW = min(W - 2 * STRIP_TOP * u, STRIP_W * u);
+		double stripH = PAD * u * 2 + lineH + GAP * u + band;
+		double x = (W - stripW) * 0.5, y = STRIP_TOP * u;
+
+		PDA_Chrome.Panel(x, y, stripW, stripH, u, skin, 0.92);
+
+		String head = holding ? "MOVING " .. title.MakeUpper() : title.MakeUpper();
+		PDA_Text.Draw(f, head, x + PAD * u, y + PAD * u, holding ? Font.CR_GOLD : Font.CR_WHITE, scl, false, 1.0);
+
+		if(tuning)
+			PDA_Text.Draw(f, ValueText(), x + PAD * u + (f.StringWidth(head .. "  ") * scl), y + PAD * u, Font.CR_GOLD,
+						  scl, false, 1.0);
+
+		PDA_Legend.Draw(f, skin, what, keys, x + PAD * u, y + PAD * u + lineH + GAP * u, x + stripW - PAD * u, u);
+	}
+
+	// The first key bound to `command` on the device shown, or UNBOUND.
+	ui static String KeyFor(String command)
+	{
+		Array<String> names;
+		PDA_Keycap.ShownFor(command, names);
+		return names.Size() > 0 ? names[0] : "UNBOUND";
+	}
+}

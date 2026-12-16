@@ -18,6 +18,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		COL_MAP,
 		COL_SKILL,
 		COL_LOADOUT,
+		COL_OPTIONS,	// the game's own options before a start (PDA_GameOptions), when it has any
 		COL_START,
 		COL_COUNT,
 	}
@@ -71,6 +72,10 @@ class PDA_TabNewGame : PDA_SharedTab
 
 	// START WITH toggles, as PDA_NewGameGrants bits.
 	private int grants;
+
+	// The game's own options column, and whether LAUNCH ran since the page was entered (it keeps their cvar).
+	private PDA_GameOptions options;
+	private bool launched;
 
 	// Breadcrumb, rebuilt only when `crumbKey` (the packed answers) changes.
 	private String crumbLine;
@@ -271,6 +276,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		if(c == COL_CLASS) return classes.Size() > 1;
 		if(c == COL_EPISODE) return PDA_EngineCaps.EpisodeCount() > 1;
 		if(c == COL_LOADOUT) return PDA_LoadoutRoster.ScriptWeapons().Length() == 0;
+		if(c == COL_OPTIONS) return options && options.Count() > 0;
 
 		return true;
 	}
@@ -286,6 +292,7 @@ class PDA_TabNewGame : PDA_SharedTab
 								  : "START MAP";
 			case COL_SKILL:   return "DIFFICULTY";
 			case COL_LOADOUT: return "LOADOUT";
+			case COL_OPTIONS: return options.title;
 			case COL_START:   return "START WITH";
 		}
 
@@ -302,6 +309,7 @@ class PDA_TabNewGame : PDA_SharedTab
 			case COL_MAP:     return MapCount() + MapBase();
 			case COL_SKILL:   return skills.Size();
 			case COL_LOADOUT: return offered.Size() + 1;
+			case COL_OPTIONS: return options.Count();
 			case COL_START:   return starts.Size();
 		}
 
@@ -336,6 +344,8 @@ class PDA_TabNewGame : PDA_SharedTab
 		epFor = -1;
 
 		maps = PDA_MapData.Get();
+
+		options = PDA_GameOptions.Load();
 	}
 
 	// Takes a catalog set, SET=<name>|PICK=<lump>|<lump>;<title>|..., built by the catalog
@@ -414,9 +424,21 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(!Shown(focus)) focus = FirstCol();
 
+		// The game reads its options as a map loads; they hold at the choice while this page is open.
+		launched = false;
+		if(Shown(COL_OPTIONS) && !netgame) options.Hold();
+
 		if(PDA_Report.On())
-			PDA_Report.Note(String.Format("NEW GAME enter: episode %d, maps for %d, starts on %s",
-										  EpisodeRow(), epFor, StartLump()));
+			PDA_Report.Note(String.Format("NEW GAME enter: episode %d, maps for %d, starts on %s, options \"%s\"",
+										  EpisodeRow(), epFor, StartLump(), options ? options.Wanted() : ""));
+	}
+
+	// A launch keeps the options it started with; any other leave gives the run its own back.
+	override void OnLeave()
+	{
+		Super.OnLeave();
+
+		if(options) options.Release(launched);
 	}
 
 	// Re-reads the library, keeping the LOADOUT cursor on its set by name: an edit on the
@@ -583,8 +605,8 @@ class PDA_TabNewGame : PDA_SharedTab
 		Menu.MenuSound("intermission/tick");
 	}
 
-	// Moves within the column. Past the last row of DIFFICULTY continues into the
-	// LOADOUT list under it; past any other last row moves to LAUNCH.
+	// Moves within the column. Past the last row of DIFFICULTY continues into the LOADOUT list under it, then
+	// into the game's options (ListBelow); past any other last row moves to LAUNCH.
 	private void Step(int dy)
 	{
 		if(btnZone)
@@ -602,16 +624,18 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(dy > 0 && g.cursor >= Rows(focus) - 1)
 		{
-			if(focus == COL_SKILL && Shown(COL_LOADOUT)) focus = COL_LOADOUT;
+			int under = ListBelow(focus);
+
+			if(under >= 0) focus = under;
 			else btnZone = true;
 
 			Menu.MenuSound("intermission/tick");
 			return;
 		}
 
-		if(dy < 0 && g.cursor <= 0 && StackedUnder(focus))
+		if(dy < 0 && g.cursor <= 0 && ListAbove(focus) >= 0)
 		{
-			focus = COL_SKILL;
+			focus = ListAbove(focus);
 			Menu.MenuSound("intermission/tick");
 			return;
 		}
@@ -671,7 +695,7 @@ class PDA_TabNewGame : PDA_SharedTab
 	}
 
 	// Enter acts on the keyboard cursor, a click on what the pointer is over.
-	// Toggles a START WITH row; elsewhere a click moves the cursor.
+	// Toggles a START WITH row or a game option; elsewhere a click moves the cursor.
 	override void Activate()
 	{
 		bool onBtn = ByPointer() ? OnButton(ptrX, ptrY) : btnZone;
@@ -717,6 +741,12 @@ class PDA_TabNewGame : PDA_SharedTab
 			// A grant is held until LAUNCH; a rule row writes its cvar immediately.
 			if(bit != 0) grants ^= bit;
 			else PDA_NewGameGrants.SetRule(i, !PDA_NewGameGrants.RowOn(i, grants));
+		}
+
+		if(c == COL_OPTIONS && i < options.Count())
+		{
+			did = true;
+			options.Toggle(i);
 		}
 
 		if(did) Menu.MenuSound("intermission/tick");
@@ -843,8 +873,8 @@ class PDA_TabNewGame : PDA_SharedTab
 			DrawKeys(f, left);
 	}
 
-	// List columns share the width left by the side panel. START WITH draws in
-	// the side panel; LOADOUT draws under DIFFICULTY.
+	// List columns share the width left by the side panel. START WITH draws in the side panel; LOADOUT and the
+	// game's options draw under DIFFICULTY.
 	private void DrawLists(Font f, PDA_Rect box, double u, double a)
 	{
 		int n = 0;
@@ -862,7 +892,8 @@ class PDA_TabNewGame : PDA_SharedTab
 		for(int c = 0; c < COL_COUNT; c++)
 		{
 			need.Push(OnSide(c) || StackedUnder(c) || !Shown(c) ? 0.0
-					: max(ColNeed(f, c, u), c == COL_SKILL ? ColNeed(f, COL_LOADOUT, u) : 0.0));
+					: c == COL_SKILL ? max(ColNeed(f, c, u), ColNeed(f, COL_LOADOUT, u), ColNeed(f, COL_OPTIONS, u))
+					: ColNeed(f, c, u));
 
 			all += need[c];
 			most = max(most, need[c]);
@@ -889,7 +920,8 @@ class PDA_TabNewGame : PDA_SharedTab
 			double w = most <= box.w / n ? box.w / n
 					 : all <= box.w ? need[c] + (box.w - all) / n : min(need[c], lo);
 
-			// DIFFICULTY is sized to its rows; LOADOUT takes the rest.
+			// DIFFICULTY is sized to its rows; LOADOUT takes the rest, or with the game's options under it, its
+			// rows or half the rest, whichever is more, and the options what remains.
 			if(c == COL_SKILL)
 			{
 				double mine = min(ColHeight(COL_SKILL, u), box.h);
@@ -897,12 +929,22 @@ class PDA_TabNewGame : PDA_SharedTab
 				DrawColumn(f, c, PDA_Rect.Make(x, box.y, w, mine), u, a);
 
 				double below = box.y + mine + SIDE_GAP * u;
+				double rest = max(0.0, box.Bottom() - below);
 
 				if(Shown(COL_LOADOUT))
-					DrawColumn(f, COL_LOADOUT,
-							   PDA_Rect.Make(x, below, w,
-											 max(0.0, box.Bottom() - below)),
-							   u, a);
+				{
+					double load = !Shown(COL_OPTIONS) ? rest
+								: min(ColHeight(COL_LOADOUT, u),
+									  max(rest * 0.5, rest - SIDE_GAP * u - ColHeight(COL_OPTIONS, u)));
+
+					DrawColumn(f, COL_LOADOUT, PDA_Rect.Make(x, below, w, load), u, a);
+
+					below += load + SIDE_GAP * u;
+				}
+
+				if(Shown(COL_OPTIONS))
+					DrawColumn(f, COL_OPTIONS,
+							   PDA_Rect.Make(x, below, w, max(0.0, box.Bottom() - below)), u, a);
 			}
 			else
 			{
@@ -935,9 +977,28 @@ class PDA_TabNewGame : PDA_SharedTab
 		return c == COL_START;
 	}
 
+	// LOADOUT, then the game's options, draw under DIFFICULTY.
 	private bool StackedUnder(int c) const
 	{
-		return c == COL_LOADOUT;
+		return c == COL_LOADOUT || c == COL_OPTIONS;
+	}
+
+	// The list stacked under column `c`, or -1.
+	private int ListBelow(int c) const
+	{
+		if(c == COL_SKILL && Shown(COL_LOADOUT)) return COL_LOADOUT;
+		if((c == COL_SKILL || c == COL_LOADOUT) && Shown(COL_OPTIONS)) return COL_OPTIONS;
+
+		return -1;
+	}
+
+	// The list column `c` is stacked under, or -1.
+	private int ListAbove(int c) const
+	{
+		if(c == COL_OPTIONS) return Shown(COL_LOADOUT) ? COL_LOADOUT : COL_SKILL;
+		if(c == COL_LOADOUT) return COL_SKILL;
+
+		return -1;
 	}
 
 	// Height to draw every row: heading, rule, one ROW_H per row. The +2 is
@@ -1029,9 +1090,9 @@ class PDA_TabNewGame : PDA_SharedTab
 			bool sel = (i == g.cursor);
 			bool live = sel && c == focus && !btnZone;
 
-			// Unfocused columns show their selection dimmed. START WITH hides
-			// an idle cursor: its rows all read ON/OFF.
-			if(c == COL_START && !live) sel = false;
+			// Unfocused columns show their selection dimmed. START WITH and the game's options hide
+			// an idle cursor: their rows all read ON/OFF.
+			if((c == COL_START || c == COL_OPTIONS) && !live) sel = false;
 
 			if(sel || i == g.hover)
 				Screen.Dim(sel ? Sk().select : Sk().hover,
@@ -1044,13 +1105,21 @@ class PDA_TabNewGame : PDA_SharedTab
 						   int(box.x), int(ry),
 						   max(1, int(3 * u)), max(1, int(rh - 4 * u)));
 
-			String lab = PDA_Text.Fit(f, RowLabel(c, i), room, page.PScale(f, ls));
+			// A game option's state stands whole at the right; its name gives way.
+			String tail = c == COL_OPTIONS ? OptionState(i) : "";
+			double tailW = tail.Length() > 0 ? page.PWidth(f, tail, ls) : 0.0;
+
+			String lab = PDA_Text.Fit(f, c == COL_OPTIONS ? options.names[i] : RowLabel(c, i),
+									  tailW > 0 ? room - tailW - 12 * u : room, page.PScale(f, ls));
 
 			int tc = Locked(c, i) ? Font.CR_DARKGRAY
 				   : sel ? Font.CR_WHITE : Font.CR_GRAY;
 
-			page.PText(f, lab, box.x + 8 * u,
-					   page.PMidTop(f, ls, ry, rh), tc, ls, false, a);
+			double ty = page.PMidTop(f, ls, ry, rh);
+
+			page.PText(f, lab, box.x + 8 * u, ty, tc, ls, false, a);
+
+			if(tailW > 0) page.PText(f, tail, box.Right() - 8 * u - tailW, ty, tc, ls, false, a);
 		}
 
 		return taken;
@@ -1136,9 +1205,10 @@ class PDA_TabNewGame : PDA_SharedTab
 		let in2 = panel.Inset(14 * u);
 
 		String title = RowLabel(c, i);
+		double iconW = DrawOptionIcon(c, i, in2, headH - 10 * u, u, a);
 
 		page.PText(f, title, in2.x, in2.y, Font.CR_GOLD,
-				   page.PShrink(f, title, headScl, in2.w, true), false, a, 0, true);
+				   page.PShrink(f, title, headScl, in2.w - iconW, true), false, a, 0, true);
 
 		double yy = in2.y + headH;
 
@@ -1161,6 +1231,27 @@ class PDA_TabNewGame : PDA_SharedTab
 		}
 
 		return want + 14 * u;
+	}
+
+	// A game option's own picture at the right of the description's title, `tall` high. Returns the width it
+	// takes from the title.
+	private double DrawOptionIcon(int c, int i, PDA_Rect box, double tall, double u, double a)
+	{
+		if(c != COL_OPTIONS || !options || tall <= 0) return 0;
+
+		TextureID tex = options.IconAt(i);
+		if(!tex.IsValid()) return 0;
+
+		Vector2 size = TexMan.GetScaledSize(tex);
+		if(size.x <= 0 || size.y <= 0) return 0;
+
+		double w = tall * size.x / size.y;
+
+		Screen.DrawTexture(tex, false, box.Right() - w, box.y,
+						   DTA_DestWidthF, w, DTA_DestHeightF, tall,
+						   DTA_LeftOffset, 0, DTA_TopOffset, 0, DTA_Alpha, a);
+
+		return w + 12 * u;
 	}
 
 	private void DrawButton(Font f, PDA_Rect box, double u, double a)
@@ -1308,6 +1399,9 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		String lump = StartLump();
 
+		// The game's options are already in its cvar (OnEnter, Toggle); the leave that follows keeps them.
+		launched = true;
+
 		// The choices reach play through NewGame; the pawn does not exist yet.
 		PDA_NewGameGrants.SetGrants(grants);
 
@@ -1318,11 +1412,11 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		PDA_NewGameGrants.Launch();
 
-		// The main menu's own New Game action (menudef.txt, MainMenu).
+		// The game's own New Game: its main menu's first row (Brutal Doom Platinum's modifier screen).
 		if(Unlisted())
 		{
 			handedOver = true;
-			Menu.SetMenu('PlayerclassMenu');
+			Menu.SetMenu(PDA_GameOptions.NewGameMenu());
 			return;
 		}
 
@@ -1366,10 +1460,12 @@ class PDA_TabNewGame : PDA_SharedTab
 		return !Filtered() && start.Length() > 0 && lump.MakeUpper() == start.MakeUpper();
 	}
 
-	// Rows grayed in a netgame, where the run kit would apply on one machine only.
-	// LAUNCH refuses a netgame (Start), and a grant row does not toggle.
+	// Rows grayed: a game option the game keeps locked, and in a netgame, where the run kit would apply on one
+	// machine only, the loadouts, grants and game options. LAUNCH refuses a netgame (Start).
 	private bool Locked(int c, int i) const
 	{
+		if(c == COL_OPTIONS) return netgame || !options.Open(i);
+
 		if(!netgame) return false;
 
 		return c == COL_LOADOUT
@@ -1394,6 +1490,12 @@ class PDA_TabNewGame : PDA_SharedTab
 			if(!Unlisted()) { what.Push("Lists"); keys.Push("<"); }
 
 			what.Push("Launch");	keys.Push(">");
+		}
+		else if(focus == COL_OPTIONS)
+		{
+			what.Push("Choose");	keys.Push("Up+Down");
+			what.Push("Change");	keys.Push("Enter");
+			what.Push("Lists");		keys.Push("<>");
 		}
 		else
 		{
@@ -1559,6 +1661,18 @@ class PDA_TabNewGame : PDA_SharedTab
 			return;
 		}
 
+		if(c == COL_OPTIONS)
+		{
+			if(i < 0 || i >= options.Count()) return;
+
+			// The title carries the state (RowLabel).
+			if(options.notes[i].Length() > 0) lines.Push(options.notes[i]);
+
+			lines.Push(RULE);
+			lines.Push(options.Open(i) ? "Every level of the run." : "Its pickup in a level unlocks it.");
+			return;
+		}
+
 		if(i < 0 || i >= skills.Size()) return;
 
 		i = skills[i];
@@ -1628,8 +1742,19 @@ class PDA_TabNewGame : PDA_SharedTab
 				i = StartOf(i);
 				return PDA_NewGameGrants.GrantName(i)
 					.. (PDA_NewGameGrants.RowOn(i, grants) ? "   ON" : "   OFF");
+
+			case COL_OPTIONS:
+				if(i < 0 || i >= options.Count()) return "";
+
+				return options.names[i] .. "   " .. OptionState(i);
 		}
 
 		return SkillName(i);
+	}
+
+	// A game option's state word.
+	private String OptionState(int i) const
+	{
+		return !options.Open(i) ? "LOCKED" : options.On(i) ? "ON" : "OFF";
 	}
 }

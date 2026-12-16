@@ -24,24 +24,49 @@ OptionValue "PDA_MapStyle"
 OptionValue "PDA_Nav"
 {
 	0, "$PDA_AUTO"
+	3, "$PDA_NAV_MENU"
 	1, "$PDA_NAV_RAIL"
-	3, "$PDA_NAV_BAR"
 	2, "$PDA_NAV_WHEEL"
 }
 
-// Values are PDA_Page.EBarEdge.
-OptionValue "PDA_BarEdge"
-{
-	0, "$PDA_AUTO"
-	1, "$PDA_BAR_TOP"
-	2, "$PDA_BAR_BOTTOM"
-}
-
-// Values are PDA_Page.ENavSide.
-OptionValue "PDA_NavSide"
+// Values are PDA_Page.ENavEdge.
+OptionValue "PDA_NavEdge"
 {
 	0, "$PDA_AUTO"
 	1, "$PDA_SIDE_LEFT"
+	2, "$PDA_SIDE_RIGHT"
+	3, "$PDA_EDGE_TOP"
+	4, "$PDA_EDGE_BOTTOM"
+}
+
+// Values are PDA_Page.ERailNames.
+OptionValue "PDA_RailNames"
+{
+	0, "$PDA_AUTO"
+	1, "$PDA_RAIL_ICONS"
+	2, "$PDA_RAIL_BOTH"
+}
+
+// Values are PDA_Keycap.EKeyIcons.
+OptionValue "PDA_KeyIcons"
+{
+	0, "$PDA_AUTO"
+	1, "$PDA_ICONS_KEYBOARD"
+	2, "$PDA_ICONS_PAD"
+}
+
+// Values are PDA_Keycap.EPadStyle.
+OptionValue "PDA_PadStyle"
+{
+	0, "$PDA_PAD_XBOX"
+	1, "$PDA_PAD_PLAYSTATION"
+	2, "$PDA_PAD_NINTENDO"
+}
+
+OptionValue "PDA_LayoutSide"
+{
+	0, "$PDA_SIDE_LEFT"
+	1, "$PDA_SIDE_CENTER"
 	2, "$PDA_SIDE_RIGHT"
 }
 
@@ -60,9 +85,12 @@ OptionMenu "PDA_Options"
 
 	PDASkinRow "$PDA_THEME",		"pda_skin"
 	Option     "$PDA_NAV",			"pda_nav",			"PDA_Nav"
-	Option     "$PDA_NAV_SIDE",		"pda_nav_side",		"PDA_NavSide"
-	Option     "$PDA_BAR_EDGE",		"pda_bar_edge",		"PDA_BarEdge"
+	Option     "$PDA_NAV_EDGE",		"pda_nav_edge",		"PDA_NavEdge"
+	Option     "$PDA_RAIL_NAMES",	"pda_rail_names",	"PDA_RailNames"
+	Option     "$PDA_LAYOUT_SIDE",	"pda_layout_side",	"PDA_LayoutSide"
 	Option     "$PDA_CHROME",		"pda_chrome_on",	"OnOff"
+	Option     "$PDA_KEY_ICONS",	"pda_key_icons",	"PDA_KeyIcons"
+	Option     "$PDA_PAD_STYLE",	"pda_pad_style",	"PDA_PadStyle"
 	StaticText " "
 	Option     "$PDA_MAINMENU",		"pda_mainmenu",		"OnOff"
 	Option     "$TT_AUTOSAVE",		"temporal_autosave",	"TT_Frequency"

@@ -3,10 +3,17 @@ class PDA_Powerups
 {
 	const FULL_HEALTH = 100;
 
-	// A pickup with a picture that counts as a powerup, or that `replaces` one.
+	// A pickup with a picture that counts as a powerup, or that `replaces` one. One that replaces a weapon, ammo, a
+	// key or armor is that item's pickup (Titan's Bluecard_Pickup, a CustomInventory that gives BlueCard,
+	// decorate/upgrades.txt:23).
 	clearscope static bool Kind(class<Inventory> c)
 	{
-		return c && !Other(c) && (Sort(c) || Sort((class<Inventory>)(Actor.GetReplacee(c)))) && ArtOf(c).Length() > 0;
+		if(!c || Other(c)) return false;
+
+		let place = (class<Inventory>)(Actor.GetReplacee(c));
+		if(place && place != c && Other(place)) return false;
+
+		return (Sort(c) || Sort(place)) && ArtOf(c).Length() > 0;
 	}
 
 	private clearscope static bool Other(class<Inventory> c)

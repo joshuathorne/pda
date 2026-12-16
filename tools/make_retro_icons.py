@@ -37,6 +37,7 @@ ICONS = [
     ("pdaicon/pda_tab_map",       0xF279),   # map
     ("pdaicon/pda_tab_newgame",   0xF04B),   # play
     ("pdaicon/pda_tab_replaceui", 0xF362),   # arrow-right-arrow-left
+    ("pdaicon/pda_tab_layout",    0xF5CB),   # vector-square
 ]
 
 

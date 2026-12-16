@@ -171,6 +171,12 @@ class PDA_TabArmory : PDA_GridTab
 			case 118:	// v
 				CycleView(1);
 				return true;
+
+			case 85:	// U
+			case 117:	// u
+				if(!rack || !PDA_Shop.Open(rack.ShopLabel())) break;
+				PDA_Shop.Go();
+				return true;
 		}
 
 		return false;
@@ -244,6 +250,10 @@ class PDA_TabArmory : PDA_GridTab
 			}
 		}
 
+		// A weapon with no floor sprite and no sprite frames in hand shows the game's own picture of it: Total
+		// Chaos's inventory icons (tools/armory_games.txt), drawn by the pickup page's path.
+		if(pgKind.Size() == 0 && rack.FloorArtAt(i)) AddPage(PG_PICKUP, -1, "ICON");
+
 		if(rack.HasUpgradeAt(i)) AddPage(PG_UPGRADE, -1, "UPGRADE");
 
 		if(!views) return;
@@ -313,19 +323,24 @@ class PDA_TabArmory : PDA_GridTab
 
 		int gap = pda_armory_gap;
 
-		v.AddStep(def, hold, pda_armory_hold, "", sub);
+		// A loaded gun's frames where they sit past a jump (tools/make_weapon_walks.py).
+		String held = rack.WalkAt(i, hold, "loop");
 
-		if(v.AddStep(def, fire, 0, idle, sub, pda_armory_burst)) v.AddStep(def, hold, gap, "", sub);
+		v.AddStep(def, hold, pda_armory_hold, "", sub, 0, held);
 
-		if(v.AddStep(def, alt, 0, idle, sub))
+		if(v.AddStep(def, fire, 0, idle, sub, pda_armory_burst, rack.WalkAt(i, fire, "once")))
+			v.AddStep(def, hold, gap, "", sub, 0, held);
+
+		if(v.AddStep(def, alt, 0, idle, sub, 0, rack.WalkAt(i, alt, "once")))
 		{
 			// Aiming down sights ends by lowering them (PB's Zoomout).
-			if(alt ~== "AltFire" && CSH_Armory.OwnLabel(cls, "Zoomout")) v.AddStep(def, "Zoomout", 0, idle, sub);
+			if(alt ~== "AltFire" && CSH_Armory.OwnLabel(cls, "Zoomout"))
+				v.AddStep(def, "Zoomout", 0, idle, sub, 0, rack.WalkAt(i, "Zoomout", "once"));
 
-			v.AddStep(def, hold, gap, "", sub);
+			v.AddStep(def, hold, gap, "", sub, 0, held);
 		}
 
-		v.AddStep(def, reload, 0, idle, sub);
+		v.AddStep(def, reload, 0, idle, sub, 0, rack.WalkAt(i, reload, "once"));
 
 		// A generated crop (make_weapon_crops.py) replaces the step's own frame bounds.
 		for(int k = 0; k < v.Steps(); k++)
@@ -403,7 +418,7 @@ class PDA_TabArmory : PDA_GridTab
 
 	override String HeadSub(double p)
 	{
-		// The headline counts weapons handled; this line gives the roster total.
+		// The headline counts weapons unlocked (CSH_Armory.HeldCount); this line gives the roster total.
 		return String.Format("OF %d WEAPONS", rack.Size());
 	}
 
@@ -417,6 +432,9 @@ class PDA_TabArmory : PDA_GridTab
 		if(views && views.count > 1) { what.Push("View"); keys.Push("V"); }
 
 		if(factsScroll && factsScroll.Scrollable()) { what.Push("Scroll"); keys.Push("PgUp/PgDn"); }
+
+		// The game's own upgrade screen, where it has one.
+		if(rack && PDA_Shop.Open(rack.ShopLabel())) { what.Push(rack.ShopLabel()); keys.Push("U"); }
 
 		page.DrawLegend(f, what, keys, left);
 	}
@@ -625,8 +643,10 @@ class PDA_TabArmory : PDA_GridTab
 			String cmd = String.Format("+user%d", n + 1);
 			if(btn & (CSH_Armory.BTN_USER1 << n)) KeyPair(what, keys, rack.MenuLabel(cmd, String.Format("User %d", n + 1)), cmd);
 		}
-		// A weapon whose WeaponSpecial state does nothing hides the pair through @figures.
-		if(((btn & CSH_Armory.BTN_SPECIAL) || modes > 0) && !rack.FigureHidden(shown, "Modes"))
+		// A weapon whose WeaponSpecial state does nothing hides the pair through @figures. The wheel is PB's; another
+		// game's modes are its mods and upgrades (pda_game_upgrades.txt).
+		bool wheel = (btn & CSH_Armory.BTN_SPECIAL) || (modes > 0 && PDA_Presence.Brutality());
+		if(wheel && !rack.FigureHidden(shown, "Modes"))
 			KeyPair(what, keys, "Modes", "+pb_specialwheel");
 
 		for(int k = 0; k < rack.KeyCount(shown); k++)
@@ -742,14 +762,14 @@ class PDA_TabArmory : PDA_GridTab
 		return yy + 2 * lh;
 	}
 
-	// The first key bound to `cmd`, or UNBOUND.
-	private clearscope static void KeyPair(out Array<String> what, out Array<String> keys, String verb, String cmd)
+	// The first key bound to `cmd` on the device shown, or UNBOUND.
+	private ui static void KeyPair(out Array<String> what, out Array<String> keys, String verb, String cmd)
 	{
 		Array<String> names;
-		PDA_Keycap.NamesFor(cmd, names);
+		PDA_Keycap.ShownFor(cmd, names);
 
 		what.Push(verb);
-		keys.Push(names.Size() > 0 ? names[0] : "Unbound");
+		keys.Push(names.Size() > 0 ? names[0] : "UNBOUND");
 	}
 
 	const GROUP_SCL = 0.22;
@@ -883,7 +903,9 @@ class PDA_TabArmory : PDA_GridTab
 		double ls = page.PShrink(f, nm, LINE_SCL * u, fit);
 		double lh = page.PHeight(f, ls);
 
-		String needs = open ? "" : NeedLine(rack.ModeUpgradeAt(shown, m));
+		String needs = open ? "" : rack.ModeNeedsAt(shown, m);
+		if(!open && needs.Length() == 0) needs = NeedLine(rack.ModeUpgradeAt(shown, m));
+		if(needs == "-") needs = "";
 		double ds = page.PShrink(f, needs, 0.20 * u, fit);
 		double nh = needs.Length() > 0 ? page.PHeight(f, ds) + 3 * u : 0;
 
@@ -1136,10 +1158,27 @@ class PDA_TabArmory : PDA_GridTab
 												  bx, bx), at, page.LabelAlpha(p));
 		}
 
-		yy = Row(f, box.x,
-				 box.Right() - (aart.Length() > 0 ? AMMO_ART * u + 6 * u : 0),
-				 yy, lh, scl, "AMMO",
-				 ammo.Length() > 0 ? ammo : "NONE", Font.CR_WHITE, p);
+		String ammoText = ammo.Length() > 0 ? ammo : "NONE";
+		double ammoRx = box.Right() - (aart.Length() > 0 ? AMMO_ART * u + 6 * u : 0);
+
+		// A name wider than the room beside its label takes its own line, shrunk to the column, then cut (Brutal
+		// Wolfenstein's 7,62×25MM DRUM MAGAZINE).
+		if(page.PWidth(f, ammoText, scl) > ammoRx - box.x - page.PWidth(f, "AMMO", scl) - 8 * u)
+		{
+			yy = Row(f, box.x, ammoRx, yy, lh, scl, "AMMO", "", Font.CR_WHITE, p);
+
+			if(!measuring)
+			{
+				double vs = page.PShrink(f, ammoText, scl, box.w);
+				String cut = page.PFit(f, ammoText, vs, box.w);
+
+				page.PText(f, cut, box.Right() - page.PWidth(f, cut, vs), yy, Font.CR_WHITE, vs, false,
+						   page.LabelAlpha(p));
+			}
+
+			yy += lh;
+		}
+		else yy = Row(f, box.x, ammoRx, yy, lh, scl, "AMMO", ammoText, Font.CR_WHITE, p);
 
 		// The second type one attack also spends, on its own line: two names overrun the label (Hexen's mana).
 		String also = rack.AmmoAndAt(shown);
@@ -1190,7 +1229,6 @@ class PDA_TabArmory : PDA_GridTab
 		if(arcade)
 			yy = Row(f, box.x, box.Right(), yy, lh, scl, "KILLS",
 					 String.Format("%d", rack.KillsAt(shown)), Font.CR_GOLD, p);
-
 		String fl = rack.FlagsAt(shown);
 
 		if(fl.Length() > 0)

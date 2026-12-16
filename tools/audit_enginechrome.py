@@ -23,8 +23,10 @@ BANNED = r"\b(OpenTextEnter|StartMessage)\s*\("
 # NetgameMessage ones come from menudef.txt:155-288 and this mod's MENUDEF.
 PROMPT_MENUS = {"quitmenu", "endgamemenu", "startgameconfirm", "savegamemenu",
                 "skillmenu", "playerclassmenu", "episodemenu", "loadgamemenu"}
-# PDA_TabNewGame.Start refuses a netgame before it opens this menu.
-ALLOWED = {("screens/tabnewgame.txt", "playerclassmenu")}
+# (file, menu) pairs a file may pass to a sink: none. A name the code computes is no literal and goes
+# unscanned: PDA_TabNewGame.Start opens PDA_GameOptions.NewGameMenu after refusing a netgame, and SETTINGS'
+# main-menu doors leave out PROMPT_MENUS (PDA_TabSettings.Skipped).
+ALLOWED = set()
 # Commands that open one (doommenu.cpp:379-414, 446-560, 1432-1453).
 PROMPT_CMDS = {"menu_quit", "menu_endgame", "quicksave", "quickload",
                "menu_save", "menu_load", "menu_game"}

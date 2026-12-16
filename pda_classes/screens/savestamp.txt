@@ -356,7 +356,7 @@ class PDA_SaveRecords ui
 	const MAX_RECORDS = 64;
 
 	// Seconds a claim may follow the write it names; MADE and the sighting are whole seconds.
-	// Temporal appends about SETTLE_TICS after its request.
+	// Temporal appends the tic after its save is written (Temporal_Handler.UiTick).
 	const CLAIM_SLACK = 1;
 
 	// A claim is tried on its first pass with no menu, then every CLAIM_RETRY tics, and dropped

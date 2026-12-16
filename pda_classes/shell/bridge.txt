@@ -61,6 +61,12 @@ class PDA_Bridge : StaticEventHandler
 		return PDA_Bridge(StaticEventHandler.Find("PDA_Bridge"));
 	}
 
+	// The device's requests that run in play: the game's own SCRIPT shop (PDA_Shop).
+	override void NetworkProcess(ConsoleEvent e)
+	{
+		if(e.Name ~== "pda_shop") PDA_Shop.Run(e.Player);
+	}
+
 	// G_Ticker runs UiTick in every gamestate (g_game.cpp:1320).
 	override void UiTick()
 	{

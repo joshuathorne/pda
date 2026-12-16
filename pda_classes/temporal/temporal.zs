@@ -112,10 +112,24 @@ class Temporal_Handler : EventHandler
 		let p = players[consoleplayer];
 		if(!p || !p.mo) return;
 
+		Heard();
 		Poll(p);
 		Measure(p);
 		Attempt();
 		Trace();
+	}
+
+	// Every autosave restarts progress and the cooldown: a mod's checkpoint (Siren's map lines), ACS Autosave(),
+	// the engine's level-start save and this device's own request. All of them set gameaction in RunNetSpecs,
+	// before P_Ticker, and write at the top of the next G_Ticker (VkDoom d_net.cpp:2507, g_game.cpp:1169-1198,
+	// :1272, :1327). Level.MakeAutoSave() sets it directly, so one called after this handler's tick goes unseen.
+	private void Heard()
+	{
+		if(gameaction != ga_autosave) return;
+
+		debt = 0;
+		lastSaveTic = level.maptime;
+		ClearTally();
 	}
 
 	private void Poll(PlayerInfo p)
@@ -404,13 +418,17 @@ class Temporal_Handler : EventHandler
 		Fire(Reason());
 	}
 
-	// G_DoAutoSave sets autosavenum to the slot it writes (VkDoom g_game.cpp:2261-2262); PDA_SaveStamp.Resolve
-	// drops the note when no save was written. Settled from UiTick, which runs under a menu (VkDoom g_game.cpp:1320).
+	// A note goes on the first autosave pending after the request, which is this device's own unless another
+	// mod's request was already in flight. G_Ticker writes a pending save at its top, then runs RunNetSpecs and
+	// UiTick (VkDoom g_game.cpp:1169-1198, :1272, :1320), and G_DoAutoSave sets autosavenum to the slot it wrote
+	// (:2261-2262), so UiTick names the file the tic after it sees the save pending. UiTick runs under a menu.
+	// A request with no save pending within SETTLE_TICS was refused and keeps no note.
 	private transient String noteText;
 	private transient int noteSeq;
 	private transient ui int noteSeqSeen;
-	private transient ui int noteWait;
-	private transient ui int notePass;	// gametic of the last UiTick pass
+	private transient ui int noteWait;		// tics the request still waits for its save to go pending
+	private transient ui bool noteWriting;	// its save is pending, written at the top of the next tic
+	private transient ui int notePass;		// gametic of the last UiTick pass
 
 	private void ArmNote(String note)
 	{
@@ -425,14 +443,27 @@ class Temporal_Handler : EventHandler
 		if(gametic == notePass) return;
 		notePass = gametic;
 
+		if(noteWriting)
+		{
+			noteWriting = false;
+			SettleNote();
+			return;
+		}
+
 		if(noteSeq != noteSeqSeen)
 		{
 			noteSeqSeen = noteSeq;
 			noteWait = PDA_SaveStampHandler.SETTLE_TICS;
-			return;
 		}
 
-		if(noteWait > 0 && --noteWait == 0) SettleNote();
+		if(noteWait <= 0) return;
+
+		if(gameaction == ga_autosave)
+		{
+			noteWait = 0;
+			noteWriting = true;
+		}
+		else noteWait--;
 	}
 
 	// autosavenum is an engine cvar (VkDoom g_game.cpp:2226).
@@ -528,8 +559,9 @@ class Temporal_Handler : EventHandler
 	const NOTE_W = 1920.0;
 	const NOTE_H = 1080.0;
 
-	// Distance from the bottom edge, canvas units.
-	const NOTE_UP   = 130.0;
+	// Distance from the bottom edge to the notice's center, canvas units: above the row of
+	// HUD panels mods draw along the bottom edge.
+	const NOTE_UP   = 230.0;
 
 	// Text scale multiplies NewSmallFont's glyph height.
 	// NOTE_ICON_H, NOTE_TEXT and NOTE_GAP are tuned together; resize by scaling all three.

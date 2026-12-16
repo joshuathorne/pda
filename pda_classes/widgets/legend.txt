@@ -1,6 +1,6 @@
 // PDA_Legend: a destination's key legend, "Action - Key" pairs left to right, each key a PDA_Keycap cap.
 // A key "<>" is one cap holding a left and a right chevron, "<" and ">" one chevron each; "Shift+Enter"
-// is two caps.
+// is two caps. While PDA_Keycap.PadShown, a key draws as the controller button that does the same (Shown).
 class PDA_Legend ui
 {
 	// Design units.
@@ -11,10 +11,38 @@ class PDA_Legend ui
 	const ARROWS_W = 56.0;		// the "<>" cap
 	const ARROW_W  = 34.0;		// the "<" and ">" caps
 
+	// The key drawn for `key` on the device shown. "M|Pad_Y" names a keyboard key and the controller key that
+	// does the same. On a controller the page's keys become the buttons the menu reads for them: A Enter, B Esc,
+	// X Del, LB and RB the page keys, the D-pad the arrows (VkDoom menu.cpp:690-745), Y Shift+Enter
+	// (PDA_Page.Secondary, PDA_Page.MenuKey). A key with no button, Backspace among them, stays a keyboard key.
+	ui static String Shown(String key)
+	{
+		int bar = key.IndexOf("|");
+		bool pad = PDA_Keycap.PadShown();
+
+		if(bar >= 0) return pad ? key.Mid(bar + 1) : key.Left(bar);
+		if(!pad) return key;
+
+		if(key == "Enter")                     return "Pad_A";
+		if(key == "Esc")                       return "Pad_B";
+		if(key == "Del")                       return "Pad_X";
+		if(key == "Shift+Enter")               return "Pad_Y";
+		if(key == "PgUp/PgDn")                 return "LShoulder+RShoulder";
+		if(key == "Arrows")                    return "DPad";
+		if(key == "Up+Down")                   return "DPadUpDown";
+		if(key == "<>")                        return "DPadLeftRight";
+		if(key == "<")                         return "DPadLeft";
+		if(key == ">")                         return "DPadRight";
+
+		return key;
+	}
+
 	// Width of one key's caps, for the skin `sk` they draw with. An arrow cap widens by what the skin's
 	// art end takes past a cap's pad (PDA_Keycap.EndPad).
 	ui static double KeyWidth(Font f, String key, double u, PDA_Skin sk = null)
 	{
+		key = Shown(key);
+
 		double ends = (PDA_Keycap.EndPad(sk, u) - PDA_Keycap.PAD * u) * 2;
 
 		if(key == "<>") return ARROWS_W * u + ends;
@@ -100,6 +128,8 @@ class PDA_Legend ui
 	private ui static double DrawKey(Font f, PDA_Skin sk, String key, double x, double y, double u,
 								  double alpha)
 	{
+		key = Shown(key);
+
 		if(key == "<>")
 		{
 			double w = KeyWidth(f, key, u, sk);

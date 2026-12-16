@@ -224,9 +224,12 @@ class PDA_TabBestiary : PDA_GridTab
 		return !PDA_Finds.AllUnlocked() && cell >= 0 && cell < known.Size() && !known[cell];
 	}
 
+	// Unlock All Entries counts every species, as the grid shows them.
 	override String HeadFigure(double p)
 	{
-		return page.Count(discovered, p) .. " / " .. String.Format("%d", known.Size());
+		int n = PDA_Finds.AllUnlocked() ? known.Size() : discovered;
+
+		return page.Count(n, p) .. " / " .. String.Format("%d", known.Size());
 	}
 
 	override String HeadSub(double p) { return "MONSTERS DISCOVERED"; }

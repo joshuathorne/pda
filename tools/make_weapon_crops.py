@@ -111,6 +111,9 @@ def measure(entry, pictures):
 def textures_sprites(text):
     """name -> (w, h, offset x, offset y, xscale, yscale, [(patch, x, y)]) for each `Sprite` block of a TEXTURES lump."""
     out = {}
+    # Commented definitions are none (Unseen Evil disables its SSG frames in a /* */ block, TEXTURES.weapons).
+    text = re.sub(r'(?s)/\*.*?\*/', '', text)
+    text = re.sub(r'//[^\n]*', '', text)
     head = re.compile(r'(?i)\bSprite\s+"?([^",\s]+)"?\s*,\s*(\d+)\s*,\s*(\d+)\s*\{')
     for m in head.finditer(text):
         depth, i = 1, m.end()
@@ -130,20 +133,26 @@ def textures_sprites(text):
 
 
 def wad_sprites(path):
-    """name -> bytes reader for the lumps between a WAD's sprite markers."""
+    """(sprites, pictures, composites) of a WAD: name -> bytes reader for the lumps between its sprite markers, for
+    every lump, and its TEXTURES lump's Sprite definitions (Doom 64 Retribution rescales its weapon frames there)."""
     data = path.read_bytes()
     n, off = struct.unpack_from('<ii', data, 4)
-    out, inside = {}, False
+    out, pictures, composites, inside = {}, {}, {}, False
     for i in range(n):
         pos, size, name = struct.unpack_from('<ii8s', data, off + 16 * i)
         name = name.rstrip(b'\0').decode('latin-1').upper()
+        read = (lambda p=pos, s=size: data[p:p + s])
         if name in ('S_START', 'SS_START'):
             inside = True
         elif name in ('S_END', 'SS_END'):
             inside = False
-        elif inside and size > 0:
-            out[name] = (lambda p=pos, s=size: data[p:p + s])
-    return out
+        elif size > 0:
+            pictures[name] = read
+            if inside:
+                out[name] = read
+            elif name == 'TEXTURES':
+                composites.update(textures_sprites(read().decode('latin-1')))
+    return out, pictures, composites
 
 
 def index_sprites(archives, filters):
@@ -158,7 +167,10 @@ def index_sprites(archives, filters):
             print(f'  MISSING archive {rel}')
             continue
         if p.suffix.lower() == '.wad':
-            idx.update(wad_sprites(p))
+            sprites, lumps, composites = wad_sprites(p)
+            idx.update(sprites)
+            pictures.update(lumps)
+            idx.update(composites)
             continue
         z = zipfile.ZipFile(p)
         composites = {}

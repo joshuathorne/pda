@@ -1,4 +1,4 @@
-// The PDA's own SKILLS pages (pda_themes docs/skills.md). Each plays a clip from clips/; a new
+// The PDA's own SKILLS pages (pda_themes docs/skills.md). A page with a clip plays it from clips/; a new
 // recording goes in with tools/make_clip.py under the same name.
 class PDA_Pages : Service
 {
@@ -9,7 +9,8 @@ class PDA_Pages : Service
 
 		if(request == "guide.entries")
 			return "PDA;pda|AUTOSAVE;pda.autosave;pda|LOADOUTS;pda.loadouts;pda|SAVES;pda.saves;pda"
-				.. "|MAP;pda.map;pda|SETTINGS;pda.settings;pda|THEMES;pda.themes;pda|UNLOCKS;pda.unlocks;pda"
+				.. "|MAP;pda.map;pda|SETTINGS;pda.settings;pda|LAYOUT;pda.layout;pda|THEMES;pda.themes;pda"
+				.. "|UNLOCKS;pda.unlocks;pda"
 				.. "|DEVELOPERS;pda.developers;pda";
 
 		if(request != "guide.page") return "";
@@ -50,8 +51,16 @@ class PDA_Pages : Service
 		if(s == "pda.settings")
 			return "HEAD;SETTINGS"
 				.. "|TEXT;Type to search all settings."
-				.. "|TEXT;Shift+Enter: preview a setting over the game."
 				.. Clip("settings");
+
+		if(s == "pda.layout")
+			return "HEAD;LAYOUT"
+				.. "|TEXT;Drag on the game: move the HUD element picked in the panel. Wheel: size it."
+				.. "|TEXT;E: edit it in play. Hold Layout: the mouse moves it, the wheel sizes it. Esc: done."
+				.. "|TEXT;IN PLAY: E pins a setting. Lower and Raise step it in play."
+				.. "|TEXT;P: move the panel left, center or right."
+				.. "|NOTE;HUD elements and IN PLAY list in a level. PICTURE works anywhere."
+				.. "|RULE;|KEYS;Layout=+pda_layout,Lower=pda_layout_lower,Raise=pda_layout_raise";
 
 		if(s == "pda.themes") return Themes();
 

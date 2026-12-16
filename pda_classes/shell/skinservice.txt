@@ -7,6 +7,11 @@ class PDA_SkinService ui
 
 	const TEXT_PIXEL_MOST = 32;
 
+	// The seeker lines' wake, a share of the span, and the facets' width in design units (PDA_Chrome.Pass).
+	const SEEK_WAKE_MOST   = 0.5;
+	const SEEK_FACET_LEAST = 16;
+	const SEEK_FACET_MOST  = 400;
+
 	// Longest skin name a settings row fits.
 	const NAME_MAX = 24;
 
@@ -30,7 +35,7 @@ class PDA_SkinService ui
 		{
 			if(!s) continue;
 
-			String n = s.GetStringUI("skin.name");
+			String n = PDA_Ask.Of(s, "skin.name");
 			if(n.Length() == 0) continue;
 
 			offered++;
@@ -185,13 +190,14 @@ class PDA_SkinService ui
 		CVar.GetCVar('pda_text_ring').SetBool(sk.ringScale > 0.0);
 		CVar.GetCVar('pda_text_pixel').SetInt(sk.face ? sk.textPixel : 0);
 		CVar.GetCVar('pda_text_half').SetBool(sk.face && sk.textPixel > 0 && sk.textHalf);
+		CVar.GetCVar('pda_text_pair_at').SetInt(sk.face && sk.textPixel > 0 ? sk.textPairAt : 0);
 		CVar.GetCVar('pda_text_face').SetInt(sk.face && sk.textPixel > 0 ? sk.face.GetHeight() : 0);
 	}
 
 	// Changes whenever Resolve would answer differently for the same `palette`.
 	clearscope static String Stamp()
 	{
-		return String.Format("%d|%d|%d|%s|%s", pda_nav, pda_bar_edge, pda_nav_side, Chosen(), pda_skin_roles);
+		return String.Format("%d|%d|%d|%s|%s", pda_nav, pda_nav_edge, pda_rail_names, Chosen(), pda_skin_roles);
 	}
 
 	// pda_skin, read by name: the bare identifier resolves to the class PDA_Skin, since
@@ -347,6 +353,8 @@ class PDA_SkinService ui
 		else if(k == "leafArt")     s.leafArt = t;
 		else if(k == "meltArt")     s.meltArt = t;
 		else if(k == "shatterArt")  s.shatterArt = t;
+		else if(k == "seekFacetArt") s.seekFacetArt = t;
+		else if(k == "seekNodeArt") s.seekNodeArt = t;
 		else if(k == "rotArt")      s.rotArt = t;
 		else if(k == "rotArt2")     s.rotArt2 = t;
 		else if(k == "barArt")      s.barArt = t;
@@ -408,6 +416,9 @@ class PDA_SkinService ui
 		// Motion
 		if(k == "glow")         { if(okC) s.glow = c;            return eC; }
 		if(k == "seek")         { if(okC) s.seek = c;            return eC; }
+		if(k == "seekPass")     { if(b >= 0) s.seekPass = (b == 1); return eB; }
+		if(k == "seekWake")     { if(okD) s.seekWake = clamp(d, 0.0, SEEK_WAKE_MOST); return eD; }
+		if(k == "seekFacet")    { if(okI) s.seekFacet = clamp(n, SEEK_FACET_LEAST, SEEK_FACET_MOST); return eI; }
 		if(k == "flash")        { if(okC) s.flash = c;           return eC; }
 		if(k == "flare")        { if(okC) s.flare = c;           return eC; }
 
@@ -463,7 +474,7 @@ class PDA_SkinService ui
 		if(k == "ringScale")    { if(okD) s.ringScale = d;       return eD; }
 		if(k == "textScale")    { if(okD) s.textScale = clamp(d, TEXT_LEAST, TEXT_MOST); return eD; }
 		if(k == "typeOn")       { if(b >= 0) s.typeOn = (b == 1);     return eB; }
-		if(k == "whiteText" || k == "grayText" || k == "dimText" || k == "goldText" || k == "restText")
+		if(k == "whiteText" || k == "grayText" || k == "dimText" || k == "goldText" || k == "restText" || k == "headText")
 		{
 			int col = Font.FindFontColor(v);
 			if(col == Font.CR_UNTRANSLATED) return "no such color. Declare it in TEXTCOLO.";
@@ -472,6 +483,7 @@ class PDA_SkinService ui
 			else if(k == "grayText") s.grayText = col;
 			else if(k == "dimText")  s.dimText = col;
 			else if(k == "restText") s.restText = col;
+			else if(k == "headText") s.headText = col;
 			else                     s.goldText = col;
 
 			return "";
@@ -480,6 +492,7 @@ class PDA_SkinService ui
 		if(k == "textPixel")    { if(okI) s.textPixel = clamp(n, 0, TEXT_PIXEL_MOST); return eI; }
 		if(k == "smallCaps")    { if(b >= 0) s.smallCaps = (b == 1);  return eB; }
 		if(k == "textHalf")     { if(b >= 0) s.textHalf = (b == 1);   return eB; }
+		if(k == "textPairAt")   { if(okI) s.textPairAt = max(0, n); return eI; }
 		if(k == "wheelText")    { if(okD) s.wheelText = clamp(d, TEXT_LEAST, TEXT_MOST); return eD; }
 		if(k == "railText")     { if(okD) s.railText = clamp(d, TEXT_LEAST, TEXT_MOST); return eD; }
 
@@ -503,50 +516,31 @@ class PDA_SkinService ui
 
 		// Rail
 		if(k == "railIconsOnly"){ if(b >= 0) s.railIconsOnly = (b == 1); return eB; }
+		if(k == "railFrame")    { if(b >= 0) s.railFrame = (b == 1); return eB; }
 		if(k == "listIcons")    { if(b >= 0) s.listIcons = (b == 1); return eB; }
 		if(k == "iconSuffix")   { s.iconSuffix = v;              return ""; }
-		if(k == "barIcons")     { if(b >= 0) s.barIcons = (b == 1); return eB; }
 		if(k == "iconInk")      { if(okC) { s.iconInk = c; s.iconInked = true; } return eC; }
 		if(k == "iconInkOn")    { if(okC) s.iconInkOn = c;     return eC; }
-		if(k == "barNames")     { if(b >= 0) s.barNames = (b == 1); return eB; }
 
 		// Navigation
 		if(k == "nav")
 		{
-			int kind = v == "rail" ? PDA_Page.NAV_RAIL : v == "wheel" ? PDA_Page.NAV_WHEEL
-					 : v == "bar" ? PDA_Page.NAV_BAR : v == "list" ? PDA_Page.NAV_LIST : -1;
+			int kind = v == "menu" ? PDA_Page.NAV_MENU : v == "rail" ? PDA_Page.NAV_RAIL
+					 : v == "wheel" ? PDA_Page.NAV_WHEEL : -1;
 
-			if(kind < 0) return "nav is rail, list, bar or wheel.";
+			if(kind < 0) return "nav is menu, rail or wheel.";
 
 			s.nav = kind;
 			return "";
 		}
 
-		if(k == "railEdge" || k == "wheelEdge")
+		if(k == "menuEdge" || k == "railEdge")
 		{
 			int e = Edge(v);
-			if(e != PDA_Layout.NAV_LEFT && e != PDA_Layout.NAV_RIGHT) return k .. " is left or right.";
+			if(e < 0) return k .. " is left, right, top or bottom.";
 
-			if(k == "railEdge") s.railAt = e;
-			else                s.wheelAt = e;
-			return "";
-		}
-
-		if(k == "barEdge")
-		{
-			int e = Edge(v);
-			if(e != PDA_Layout.NAV_TOP && e != PDA_Layout.NAV_BOTTOM) return "barEdge is top or bottom.";
-
-			s.barAt = e;
-			return "";
-		}
-
-		if(k == "rail")
-		{
-			int form = v == "rail" ? PDA_Page.NAV_RAIL : v == "list" ? PDA_Page.NAV_LIST : -1;
-			if(form < 0) return "rail is rail or list.";
-
-			s.railNav = form;
+			if(k == "menuEdge") s.menuAt = e;
+			else                s.railAt = e;
 			return "";
 		}
 

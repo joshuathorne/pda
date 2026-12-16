@@ -1,5 +1,5 @@
-// PDA_Bar: the navigation along the top or bottom edge, its destinations side by side: an icon over its name,
-// icons alone, or names alone in the heading face, like a game's menu bar (PDA_Skin.barIcons, barNames). It is
+// PDA_Bar: a menu or a rail along the top or bottom edge, its destinations side by side: a rail's icon over its
+// name, or its icons alone; a menu's names alone in the heading face, like a game's menu bar. It is
 // laid out and its art drawn for the top edge; at the bottom both mirror. More destinations than fit show a
 // window of them between two arrows, the open one in view, and the mouse wheel moves it (Roll).
 class PDA_Bar : PDA_Tabs
@@ -9,6 +9,7 @@ class PDA_Bar : PDA_Tabs
 	const ICON_CELL =  96.0;	// the widest cell of a bar of icons alone, and its narrowest
 	const ICON_LEAST = 46.0;
 	const PAD       =   7.0;	// the least room along each long side
+	const AIR       =   5.0;	// between a strip's band and what stands beside it
 	const NAME_GAP  =   4.0;
 	const MENU_PX   =  20.0;	// a bar of names alone: their height
 	const CELL_GAP  =   3.0;
@@ -30,6 +31,7 @@ class PDA_Bar : PDA_Tabs
 	private Array<double> cellNeed;		// and as wide as Fit asks, before the window shares out its room
 	private Font nameFace;				// the names', and their scale
 	private double nameScl;
+	private bool showIcons, showNames;	// what it shows: icons, names, or both
 
 	// The window shown when they do not all fit: its first and last cells, the room for it, and the open
 	// destination it last brought into view.
@@ -37,38 +39,43 @@ class PDA_Bar : PDA_Tabs
 	private int firstCell, lastCell, wasActive;
 	private double avail, arrowL, arrowR;
 
-	ui static PDA_Bar MakeBar()
+	// A rail's bar shows its icons, and their names with `named`; a menu's bar shows names alone.
+	ui static PDA_Bar MakeBar(bool pics, bool named = true)
 	{
 		let t = new("PDA_Bar");
 		t.hover = -1;
 		t.wasActive = -1;
+		t.showIcons = pics;
+		t.showNames = named || !pics;
 		return t;
 	}
 
 	// The skin's barText: its names' size over their own, 1 when unset.
 	private ui static double Big(PDA_Skin sk) { return sk && sk.barText > 0 ? sk.barText : 1.0; }
 
-	// A bar shows icons, names, or both; names alone when it asks for neither.
-	private ui static bool ShowsIcons(PDA_Skin sk) { return !sk || sk.barIcons; }
-	private ui static bool ShowsNames(PDA_Skin sk) { return !sk || sk.barNames || !sk.barIcons; }
-
 	// Names alone are a menu, in the heading face.
-	private ui static bool NamesOnly(PDA_Skin sk) { return !ShowsIcons(sk); }
+	private bool NamesOnly() const { return !showIcons; }
 
-	private ui static double NamePx(PDA_Skin sk) { return (NamesOnly(sk) ? MENU_PX : LABEL_PX) * Big(sk); }
+	private double NamePx(PDA_Skin sk) const { return (NamesOnly() ? MENU_PX : LABEL_PX) * Big(sk); }
 
 	// With the skin's barSeatArt, each icon sits in a seat and the open destination's seat is barSeatOnArt:
 	// the seat marks it, in place of the fill and the edge line.
 	private bool Seated(PDA_Skin sk) const { return sk && sk.barSeatArt.IsValid(); }
 
-	// The square an icon and its seat take.
-	private double Socket(double unit, PDA_Skin sk) const { return ICON * unit * (Seated(sk) ? SEAT_K : 1.0); }
+	// The square an icon takes with its seat or ring round it.
+	private double Socket(double unit, PDA_Skin sk) const
+	{
+		double k = Seated(sk) ? SEAT_K : 1.0;
+		if(sk && sk.iconRingArt.IsValid()) k = max(k, RING);
 
-	// Room at the strip's top band (`top`) or its bottom band, design units: the band, and at least PAD.
+		return ICON * unit * k;
+	}
+
+	// Room at the strip's top band (`top`) or its bottom band, design units: the band and AIR, and at least PAD.
 	private double Ends(PDA_Skin sk, bool top) const
 	{
 		let s = sk ? sk.barStripArt : null;
-		return max(PAD, !s ? 0.0 : top ? s.top : s.bottom);
+		return max(PAD, !s ? 0.0 : (top ? s.top : s.bottom) + AIR);
 	}
 
 	// Its thickness: the page asks the rail how far it reaches in from its edge.
@@ -76,8 +83,8 @@ class PDA_Bar : PDA_Tabs
 	{
 		double t = (Ends(sk, true) + Ends(sk, false)) * unit;
 
-		if(ShowsIcons(sk)) t += Socket(unit, sk);
-		if(ShowsNames(sk)) t += PDA_Text.Tall(NamePx(sk), unit) + (ShowsIcons(sk) ? NAME_GAP * unit : 0.0);
+		if(showIcons) t += Socket(unit, sk);
+		if(showNames) t += PDA_Text.Tall(NamePx(sk), unit) + (showIcons ? NAME_GAP * unit : 0.0);
 
 		return t;
 	}
@@ -232,20 +239,20 @@ class PDA_Bar : PDA_Tabs
 	private void Fit(PDA_Skin sk, double room)
 	{
 		int n = labels.Size();
-		double equal = min((ShowsNames(sk) ? CELL_MAX : ICON_CELL) * u, room / max(1, n));
+		double equal = min((showNames ? CELL_MAX : ICON_CELL) * u, room / max(1, n));
 
-		nameFace = NamesOnly(sk) && sk && sk.headFace ? sk.headFace : PDA_Page.DeviceFace(sk);
+		nameFace = NamesOnly() && sk && sk.headFace ? sk.headFace : PDA_Page.DeviceFace(sk);
 		nameScl = PDA_Text.Scale(nameFace, NamePx(sk), u);
 
 		cellNeed.Clear();
 
-		if(!ShowsNames(sk) || n == 0)
+		if(!showNames || n == 0)
 		{
 			for(int i = 0; i < n; i++) cellNeed.Push(max(ICON_LEAST * u, equal));
 			return;
 		}
 
-		double least = ShowsIcons(sk) ? Socket(u, sk) : 0.0, pad = CELL_PAD * u;
+		double least = showIcons ? Socket(u, sk) : 0.0, pad = CELL_PAD * u;
 
 		if(nameFace != PDA_Page.DeviceFace(sk) && Need(sk, least, pad) > room)
 		{
@@ -307,7 +314,7 @@ class PDA_Bar : PDA_Tabs
 		if(!sk || labels.Size() == 0 || alpha <= 0.0) return;
 
 		bool flip = edge == PDA_Layout.NAV_BOTTOM;
-		bool pics = ShowsIcons(sk), named = ShowsNames(sk), plain = NamesOnly(sk);
+		bool pics = showIcons, named = showNames, plain = NamesOnly();
 		double ico = ICON * u;
 		double seat = Socket(u, sk);
 		bool seated = Seated(sk);
@@ -397,7 +404,7 @@ class PDA_Bar : PDA_Tabs
 
 			if(plain)
 				PDA_Text.Draw(nf, s, mid, PDA_Text.MidTop(nf, scl, top, nameH),
-							  heading ? (on || hot || sk.restText < 0 ? Font.CR_UNTRANSLATED : sk.restText) : on ? Font.CR_WHITE : Font.CR_GRAY,
+							  heading ? (on || hot || sk.restText < 0 ? sk.HeadColor() : sk.restText) : on ? Font.CR_WHITE : Font.CR_GRAY,
 							  scl, true, (on ? 1.0 : hot ? 0.9 : heading && sk.restText < 0 ? RESTING : 1.0) * alpha, 0, sk.ringScale);
 			else
 				PDA_Text.Draw(nf, s, mid, top, on ? Font.CR_WHITE : sk.barText > 0 ? Font.CR_GRAY : Font.CR_DARKGRAY,

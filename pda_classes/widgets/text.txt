@@ -132,7 +132,7 @@ class PDA_Text ui
 	}
 
 	// "SATAN'S RECALL" as "Satan's Recall", for a theme that asks for it (PDA_Skin.smallCaps); an initialism
-	// stays in capitals ("UI", "HUD MAP"). Text with a color escape is left alone.
+	// stays in capitals ("UI", "PDA"). Text with a color escape is left alone.
 	clearscope static String Capitals(String s)
 	{
 		if(s.IndexOf(String.Format("%c", 28)) >= 0) return s;
@@ -215,8 +215,12 @@ class PDA_Text ui
 	// How near a half px counts as one that `most` left: PShrink's result goes through PScale.
 	const HALF_SLACK = 0.004;
 
-	// Screen pixels to one of the face's, at the least a reader can make out.
-	private clearscope static int LeastPixel() { return Screen.GetHeight() >= PIXEL_PAIR_H ? 2 : 1; }
+	// Screen pixels to one of the face's, at the least a reader can make out: 2 on a screen PIXEL_PAIR_H tall or
+	// more, or as tall as the skin's textPairAt; else 1.
+	private clearscope static int LeastPixel()
+	{
+		return ShortSide() >= (pda_text_pair_at > 0 ? pda_text_pair_at : PIXEL_PAIR_H) ? 2 : 1;
+	}
 
 	const PIXEL_PAIR_H = 900;
 
@@ -234,10 +238,14 @@ class PDA_Text ui
 	private clearscope static double Least(double tall) { return max(tall, LeastPx()); }
 
 	// Smallest line of text, screen pixels.
-	clearscope static double LeastPx() { return max(MIN_TEXT_PX, Screen.GetHeight() / LINES_MOST); }
+	clearscope static double LeastPx() { return max(MIN_TEXT_PX, ShortSide() / LINES_MOST); }
 
-	// Lines of the smallest text to a screen's height.
+	// Lines of the smallest text to the screen's shorter side.
 	const LINES_MOST = 90.0;
+
+	// The screen's shorter side, which sizes the legibility floors: a portrait screen floors its text as the
+	// same screen turned landscape does.
+	private clearscope static double ShortSide() { return min(Screen.GetWidth(), Screen.GetHeight()); }
 
 	// `scl` multiplied by `k`, never below LeastPx on screen. Every derived
 	// scale (shrink-to-fit, a face factor) goes through here.

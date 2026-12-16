@@ -1,0 +1,72 @@
+// PDA_Shop: the running game's own upgrade screen, from pda_game_upgrades.txt's @shop row
+// (tools/make_game_upgrades.py): KIND;TARGET;LABEL. MENU opens the menu TARGET with no menu under it: D4D commits
+// its purchases only when its menu closes with none open (3-D4D.pk3 ZGui/Menu.txt:225-249). SCRIPT runs the ACS
+// script TARGET for the console player, through PDA_Bridge.NetworkProcess (Titan's MenuButtonscript).
+class PDA_Shop
+{
+	// KIND, TARGET, LABEL; empty without a shop.
+	clearscope static String, String, String Row()
+	{
+		let g = CSH_GenLump.ForGame("pda_game_upgrades.txt");
+		Array<String> f;
+
+		for(int i = 0; i < g.Size(); i++)
+		{
+			if(g.SectionAt(i) != "shop") continue;
+
+			f.Clear();
+			g.RowAt(i).Split(f, ";");
+			if(f.Size() >= 3 && f[1].Length() > 0) return f[0], f[1], f[2];
+		}
+
+		return "", "", "";
+	}
+
+	// The key's label when the game has a shop, else "". Read once per catalog build (CSH_Armory, CSH_Kit).
+	clearscope static String Label()
+	{
+		String kind, target, label;
+		[kind, target, label] = Row();
+
+		return target.Length() > 0 ? label : "";
+	}
+
+	// A shop, and a run to buy in.
+	ui static bool Open(String label)
+	{
+		return label.Length() > 0 && PDA_Bridge.RunPawn() != null;
+	}
+
+	// Closes every menu, the device first, then opens the shop.
+	ui static void Go()
+	{
+		String kind, target, label;
+		[kind, target, label] = Row();
+		if(target.Length() == 0) return;
+
+		// M_ClearMenus is C++ only (menu.cpp:879); Close() pops one level (PDA_Page.ClearMenus).
+		let m = Menu.GetCurrentMenu();
+
+		while(m)
+		{
+			m.Close();
+			m = Menu.GetCurrentMenu();
+		}
+
+		if(kind ~== "SCRIPT") EventHandler.SendNetworkEvent("pda_shop");
+		else Menu.SetMenu(target);
+	}
+
+	// The SCRIPT shop, run with the player as activator, as the game's own key does.
+	play static void Run(int player)
+	{
+		String kind, target, label;
+		[kind, target, label] = Row();
+
+		let pm = player >= 0 && player < MAXPLAYERS && playeringame[player] ? players[player].mo : null;
+		if(!pm || !(kind ~== "SCRIPT")) return;
+
+		Name script = target;
+		pm.ACS_NamedExecuteAlways(script, 0);
+	}
+}

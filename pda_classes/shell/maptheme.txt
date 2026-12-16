@@ -140,7 +140,7 @@ class PDA_MapTheme ui
 
 		while(s = it.Next())
 		{
-			String n = s.GetStringUI("map.name");
+			String n = PDA_Ask.Of(s, "map.name");
 			if(n.Length() == 0) continue;
 
 			offered++;

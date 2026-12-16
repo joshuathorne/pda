@@ -73,6 +73,10 @@ class PDA_Tab ui
 	// whole screen, showing the HUD (d_main.cpp:1057-1081; M_Drawer follows, :894).
 	virtual bool Bare() { return false; }
 
+	// A bare tab's unit for the page, from the screen's size and the device's unit `u`; every page helper sizes
+	// and picks faces by it.
+	virtual double BareUnit(double W, double H, double u) { return u; }
+
 	// Input
 
 	// Each destination owns its grid, cursor and scroll.
@@ -144,7 +148,7 @@ class PDA_Tab ui
 	virtual bool TypedChar(int ch) { return false; }
 
 	// Type_KeyDown for keys the page does not translate to MKEY_* (Del, Tab,
-	// Home, F-keys), plus Key_Backspace from MKEY_Clear.
+	// Home, F-keys), plus Key_Backspace from the keyboard's MKEY_Clear.
 	virtual bool TypedKey(int key) { return false; }
 
 	// A keyboard key went down, repeated or came up, offered before the page acts on it. Return

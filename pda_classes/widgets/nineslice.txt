@@ -65,6 +65,12 @@ class PDA_NineSlice ui
 		// Middle spans in source and destination; Cell() drops zero-width ones.
 		double sMidW = tw - left - right;
 		double sMidH = th - top - bottom;
+
+		// Art with no middle on an axis fills it with its two bands, in their proportion: a bar's cell drawn
+		// at another height than its art's.
+		if(sMidW < 1 && sl + sr > 0) { dl = w * sl / (sl + sr); dr = w - dl; }
+		if(sMidH < 1 && st + sb > 0) { dt = h * st / (st + sb); db = h - dt; }
+
 		double dMidW = w - dl - dr;
 		double dMidH = h - dt - db;
 

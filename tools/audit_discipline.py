@@ -49,7 +49,9 @@ ENGINE_ACTOR = {"Actor", "StateProvider", "Inventory", "CustomInventory", "Weapo
 ENGINE_OBJECT = {"Object", "Thinker", "SectorEffect", "EventHandler",
                  "StaticEventHandler", "Service", "Menu", "GenericMenu", "ListMenu",
                  "OptionMenu", "StatusScreen", "DoomStatusScreen",
-                 "RavenStatusScreen", "BaseStatusBar", "LevelPostProcessor"}
+                 "RavenStatusScreen", "BaseStatusBar", "LevelPostProcessor",
+                 # Project Brutality's Gearbox wheel container, an Object (gearbox/pb/tokens.zs).
+                 "WheelInfoContainer"}
 ENGINE_OBJECT_PREFIX = ("OptionMenuItem", "ListMenuItem")
 
 HEAD = re.compile(r"^[ \t]*(extend[ \t]+)?(?:class|struct)[ \t]+(\w+)"

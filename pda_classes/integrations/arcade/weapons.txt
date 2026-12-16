@@ -36,6 +36,11 @@ class CSH_Armory ui
 	private Array<String> cropKey, cropFirst, cropLast;
 	private Array<int> cropX, cropY, cropW, cropH, cropFW, cropFH;
 
+	// IN HAND steps a loaded gun plays past a jump, which ZScript cannot follow (it shows no state's action), from
+	// the running game's rows of pda_weapon_walks.txt (tools/make_weapon_walks.py): CLASS|LABEL|MODE upper-cased,
+	// and the step's "LUMP TICS" pairs.
+	private Array<String> walkKey, walkFrames;
+
 	// Pickup model angle sheets PB ships in GRAPHICS/voxel-sprite-renders, listed by tools/make_weapon_models.py;
 	// ZScript cannot render a model in a menu.
 	// PB ships 52 pickup models (97 MODELDEF bindings, zscript/PBVP/PBVP.zc, cvar V5_MODELS). A weapon without a row draws its sprite.
@@ -43,9 +48,11 @@ class CSH_Armory ui
 	private Array<int> mdlFrames, mdlCols, mdlCell;
 
 	// Modes from the lump's @weaponmodes section: PB's wheel faces and the toggles its Weapon Special key
-	// cycles. GATE is an inventory class the mode requires, checked live in ModeHeldAt; AXIS is the card
-	// group (FIRE, ALT, AKIMBO, PART, OTHER); GROUP is PB's own name for a toggle ("Ammo Type").
-	private Array<String> modeWeap, modeName, modeIcon, modeGate, modeAxis, modeGroup;
+	// cycles, then the running game's mods and upgrades (pda_game_upgrades.txt). GATE is an inventory class the
+	// mode requires, checked live in ModeHeldAt, with :N for a tier the count must reach; AXIS is the card group
+	// (FIRE, ALT, AKIMBO, PART, OTHER); GROUP is the game's own name for a toggle ("Ammo Type"); NEEDS is the line
+	// a locked one shows, "-" for none, empty for its upgrade pickup's.
+	private Array<String> modeWeap, modeName, modeIcon, modeGate, modeAxis, modeGroup, modeNeeds;
 
 	// Card lines from @notes: WEAPON;AXIS;TEXT;WHEN, shown under the group AXIS while WHEN holds.
 	private Array<String> noteWeap, noteAxis, noteText, noteWhen;
@@ -68,6 +75,8 @@ class CSH_Armory ui
 
 	// Ammo pool floor art, for AmmoArtFor.
 	private CSH_AmmoArt ammoArtTable;
+
+	private String shopName;
 
 	// Weapons whose own code reloads a magazine from a reserve, from pda_magazines.txt (tools/make_magazines.py):
 	// WEAPON;MAGAZINE;RESERVE;SIZE. Ashes keeps the loaded rounds in AmmoType1 and the reserve in AmmoType2.
@@ -128,6 +137,37 @@ class CSH_Armory ui
 		}
 
 		return null;
+	}
+
+	// The generated frames of weapon i's step from `label`: mode "loop" for the held idle, "once" for a step played
+	// to the idle. "" when the step's own walk is right.
+	String WalkAt(int i, String label, String mode) const
+	{
+		if(i < 0 || i >= classes.Size() || label.Length() == 0) return "";
+
+		String want = String.Format("%s|%s|%s", classes[i], label, mode);
+		want = want.MakeUpper();
+
+		for(int k = 0; k < walkKey.Size(); k++)
+			if(walkKey[k] == want) return walkFrames[k];
+
+		return "";
+	}
+
+	private void ReadWalks()
+	{
+		let walks = CSH_GenLump.ForGame("pda_weapon_walks.txt");
+
+		for(int i = 0; i < walks.Size(); i++)
+		{
+			Array<String> f;
+			walks.RowAt(i).Split(f, ";");
+			if(f.Size() < 4 || f[3].Length() == 0) continue;
+
+			String key = String.Format("%s|%s|%s", f[0], f[1], f[2]);
+			walkKey.Push(key.MakeUpper());
+			walkFrames.Push(f[3]);
+		}
 	}
 
 	// Inputs, BTN_* bits.
@@ -464,14 +504,24 @@ class CSH_Armory ui
 			 ? modeIcon[r] : "";
 	}
 
-	// A gate is TOKEN or TOKEN>PICKUP; the token is what the pawn must hold.
+	// A gate is TOKEN, TOKEN:N or TOKEN>PICKUP; the token is what the pawn must hold, N how many.
 	private clearscope static String GateToken(String gate)
 	{
 		int at = gate.IndexOf(">");
+		if(at >= 0) gate = gate.Left(at);
+
+		at = gate.IndexOf(":");
 		return at < 0 ? gate : gate.Left(at);
 	}
 
-	// Ungated modes are always available; a gated one needs its gate item in the pawn's inventory.
+	private clearscope static int GateCount(String gate)
+	{
+		int at = gate.IndexOf(":");
+		return at < 0 ? 1 : max(1, gate.Mid(at + 1).ToInt());
+	}
+
+	// Ungated modes are always available; a gated one needs its gate item in the pawn's inventory, a tier as
+	// many as its number (D4D's tiered upgrades count up, ZD4D/Upgrades.txt).
 	bool ModeHeldAt(int i, int m) const
 	{
 		int r = ModeRow(i, m);
@@ -484,7 +534,17 @@ class CSH_Armory ui
 		if(!pm) return false;
 
 		Name g = GateToken(modeGate[r]);
-		return pm.CountInv(g) > 0;
+		return pm.CountInv(g) >= GateCount(modeGate[r]);
+	}
+
+	// The game's own upgrade screen's key label, or "" (PDA_Shop).
+	String ShopLabel() const { return shopName; }
+
+	// The line a locked mode shows: "" for its upgrade pickup's, "-" for none.
+	String ModeNeedsAt(int i, int m) const
+	{
+		int r = ModeRow(i, m);
+		return r < 0 ? "" : modeNeeds[r];
 	}
 
 	// True when the weapon lies on a floor: its Spawn state draws, or it has a model sheet.
@@ -565,7 +625,7 @@ class CSH_Armory ui
 		return pm.CountInv(t) > 0;
 	}
 
-	// Discovery gate. pda_unlock_all opens every row for viewing; kill counts stay real.
+	// Discovery gate. pda_unlock_all unlocks every row; kill counts stay real.
 	bool HeldAt(int i) const
 	{
 		if(PDA_Finds.AllUnlocked()) return true;
@@ -597,13 +657,13 @@ class CSH_Armory ui
 		return (class<Weapon>)(classes[i]);
 	}
 
-	// Roster entries ever held, for the N OF M heading.
+	// Roster entries unlocked, for the N OF M heading: every one under pda_unlock_all, as the shelf shows them.
 	int HeldCount() const
 	{
 		int n = 0;
 
 		for(int i = 0; i < held.Size(); i++)
-			if(held[i]) n++;
+			if(HeldAt(i)) n++;
 
 		return n;
 	}
@@ -727,10 +787,13 @@ class CSH_Armory ui
 		LoadUpgrades(equipment);
 
 		// The running game's own facts, after PB's: the same sections, read the same way.
-		let facts = CSH_GenLump.GameFacts();
+		let facts = CSH_GenLump.ForGame("pda_game_facts.txt");
 		LoadNotes(facts);
 		LoadFigures(facts);
 		LoadPages(facts);
+		LoadModes(CSH_GenLump.ForGame("pda_game_upgrades.txt"));
+		shopName = PDA_Shop.Label();
+		ReadWalks();
 
 		ammoArtTable = CSH_AmmoArt.Load(equipment);
 		ReadMagazines();
@@ -751,7 +814,7 @@ class CSH_Armory ui
 
 		String cn = String.Format("%s", w.GetClassName());
 
-		// A name declared in two slots is one weapon; a script weapon's variants (Total Chaos's razor tools)
+		// A name declared in two slots is one weapon; a script weapon's variants (Total Chaos's two pickaxes)
 		// share their word, and are one weapon too. A weapon the game never gives has no card.
 		for(int i = 0; i < classes.Size(); i++)
 			if(classes[i] == cn) return;
@@ -763,7 +826,7 @@ class CSH_Armory ui
 
 		String art;
 		bool onFloor;
-		[art, onFloor] = ArtFor(w);
+		[art, onFloor] = ArtFor(w, FigureOf(cn, "ART") == "-");
 
 		sprites.Push(art);
 		floorArt.Push(onFloor);
@@ -775,7 +838,7 @@ class CSH_Armory ui
 		ApplyFigures(classes.Size() - 1);
 	}
 
-	// A game's facts over what its weapon's defaults say (tools/armory_games.txt): name, pictures, ammo, cost,
+	// A game's facts over what its weapon's defaults say (tools/armory_games.txt): name, pictures, ammo, costs,
 	// magazine and flags. "-" on PER SHOT hides it through FigureHidden.
 	private void ApplyFigures(int i)
 	{
@@ -785,7 +848,7 @@ class CSH_Armory ui
 		if(v.Length() > 0) names[i] = v.MakeUpper();
 
 		v = FigureOf(c, "ART");
-		if(v.Length() > 0)
+		if(v.Length() > 0 && v != "-")
 		{
 			sprites[i] = v;
 			floorArt[i] = true;
@@ -799,6 +862,9 @@ class CSH_Armory ui
 
 		v = FigureOf(c, "PER SHOT");
 		if(v.Length() > 0 && v != "-") use1[i] = v.ToInt();
+
+		v = FigureOf(c, "POWERED");
+		if(v.Length() > 0) powUse[i] = v.ToInt();
 
 		v = FigureOf(c, "MAGAZINE");
 		if(v.Length() > 0) magCap[i] = v == "-" ? 0 : v.ToInt();
@@ -1051,7 +1117,7 @@ class CSH_Armory ui
 		return art.Length() > 0 ? art : PDA_Powerups.IconOf(a);
 	}
 
-	// The @weaponmodes section: WEAPON;ALIAS;ICON;GATE;AXIS;GROUP, in wheel order.
+	// The @weaponmodes section: WEAPON;ALIAS;ICON;GATE;AXIS;GROUP;NEEDS, in wheel order.
 	private void LoadModes(CSH_GenLump equipment)
 	{
 		for(int i = 0; i < equipment.Size(); i++)
@@ -1070,6 +1136,7 @@ class CSH_Armory ui
 			modeGate.Push(f[3]);
 			modeAxis.Push(f.Size() > 4 && f[4].Length() > 0 ? f[4] : "FIRE");
 			modeGroup.Push(f.Size() > 5 ? f[5] : "");
+			modeNeeds.Push(f.Size() > 6 ? f[6] : "");
 		}
 	}
 
@@ -1209,8 +1276,10 @@ class CSH_Armory ui
 			a2 = PDA_GridTab.TagOf(def.AmmoType2.GetClassName());
 
 			// A magazine is reloaded: AmmoType2 of a weapon with no Reload of its own is a counter
-			// (PB's Unmaker keeps its overcharge meter there).
-			if(a2.Length() == 0 && OwnLabel(w, "Reload")) cap = GetDefaultByType(def.AmmoType2).MaxAmount;
+			// (PB's Unmaker keeps its overcharge meter there), and one that names AmmoType1 is that pool
+			// (D4D's D4Shotgun, ZD4D/Weapons/Shotgun.txt:24-25, whose Reload swaps its mod).
+			if(a2.Length() == 0 && def.AmmoType2 != def.AmmoType1 && OwnLabel(w, "Reload"))
+				cap = GetDefaultByType(def.AmmoType2).MaxAmount;
 		}
 
 		ammo2.Push(a2);
@@ -1269,14 +1338,15 @@ class CSH_Armory ui
 	}
 
 	// Art, and whether it is the floor pickup. Order: Spawn, then the first-person Ready and Ready3 canvases.
-	// A Ready canvas is mostly empty, so the caller crops it.
-	private clearscope static String, bool ArtFor(class<Weapon> w)
+	// A Ready canvas is mostly empty, so the caller crops it. `standIn`: the game's facts say the Spawn frame is
+	// another item's (ART -; Titan's fists spawn as CLIP A, decorate/weapons/0_fists.txt).
+	private clearscope static String, bool ArtFor(class<Weapon> w, bool standIn)
 	{
 		let def = GetDefaultByType(w);
 		if(!def) return "", false;
 
 		// All three bounded to the weapon's own states: unbounded, PB_WeaponBase's shared goto leads into foreign art.
-		String a = PDA_SpriteFrame.Pickup(w);
+		String a = standIn ? "" : PDA_SpriteFrame.Pickup(w);
 		if(a.Length() > 0) return a, true;
 
 		a = PDA_SpriteFrame.FromChain(def.FindState('Ready'), true);
@@ -1328,11 +1398,12 @@ class CSH_GenLump
 		return Read("pda_equipment.txt", "#");
 	}
 
-	// pda_game_facts.txt (tools/make_game_facts.py): the running game's rows (PDA_Presence.Game) without their
-	// game field, so each section reads as Equipment()'s section of the same name.
-	clearscope static CSH_GenLump GameFacts()
+	// A per-game generated lump: pda_game_facts.txt (tools/make_game_facts.py), whose sections then read as
+	// Equipment()'s of the same name, or pda_weapon_walks.txt (tools/make_weapon_walks.py). The running game's
+	// rows (PDA_Presence.Game) without their game field.
+	clearscope static CSH_GenLump ForGame(String lumpName)
 	{
-		let all = Read("pda_game_facts.txt", "#");
+		let all = Read(lumpName, "#");
 		let g = new("CSH_GenLump");
 
 		String game = PDA_Presence.Game();

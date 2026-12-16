@@ -29,20 +29,16 @@ class PDA_Ghost : Service
 
 	private clearscope static String Type()
 	{
-		return "|face=GHOTEXT|headFace=GHOHEAD|textPixel=4|textScale=1.15|wheelText=1.1";
+		return "|face=GHOTEXT|headFace=GHOHEAD|textPixel=4|textScale=1.15|railText=1.1";
 	}
 
 	private clearscope static String Page()
 	{
-		return "|header=0|frameRules=0|nav=list|iconSuffix=_r|cue=menu/cursor"
+		return "|header=0|frameRules=0|nav=menu|iconSuffix=_r|cue=menu/cursor"
 			.. "|decode=1|wire=2a8cff|wireAlpha=0.38"
-			// The bar: names on a holo strip, the open one in brackets (tools/make_bars.py, ghost).
-			.. "|barIcons=0|barStripArt=graphics/pdaghost/strip9.png,24,3,24,5"
-			.. "|barCellOnArt=graphics/pdaghost/bracket9.png,11,20,11,20"
-			// The wheel: a holo ring (tools/make_wheels.py, ghost).
-			.. "|wheelEdge=left|wheelShows=9|wheelArt=graphics/pdaghost/holo.png"
-			.. "|wheelRimArt=graphics/pdaghost/holo_rim.png|pointerArt=graphics/pdaghost/holo_pointer.png"
-			.. "|seatArt=graphics/pdaghost/holo_seat.png|seatOnArt=graphics/pdaghost/holo_seat_on.png";
+			// Along the top or bottom: a holo strip, the open one in brackets (tools/make_bars.py, ghost).
+			.. "|barStripArt=graphics/pdaghost/strip9.png,24,3,24,5"
+			.. "|barCellOnArt=graphics/pdaghost/bracket9.png,11,20,11,20";
 	}
 
 	private clearscope static String Art()

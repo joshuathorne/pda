@@ -134,8 +134,11 @@ class PDA_Skin ui
 	// Ground opacity for the rail and footer strip, drawn in `well`; 0 is none.
 	double edgeGround;
 
-	// Icon-only rail; PDA_Tabs.Width narrows the rail to match.
+	// A rail of icons alone on Auto, on any edge; else icons and names (pda_rail_names).
 	bool railIconsOnly;
+
+	// A side rail stands in navArt; false leaves navArt to the list alone.
+	bool railFrame;
 
 	// Device typeface; null keeps the consumer's. Swappable because text is sized by
 	// design-unit height (PDA_Text.Scale).
@@ -163,12 +166,22 @@ class PDA_Skin ui
 	// steps, some pixels a screen pixel wider than the rest.
 	bool textHalf;
 
+	// The screen size, its shorter side in pixels, from which a face drawn in pixels stands at 2 screen pixels to
+	// one of its own at the least, and 1 below it; 0 keeps the PDA's 900 (PDA_Text.LeastPixel). A face with a tall
+	// cell sets more, so that it fits the page at 1 on a smaller screen.
+	int textPairAt;
+
 	// Font colors, from TEXTCOLO, for the white, gray, dark gray and gold the device's text is
 	// written in; -1 keeps the engine's.
 	int whiteText, grayText, dimText, goldText;
 
 	// The navigation's names but the open one, in headFace; -1 is the face's own colors, faded.
 	int restText;
+
+	// What headFace is drawn in where it shows its own colors: headings, the open name, figures; -1 is the
+	// face's own. An engine face draws its own colors from the game's: OriginalBigFont untranslated takes
+	// BigFont's (v_font.cpp:893-900), so a game whose BigFont is a FON2 (D4D, Death Foretold) tints it.
+	int headText;
 
 	// Headings type themselves out when a destination opens.
 	bool typeOn;
@@ -177,12 +190,11 @@ class PDA_Skin ui
 	// capitals, or its capitals alone are hard to read.
 	bool smallCaps;
 
-	// The navigation pda_nav's Auto shows, PDA_Page.ENav.
+	// The navigation pda_nav's Auto shows: NAV_MENU, NAV_RAIL or NAV_WHEEL (PDA_Page.ENav).
 	int nav;
 
-	// The rail's form (NAV_RAIL or NAV_LIST) and side, the wheel's side and the bar's edge, PDA_Layout.ENavEdge;
-	// -1 until a role sets one (RailForm, RailEdge, WheelEdge, BarEdge).
-	int railNav, railAt, wheelAt, barAt;
+	// The menu's and the rail's edge on Auto, PDA_Layout.ENavEdge; -1 until a role sets one (MenuEdge, RailEdge).
+	int menuAt, railAt;
 
 	// The most destinations the wheel shows at once; 0 is all of them.
 	int wheelShows;
@@ -210,6 +222,15 @@ class PDA_Skin ui
 							// of the page beside a rail
 	TextureID bleedArt, leafArt, meltArt, shatterArt, rotArt, rotArt2;	// between destinations, in place of the seeker lines (PDA_Turn)
 	double turnPace;	// their speed over the PDA's own; 0 is 1
+
+	// The seeker lines (PDA_Chrome.Transition). seekPass: one pass from a corner to the opposite one, from another
+	// corner at each change, in place of out and back. seekWake: a glow behind each line, a share of the span; 0
+	// is none. seekFacetArt: white art of an upright triangle, laid as a lattice seekFacet design units wide whose
+	// triangles light behind the lines. seekNodeArt: where the lines cross, in place of the square.
+	bool seekPass;
+	double seekWake;
+	TextureID seekFacetArt, seekNodeArt;
+	int seekFacet;
 	TextureID barArt;		// repeats along the foot of the screen, as tall as the footer's band
 	TextureID cursorArt, cursorArt2;	// the list's cursor (PDA_List), and the frame it blinks to
 	TextureID footArt;		// repeats along the rule above the footer
@@ -289,10 +310,9 @@ class PDA_Skin ui
 	PDA_NineSlice rowArt, navArt, iconFrameArt;
 	bool listIcons;
 
-	// The bar (PDA_Bar): its names over their usual size, which also lifts the resting ones from dark gray to
-	// gray, 0 leaving both; whether it shows icons and names. A bar of names alone sets them in headFace.
+	// A menu or a rail along the top or bottom (PDA_Bar): its names over their usual size, which also lifts the
+	// resting ones from dark gray to gray, 0 leaving both.
 	double barText;
-	bool barIcons, barNames;
 
 	// The bar's art, drawn for the top edge and mirrored at the bottom: behind it, and each destination's
 	// cell and the open one's. A side rail's (PDA_Tabs) rows the same, and the row under the pointer's.
@@ -364,16 +384,15 @@ class PDA_Skin ui
 	}
 
 	// The base of every skin: instrument blue on near-black.
-	// The rail's form: its own, else nav when that is a list, else rows.
-	int RailForm() const
-	{
-		return railNav >= 0 ? railNav : nav == PDA_Page.NAV_LIST ? nav : PDA_Page.NAV_RAIL;
-	}
-
-	// The rail's side and the wheel's: their own, else the left. The bar's edge: its own, else the top.
+	// The menu's edge and the rail's: their own, else the left.
+	int MenuEdge() const { return menuAt >= 0 ? menuAt : PDA_Layout.NAV_LEFT; }
 	int RailEdge() const { return railAt >= 0 ? railAt : PDA_Layout.NAV_LEFT; }
-	int WheelEdge() const { return wheelAt >= 0 ? wheelAt : PDA_Layout.NAV_LEFT; }
-	int BarEdge() const { return barAt >= 0 ? barAt : PDA_Layout.NAV_TOP; }
+
+	// A theme offers the wheel when it dresses one; the wheel stands on the left.
+	bool HasWheel() const { return wheelArt.IsValid(); }
+
+	// The color headFace shows its own colors in (headText).
+	int HeadColor() const { return headText >= 0 ? headText : Font.CR_UNTRANSLATED; }
 
 	ui static PDA_Skin Default()
 	{
@@ -422,15 +441,14 @@ class PDA_Skin ui
 		s.wheelText   = 1.0;
 		s.railText    = 0;
 		s.nav         = PDA_Page.NAV_RAIL;
-		s.railNav     = -1;
+		s.menuAt      = -1;
 		s.railAt      = -1;
-		s.wheelAt     = -1;
-		s.barAt       = -1;
 		s.whiteText   = -1;
 		s.grayText    = -1;
 		s.dimText     = -1;
 		s.goldText    = -1;
 		s.restText    = -1;
+		s.headText    = -1;
 		s.deviceName  = "";
 		// Every theme's legend unless it names its own: idle out of a level, live in one.
 		s.statusText  = "STANDING BY";
@@ -450,8 +468,7 @@ class PDA_Skin ui
 		s.iconSuffix  = "";
 		s.edgeGround  = 0.0;
 		s.railIconsOnly = false;
-		s.barIcons    = true;
-		s.barNames    = true;
+		s.railFrame   = true;
 		s.iconInked   = false;
 
 		s.grid        = Color(120, 170, 210);
@@ -587,20 +604,11 @@ class PDA_Skin ui
 		// The rail shows icons alone; the page title names the destination.
 		s.railIconsOnly = true;
 
-		// The bar: icons alone in slanted tabs on a slate strip (tools/make_bars.py, uac).
-		s.barNames      = false;
+		// Along the top or bottom: icons in slanted tabs on a slate strip (tools/make_bars.py, uac).
 		s.barStripArt   = PDA_NineSlice.Make("graphics/pdaui/uac_strip9.png", 32, 4, 32, 6);
 		s.barCellArt    = PDA_NineSlice.Make("graphics/pdaui/uac_tab9.png", 16, 22, 16, 22);
 		s.barCellOnArt  = PDA_NineSlice.Make("graphics/pdaui/uac_tab9_on.png", 16, 22, 16, 22);
 
-		// The wheel, on the right: a tactical dial (tools/make_wheels.py, uac).
-		s.wheelAt       = PDA_Layout.NAV_RIGHT;
-		s.wheelShows    = 11;
-		s.wheelArt      = TexMan.CheckForTexture("graphics/pdaui/uac_wheel.png", TexMan.Type_Any);
-		s.wheelRimArt   = TexMan.CheckForTexture("graphics/pdaui/uac_rim.png", TexMan.Type_Any);
-		s.seatArt       = TexMan.CheckForTexture("graphics/pdaui/uac_seat.png", TexMan.Type_Any);
-		s.seatOnArt     = TexMan.CheckForTexture("graphics/pdaui/uac_seat_on.png", TexMan.Type_Any);
-		s.pointerArt    = TexMan.CheckForTexture("graphics/pdaui/uac_pointer.png", TexMan.Type_Any);
 
 		s.grid        = Color(90, 120, 128);
 		s.gridAlpha   = 0.17;

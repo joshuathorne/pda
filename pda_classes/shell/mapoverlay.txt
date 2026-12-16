@@ -27,6 +27,7 @@ class PDA_MapOverlay : EventHandler
 	private ui transient Array<String> hintWhat, hintKeys;
 	private ui transient String hintNote;
 	private ui bool hintView;
+	private ui bool hintPad;		// PDA_Keycap.PadShown when the legend was built
 
 	// pda_map_overlay_view. The view key overrides it until the map closes.
 	enum EOpenView
@@ -94,11 +95,14 @@ class PDA_MapOverlay : EventHandler
 
 		Seed(rose);
 
-		bool rehint = rose || (hintWhat.Size() == 0 && hintNote.Length() == 0) || hintView != viewactive;
+		bool pad = PDA_Keycap.PadShown();
+		bool rehint = rose || (hintWhat.Size() == 0 && hintNote.Length() == 0) || hintView != viewactive
+					  || hintPad != pad;
 
 		if(rehint)
 		{
 			hintView = viewactive;
+			hintPad = pad;
 			BuildKeys();
 		}
 
@@ -194,26 +198,32 @@ class PDA_MapOverlay : EventHandler
 		return s;
 	}
 
-	// The first key whose press reaches `command`, as its cap glyph; "" when none does.
-	// The fullscreen automap (viewactive false) offers a key to AutomapBindings first and
-	// stops at any bind there (g_game.cpp:1043-1044, am_map.cpp:1453); the overlay
-	// automap goes straight to Bindings.
+	// A key whose press reaches `command`, for the legend: the first on the device shown, else the first; ""
+	// when none does. The fullscreen automap (viewactive false) offers a key to AutomapBindings first and
+	// stops at any bind there (g_game.cpp:1043-1044, am_map.cpp:1453); the overlay automap goes straight to
+	// Bindings.
 	private ui String WorkingKey(String command)
 	{
-		Array<int> keys;
+		Array<int> keys, works;
 
-		if(!viewactive)
-		{
-			AutomapBindings.GetAllKeysForCommand(keys, command);
-			if(keys.Size() > 0) return Glyph(keys[0]);
-		}
+		if(!viewactive) AutomapBindings.GetAllKeysForCommand(works, command);
 
 		Bindings.GetAllKeysForCommand(keys, command);
 
 		for(int i = 0; i < keys.Size(); i++)
-			if(viewactive || !AutomapTakes(keys[i])) return Glyph(keys[i]);
+			if(viewactive || !AutomapTakes(keys[i])) works.Push(keys[i]);
 
-		return "";
+		if(works.Size() == 0) return "";
+
+		bool pad = PDA_Keycap.PadShown();
+
+		for(int i = 0; i < works.Size(); i++)
+		{
+			String n = PDA_Keycap.NameOf(works[i]);
+			if(PDA_Keycap.IsPad(n) == pad) return Glyph(n);
+		}
+
+		return Glyph(PDA_Keycap.NameOf(works[0]));
 	}
 
 	// An +am_pan bind passes the key on while am_followplayer is on (am_map.cpp:1446-1451).
@@ -231,9 +241,11 @@ class PDA_MapOverlay : EventHandler
 		return !(follow && follow.GetBool() && b.Left(pan.Length()).MakeLower() == pan);
 	}
 
-	private ui static String Glyph(int key)
+	// A keyboard key's name in capitals; a controller key keeps the engine's name, which PDA_Keycap draws as
+	// its button.
+	private ui static String Glyph(String n)
 	{
-		return PDA_Keycap.GlyphOf(PDA_Keycap.NameOf(key)).MakeUpper();
+		return PDA_Keycap.IsPad(n) ? n : n.MakeUpper();
 	}
 
 	// Lazy build in ui scope, the only scope that may write these fields.

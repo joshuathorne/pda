@@ -28,6 +28,29 @@ GAMES = {
     'ashes2': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Ashes/freedoom2.wad', 'Mods/Ashes/AshesAfterglow1_10.pk3'],
     'bloom': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Bloom/Map/Bloom.pk3'],
     'chaos': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Total Chaos/totalchaos.pk3', 'Mods/Total Chaos/zd_extra.pk3'],
+    'siren': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Siren/Siren - Episode One.pk3'],
+    'bwolf': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Brutal Wolfenstein/Brutal Wolfenstein 7.0 - Final.pk3'],
+    'd64ue': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Doom 64 - Unseen Evil/D64UnseenEvil-v1.0.3.pk3'],
+    'd64rtr': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Doom 64 - Retribution/D64RTR[v1.5].WAD',
+               'Mods/Doom 64 - Retribution/D64RTR_BRIGHTMAPS.PK3'],
+    'gsouls': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/The Golden Souls/GoldenSouls_Remastered_V1.0_hotfix.pk3'],
+    'rust': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Doom - Legacy of Rust/legacy_of_rust.wad',
+             'Mods/Doom - Legacy of Rust/legacy_of_rust_res.wad', 'Mods/Doom - Legacy of Rust/legacy_of_rust_weap.wad'],
+    # The Doom 2016 family, as roms/D4*.zdl load them. D4D's last archive lets UZDoom 5 run it.
+    'd4d': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/D4D - Doom For Doom/1-MC_Utility.pk3',
+            'Mods/D4D - Doom For Doom/2-D4DResources.pk3', 'Mods/D4D - Doom For Doom/3-D4D.pk3',
+            'Mods/D4D - Doom For Doom/d4d_uzdoom5.pk3'],
+    'embers': ['Source Ports/DOOM2.WAD', WIDE] + ['Mods/D4E - Doom 4 - Embers of Armageddon Eternal/' + a for a in (
+        'EOA Assets.pk3', 'EOA Code.pk3', 'ACES.pk3', 'nashgoreFix.pk3', 'STR_EOA_D4_Monsters_v1_6_eoa_1.9_fix.pk3')],
+    'foretold': ['Source Ports/DOOM2.WAD', WIDE] + ['Mods/D4T - Doom 4 - Death Foretold 2.0/' + a for a in (
+        'D4Tv2.5BFGEdition.pk3', 'D4T-DESlayerVoice.pk3', 'D4T-GloryKillD4DIndicator.pk3',
+        'D4Tv21-Weapons-BrightmapsV2.pk3', 'D4TVanillaMonstersSkin.pk3')],
+    'titan': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/D4T - Doom 4 - Titan/titan_base.pk3',
+              'Mods/D4T - Doom 4 - Titan/titan_640p.pk3'],
+    'argent': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/D4A - Doom 4 - Argent/Argent.pk3'],
+    'zion': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/D4Z - Doom 4 - Zion/ZION_HD.pk3'],
+    'd4v': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/D4V - Doom 4  - Vanilla/D4V2.wad',
+            'Mods/D4V - Doom 4  - Vanilla/BTSX1D4V.wad', 'Mods/D4V - Doom 4  - Vanilla/BTSX2D4V.wad'],
 }
 
 # A pk3's filter/<name>/ folders a game reads, least specific first; a later one overrides within its archive.
@@ -46,7 +69,9 @@ def filters_of(game):
 
 def pk3_entries(z, filters):
     """(path, entry) for each file of an open pk3 the game reads, in override order: the archive's root first,
-    then each filter/<name>/ folder of `filters` from least to most specific, its prefix stripped."""
+    then each filter/<name>/ folder of `filters` from least to most specific, its prefix stripped. Within each, the
+    engine's order: paths sorted lower-cased (resourcefile.cpp:375-376), so of two files with one lump name the
+    later path wins (Siren's SPISTOL/PISTA0.png over SPISTOL/EMPTY/PISTA0.png)."""
     ranked = []
     for n in z.namelist():
         if n.endswith('/'):
@@ -58,7 +83,7 @@ def pk3_entries(z, filters):
                 continue
             path, rank = parts[2], 1 + filters.index(parts[1].lower())
         ranked.append((rank, path, n))
-    return [(path, n) for _rank, path, n in sorted(ranked, key=lambda r: r[0])]
+    return [(path, n) for _rank, path, n in sorted(ranked, key=lambda r: (r[0], r[1].lower()))]
 
 
 def archives(game, engine=False):

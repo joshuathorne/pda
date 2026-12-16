@@ -3,7 +3,8 @@
 //
 // The walk follows the weapon layer as the engine runs it: sprite and frame carry through 0-tic states and
 // through "####" and "#" (p_pspr.cpp:521-531), gotos are followed, A_Jump takes its fall-through, and frames
-// that paint nothing (TNT1, a frame drawn by an overlay) are skipped.
+// that paint nothing (TNT1, a frame drawn by an overlay) are skipped. A step whose loaded-gun animation sits past a
+// jump arrives as generated frames instead (AddStep's `frames`).
 class PDA_WeaponView ui
 {
 	// Sprite indices with no art: "----" keeps sprite and frame, "####" keeps the sprite (info.cpp:387-393).
@@ -68,9 +69,10 @@ class PDA_WeaponView ui
 	// Appends the chain from `label` as a step; false when it shows nothing.
 	// hold > 0 loops the frames for that many tics; otherwise they play once, repeating while shorter
 	// than minTics. `idle` ends a played-once chain where it reaches it. `sub` swaps sprite bases,
-	// "FROM>TO" pairs joined by "+", for art a weapon swaps in its action code.
+	// "FROM>TO" pairs joined by "+", for art a weapon swaps in its action code. `frames`, "LUMP TICS" pairs,
+	// replaces the walk: the step as a loaded gun plays it past jumps (CSH_Armory.WalkAt).
 	bool AddStep(readonly<Actor> def, String label, int hold, String idle = "", String sub = "",
-				 int minTics = 0)
+				 int minTics = 0, String frames = "")
 	{
 		if (!def || label.Length() == 0) return false;
 
@@ -80,7 +82,8 @@ class PDA_WeaponView ui
 		State idleBase = (hold <= 0 && idle.Length() > 0) ? def.FindStateByString(idle, true) : null;
 
 		int first = fName.Size();
-		int n = Walk(s, idleBase, sub);
+		int n = frames.Length() > 0 ? Replay(frames, sub) : 0;
+		if (n <= 0) n = Walk(s, idleBase, sub);
 		if (n <= 0) return false;
 
 		sFirst.Push(first);
@@ -160,6 +163,31 @@ class PDA_WeaponView ui
 			if (added >= FRAMES_MAX || ran >= ONCE_MAX) break;
 
 			s = s.NextState;
+		}
+
+		return added;
+	}
+
+	// Appends generated frames, "LUMP TICS" pairs, after `sub`; returns how many paint.
+	private int Replay(String frames, String sub)
+	{
+		Array<String> f;
+		frames.Split(f, " ", TOK_SKIPEMPTY);
+
+		int added = 0;
+
+		for (int k = 0; k + 1 < f.Size() && added < FRAMES_MAX; k += 2)
+		{
+			if (f[k].Length() < 5) continue;
+
+			String nm = NameOf(f[k].Left(4), f[k].ByteAt(4) - 65, sub);
+			int t = f[k + 1].ToInt();
+
+			if (nm.Length() == 0 || t <= 0) continue;
+
+			fName.Push(nm);
+			fTics.Push(t);
+			added++;
 		}
 
 		return added;

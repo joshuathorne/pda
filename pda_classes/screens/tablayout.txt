@@ -1,0 +1,1738 @@
+// PDA_TabLayout: LAYOUT. The device steps aside and a panel lists PICTURE's pages, the engine's settings that change
+// the frame, and over a fully entered level (Gate) the HUD elements: those PDA_LayoutFinder finds in the option menus
+// and those a Service declares (layout.*, pda_themes docs/layout.md). An element's page is its own menu, in
+// SETTINGS' rows and journal; a drag on the game moves it through its X and Y sliders, the wheel steps its size.
+// IN PLAY lists the settings Services mark as felt in play (layout.play); E pins one for the Lower and Raise keys.
+class PDA_TabLayout : PDA_TabSettings
+{
+	override String Label() { return "LAYOUT"; }
+	override int Order() { return 810; }
+	override int Contexts() { return PDA_Page.CTX_ALL; }
+
+	// U+F5CB vector-square, tools/make_icons.py.
+	override String Icon() { return "graphics/pdaicon/pda_tab_layout.png"; }
+
+	override String RootMenu() { return ""; }
+	override bool Searchable() { return false; }
+	override bool Categorized() { return true; }
+
+	// A guide's LINK opens SETTINGS (guide.txt, FollowLink).
+	override bool CanShow(String menu) { return false; }
+
+	// Why the last Edit in play was refused, shown under the list while the same page shows.
+	private String pinNote;
+	private int pinFor;
+
+	// The list holds elements; an element's submenus stay doors on its page.
+	override bool ListsSubmenus() { return false; }
+
+	// PICTURE rows a game can keep off the paused frame (the LAYOUT check on the D4 family): some games apply the
+	// field of view once play resumes, some HUDs draw at their own scale, some games draw their own crosshair.
+	override String RowHelp(OptionMenuItem item)
+	{
+		String cv = "";
+		if(item) cv = item.GetAction();
+		cv = cv.MakeLower();
+
+		if(cv == "fov") return "Some games apply it once play resumes.";
+		if(cv == "hud_scalefactor" || cv == "hud_oldscale") return "Some HUDs draw at their own scale.";
+		if(cv == "crosshairscale") return "Some games draw a crosshair of their own.";
+
+		// A mod's row with the help line its layout.picture answer gave.
+		int at = found ? found.pictures.Find(item) : 0;
+		return found && at < found.pictureHelp.Size() ? found.pictureHelp[at] : "";
+	}
+
+	// The game is the preview everywhere: PICTURE works at the title screen too.
+	override bool Bare() { return true; }
+
+	// PICTURE's pages: categories named "*picture<page>", whose rows the finder gathers. IN PLAY's page: "*play".
+	const PICTURE_ACT = "*picture";
+	const PLAY_ACT = "*play";
+
+	// Panel metrics, design units.
+	const PANEL_W = 560.0;
+	const PANEL_MAX = 0.45;		// of the screen's width at most
+	const PANEL_ALPHA = 0.7;	// the panel's backing; the game shows through it
+	const MARGIN = 24.0;		// the panel from the screen's edges
+	const PAD = 18.0;			// the panel's contents from its edges
+	const GAP = 10.0;
+	const COLUMN_SHARE = 0.34;	// of the panel's height the list takes at most
+	const SIDE_GAP = 6.0;		// between the side plates
+
+	// pda_layout_side: where the panel stands.
+	enum ESide
+	{
+		SIDE_LEFT,
+		SIDE_CENTER,
+		SIDE_RIGHT,
+		SIDE_COUNT,
+	}
+
+	// The HUD elements, and each category's element (-1 for PICTURE, IN PLAY, a heading or a gap).
+	private Array<PDA_LayoutElem> elems;
+	private Array<int> catElem;
+
+	// IN PLAY's category, or -1.
+	private int playCat;
+
+	// The size slider the wheel last wrote, the value and when (Wheel).
+	private OptionMenuSliderBase wheelSlider;
+	private double wheelWant;
+	private uint wheelAt;
+	const WHEEL_LAND = 120;		// ms a queued server cvar's write may take to land
+
+	// Gate: whether the HUD elements are listed, else what they wait for.
+	private bool ready;
+	private String why;
+
+	private PDA_LayoutFinder found;
+
+	// The element last told it is picked (layout.show), or -1.
+	private int told;
+
+	// The panel and the side plates as last drawn, pixels; w 0 is none.
+	private double panelX, panelY, panelW, panelH;
+	private double sideX[SIDE_COUNT], sideW[SIDE_COUNT], sideY, sideH;
+	private int sideHot;
+
+	// The plate back to the device as last drawn (w 0 is none), and the tab LAYOUT was opened from.
+	private double pdaX, pdaW;
+	private bool pdaHot;
+	private int cameFrom;
+
+	// Pointer position, captured in Hover.
+	private double atX, atY;
+
+	// A drag of the element in progress: the sliders' values at the grab, the pointer's travel since in pixels,
+	// and the rows' values at the grab for the journal.
+	private bool dragging;
+	private double grabX, grabY, travelX, travelY;
+	private PDA_SetStep stepX, stepY;
+
+	override void BuildCategories()
+	{
+		Tell(-1);
+		ClearCategories();
+
+		elems.Clear();
+		catElem.Clear();
+		playCat = -1;
+		pinNote = "";
+
+		Gate();
+		found = PDA_LayoutFinder.Find();
+		found.AdoptPictures();
+
+		// PICTURE first, the same everywhere.
+		AddCat(CAT_HEAD, "", "PICTURE");
+		catElem.Push(-1);
+
+		for(int p = 0; p < PDA_LayoutFinder.PICTURE_PAGES; p++)
+		{
+			if(found.picturePages.Find(p) == found.picturePages.Size()) continue;
+
+			AddCat(CAT_MENU, String.Format("%s%d", PICTURE_ACT, p), PDA_LayoutFinder.PageName(p));
+			catElem.Push(-1);
+		}
+
+		if(!ready) return;
+
+		found.AdoptElements();
+
+		// Each mod's elements under its name, as SETTINGS lists the mod; a lone element named as its mod stands
+		// apart without one.
+		String group = "";
+		int n = found.elems.Size();
+
+		for(int i = 0; i < n; i++)
+		{
+			let e = found.elems[i];
+
+			if(!(e.group ~== group))
+			{
+				group = e.group;
+
+				bool alone = (i + 1 >= n || !(found.elems[i + 1].group ~== group)) && group ~== e.title;
+
+				if(alone || group.Length() == 0) AddCat(CAT_GAP, "", "");
+				else                             AddCat(CAT_HEAD, "", group.MakeUpper());
+
+				catElem.Push(-1);
+			}
+
+			AddCat(CAT_MENU, e.menuName, e.title);
+			catElem.Push(elems.Size());
+			elems.Push(e);
+		}
+
+		found.AdoptPlays();
+		if(found.plays.Size() == 0) return;
+
+		AddCat(CAT_HEAD, "", "IN PLAY");
+		catElem.Push(-1);
+
+		playCat = catElem.Size();
+		AddCat(CAT_MENU, PLAY_ACT, "Settings");
+		catElem.Push(-1);
+	}
+
+	// A PICTURE page's rows, or IN PLAY's, each with the menu it lives in.
+	override bool OwnRows(String here, out Array<OptionMenuItem> rows, out Array<String> menus) const
+	{
+		if(!found) return false;
+
+		if(here == PLAY_ACT)
+		{
+			for(int i = 0; i < found.plays.Size(); i++)
+			{
+				rows.Push(found.plays[i]);
+				menus.Push(found.playMenus[i]);
+			}
+
+			return true;
+		}
+
+		if(here.IndexOf(PICTURE_ACT) != 0) return false;
+
+		int p = here.Mid(PICTURE_ACT.Length()).ToInt();
+		String head = "";
+
+		for(int i = 0; i < found.pictures.Size(); i++)
+		{
+			if(found.picturePages[i] != p) continue;
+
+			// The Mods page heads each menu's rows with its mod and title: a label such as "Glass" names a
+			// different setting in each of a mod's menus.
+			if(p == PDA_LayoutFinder.MODS_PAGE)
+			{
+				String now = found.PictureHead(found.pictureMenus[i]);
+
+				if(now.Length() > 0 && now != head)
+				{
+					rows.Push(new("OptionMenuItemStaticText").Init(now, 1));
+					menus.Push(found.pictureMenus[i]);
+					head = now;
+				}
+			}
+
+			rows.Push(found.pictures[i]);
+			menus.Push(found.pictureMenus[i]);
+		}
+
+		return true;
+	}
+
+	override void OnEnter()
+	{
+		dragging = false;
+		sideHot = -1;
+		pdaHot = false;
+		cameFrom = page.washFrom;
+		told = -1;
+		pinNote = "";
+
+		Super.OnEnter();
+
+		if(PDA_Report.On()) Report();
+	}
+
+	override void OnLeave()
+	{
+		EndDrag();
+		Tell(-1);
+		Super.OnLeave();
+	}
+
+	override void Tick()
+	{
+		if(page && page.ActiveTab() == self)
+		{
+			bool was = ready;
+			Gate();
+
+			// A level entered or left while the device is up: the HUD's elements come or go.
+			if(ready != was)
+			{
+				EndDrag();
+				Recategorize();
+
+				if(PDA_Report.On())
+					PDA_Report.Note(String.Format("LAYOUT gate %d \"%s\": %d elements, showing category %d of %d", ready,
+						why, elems.Size(), Shown(), catElem.Size()));
+			}
+
+			Tell(Elem());
+		}
+
+		Super.Tick();
+	}
+
+	// Tells the Services whose element is picked: layout.show with its name, and "" to the one picked before.
+	private void Tell(int e)
+	{
+		if(e == told) return;
+
+		let was = Element(told);
+		let now = Element(e);
+
+		if(was && was.source) was.source.GetStringUI("layout.show", "");
+		if(now && now.source) now.source.GetStringUI("layout.show", now.title);
+
+		told = e;
+	}
+
+	// Gate
+
+	// A level the player is in (PDA_Bridge.LevelIsRun excludes the title map and demos), the player alive, a tic
+	// played, and no mod holding the level: a Service answering "layout.ready" with a reason.
+	private void Gate()
+	{
+		why = "";
+
+		if(gamestate != GS_LEVEL || !PDA_Bridge.LevelIsRun())
+			why = "START OR LOAD A GAME TO ARRANGE THE HUD";
+		else
+		{
+			let mo = players[consoleplayer].mo;
+
+			if(!mo || mo.health <= 0)    why = "THE HUD SHOWS ONLY WHILE YOU ARE ALIVE";
+			else if(level.maptime < 1)  why = "THE LEVEL HAS NOT STARTED YET";
+			else                        why = Held();
+		}
+
+		ready = why.Length() == 0;
+	}
+
+	// The first reason a loaded mod gives for holding the level, upper case, or "".
+	private String Held() const
+	{
+		let it = ServiceIterator.Find("");
+		if(!it) return "";
+
+		Service s;
+
+		while(s = it.Next())
+		{
+			String r = PDA_Ask.Of(s, "layout.ready");
+			if(r.Length() > 0) return r.MakeUpper();
+		}
+
+		return "";
+	}
+
+	// Input
+
+	private int Side() const
+	{
+		return clamp(pda_layout_side, SIDE_LEFT, SIDE_RIGHT);
+	}
+
+	private void SetSide(int s)
+	{
+		let cv = CVar.FindCVar('pda_layout_side');
+		if(cv) cv.SetInt(s);
+
+		Menu.MenuSound("menu/change");
+	}
+
+	private void NextSide() { SetSide((Side() + 1) % SIDE_COUNT); }
+
+	// Shift+Enter or pad Y, and P, move the panel.
+	override void Toggled() { NextSide(); }
+
+	override bool TypedChar(int ch)
+	{
+		if(ch == 80 || ch == 112)
+		{
+			NextSide();
+			return true;
+		}
+
+		if(ch == 69 || ch == 101)
+		{
+			EditInPlay();
+			return true;
+		}
+
+		return Super.TypedChar(ch);
+	}
+
+	// True outside the panel: the game.
+	private bool OnGame(double mx, double my) const
+	{
+		return panelW > 0 && !(mx >= panelX && mx <= panelX + panelW && my >= panelY && my <= panelY + panelH);
+	}
+
+	private bool PdaAt(double mx, double my) const
+	{
+		return pdaW > 0 && my >= sideY && my <= sideY + sideH && mx >= pdaX && mx <= pdaX + pdaW;
+	}
+
+	// Back to the device: the tab LAYOUT was opened from, else the first other one. Goes through PDA_Input's view
+	// counter, as TAB does, so the page changes tab at the top of its next frame.
+	private void BackToDevice()
+	{
+		let p = PDA_Input.Get();
+		int n = page.tabs.Size();
+		int me = page.tabs.Find(self);
+		if(!p || n < 2 || me >= n) return;
+
+		int to = cameFrom;
+		if(to < 0 || to >= n || to == me) to = me == 0 ? 1 : 0;
+
+		p.viewSeq += to - me;
+	}
+
+	private int SideAt(double mx, double my) const
+	{
+		if(my < sideY || my > sideY + sideH) return -1;
+
+		for(int i = 0; i < SIDE_COUNT; i++)
+			if(sideW[i] > 0 && mx >= sideX[i] && mx <= sideX[i] + sideW[i]) return i;
+
+		return -1;
+	}
+
+	override void Hover(double mx, double my, bool moved)
+	{
+		atX = mx;
+		atY = my;
+		sideHot = SideAt(mx, my);
+		pdaHot = PdaAt(mx, my);
+
+		Super.Hover(mx, my, moved);
+	}
+
+	override void Activate()
+	{
+		if(ByPointer())
+		{
+			if(PdaAt(atX, atY))
+			{
+				BackToDevice();
+				return;
+			}
+
+			int s = SideAt(atX, atY);
+
+			if(s >= 0)
+			{
+				SetSide(s);
+				return;
+			}
+
+			if(OnGame(atX, atY))
+			{
+				PickAt(atX, atY);
+				HoldElement();
+				return;
+			}
+		}
+
+		Super.Activate();
+	}
+
+	// E: pins the shown element, or on IN PLAY's page the setting under the cursor, for play (PDA_LayoutPlay) and
+	// closes the device; LAYOUT says why it cannot.
+	private void EditInPlay()
+	{
+		let inPlay = PDA_LayoutPlay.Get();
+		String no = "EDIT IN PLAY IS NOT RUNNING";
+
+		if(inPlay && Shown() == playCat && playCat >= 0) no = inPlay.PinSetting(OptionMenuSliderBase(Cur()));
+		else if(inPlay)
+		{
+			let e = Element(Elem());
+			no = e ? inPlay.Pin(e) : "PICK A HUD ELEMENT FIRST";
+		}
+
+		if(no.Length() > 0)
+		{
+			pinNote = no;
+			pinFor = Shown();
+			Menu.MenuSound("menu/invalid");
+			return;
+		}
+
+		Menu.MenuSound("menu/choose");
+		page.Close();
+	}
+
+	// The shown element's index, or -1.
+	private int Elem() const
+	{
+		int c = Shown();
+		return c >= 0 && c < catElem.Size() ? catElem[c] : -1;
+	}
+
+	private PDA_LayoutElem Element(int e) const
+	{
+		return e >= 0 && e < elems.Size() ? elems[e] : null;
+	}
+
+	// A press on an element whose mod gives its box (layout.box) picks it.
+	private void PickAt(double mx, double my)
+	{
+		for(int e = 0; e < elems.Size(); e++)
+		{
+			double x, y, w, h;
+			bool has;
+			[has, x, y, w, h] = BoxOf(elems[e]);
+
+			if(has && mx >= x && mx <= x + w && my >= y && my <= y + h)
+			{
+				if(e != Elem()) ShowCategory(catElem.Find(e));
+				return;
+			}
+		}
+	}
+
+	// Where the element's mod says it is now, pixels: layout.box answers "x,y,w,h" in screen fractions.
+	private bool, double, double, double, double BoxOf(PDA_LayoutElem e) const
+	{
+		if(!e || !e.source) return false, 0, 0, 0, 0;
+
+		String got = PDA_Ask.Of(e.source, "layout.box", e.title);
+		if(got.Length() == 0) return false, 0, 0, 0, 0;
+
+		Array<String> f;
+		got.Split(f, ",");
+		if(f.Size() != 4) return false, 0, 0, 0, 0;
+
+		double W = Screen.GetWidth(), H = Screen.GetHeight();
+
+		return true, f[0].ToDouble() * W, f[1].ToDouble() * H, f[2].ToDouble() * W, f[3].ToDouble() * H;
+	}
+
+	// A press on the game takes hold of the shown element.
+	private void HoldElement()
+	{
+		let e = Element(Elem());
+		if(!e) return;
+
+		if(!e.xSlider && !e.ySlider)
+		{
+			Menu.MenuSound("menu/invalid");
+			return;
+		}
+
+		grabX = e.xSlider ? e.xSlider.GetSliderValue() : 0;
+		grabY = e.ySlider ? e.ySlider.GetSliderValue() : 0;
+		travelX = 0;
+		travelY = 0;
+		stepX = e.xSlider ? PDA_SetStep.Of(e.xSlider) : null;
+		stepY = e.ySlider ? PDA_SetStep.Of(e.ySlider) : null;
+		dragging = true;
+	}
+
+	override void Drag(double dx, double dy)
+	{
+		if(!dragging)
+		{
+			Super.Drag(dx, dy);
+			return;
+		}
+
+		let e = Element(Elem());
+		if(!e) return;
+
+		travelX += dx;
+		travelY += dy;
+
+		double lo, hi;
+		[lo, hi] = e.RangeOf(0);
+		Slide(e.xSlider, grabX, travelX, Screen.GetWidth(), e.spanX, e.flipX, lo, hi);
+		[lo, hi] = e.RangeOf(1);
+		Slide(e.ySlider, grabY, travelY, Screen.GetHeight(), e.spanY, e.flipY, lo, hi);
+	}
+
+	// The travel maps onto the value through the span: the units that cross the screen, as the element's mod
+	// declares them, else the slider's range but never more units than the screen has pixels, so an element never
+	// outruns the pointer (the minimap counts pixels to 10000). A flipped axis grows left or up.
+	private void Slide(OptionMenuSliderBase sl, double from, double travel, double pixels, double span, bool flip,
+					   double lo, double hi)
+	{
+		if(!sl) return;
+
+		pixels = max(1.0, pixels);
+		if(span <= 0) span = min(hi - lo, pixels);
+		if(flip) travel = -travel;
+
+		sl.SetSliderValue(clamp(from + travel / pixels * span, lo, hi));
+	}
+
+	override void Press(bool down)
+	{
+		Super.Press(down);
+
+		if(!down) EndDrag();
+	}
+
+	// The drag is one undo step for both rows.
+	private void EndDrag()
+	{
+		if(!dragging) return;
+
+		dragging = false;
+
+		bool moved = false;
+
+		if(stepX && !stepX.IsNow())
+		{
+			Record(stepX);
+			moved = true;
+		}
+
+		if(stepY && !stepY.IsNow()) Record(stepY, moved);
+
+		if(PDA_Report.On())
+		{
+			let e = Element(Elem());
+
+			PDA_Report.Note(String.Format("LAYOUT drag \"%s\" by %.0f,%.0f px: x %.3f -> %.3f, y %.3f -> %.3f",
+				e ? e.title : "", travelX, travelY, grabX, e && e.xSlider ? e.xSlider.GetSliderValue() : 0.0,
+				grabY, e && e.ySlider ? e.ySlider.GetSliderValue() : 0.0));
+		}
+
+		stepX = null;
+		stepY = null;
+	}
+
+	// The wheel over the game sizes the shown element, a step of its size slider per notch. Notches before a server
+	// cvar's write lands (a tic later, d_netinfo.cpp:654) build on the value last written.
+	override void Wheel(int step)
+	{
+		let e = Element(Elem());
+
+		if(!OnGame(atX, atY) || !e)
+		{
+			Super.Wheel(step);
+			return;
+		}
+
+		let sz = e.sizeSlider;
+		if(!sz || sz.IsGrayed() || sz.mStep <= 0 || step == 0) return;
+
+		double now = sz.GetSliderValue();
+		if(sz == wheelSlider && !(now ~== wheelWant) && MSTime() - wheelAt < WHEEL_LAND) now = wheelWant;
+
+		double want = clamp(now - step * sz.mStep, sz.mMin, sz.mMax);
+
+		Begin(sz);
+		sz.SetSliderValue(want);
+		Commit();
+		Menu.MenuSound("menu/change");
+
+		wheelSlider = sz;
+		wheelWant = want;
+		wheelAt = MSTime();
+	}
+
+	// Draw
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!BeginDraw(f, u)) return;
+
+		panelW = 0;
+		pdaW = 0;
+		for(int i = 0; i < SIDE_COUNT; i++) sideW[i] = 0;
+
+		DrawOutline(u);
+		DrawPanel(f, u);
+	}
+
+	// The panel's unit: its size on a 16:9 screen of this height, at most PANEL_MAX of the width, and never below
+	// the device's `u`. A tall screen then keeps the panel's proportions in its share of the width.
+	override double BareUnit(double W, double H, double u)
+	{
+		return max(u, min(H / PDA_Layout.DESIGN_H, W * PANEL_MAX / PANEL_W));
+	}
+
+	// The shown element's box, where its mod gives one.
+	private void DrawOutline(double u)
+	{
+		double x, y, w, h;
+		bool has;
+		[has, x, y, w, h] = BoxOf(Element(Elem()));
+
+		if(!has) return;
+
+		double t = max(1.0, PDA_Chrome.RuleT(page.skin, u) * 2.0);
+		PDA_Chrome.Edges(x, y, w, h, t, page.skin.accent, 0.9, 0.9);
+	}
+
+	private void DrawPanel(Font f, double u)
+	{
+		double W = Screen.GetWidth(), H = Screen.GetHeight();
+		double pw = min(PANEL_W * u, W * PANEL_MAX);
+		double m = MARGIN * u;
+
+		int at = Side();
+		double px = at == SIDE_LEFT ? m : (at == SIDE_CENTER ? (W - pw) * 0.5 : W - m - pw);
+
+		panelX = px;
+		panelY = m;
+		panelW = pw;
+		panelH = H - m * 2;
+
+		PDA_Chrome.Panel(panelX, panelY, panelW, panelH, u, page.skin, PANEL_ALPHA);
+
+		double lx = px + PAD * u, rx = px + pw - PAD * u;
+		double y = DrawHead(f, lx, rx, panelY + PAD * u, u);
+
+		// The legend at the panel's foot, two bands: LAYOUT's keys, then the keyboard's place.
+		double band = PDA_Legend.Height(u);
+		double legY = panelY + panelH - PAD * u - band * 2 - GAP * u;
+
+		Array<String> what, keys;
+
+		if(Elem() >= 0)
+		{
+			what.Push("Move");	keys.Push("Drag");
+			what.Push("Size");	keys.Push("Wheel");
+		}
+
+		bool onPlay = Shown() == playCat && playCat >= 0;
+		if(Elem() >= 0 || onPlay) { what.Push("In play"); keys.Push("E"); }
+
+		// On IN PLAY the keys that step a pinned setting in play; the head's plates move the panel.
+		if(onPlay)
+		{
+			what.Push("Lower");	keys.Push(PDA_LayoutPlay.KeyFor("pda_layout_lower"));
+			what.Push("Raise");	keys.Push(PDA_LayoutPlay.KeyFor("pda_layout_raise"));
+		}
+
+		what.Push("Panel");	keys.Push("P|Pad_Y");
+		what.Push("PDA");	keys.Push("Tab");
+		PDA_Legend.Draw(f, page.skin, what, keys, lx, legY, rx, u);
+
+		FooterLegend(what, keys);
+		PDA_Legend.Draw(f, page.skin, what, keys, lx, legY + band + GAP * u, rx, u);
+
+		double floorY = legY - GAP * u;
+
+		if(Shown() < 0)
+		{
+			page.PText(f, "THIS ENGINE OFFERS NOTHING TO LAY OUT", (lx + rx) * 0.5, y + 24 * u, Font.CR_DARKGRAY,
+					   ROW_SCL * u, true, 1.0);
+			return;
+		}
+
+		// The list, at most COLUMN_SHARE of the panel; it scrolls past that.
+		double colH = min(LayCats(f, rx - lx, u), (panelH - PAD * u * 2) * COLUMN_SHARE);
+		DrawCats(f, lx, rx, y, y + colH, u);
+		y = Note(f, lx, y + colH + GAP * u, u) + GAP * u;
+
+		double helpY = floorY - HelpHeight(f, u);
+		DrawHelp(f, lx, rx, helpY, u);
+		floorY = helpY - GAP * u;
+
+		if(Painting())
+		{
+			DrawPaint(f, lx, rx, y, floorY, -1, u);
+			return;
+		}
+
+		y = DrawPageHead(f, lx, rx, y, u, false);
+		y = DrawWalk(f, lx, rx, y, u);
+		DrawRows(f, lx, rx, y, floorY, u);
+	}
+
+	// The panel's title and the plates that move it. Returns the y below.
+	private double DrawHead(Font f, double lx, double rx, double y, double u)
+	{
+		double ts = PDA_Page.TITLE_SCL * u * 0.8;
+		double bs = HINT_SCL * u;
+		double bh = max(page.PHeight(f, ts), PDA_Legend.Height(u) * 0.85);
+
+		sideY = y;
+		sideH = bh;
+
+		double x = rx;
+		int now = Side();
+
+		for(int i = SIDE_COUNT - 1; i >= 0; i--)
+		{
+			String s = SideName(i);
+			double w = page.PWidth(f, s, bs) + (page.skin.buttonArt ? 40 : 20) * u;
+
+			sideX[i] = x - w;
+			sideW[i] = w;
+			x = sideX[i] - SIDE_GAP * u;
+
+			PDA_Chrome.Plate(f, page.skin, s, sideX[i], y, w, bh, u, i == now || i == sideHot,
+							 page.PScale(f, bs), i == now ? 1.0 : 0.6);
+		}
+
+		// The plate back to the device, then the title in the room left of the side plates, where it fits there
+		// at the least legible size.
+		pdaX = lx;
+		pdaW = page.PWidth(f, "PDA", bs) + (page.skin.buttonArt ? 40 : 20) * u;
+		PDA_Chrome.Plate(f, page.skin, "PDA", pdaX, y, pdaW, bh, u, pdaHot, page.PScale(f, bs), 1.0);
+
+		double tx = pdaX + pdaW + SIDE_GAP * u * 2;
+		ts = page.PShrink(f, Label(), ts, x - tx);
+		if(page.PWidth(f, Label(), ts) <= x - tx)
+			page.PText(f, Label(), tx, page.PMidTop(f, ts, y, bh), Font.CR_WHITE, ts, false, 1.0);
+
+		return y + bh + GAP * u * 2;
+	}
+
+	private clearscope static String SideName(int i)
+	{
+		switch(i)
+		{
+			case SIDE_LEFT:   return "LEFT";
+			case SIDE_CENTER: return "CENTER";
+		}
+
+		return "RIGHT";
+	}
+
+	// The line under the list: what the HUD elements wait for; when the shown element appears, where its mod says
+	// (layout.hud's WHEN); on IN PLAY, where Lower and Raise act; else where a mod not listed keeps its settings.
+	// Returns the y below it.
+	private double Note(Font f, double lx, double y, double u)
+	{
+		double s = HINT_SCL * u;
+		let e = Element(Elem());
+
+		String line = "UNLISTED MODS: SETTINGS TAB";
+
+		if(!ready)                                         line = "HUD: " .. why;
+		else if(pinNote.Length() > 0 && pinFor == Shown()) line = pinNote;
+		else if(e && e.when.Length() > 0)                  line = "SHOWS " .. e.when.MakeUpper();
+		else if(Shown() == playCat && playCat >= 0)         line = "LOWER AND RAISE STEP THE PINNED SETTING IN PLAY";
+
+		page.PText(f, line, lx, y, Font.CR_DARKGRAY, s, false, 1.0);
+
+		return y + page.PHeight(f, s);
+	}
+
+	// pda_dev 1: the gate, the elements and where each came from.
+	private void Report()
+	{
+		PDA_Report.Note(String.Format("LAYOUT ready %d \"%s\", %d elements, %d picture rows", ready, why, elems.Size(),
+			found ? found.pictures.Size() : 0));
+
+		for(int i = 0; i < elems.Size(); i++)
+		{
+			let e = elems[i];
+
+			PDA_Report.Note(String.Format("LAYOUT element %d \"%s\" x %s y %s size %s, %s", i, e.title,
+				e.AxisName(e.xSlider), e.AxisName(e.ySlider), e.AxisName(e.sizeSlider),
+				e.source ? e.source.GetClassName() : 'found'));
+		}
+	}
+}
+
+// One HUD element: its sliders, the menu that is its page, and what its declaring Service says of it.
+class PDA_LayoutElem ui
+{
+	String title;			// the list's name; the key layout.box and layout.show receive
+	String menuName;		// its page
+	String group;			// the heading it lists under
+	String when;			// when it is drawn, from layout.hud; "" for always
+	OptionMenuSliderBase xSlider, ySlider, sizeSlider;
+	double spanX, spanY;	// units that cross the screen; 0 for the slider's range (PDA_TabLayout.Slide)
+	bool flipX, flipY;		// the value grows left, or up
+	bool rangedX, rangedY;	// layout.hud gives a range past the slider's
+	double loX, hiX, loY, hiY;
+	Service source;			// its Service; null for one found in its menu
+
+	// Axis a's range (0 X, 1 Y): the one layout.hud gives, else its slider's.
+	double, double RangeOf(int a) const
+	{
+		if(a == 0 && rangedX) return loX, hiX;
+		if(a == 1 && rangedY) return loY, hiY;
+
+		let sl = a == 0 ? xSlider : ySlider;
+		if(!sl) return 0, 0;
+
+		return sl.mMin, sl.mMax;
+	}
+
+	String AxisName(OptionMenuSliderBase sl) const
+	{
+		String s = "-";
+		if(sl) s = sl.GetAction();
+		return s;
+	}
+}
+
+// HUD elements in the option menus, walked as SETTINGS walks them: OptionsMenu, then the main menu's option menus,
+// each menu once. An element is a menu holding an X and a Y slider whose cvars share a prefix; the axis comes from
+// the cvar's name before its label, since a menu can mislabel (the minimap's Y slider reads "X Position"). A size
+// slider of the menu with that prefix joins it, or the menu's only scale slider when the menu holds one element.
+// Named by the door that opens the menu, grouped by the door the walk entered from (the mod, as SETTINGS lists it).
+// Then the Services' answers: layout.hud over the elements (AdoptElements), layout.picture onto PICTURE.
+class PDA_LayoutFinder ui
+{
+	Array<PDA_LayoutElem> elems;
+
+	// PICTURE: the rows of the settings PictureCvar lists, in its order, then the Services' (AdoptPictures), each
+	// with its menu and page.
+	Array<OptionMenuItem> pictures;
+	Array<String> pictureMenus;
+	Array<int> picturePages;
+	Array<String> pictureHelp;		// a layout.picture row's help line, "" for none and for the engine's rows
+
+	// Every row the walk met with a cvar, its menu, and each menu's group.
+	private Array<String> rowCvars, rowMenus, walkedMenus, walkedGroups;
+	private Array<OptionMenuItem> rowItems;
+
+	private Array<OptionMenuItem> pictureAt;
+	private Array<String> pictureMenuAt;
+
+	// IN PLAY: one slider per setting a Service marks as felt in play (AdoptPlays), each with the menu that shows
+	// the setting's own row ("" for none).
+	Array<OptionMenuItem> plays;
+	Array<String> playMenus;
+
+	// Image, View, Rendering, Scaling, and Mods for layout.picture's rows.
+	const PICTURE_PAGES = 5;
+	const MODS_PAGE = 4;
+
+	// Shortest cvar prefix an X and a Y slider share.
+	const PREFIX_MIN = 3;
+
+	ui static PDA_LayoutFinder Find()
+	{
+		let f = new("PDA_LayoutFinder");
+
+		f.pictureAt.Resize(PICTURE_COUNT);
+		f.pictureMenuAt.Resize(PICTURE_COUNT);
+
+		f.Walk("OptionsMenu", "", "", 0);
+
+		let lm = ListMenuDescriptor(MenuDescriptor.GetDescriptor('MainMenu'));
+
+		if(lm)
+		{
+			for(int i = 0; i < lm.mItems.Size(); i++)
+			{
+				let it = lm.mItems[i];
+				if(!it) continue;
+
+				String lab = "";
+				let ti = ListMenuItemTextItem(it);
+				if(ti) lab = StringTable.Localize(ti.mText);
+
+				f.Walk(it.GetAction(), lab, lab, 1);
+			}
+		}
+
+		for(int k = 0; k < PICTURE_COUNT; k++)
+		{
+			if(!f.pictureAt[k]) continue;
+
+			f.pictures.Push(f.pictureAt[k]);
+			f.pictureMenus.Push(f.pictureMenuAt[k]);
+			f.picturePages.Push(PictureOf(k));
+		}
+
+		return f;
+	}
+
+	// PICTURE's settings: the engine's rows the LAYOUT survey measured changing a paused frame and the LAYOUT check
+	// confirmed (2026-12-15, the player's stack), by page. vid_fixgamma and vid_whitepoint are UZDoom 5's gamma and brightness, vid_gamma and
+	// vid_brightness GZDoom 4's; a cvar no menu of the running engine shows is left out.
+	const PICTURE_COUNT = 28;
+
+	private clearscope static String PictureCvar(int k)
+	{
+		switch(k)
+		{
+			case 0:  return "vid_whitepoint";
+			case 1:  return "vid_brightness";
+			case 2:  return "vid_contrast";
+			case 3:  return "vid_fixgamma";
+			case 4:  return "vid_gamma";
+			case 5:  return "vid_saturation";
+			case 6:  return "vid_blackpoint";
+			case 7:  return "r_extralight";
+			case 8:  return "r_visibility";
+			case 9:  return "fov";
+			case 10: return "screenblocks";
+			case 11: return "r_drawplayersprites";
+			case 12: return "r_actorspriteshadow";
+			case 13: return "r_fakecontrast";
+			case 14: return "gl_tonemap";
+			case 15: return "gl_lens";
+			case 16: return "gl_fogmode";
+			case 17: return "gl_lightmode";
+			case 18: return "gl_texture_filter";
+			case 19: return "gl_dither_bpc";
+			case 20: return "vid_scalemode";
+			case 21: return "vid_scalefactor";
+			case 22: return "vid_aspect";
+			case 23: return "vid_scale_linear";
+			case 24: return "hud_scalefactor";
+			case 25: return "hud_oldscale";
+			case 26: return "uiscale";
+			case 27: return "crosshairscale";
+		}
+
+		return "";
+	}
+
+	// The page of PictureCvar(k): 0 image, 1 view, 2 rendering, 3 scaling.
+	private clearscope static int PictureOf(int k)
+	{
+		if(k <= 8)  return 0;
+		if(k <= 13) return 1;
+		if(k <= 19) return 2;
+
+		return 3;
+	}
+
+	clearscope static String PageName(int p)
+	{
+		switch(p)
+		{
+			case 0: return "Image";
+			case 1: return "View";
+			case 2: return "Rendering";
+			case 3: return "Scaling";
+		}
+
+		return "Mods";
+	}
+
+	private ui static bool Hostable(String act)
+	{
+		if(act.Length() == 0 || act ~== "JoystickConfigMenu" || act ~== "os_Menu") return false;
+
+		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(act));
+		return om && om.mItems.Size() > 0;
+	}
+
+	// `depth` 0 is OptionsMenu; its doors name the groups below them.
+	private void Walk(String menu, String label, String group, int depth)
+	{
+		if(!Hostable(menu)) return;
+
+		String key = menu.MakeUpper();
+		if(walkedMenus.Find(key) != walkedMenus.Size()) return;
+		walkedMenus.Push(key);
+		walkedGroups.Push(PDA_Text.Plain(group));
+
+		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(menu));
+
+		if(label.Length() == 0) label = StringTable.Localize(om.mTitle);
+
+		Scan(om, menu, label, group);
+		MeetRows(om, menu);
+
+		for(int i = 0; i < om.mItems.Size(); i++)
+		{
+			let it = om.mItems[i];
+			if(!it || !(it is "OptionMenuItemSubmenu") || it is "OptionMenuItemCommand") continue;
+			if(!PDA_EngineCaps.RowVisible(it)) continue;
+
+			String lab = StringTable.Localize(it.mLabel);
+
+			Walk(it.GetAction(), lab, depth == 0 ? lab : group, depth + 1);
+		}
+	}
+
+	// Every shown row with a cvar, for the Services' answers, and the first row of each PICTURE setting.
+	private void MeetRows(OptionMenuDescriptor om, String menu)
+	{
+		for(int i = 0; i < om.mItems.Size(); i++)
+		{
+			let it = om.mItems[i];
+			if(!it || it is "OptionMenuItemSubmenu" || !PDA_EngineCaps.RowVisible(it)) continue;
+
+			String cv = CvarName(it);
+			if(cv.Length() == 0 || cv == "none") continue;
+
+			rowCvars.Push(cv);
+			rowItems.Push(it);
+			rowMenus.Push(menu);
+
+			for(int k = 0; k < PICTURE_COUNT; k++)
+			{
+				if(pictureAt[k] || cv != PictureCvar(k)) continue;
+
+				pictureAt[k] = it;
+				pictureMenuAt[k] = menu;
+				break;
+			}
+		}
+	}
+
+	// The first row of the cvar `cv`, and its menu; null when no menu shows one.
+	private OptionMenuItem, String RowOf(String cv) const
+	{
+		cv = cv.MakeLower();
+
+		for(int i = 0; i < rowCvars.Size(); i++)
+			if(rowCvars[i] == cv) return rowItems[i], rowMenus[i];
+
+		return null, "";
+	}
+
+	private String GroupOf(String menu) const
+	{
+		int i = walkedMenus.Find(menu.MakeUpper());
+		return i < walkedGroups.Size() ? walkedGroups[i] : "";
+	}
+
+	// A heading for a Mods-page row from `menu`: its mod as SETTINGS lists it, then the menu's own title where that
+	// adds a name.
+	String PictureHead(String menu) const
+	{
+		String group = GroupOf(menu);
+		String title = "";
+
+		Name n = menu;
+		let d = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(n));
+		if(d) title = StringTable.Localize(d.mTitle);
+
+		title.Replace("\n", " ");
+		title.StripLeftRight();
+		group.StripLeftRight();
+
+		if(title.Length() == 0 || title ~== group) return group;
+		if(group.Length() == 0) return title;
+
+		return group .. ": " .. title;
+	}
+
+	// The menu's elements.
+	private void Scan(OptionMenuDescriptor om, String menu, String label, String group)
+	{
+		Array<OptionMenuSliderBase> xa, ya;
+
+		for(int i = 0; i < om.mItems.Size(); i++)
+		{
+			let sl = OptionMenuSliderBase(om.mItems[i]);
+			if(!sl || !PDA_EngineCaps.RowVisible(sl)) continue;
+
+			int a = Axis(sl);
+			if(a == 1) xa.Push(sl);
+			if(a == 2) ya.Push(sl);
+		}
+
+		int first = elems.Size();
+
+		Array<String> tails;
+
+		for(int i = 0; i < xa.Size(); i++)
+		{
+			String xc = CvarName(xa[i]);
+			int best = -1, bestLen = 0;
+
+			// Its twin first, the X cvar with its axis letter as y (pi_xkey, pi_ykey); else the longest shared prefix.
+			int axis = -1;
+
+			for(int j = 0; j < ya.Size() && best < 0; j++)
+			{
+				axis = TwinAt(xc, CvarName(ya[j]));
+				if(axis >= 0) { best = j; bestLen = axis; }
+			}
+
+			if(best < 0)
+			{
+				for(int j = 0; j < ya.Size(); j++)
+				{
+					int n = Common(xc, CvarName(ya[j]));
+					if(n > bestLen) { best = j; bestLen = n; }
+				}
+
+				if(best < 0 || bestLen < PREFIX_MIN) continue;
+			}
+
+			// What a twin's name holds after its axis letter ("key"): its size slider names it too.
+			String tail = axis >= 0 ? Strip(xc.Mid(axis + 1)) : "";
+
+			let e = new("PDA_LayoutElem");
+			e.title = Tidy(label.Length() > 0 ? label : menu);
+			e.menuName = menu;
+			e.group = PDA_Text.Plain(group);
+			e.xSlider = xa[i];
+			e.ySlider = ya[best];
+			e.sizeSlider = SizeSlider(om, Stem(xc.Left(bestLen)), xa[i], ya[best], false, tail);
+			elems.Push(e);
+			tails.Push(tail);
+		}
+
+		// A size slider that names another element's tail is that element's alone.
+		for(int k = 0; k < tails.Size(); k++)
+		{
+			let e = elems[first + k];
+			if(!e.sizeSlider || tails[k].Length() > 0) continue;
+
+			String cv = CvarName(e.sizeSlider);
+
+			for(int j = 0; j < tails.Size(); j++)
+				if(tails[j].Length() > 0 && cv.IndexOf(tails[j]) >= 0) e.sizeSlider = null;
+		}
+
+		// A menu of one element: a scale slider of the menu is the element's.
+		if(elems.Size() == first + 1 && !elems[first].sizeSlider)
+			elems[first].sizeSlider = SizeSlider(om, "", elems[first].xSlider, elems[first].ySlider, true);
+
+		// Elements sharing a menu: each named by its X slider's label, else numbered.
+		int made = elems.Size() - first;
+		if(made < 2) return;
+
+		Array<String> parts;
+		for(int k = 0; k < made; k++) parts.Push(PartName(elems[first + k].xSlider));
+
+		// The one element whose slider names nothing of its own keeps the menu's name.
+		int unnamed = 0;
+		for(int k = 0; k < made; k++) if(parts[k].Length() == 0) unnamed++;
+
+		for(int k = 0; k < made; k++)
+		{
+			bool alone = parts[k].Length() > 0;
+
+			for(int j = 0; j < made && alone; j++)
+				if(j != k && parts[j] ~== parts[k]) alone = false;
+
+			let e = elems[first + k];
+			if(alone) e.title = parts[k];
+			else if(parts[k].Length() > 0 || unnamed > 1) e.title = String.Format("%s %d", e.title, k + 1);
+		}
+	}
+
+	// A slider's label without its axis and position words ("Health X Offset" is "Health"); "" when none is left.
+	private ui static String PartName(OptionMenuSliderBase sl)
+	{
+		String lab = PDA_Text.Plain(StringTable.Localize(sl.mLabel));
+		lab.Replace("_", " ");
+
+		Array<String> words;
+		lab.Split(words, " ", TOK_SKIPEMPTY);
+
+		String part = "";
+
+		for(int i = 0; i < words.Size(); i++)
+		{
+			String w = words[i].MakeLower();
+			if(w == "x" || w == "horizontal" || w == "position" || w == "offset" || w == "pos" || w == "margin") continue;
+
+			part = part.Length() > 0 ? part .. " " .. words[i] : words[i];
+		}
+
+		return part;
+	}
+
+	// layout.hud: each Service's elements, as "NAME;X;Y;SIZE;MENU;WHEN;GROUP" records joined by "|". One with the
+	// X slider (else the Y) of an element already listed restates it; another joins its GROUP, else its menu's.
+	void AdoptElements()
+	{
+		let it = ServiceIterator.Find("");
+		if(!it) return;
+
+		Service s;
+		int offered = 0, adopted = 0;
+
+		while(s = it.Next())
+		{
+			String all = PDA_Ask.Of(s, "layout.hud");
+			if(all.Length() == 0) continue;
+
+			Array<String> recs;
+			all.Split(recs, "|", TOK_SKIPEMPTY);
+
+			for(int r = 0; r < recs.Size(); r++)
+			{
+				offered++;
+
+				String why = Declare(s, recs[r]);
+
+				if(why.Length() > 0) PDA_Report.Bad(s, "layout.hud", recs[r], why);
+				else                 adopted++;
+			}
+		}
+
+		PDA_Report.Found("layout elements (layout.hud)", adopted, offered);
+
+		// Each group's elements together, groups in the order they first appear.
+		Array<String> order;
+		Array<PDA_LayoutElem> grouped;
+
+		for(int i = 0; i < elems.Size(); i++)
+		{
+			String g = elems[i].group.MakeUpper();
+			if(order.Find(g) == order.Size()) order.Push(g);
+		}
+
+		for(int k = 0; k < order.Size(); k++)
+			for(int i = 0; i < elems.Size(); i++)
+				if(elems[i].group.MakeUpper() == order[k]) grouped.Push(elems[i]);
+
+		elems.Move(grouped);
+	}
+
+	// One layout.hud record. Returns why it was refused, or "".
+	private String Declare(Service s, String rec)
+	{
+		Array<String> f;
+		rec.Split(f, ";");
+
+		while(f.Size() < 7) f.Push("");
+
+		String title = f[0];
+		title.StripLeftRight();
+		if(title.Length() == 0) return "NAME is empty";
+
+		let x = Axis1(f[1]);
+		let y = Axis1(f[2]);
+		let xs = OptionMenuSliderBase(x);
+		let ys = OptionMenuSliderBase(y);
+
+		if(!xs && !ys) return "neither X nor Y names a cvar with a slider row in an option menu";
+
+		OptionMenuSliderBase size = null;
+		String sz = f[3];
+		sz.StripLeftRight();
+
+		if(sz.Length() > 0)
+		{
+			OptionMenuItem row;
+			String unused;
+			[row, unused] = RowOf(sz);
+			size = OptionMenuSliderBase(row);
+			if(!size) return "SIZE names no cvar with a slider row";
+		}
+
+		String menu = f[4];
+		menu.StripLeftRight();
+
+		if(menu.Length() > 0 && !Hostable(menu)) return "MENU is no option menu with rows";
+
+		if(menu.Length() == 0)
+		{
+			OptionMenuItem row;
+			[row, menu] = RowOf(CvarName(xs ? xs : ys));
+		}
+
+		String when = f[5];
+		when.StripLeftRight();
+
+		// The element this one restates, by its X slider, else its Y.
+		PDA_LayoutElem e = null;
+
+		for(int i = 0; i < elems.Size() && !e; i++)
+			if((xs && elems[i].xSlider == xs) || (!xs && ys && elems[i].ySlider == ys)) e = elems[i];
+
+		if(!e)
+		{
+			e = new("PDA_LayoutElem");
+			e.group = GroupOf(menu);
+			elems.Push(e);
+		}
+
+		String group = f[6];
+		group.StripLeftRight();
+		if(group.Length() > 0) e.group = group;
+
+		e.title = title;
+		e.menuName = menu;
+		e.when = when;
+		e.source = s;
+		if(xs) e.xSlider = xs;
+		if(ys) e.ySlider = ys;
+		if(size) e.sizeSlider = size;
+
+		[e.spanX, e.flipX, e.rangedX, e.loX, e.hiX] = AxisSpec(f[1]);
+		[e.spanY, e.flipY, e.rangedY, e.loY, e.hiY] = AxisSpec(f[2]);
+
+		return "";
+	}
+
+	// An axis field "[-]cvar[,SPAN]": its cvar's slider row, or null.
+	private OptionMenuItem Axis1(String field) const
+	{
+		String cv = AxisCvar(field);
+		if(cv.Length() == 0) return null;
+
+		OptionMenuItem row;
+		String unused;
+		[row, unused] = RowOf(cv);
+
+		return row;
+	}
+
+	private clearscope static String AxisCvar(String field)
+	{
+		String cv = field;
+		cv.StripLeftRight();
+
+		int comma = cv.IndexOf(",");
+		if(comma >= 0) cv = cv.Left(comma);
+
+		if(cv.Left(1) == "-") cv = cv.Mid(1);
+
+		cv.StripLeftRight();
+		return cv;
+	}
+
+	// An axis field "[-]cvar[,SPAN][,MIN:MAX]": its span (0 when it gives none), whether it is reversed, and the
+	// range it gives in place of the slider's.
+	private clearscope static double, bool, bool, double, double AxisSpec(String field)
+	{
+		String s = field;
+		s.StripLeftRight();
+
+		bool flip = s.Left(1) == "-";
+		double span = 0, lo = 0, hi = 0;
+		bool ranged = false;
+
+		Array<String> parts;
+		s.Split(parts, ",");
+
+		for(int i = 1; i < parts.Size(); i++)
+		{
+			String p = parts[i];
+			p.StripLeftRight();
+
+			int colon = p.IndexOf(":");
+
+			if(colon < 0)
+			{
+				span = max(0.0, p.ToDouble());
+				continue;
+			}
+
+			lo = p.Left(colon).ToDouble();
+			hi = p.Mid(colon + 1).ToDouble();
+			ranged = hi > lo;
+		}
+
+		return span, flip, ranged, lo, hi;
+	}
+
+	// layout.picture: each Service's whole-screen settings, "SETTING|SETTING", onto PICTURE's Mods page.
+	void AdoptPictures()
+	{
+		let it = ServiceIterator.Find("");
+		if(!it) return;
+
+		Service s;
+		int offered = 0, adopted = 0;
+
+		while(s = it.Next())
+		{
+			String all = PDA_Ask.Of(s, "layout.picture");
+			if(all.Length() == 0) continue;
+
+			Array<String> cvs;
+			all.Split(cvs, "|", TOK_SKIPEMPTY);
+
+			for(int i = 0; i < cvs.Size(); i++)
+			{
+				offered++;
+
+				// "CVAR" or "CVAR;HELP".
+				Array<String> f;
+				cvs[i].Split(f, ";");
+				String help = f.Size() > 1 ? f[1] : "";
+				help.StripLeftRight();
+
+				OptionMenuItem row;
+				String menu;
+				[row, menu] = RowOf(AxisCvar(f[0]));
+
+				if(!row)                       { PDA_Report.Bad(s, "layout.picture", cvs[i], "no option menu shows this cvar"); continue; }
+				if(pictures.Find(row) != pictures.Size()) continue;
+
+				while(pictureHelp.Size() < pictures.Size()) pictureHelp.Push("");
+				pictures.Push(row);
+				pictureMenus.Push(menu);
+				picturePages.Push(MODS_PAGE);
+				pictureHelp.Push(help);
+				adopted++;
+			}
+		}
+
+		PDA_Report.Found("picture settings (layout.picture)", adopted, offered);
+	}
+
+	// layout.play: "SETTING;LABEL;MIN,MAX;STEP" records joined by "|". SETTING is a cvar a CVARINFO declares; the
+	// label, range and step default to its slider row's. Each lists as a slider of its own, so a label its menu
+	// shares ("World Multiplier") can be named apart.
+	void AdoptPlays()
+	{
+		let it = ServiceIterator.Find("");
+		if(!it) return;
+
+		let inPlay = PDA_LayoutPlay.Get();
+		Service s;
+		int offered = 0, adopted = 0;
+
+		while(s = it.Next())
+		{
+			String all = PDA_Ask.Of(s, "layout.play");
+			if(all.Length() == 0) continue;
+
+			Array<String> recs;
+			all.Split(recs, "|", TOK_SKIPEMPTY);
+
+			for(int r = 0; r < recs.Size(); r++)
+			{
+				offered++;
+
+				String why = TakePlay(recs[r], inPlay);
+
+				if(why.Length() > 0) PDA_Report.Bad(s, "layout.play", recs[r], why);
+				else                 adopted++;
+			}
+		}
+
+		PDA_Report.Found("settings felt in play (layout.play)", adopted, offered);
+	}
+
+	// One layout.play record onto IN PLAY: the setting's own slider row where the record overrides nothing, else a
+	// slider of its own that keeps the row's gray-out. Returns "", or why it is refused.
+	private String TakePlay(String rec, PDA_LayoutPlay inPlay)
+	{
+		Array<String> f;
+		rec.Split(f, ";");
+		while(f.Size() < 4) f.Push("");
+
+		String cv = f[0];
+		cv.StripLeftRight();
+
+		let c = cv.Length() > 0 ? CVar.FindCVar(cv) : null;
+		if(!c || c.GetRealType() == CVar.CVAR_String) return "SETTING names no numeric cvar";
+		if(inPlay && !inPlay.Declares(cv)) return "SETTING is an engine cvar, which changes only in a menu";
+
+		for(int i = 0; i < plays.Size(); i++)
+			if(CvarName(plays[i]) == cv.MakeLower()) return "SETTING is listed already";
+
+		OptionMenuItem row;
+		String menu;
+		[row, menu] = RowOf(cv);
+		let sl = OptionMenuSliderBase(row);
+
+		String label = f[1], span = f[2], by = f[3];
+		label.StripLeftRight();
+		span.StripLeftRight();
+		by.StripLeftRight();
+
+		if(sl && label.Length() == 0 && span.Length() == 0 && by.Length() == 0)
+		{
+			plays.Push(sl);
+			playMenus.Push(menu);
+			return "";
+		}
+
+		if(label.Length() == 0 && row) label = PDA_Text.Plain(StringTable.Localize(row.mLabel));
+		if(label.Length() == 0) return "LABEL is empty and no option menu shows SETTING";
+
+		double lo = sl ? sl.mMin : 0, hi = sl ? sl.mMax : 0, step = sl ? sl.mStep : 0;
+		int places = sl ? sl.mShowValue : -1;
+
+		if(span.Length() > 0)
+		{
+			Array<String> range;
+			span.Split(range, ",", TOK_SKIPEMPTY);
+			if(range.Size() != 2) return "MIN,MAX needs two numbers";
+
+			lo = range[0].ToDouble();
+			hi = range[1].ToDouble();
+			if(!(hi > lo)) return "MAX must be above MIN";
+		}
+
+		if(by.Length() > 0)
+		{
+			step = by.ToDouble();
+			if(step <= 0) return "STEP must be above 0";
+		}
+
+		if(!(hi > lo) || step <= 0) return "no slider row to take MIN,MAX and STEP from";
+		if(places < 0) places = Digits(step);
+
+		plays.Push(new("OptionMenuItemSlider").Init(label, cv, lo, hi, step, places, row ? row.mGrayCheck : null));
+		playMenus.Push(menu);
+		return "";
+	}
+
+	// The decimals that show `step`: 0 for a whole step, at most 3.
+	private clearscope static int Digits(double step)
+	{
+		int d = 0;
+
+		while(d < 3 && abs(step - round(step)) > 0.0001)
+		{
+			step *= 10;
+			d++;
+		}
+
+		return d;
+	}
+
+	// A slider of the menu whose cvar starts with `stem` and whose label or cvar names a scale or a size; with
+	// `scaleOnly`, a scale.
+	private ui static OptionMenuSliderBase SizeSlider(OptionMenuDescriptor om, String stem, OptionMenuSliderBase x,
+											   OptionMenuSliderBase y, bool scaleOnly = false, String tail = "")
+	{
+		for(int i = 0; i < om.mItems.Size(); i++)
+		{
+			let sl = OptionMenuSliderBase(om.mItems[i]);
+			if(!sl || sl == x || sl == y) continue;
+
+			String cv = CvarName(sl);
+			if(cv.IndexOf(stem) != 0 || (tail.Length() > 0 && cv.IndexOf(tail) < 0)) continue;
+
+			String both = cv .. " " .. LabelOf(sl);
+			if(both.IndexOf("scale") >= 0 || (!scaleOnly && both.IndexOf("size") >= 0)) return sl;
+		}
+
+		return null;
+	}
+
+	// 1 for an X position slider, 2 for Y, else 0.
+	private int Axis(OptionMenuSliderBase sl) const
+	{
+		String cv = CvarName(sl);
+		if(cv.Length() == 0 || cv == "none") return 0;
+
+		String lab = LabelOf(sl);
+
+		// Words that make a slider no position: mouse, movement and weapon feel, distances. A cvar named as an axis
+		// is one unless its own name holds such a word (Zion labels HUD_XOffset "HUD horizontal distance"); an axis
+		// read from the label needs the label clear too.
+		static const String NOT_POS[] = { "sensitiv", "speed", "accel", "turn", "look", "strafe", "forward",
+			"move", "thrust", "range", "dist", "recoil", "sway", "bob", "aim" };
+
+		bool labClear = true;
+
+		for(int i = 0; i < NOT_POS.Size(); i++)
+		{
+			if(cv.IndexOf(NOT_POS[i]) >= 0) return 0;
+			if(lab.IndexOf(NOT_POS[i]) >= 0) labClear = false;
+		}
+
+		if(Ends(cv, "_x") || cv.IndexOf("xoffset") >= 0 || cv.IndexOf("xmargin") >= 0
+		   || cv.IndexOf("position_x") >= 0 || cv.IndexOf("_x_") >= 0 || cv.IndexOf("horizontal") >= 0) return 1;
+
+		if(Ends(cv, "_y") || cv.IndexOf("yoffset") >= 0 || cv.IndexOf("ymargin") >= 0
+		   || cv.IndexOf("position_y") >= 0 || cv.IndexOf("_y_") >= 0 || cv.IndexOf("vertical") >= 0) return 2;
+
+		if(!labClear) return 0;
+
+		Array<String> words;
+		lab.Replace("_", " ");
+		lab.Split(words, " ");
+
+		for(int i = 0; i < words.Size(); i++)
+		{
+			if(words[i] == "x" || words[i] == "horizontal") return 1;
+			if(words[i] == "y" || words[i] == "vertical") return 2;
+		}
+
+		return 0;
+	}
+
+	private ui static String CvarName(OptionMenuItem it)
+	{
+		String s = it.GetAction();
+		return s.MakeLower();
+	}
+
+	private ui static String LabelOf(OptionMenuItem it)
+	{
+		String s = PDA_Text.Plain(StringTable.Localize(it.mLabel));
+		return s.MakeLower();
+	}
+
+	private clearscope static bool Ends(String s, String tail)
+	{
+		return s.Length() >= tail.Length() && s.Mid(s.Length() - tail.Length()) == tail;
+	}
+
+	// Length of the prefix two names share.
+	// Where `x` and `y` differ only by an axis letter, x in one and y in the other at the same place; else -1.
+	private clearscope static int TwinAt(String x, String y)
+	{
+		if(x.Length() != y.Length()) return -1;
+
+		int at = -1;
+
+		for(int i = 0; i < x.Length(); i++)
+		{
+			int a = x.ByteAt(i), b = y.ByteAt(i);
+			if(a == b) continue;
+			if(at >= 0 || a != 0x78 || b != 0x79) return -1;
+			at = i;
+		}
+
+		return at;
+	}
+
+	// A menu's title as an element's name: its color codes and leading signs gone, and a trailing "Options",
+	// "Settings" or "Menu" ("± Status Widget Options" is "Status Widget").
+	private clearscope static String Tidy(String s)
+	{
+		s = PDA_Text.Plain(s);
+		s.StripLeftRight();
+
+		while(s.Length() > 0)
+		{
+			int c = s.ByteAt(0);
+			if((c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A)) break;
+			s = s.Mid(1);
+		}
+
+		static const String TRAILS[] = { " options", " settings", " menu" };
+
+		for(int i = 0; i < TRAILS.Size(); i++)
+		{
+			String low = s.MakeLower();
+			if(s.Length() > TRAILS[i].Length() && Ends(low, TRAILS[i])) s = s.Left(s.Length() - TRAILS[i].Length());
+		}
+
+		s.StripLeftRight();
+		return s;
+	}
+
+	private clearscope static int Common(String a, String b)
+	{
+		int n = min(a.Length(), b.Length());
+
+		for(int i = 0; i < n; i++)
+			if(a.ByteAt(i) != b.ByteAt(i)) return i;
+
+		return n;
+	}
+
+	// A shared prefix without its trailing axis letters, underscores and position word: "csh_score" of
+	// csh_score_x and _y, "wt_lite" of wt_lite_offset_x and _y.
+	private String Stem(String s) const
+	{
+		s = Strip(s);
+
+		static const String POS_WORDS[] = { "position", "offset", "pos" };
+
+		for(int i = 0; i < POS_WORDS.Size(); i++)
+		{
+			if(!Ends(s, POS_WORDS[i])) continue;
+
+			s = Strip(s.Left(s.Length() - POS_WORDS[i].Length()));
+			break;
+		}
+
+		return s;
+	}
+
+	private clearscope static String Strip(String s)
+	{
+		while(s.Length() > 0)
+		{
+			int c = s.ByteAt(s.Length() - 1);
+			if(c != 95 && c != 120 && c != 121) break;
+
+			s.DeleteLastCharacter();
+		}
+
+		return s;
+	}
+}

@@ -17,17 +17,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from games import GAMES, archives, filters_of, pk3_entries  # noqa: E402
-from make_equipment import AXES, CLASSLINE, label_block, strip_comments  # noqa: E402
+from make_equipment import AXES, CLASSLINE, label_block  # noqa: E402
+from weapon_states import loaded_scripts  # noqa: E402
 
 OUT = os.path.join(HERE, "..", "pda_game_facts.txt")
 HAND = os.path.join(HERE, "armory_games.txt")
 LOCK = os.path.join(HERE, "armory_games.lock")
 
 WORDS = [g for g in GAMES if g != "pb"]
-SCRIPT_EXT = (".zs", ".zsc", ".zc", ".dec", ".txt", "")
-SCRIPT_NAMES = ("decorate", "zscript")
 
-FIGURES = ("NAME", "AMMO", "AMMOART", "ART", "PER SHOT", "MAGAZINE", "FLAGS", "SLOT", "CARD")
+FIGURES = ("NAME", "AMMO", "AMMOART", "ART", "PER SHOT", "POWERED", "MAGAZINE", "FLAGS", "SLOT", "CARD")
 ITEM_KEYS = ("NAME", "CAT", "ART", "ROW")
 CATS = ("EQUIPMENT", "AMMO", "ARMOR", "KEYS", "POWERUPS")
 FLAG_WORDS = ("MELEE", "EXPLOSIVE")
@@ -55,35 +54,16 @@ def read_hand(path):
     return rows
 
 
-def script_lumps(game):
-    """(name, text) of every script lump the game loads, engine's first, in load order."""
-    out = []
-    for p in archives(game, engine=True):
-        if p.suffix.lower() == ".wad":
-            continue
-        z = zipfile.ZipFile(p)
-        for path, n in pk3_entries(z, filters_of(game)):
-            base, ext = os.path.splitext(os.path.basename(path).lower())
-            if ext not in SCRIPT_EXT or (ext == "" and base not in SCRIPT_NAMES):
-                continue
-            if "/sprites/" in "/" + path.lower() or "/graphics/" in "/" + path.lower():
-                continue
-            try:
-                out.append((path, strip_comments(z.read(n).decode("latin-1"))))
-            except Exception:
-                continue
-    return out
-
-
 def class_bodies(game):
-    """Lowercased class name -> body text; a later archive's definition replaces an earlier one, and within one
-    archive the first wins (make_equipment.class_bodies)."""
+    """Lowercased class name -> body text of the definition the engine compiles: the scripts its root DECORATE and
+    ZSCRIPT lumps include, the first definition of a name winning (weapon_states.loaded_scripts). A file nothing
+    includes is dead (Brutal Wolfenstein's source/unused/texts/TRENCHGUN.txt)."""
     out = {}
-    for path, src in script_lumps(game):
+    for _path, src, _zs in loaded_scripts(game):
         heads = list(CLASSLINE.finditer(src))
         for i, h in enumerate(heads):
             end = heads[i + 1].start() if i + 1 < len(heads) else len(src)
-            out[h.group(1).lower()] = src[h.start():end]
+            out.setdefault(h.group(1).lower(), src[h.start():end])
     return out
 
 
@@ -119,7 +99,7 @@ def check_value(kind, key, value):
     if kind == "figure":
         if key not in FIGURES:
             return ["figure %s" % key]
-        if key in ("PER SHOT", "MAGAZINE") and value != "-" and not value.isdigit():
+        if key in ("PER SHOT", "POWERED", "MAGAZINE") and value != "-" and not value.isdigit():
             return ["%s wants a number or -" % key]
         if key in ("SLOT", "CARD") and value != "-":
             return ["%s takes only -" % key]
@@ -181,7 +161,7 @@ def main():
 
         need = list(labels)
 
-        if key in ("ART", "AMMOART") and kind in ("figure", "item"):
+        if key in ("ART", "AMMOART") and kind in ("figure", "item") and not (kind, key, value) == ("figure", "ART", "-"):
             names, paths = art[game]
             if ("/" in value and value.lower() not in paths) or ("/" not in value and value.upper() not in names):
                 errors.append("line %d: %s loads no art %s" % (n, game, value))
@@ -197,12 +177,15 @@ def main():
         elif kind == "item":
             items.append((game, cls, key, value))
 
+        # OTHER::Label names a state of another class: the powered sister weapon a POWERED figure describes.
         for lab in need:
-            h = fingerprint(body, lab)
+            owner, _, state = lab.rpartition("::")
+            owner = owner or cls
+            h = fingerprint(bodies[game].get(owner.lower(), ""), state)
             if not h:
-                errors.append("line %d: %s has no state %s" % (n, cls, lab))
+                errors.append("line %d: %s has no state %s" % (n, owner, state))
                 continue
-            seen["%s|%s|%s" % (game, cls, lab)] = h
+            seen["%s|%s|%s" % (game, owner, state)] = h
 
     if errors:
         raise SystemExit("armory_games.txt:\n  " + "\n  ".join(errors))

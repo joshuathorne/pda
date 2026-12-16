@@ -5,14 +5,1812 @@
 # "# source:" comment above it with file and line.
 #
 # GAME;CLASS;KIND;KEY;VALUE;LABELS
-#   GAME    heretic, hexen, bdp4, ashes1, ashes2, bloom, chaos
+#   GAME    a key of tools/games.py GAMES other than pb (PDA_Presence.Game's words)
 #   figure  ARMORY card of weapon CLASS. KEY and VALUE:
-#           NAME text | AMMO text | AMMOART art | ART art | PER SHOT number or - | MAGAZINE number or - |
+#           NAME text | AMMO text | AMMOART art | ART art, or - when the Spawn frame is another item's (the card
+#           draws the first-person frame, as for a weapon with no pickup) | PER SHOT number or - | POWERED number (the cost
+#           under the powerup that swaps in its sister weapon) | MAGAZINE number or - |
 #           FLAGS +MELEE, -EXPLOSIVE and the like, space-separated | SLOT - | CARD - (the game never gives it)
-#   note    ARMORY card line. KEY: the card group (KEYS, FIRE, ALT, RELOAD, OTHER). VALUE: one line of text
+#   note    ARMORY card line. KEY: the card group: KEYS (under the key pairs, no heading), FIRE, ALT or RELOAD;
+#           OTHER draws under TOGGLES, PB's heading. VALUE: one line of text
 #   page    ARMORY page. KEY: the caption (IN HAND overrides the default page). VALUE: HOLD=, FIRE=, ALT=,
 #           RELOAD= state labels ("-" drops a step), comma-joined
 #   item    EQUIPMENT row of inventory CLASS. KEY and VALUE: NAME text | CAT EQUIPMENT, AMMO, ARMOR, KEYS or
 #           POWERUPS | ART art | ROW - (the game never places it)
-#   LABELS  the states of CLASS the line describes, space-separated; empty only with a "# source:" comment
+#   LABELS  the states of CLASS the line describes, space-separated, OTHER::Label for another class's (a
+#           POWERED figure's sister weapon); empty only with a "# source:" comment
 #   art     a sprite frame (TBNDA0) or a full path with extension (graphics/invax.png)
+
+# ================================================================ BlooM (Bloom.pk3)
+
+# ---------------------------------------------------------------- ARMORY: AMMO names
+
+# source: Actors/Blood_Ammo.txt:304 DTNTBox Tag "Proximity TNT" gives DTNTAmmo 3 (:326), LANGUAGE.enu:83 TNTPB "Picked up proximity TNT!"
+bloom;ProximityDynamite;figure;AMMO;Proximity TNT;
+# source: Actors/Blood_Ammo.txt:259 RTNTBox Tag "Remote TNT" gives RTNTAmmo 3 (:281)
+bloom;RemoteDynamite;figure;AMMO;Remote TNT;
+# source: Actors/Blood_Ammo.txt:214 TNTBundle Tag "TNT Bundle" gives TNTAmmo 1 (:236), LANGUAGE.enu:82 TNTBUND "Picked up a bundle of TNT."
+bloom;Dynamite;figure;AMMO;TNT Bundle;
+# source: Actors/Blood_Ammo.txt:337 VoodooDollPickup Tag "Voodoo Doll" in the ammunition section, the only source of Voodoo ammo via the weapon's AmmoGive 100 (Actors/Blood_Weapons.txt:4355)
+bloom;VoodooDoll;figure;AMMO;Voodoo Doll;
+
+# ---------------------------------------------------------------- ARMORY: Life Leech cost
+
+# source: Actors/Blood_Weapons.txt:4037 AmmoUse1 0, Fire runs ACS_NamedExecuteAlways("LifeLeechCheck") 5 times (:4072 :4079 :4084 :4090 :4096) around 4 bolts (:4076 :4082 :4087 :4093). Acs/Main.o script LifeLeechCheck (pc 1413-1486, E:/tmp/bloom_acs/dis.py) takes 1 EssencePower per call
+bloom;LifeLeech;figure;PER SHOT;5;Fire
+# source: Actors/Blood_Weapons.txt:4072-4096 five LifeLeechCheck calls, four LifeLeechShot bolts
+bloom;LifeLeech;note;FIRE;Each volley fires 4 bolts for 5 essence;Fire
+# source: Acs/Main.o script LifeLeechCheck (pc 1413-1486): EssencePower >= 1 takes 1, else SpiritArmor > 0 takes 1, else Thing_Damage2(0, 1, "Disintegrate") on the player. Called from Fire (Actors/Blood_Weapons.txt:4072) and Altfire (:4107)
+bloom;LifeLeech;note;FIRE;With no essence left it drains your health instead;Fire Altfire
+
+# ---------------------------------------------------------------- ARMORY: alt-fire
+
+# source: Actors/Blood_Weapons.txt:210 AmmoUse2 8, AltFlash fires FlareAlt with ammo (:297), FlareAlt Dispatch spawns 8 FlareAltSub (:371-378)
+bloom;FlareGun;note;ALT;Spends 8 flares on a slow flare that splits into 8;AltFire AltFlash
+# source: Actors/Blood_Weapons.txt:2392 needs 2 shells, Altflash fires two A_FireBullets with FBF_USEAMMO (:2462-2463) at AmmoUse2 1 (:2351)
+bloom;SawedOff;note;ALT;Fires both barrels at once for 2 shells;AltFire Altflash
+# source: Actors/Blood_Weapons.txt:2646 AmmoUse2 1, AltFire makes 12 A_FireBullets calls with spread 12 (:2774-2863)
+bloom;TommyGun;note;ALT;Sweeps 12 rounds in a wide arc for 12 bullets;AltFire
+# source: Actors/Blood_Weapons.txt:3033 needs 12 GasolineCan, takes 11 (:3035) plus AmmoUse2 1 on NapalmRocketAlt1 (:3037), which bounces and bursts into NapalmRocketAlt2-4 (:3197 :3303)
+bloom;NapalmLauncher;note;ALT;Lobs a bouncing firebomb that bursts into smaller blasts for 12 gasoline;AltFire
+# source: Actors/Blood_Weapons.txt:1214-1215 Altfire goes straight to Throw with ThrowPower at 0, firing ProximityAerial1 (Speed 5, Actors/ThrownStuff.txt:189)
+bloom;ProximityDynamite;note;ALT;Tosses a mine a short way with no windup;Altfire Throw
+# source: Actors/Blood_Weapons.txt:999 AmmoUse2 0, AltFire gives BOOMBABY (:1146 :1153), every RemoteAerial and RemoteFloor blows on it (Actors/ThrownStuff.txt:57 :137)
+bloom;RemoteDynamite;note;ALT;Sets off every charge you have thrown. Costs nothing;AltFire AltFireAmmo
+# source: Actors/Blood_Weapons.txt:1568 AltFire gives TNT2 so Throw fires PlayerTNT1 types (:1677), which bounce then leave a ClassicoTNT (Actors/ThrownStuff.txt:790) with a 148-tic fuse (:822-844)
+bloom;Dynamite;note;ALT;Lobs a stick that lands and blows about 4 seconds later;AltFire AltHold
+# source: Actors/Blood_Weapons.txt:1416-1449 Hold raises ThrowPower, ThrowPowerBig >= 140 jumps to Explode (:1411 :1421), Explode spawns 6 Blower (:1630) which A_Explode(96,160,1) (Actors/Missiles.txt:357)
+bloom;Dynamite;note;FIRE;Hold to throw farther. Held too long it blows up in your hand;Hold Explode
+# source: Actors/Blood_Weapons.txt:2050 AmmoUse2 48, Throw fires SprayCanAlt (:2232) which explodes (Actors/ThrownStuff.txt:1479-1499), a canister pickup holds 48 (Actors/Blood_Ammo.txt:411)
+bloom;SprayCan;note;ALT;Throws the can as a bomb. Costs 48, one full canister;AltFire Throw
+# source: Actors/Blood_Weapons.txt:2173-2207 AltHold raises ThrowPower, ThrowPowerBig >= 140 jumps to Explode (:2169 :2178), Explode A_Explode(500, 128) (:2212)
+bloom;SprayCan;note;ALT;Hold to throw farther. Held too long it blows up in your hand;AltHold Explode
+# source: Actors/Blood_Weapons.txt:3634 needs 35 TeslaCharge, 30-tic windup (:3638-3641), TeslaBallBig with AmmoUse2 1 (:3644) plus TakeInventory 34 (:3645)
+bloom;TeslaRifle;note;ALT;Charges for about a second then fires a big lightning ball for 35 charge;AltFire
+# source: Actors/Blood_Weapons.txt:3549 :3633 waterlevel >= 2 jumps to Suicide, A_DamageSelf(9999999 ... DMSS_FOILINVUL) (:3674) and A_Explode(9999, 1024) (:3675)
+bloom;TeslaRifle;note;FIRE;Firing it waist-deep in water kills you and everything nearby;Fire AltFire Suicide
+# source: Actors/Blood_Weapons.txt:4102-4187 Altfire makes 14 LifeLeechCheck calls and fires 14 bolts, 1 essence per call (Acs/Main.o LifeLeechCheck)
+bloom;LifeLeech;note;ALT;Fires 14 bolts for 14 essence;Altfire
+# source: Actors/Blood_Weapons.txt:4354 AmmoUse2 100 with Voodoo MaxAmount 100 (:4464), AltFire fires VoodooPuff2 (:4449) whose A_BFGSpray covers the arc ahead (:4511)
+bloom;VoodooDoll;note;ALT;Needs a full doll and spends all 100 charges on a curse at foes ahead;AltFire
+# source: Actors/Blood_Weapons.txt:4391-4399 no target in sight goes to Self, Thing_Damage(0,1,0) on the player
+bloom;VoodooDoll;note;FIRE;With no foe in your sights it stabs you instead;Fire Self
+
+# ---------------------------------------------------------------- ARMORY: TNT picture
+
+# source: Actors/Blood_Weapons.txt:1357 Spawn frame TNTF A is Sprites/Weapons/Blood/TNT/TNTFA0.png (first-person hands). World pickup giving the weapon: TNTBundle BaseSpawn TBND A (Actors/Blood_Ammo.txt:230, gives Dynamite :237), dropped by cultists (Actors/Blood_Monsters.txt:1013 :1842) and HappyBundle (Actors/Blood_Ammo.txt:367)
+bloom;Dynamite;figure;ART;TBNDA0;BaseSpawn
+
+# ---------------------------------------------------------------- EQUIPMENT: keys
+
+# source: Actors/Keys.txt:30 Key1 PickupMessage "$DAGKEY", LANGUAGE.enu:21 DAGKEY = "You got the Dagger Key."
+bloom;KEY1;item;NAME;Dagger Key;
+# source: Actors/Keys.txt:50 Key2 PickupMessage "$MONKEY", LANGUAGE.enu:24 MONKEY = "You got the Moon Key."
+bloom;KEY2;item;NAME;Moon Key;
+# source: Actors/Keys.txt:70 Key3 PickupMessage "$EYEKEY", LANGUAGE.enu:22 EYEKEY = "You got the Eye Key."
+bloom;KEY3;item;NAME;Eye Key;
+# source: Actors/Keys.txt:90 Key4 PickupMessage "$SKUKEY", LANGUAGE.enu:34 SKUKEY = "You got the Skull Key."
+bloom;KEY4;item;NAME;Skull Key;
+# source: Actors/Keys.txt:110 Key5 PickupMessage "$FIRKEY", LANGUAGE.enu:23 FIRKEY = "You got the Fire Key."
+bloom;KEY5;item;NAME;Fire Key;
+# source: Actors/Keys.txt:130 Key6 PickupMessage "$SPIKEY", LANGUAGE.enu:35 SPIKEY = "You got the Spider Key."
+bloom;KEY6;item;NAME;Spider Key;
+
+# ---------------------------------------------------------------- EQUIPMENT: ammo names
+
+# source: Actors/Blood_Ammo.txt:304 DTNTBox Tag "Proximity TNT" gives DTNTAmmo 3 (:326)
+bloom;DTNTAMMO;item;NAME;Proximity TNT;
+# source: Actors/Blood_Ammo.txt:259 RTNTBox Tag "Remote TNT" gives RTNTAmmo 3 (:281)
+bloom;RTNTAMMO;item;NAME;Remote TNT;
+# source: Actors/Blood_Ammo.txt:214 TNTBundle Tag "TNT Bundle" gives TNTAmmo 1 (:236)
+bloom;TNTAmmo;item;NAME;TNT Bundle;
+# source: Actors/Blood_Ammo.txt:337 VoodooDollPickup Tag "Voodoo Doll", Voodoo ammo comes only from the weapon's AmmoGive 100 (Actors/Blood_Weapons.txt:4355)
+bloom;Voodoo;item;NAME;Voodoo Doll;
+
+# ---------------------------------------------------------------- EQUIPMENT: rows the game never gives
+
+# source: Actors/Armors.txt:308 BodyArmor is given only by BodyArmorPickup (:65), BodyArmorPickupLower (:194 :198) and SuperArmorPickup (:300). Their DoomEdNums 3155 3160 3161 (MAPINFO.txt:125 :128 :129) are placed only in Maps/TESTMAP.wad and Maps/TESTMAP2.wad, in no map of the BLM01 episode chain (MAPINFO.Bloom:29-151). No DropItem, spawner, replacement or map script names them. The Full Armor cheat gives BlueArmor (KEYCONF.txt:21)
+bloom;BodyArmor;item;ROW;-;
+# source: Actors/Armors.txt:326 FireArmor is given only by FireArmorPickup (:94), FireArmorPickupLower (:231 :235) and SuperArmorPickup (:301). DoomEdNums 3099 6235 3161 (MAPINFO.txt:92 :284 :129) appear in no BLM map, only the test maps. No drop or spawner names them
+bloom;FireArmor;item;ROW;-;
+# source: Actors/Armors.txt:346 SpiritArmor is given only by SpiritArmorPickup (:123), SpiritArmorPickupLower (:265 :269) and SuperArmorPickup (:302). DoomEdNums 3157 6237 3161 (MAPINFO.txt:127 :285 :129) appear in no BLM map, only the test maps. No drop or spawner names them
+bloom;SpiritArmor;item;ROW;-;
+
+# ---------------------------------------------------------------- ARMORY: Guns Akimbo
+# Each akimbo sister fires both guns per shot, each attack spending ammo (A_FireBullets' default FBF_USEAMMO,
+# A_FireCustomMissile useammo 1): Actors/Blood_Weapons.txt DoubleFlaregun Flash :834 :839, DoubleSawedOff Flash,
+# DoubleTommyGun Fire, DoubleNapalmLauncher Fire, DoubleTesla Hold.
+bloom;FlareGun;figure;POWERED;2;DoubleFlaregun::Flash
+bloom;SawedOff;figure;POWERED;2;DoubleSawedOff::Flash
+bloom;TommyGun;figure;POWERED;2;DoubleTommyGun::Fire
+bloom;NapalmLauncher;figure;POWERED;2;DoubleNapalmLauncher::Fire
+bloom;TeslaRifle;figure;POWERED;2;DoubleTesla::Hold
+
+# ---------------------------------------------------------------- EQUIPMENT: untagged inventory items
+# source: Actors/Items.txt:165 DoctorBag, +INVBAR, no Tag, DoomEdNum 20100, placed in BLM01-07; pickup message "Doctor's Bag"
+bloom;DoctorBag;item;NAME;Doctor's Bag;
+# source: Actors/Items.txt:24 BeastVision, +INVBAR, no Tag, DoomEdNum 3153, placed in BLM05 and BLM07
+bloom;BeastVision;item;NAME;Beast Vision;
+# source: Actors/Items.txt:68 JumpingBoots, +INVBAR, no Tag, DoomEdNum 3154, placed in BLM03
+bloom;JumpingBoots;item;NAME;Jumping Boots;
+# source: Actors/Items.txt:115 DivingSuit, +INVBAR, no Tag, DoomEdNum 6246, placed in BLM07 and BLM08
+bloom;DivingSuit;item;NAME;Diving Suit;
+
+# ================================================================ Ashes 2063, Ashes: Afterglow, Hexen
+
+# ---------------------------------------------------------------------------------------------------------------
+# Ashes 2063 (ashes1)
+# ---------------------------------------------------------------------------------------------------------------
+
+# Solar Lantern: cut weapon. No DoomEdNum, +CHEATNOTWEAPON, and no file in the pk3 (DECORATE, ACS, map TEXTMAP,
+# map SCRIPTS/BEHAVIOR) gives or spawns class Lantern. The lantern players get is LanternPickup (LanternFound + Batteries).
+# source: Ashes2063Enriched2_23.pk3/Actors/Weapons/Lantern.txt:65 "deprecated weapon. Now a hotkey"
+# source: Ashes2063Enriched2_23.pk3/Actors/PLAYER/player.txt:19 Player.Weaponslot 0, Lantern (the only other mention of the class)
+ashes1;Lantern;figure;CARD;-;
+
+# Sawed-off: +weapon.meleeweapon on a shotgun. Fire is A_FireBullets. The knife is User1, shared by every firearm.
+# source: Ashes2063Enriched2_23.pk3/Actors/Weapons/Sawedoff.txt:64 A_FireBullets (7, 7, 6, 12, "hitpuff", FBF_NORANDOM)
+ashes1;SawedOff;figure;FLAGS;-MELEE;Fire FireReal Altfire FireDouble
+# source: Ashes2063Enriched2_23.pk3/Actors/Weapons/Sawedoff.txt:179 A_TakeInventory("shotgunLoaded",2,TIF_NOTAKEINFINITE) after two A_FireBullets
+ashes1;SawedOff;note;ALT;Fires both barrels at once for 2 shells;Altfire FireDouble
+
+# Pipebomb: the thrown bomb explodes. Holding Fire charges PipeCharge 1 per 5 tics and at 21 throws HEMISFIRE at your feet.
+# source: Ashes2063Enriched2_23.pk3/Actors/Weapons/pipebomb.txt:31 A_explode(128, 192) in PipeBomb1 Death
+ashes1;pipebomb;figure;FLAGS;+EXPLOSIVE;Fire Hold
+# source: Ashes2063Enriched2_23.pk3/Actors/Weapons/pipebomb.txt:200 A_jumpifInventory("pipecharge", 21, "oops") then A_ThrowGrenade(HEMISFIRE) at :277
+ashes1;pipebomb;note;FIRE;Hold to throw farther. Hold too long and it goes off in your hand;Fire Hold oops
+
+# Master Blaster: primary fires AshesFirebomb, which explodes. Alt-fire streams flame: 1 loaded canister per 16-tic loop.
+# source: Ashes2063Enriched2_23.pk3/Actors/Effects/Effects.txt:677 MISL D 4 bright A_explode(60, 96) in AshesFirebomb Death
+ashes1;NapalmGun;figure;FLAGS;+EXPLOSIVE;Fire FireReal
+# source: Ashes2063Enriched2_23.pk3/Actors/Weapons/MBlaster.txt:110 A_TakeInventory("NapalmLoaded",1) then 7 frames of 2 tics and A_refire at :129
+ashes1;NapalmGun;note;ALT;Hold to spray flame. Burns 1 loaded canister about every half second;Altfire AltfireReal
+
+# Jackhammer: AmmoUse1 0. Each strike steps Hammercount: give 2, take 1 gas, take 1 count, so 1 gas per 2 strikes.
+# source: Ashes2063Enriched2_23.pk3/Actors/Weapons/Hammer.txt:94 A_giveinventory("hammercount", 2) then take hammergas 1 at :95
+ashes1;JACKHAMMER;note;FIRE;Uses 1 hammer gas every 2 strikes;Fire FIREGAS
+
+# EQUIPMENT rows named by class
+# source: Ashes2063Enriched2_23.pk3/Actors/Weapons/Lantern.txt:26 Inventory.PickupMessage "Got the solar lantern"
+ashes1;LanternPickup;item;NAME;Solar Lantern;
+# source: Ashes2063Enriched2_23.pk3/Actors/Items/POWER.txt:22 Inventory.PickupMessage "Got the area map."
+ashes1;Ashesmap;item;NAME;Area Map;
+
+# Stock powerups never placed: no Ashes 1 map has thing type 2022, 83 or 2024, no Thing_Spawn special, and no file in
+# the pk3 names the class (DECORATE, ZScript, ACS sources and BEHAVIOR string tables, map SCRIPTS). Ashes replaces none of them.
+# source: uzdoom.pk3/mapinfo/doomitems.txt:104 2022 = InvulnerabilitySphere (no map thing of type 2022)
+ashes1;InvulnerabilitySphere;item;ROW;-;
+# source: uzdoom.pk3/mapinfo/doomitems.txt:79 83 = Megasphere (no map thing of type 83)
+ashes1;Megasphere;item;ROW;-;
+# source: uzdoom.pk3/mapinfo/doomitems.txt:106 2024 = BlurSphere (no map thing of type 2024)
+ashes1;BlurSphere;item;ROW;-;
+
+# ---------------------------------------------------------------------------------------------------------------
+# Ashes: Afterglow (ashes2)
+# ---------------------------------------------------------------------------------------------------------------
+
+# Solar Lantern: same cut weapon. Nothing in the pk3 (DECORATE, ZScript, ACS, map TEXTMAP, map dialogue) gives class Lantern.
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/Lantern.txt:47 "deprecated weapon. Now a hotkey"
+# source: AshesAfterglow1_10.pk3/Actors/PLAYER/player.txt:20 Player.Weaponslot 0, Lantern (the only other mention of the class)
+ashes2;Lantern;figure;CARD;-;
+
+# Sawed-off family: +weapon.meleeweapon on SawedOff, inherited by SawedOff2 and SawedOff3. All fire A_FireBullets.
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/Sawedoff.txt:127 A_FireBullets (7, 7, 6, 10, "hitpuff", FBF_NORANDOM)
+ashes2;SawedOff;figure;FLAGS;-MELEE;Fire FireReal Altfire FireDouble
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/Sawedoff.txt:242 A_TakeInventory("shotgunLoaded",2,TIF_NOTAKEINFINITE) after two A_FireBullets
+ashes2;SawedOff;note;ALT;Fires both barrels at once for 2 shells;Altfire FireDouble
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/Sawedoff.txt:287 ACTOR SawedOff2 : Sawedoff (inherits +weapon.meleeweapon from :98)
+ashes2;SawedOff2;figure;FLAGS;-MELEE;Fire FireReal Altfire FireTriple FireDouble
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/Sawedoff.txt:516 A_TakeInventory("shotgunLoaded",3) in FireTriple, 2 in FireDouble at :545
+ashes2;SawedOff2;note;ALT;Fires every loaded barrel at once, up to 3 shells;Altfire FireTriple FireDouble
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/Sawedoff.txt:588 ACTOR SawedOff3 : Sawedoff (inherits +weapon.meleeweapon from :98)
+ashes2;SawedOff3;figure;FLAGS;-MELEE;Fire FireReal Altfire FireTriple FireDouble
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/Sawedoff.txt:816 A_TakeInventory("shotgunLoaded",3) in FireTriple, 2 in FireDouble at :845
+ashes2;SawedOff3;note;ALT;Fires every loaded barrel at once, up to 3 shells;Altfire FireTriple FireDouble
+
+# Lazer guns: +WEAPON.MELEEWEAPON on all three. Lazergun and Lazergun2 fire damage-0 laser dots, Lazergun3 fires a rail.
+# source: AshesAfterglow1_10.pk3/DECORATE.TXT:23 #Include Actors/Weapons/Lazergun.txt //uselessjokeweapon
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/Glock.txt:79 damage 0 (LaserDot, the red dot Lazergun fires)
+ashes2;Lazergun;figure;FLAGS;-MELEE;Fire
+ashes2;Lazergun;note;FIRE;Laser pointer. Its dot deals no damage;Fire
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/LazerGun.txt:16 damage 0 (LaserDotGreen, the dot Lazergun2 fires)
+ashes2;Lazergun2;figure;FLAGS;-MELEE;Fire
+ashes2;Lazergun2;note;FIRE;Laser pointer. Its dot deals no damage;Fire
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/LazerGun.txt:313 A_railattack(25,5,true,...) in Fire
+ashes2;Lazergun3;figure;FLAGS;-MELEE;Fire
+
+# Pipebomb: same weapon as episode 1 with a bigger blast.
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/pipebomb.txt:32 A_explode(150, 256) in PipeBomb1 Death
+ashes2;pipebomb;figure;FLAGS;+EXPLOSIVE;Fire Hold
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/pipebomb.txt:201 A_jumpifInventory("pipecharge", 21, "oops") then A_ThrowGrenade(HEMISFIRE) at :278
+ashes2;pipebomb;note;FIRE;Hold to throw farther. Hold too long and it goes off in your hand;Fire Hold oops
+
+# Master Blaster family: primaries fire AshesFirebomb (base, MkII) and AshesFirebombHiPres (MkIII), both explode.
+# source: AshesAfterglow1_10.pk3/Actors/Effects/Effects.txt:755 MISL C 4 bright A_explode(40, 128) in AshesFirebomb Death
+ashes2;NapalmGun;figure;FLAGS;+EXPLOSIVE;Fire FireReal
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/MBlaster.txt:245 A_FireCustomMissile ("AshesFirebomb", 0, 1, 15, -5, 0, 3)
+ashes2;NapalmGun2;figure;FLAGS;+EXPLOSIVE;Fire FireReal
+# source: AshesAfterglow1_10.pk3/Actors/Effects/Effects.txt:787 A_explode(40, 128) in AshesFirebombHiPres Death (fired at MBlaster.txt:367)
+ashes2;NapalmGun3;figure;FLAGS;+EXPLOSIVE;Fire FireReal
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/MBlaster.txt:172 A_TakeInventory("NapalmLoaded",1) then 7 frames of 2 tics and A_refire at :191
+ashes2;NapalmGun;note;ALT;Hold to spray flame. Burns 1 loaded canister about every half second;Altfire AltfireReal
+
+# Wasteland Commando: rifle primary. Alt-fire is a 1-round launcher (Pipeloaded MaxAmount 1) loaded from pipeammo.
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/Ar15.txt:572 A_TakeInventory("pipeammo",1) in LauncherReload, BloopBomb (a PipeBomb1) fired at :585
+ashes2;M163;note;ALT;Under-barrel launcher fires an exploding grenade. Holds 1 round, loaded from your pipebombs;Altfire RealLauncher LauncherReload
+
+# Barbecue and Turbo P.I.G.: alt-fire throws 3 PigShell grenades and takes 3 slugs.
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/KillerPig.txt:332 A_TakeInventory("slugammo",3) after 3 PigShell, which explode at :37
+ashes2;KillerPig2;note;ALT;Fires 3 exploding shells at once for 3 slugs;Altfire Altfiretrue
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/KillerPig.txt:466 A_TakeInventory("slugammo",3) after 3 PigShell
+ashes2;KillerPig3;note;ALT;Fires 3 exploding shells at once for 3 slugs;Altfire Altfiretrue
+
+# Jackhammers: AmmoUse 0. Hammercount steps give 5 (JACKHAMMER, JACKHAMMER2) or 10 (JACKHAMMER3) per gas taken.
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/Hammer.txt:185 A_giveinventory("hammercount", 5) then take hammergas 1 at :186
+ashes2;JACKHAMMER;note;FIRE;Uses 1 hammer gas every 5 strikes;Fire FIREGAS
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/Hammer.txt:259 A_giveinventory("hammercount", 5) then take hammergas 1 at :260
+ashes2;JACKHAMMER2;note;FIRE;Uses 1 hammer gas every 5 strikes;Fire FIREGAS
+# source: AshesAfterglow1_10.pk3/Actors/Weapons/Hammer.txt:334 A_giveinventory("hammercount", 10) then take hammergas 1 at :335
+ashes2;JACKHAMMER3;note;FIRE;Uses 1 hammer gas every 10 strikes;Fire FIREGAS
+
+# EQUIPMENT rows named by class
+# source: AshesAfterglow1_10.pk3/Actors/Items/POWER.txt:17 Inventory.PickupMessage "Got the ammo bag"
+ashes2;BigBagOAmmo;item;NAME;Ammo Bag;
+# source: AshesAfterglow1_10.pk3/Actors/Items/Armor.txt:62 Inventory.PickupMessage "Got the Legendary Armor!!"
+ashes2;ArmorLegendary;item;NAME;Legendary Armor;
+
+# P.I.G. parts: PigWeaponPieces is a plain Inventory item kept until the workbench spends it (DIALOG02.txt:1575 Cost
+# PigPieceOne, KillerPig.txt:78 takes parts two and three).
+# source: AshesAfterglow1_10.pk3/DECORATE.TXT:251 Inventory.PickupMessage "Got the... Pig Processing Machine??"
+ashes2;PigPieceOne;item;NAME;Pig Processing Machine;
+# source: AshesAfterglow1_10.pk3/DECORATE.TXT:242 ACTOR PigWeaponPieces: Inventory  //For Project Pig
+ashes2;PigPieceOne;item;CAT;EQUIPMENT;
+# source: AshesAfterglow1_10.pk3/DECORATE.TXT:266 Inventory.PickupMessage "Got the car shop Air gun!!"
+ashes2;PigPiecetwo;item;NAME;Car Shop Air Gun;
+# source: AshesAfterglow1_10.pk3/DECORATE.TXT:242 ACTOR PigWeaponPieces: Inventory  //For Project Pig
+ashes2;PigPiecetwo;item;CAT;EQUIPMENT;
+# source: AshesAfterglow1_10.pk3/DECORATE.TXT:281 Inventory.PickupMessage "Got the gas saw mechanism!!"
+ashes2;PigPiecethree;item;NAME;Gas Saw Mechanism;
+# source: AshesAfterglow1_10.pk3/DECORATE.TXT:242 ACTOR PigWeaponPieces: Inventory  //For Project Pig
+ashes2;PigPiecethree;item;CAT;EQUIPMENT;
+# source: AshesAfterglow1_10.pk3/Actors/Items/POWER.txt:313 ACTOR ItemModKit : CustomInventory replaces BlurSphere (no map thing of type 2024)
+ashes2;ItemModKit;item;ROW;-;
+
+# Area Map: replaces Allmap, and no map has thing type 2026. No file names Ashesmap outside its definition.
+# source: AshesAfterglow1_10.pk3/Actors/Items/POWER.txt:36 ACTOR Ashesmap : MapRevealer replaces Allmap (no map thing of type 2026)
+ashes2;Ashesmap;item;ROW;-;
+
+# ---------------------------------------------------------------------------------------------------------------
+# Hexen (engine classes)
+# ---------------------------------------------------------------------------------------------------------------
+
+# Timon's Axe: +WEAPON.AMMO_OPTIONAL. With blue mana the hit doubles damage and adds thrust 6, and DepleteAmmo runs only
+# when the swing hits a creature.
+# source: uzdoom.pk3/zscript/actors/hexen/fighteraxe.zs:252 if usemana (Ammo1.Amount > 0) then damage <<= 1 and power = 6
+# source: uzdoom.pk3/zscript/actors/hexen/fighteraxe.zs:279 weapon.DepleteAmmo inside the creature-hit branch
+hexen;FWeapAxe;note;FIRE;Swings without mana. With blue mana a hit does double damage with knockback for 2 mana. Misses cost no mana;Fire FireGlow
+
+# Hammer of Retribution: +WEAPON.AMMO_OPTIONAL, no MELEEWEAPON. The swing is melee (A_FHammerAttack, LineAttack 'Melee').
+# When the swing hits nothing in reach and 3 green mana are there, A_FHammerThrow spends it and throws HammerMissile,
+# which explodes (+WEAPON.EXPLOSIVE stays right).
+# source: uzdoom.pk3/zscript/actors/hexen/fighterhammer.zs:113 weaponspecial = (LineAttack (... 'Melee', "HammerPuff", true) == null)
+hexen;FWeapHammer;figure;FLAGS;+MELEE;Fire
+# source: uzdoom.pk3/zscript/actors/hexen/fighterhammer.zs:144 DepleteAmmo in A_FHammerThrow, HammerMissile A_Explode at :181
+hexen;FWeapHammer;note;FIRE;Swings without mana. A swing that hits nothing in reach throws an exploding hammer for 3 green mana;Fire
+
+# Mace of Contrition: A_CMaceAttack is a melee LineAttack. The engine declares no MELEEWEAPON.
+# source: uzdoom.pk3/zscript/actors/hexen/clericmace.zs:91 LineAttack(ang, 2 * DEFMELEERANGE, slope, damage, 'Melee', "HammerPuff", true, t)
+hexen;CWeapMace;figure;FLAGS;+MELEE;Fire
+
+# ================================================================ Total Chaos (totalchaos.pk3)
+# all.dis is E:/tmp/conv_audit/tc_dis/all.dis, the disassembly of the shipped ACS/project.bin.
+# Archive paths are inside totalchaos.pk3. all.dis lines are the disassembly of the shipped ACS/project.bin
+# (md5 7c0c4782bb72c8f675fa2c77c66c0b30), with the bytecode offset after @. Item table: script 999 stores
+# item N at global 268446055 + N*50 (field 0 name, 3 weapon key, 6 icon). Weapon key to class: S:ConfigureWeaponStats
+# _AddWeaponStat calls, read by _Weapon_SetByName and _Weapon_Set (all.dis:31885, 31118) when an item is used.
+# The PICKAXE rows name weapon_pickaxe_hud, the class the game gives. The card reads them once the arcade list
+# names that class in place of pickaxe_hud.
+
+# ---- Guns: ammo, magazine, per shot
+# source: all.dis:35721 @246008 S:WeaponLoadPistolClip loads items 112-119, all.dis:111147 item 112 name "Pistol Clip"
+chaos;pistol_hud;figure;AMMO;Pistol Clip;Reload
+# source: all.dis:111123 item 112 icon "INVCLIP" drawn in the inventory grid (Inventory_DisplayInventory all.dis:68249)
+chaos;pistol_hud;figure;AMMOART;GRAPHICS/INVCLIP.png;
+# source: all.dis:81685 @563384 S:WeaponCanReloadPistol loaded < 8, all.dis:35721 WeaponLoadPistolClip sets 8 from item 112
+chaos;pistol_hud;figure;MAGAZINE;8;Reload
+# source: ACTORS/pistol/actions.txt:53 Fire runs WeaponSubtractPistolBullet, all.dis:34022 loaded minus 1
+chaos;pistol_hud;figure;PER SHOT;1;Fire
+# source: all.dis:35721 WeaponLoadPistolClip tries 8-round clip down to 1 and calls _GeneratePistolClip(old count) all.dis:40970
+chaos;pistol_hud;note;RELOAD;Reload swaps in your fullest clip and keeps the old clip with its rounds;Reload
+# source: all.dis:21153 @145564 S:WeaponReloadRevolver consumes item 128, all.dis:125680 item 128 name ".357 Bullets"
+chaos;revolver_hud;figure;AMMO;.357 Bullets;Reload
+# source: all.dis:125704 item 128 icon "INVREVB"
+chaos;revolver_hud;figure;AMMOART;GRAPHICS/INVREVB.png;
+# source: all.dis:15504 @106124 S:WeaponCanReloadRevolver loaded < 6, all.dis:21153 tops up 6 minus loaded
+chaos;revolver_hud;figure;MAGAZINE;6;Reload
+# source: ACTORS/revolver/actions.txt:52 Fire runs WepaonSubtractRevolverRound, all.dis:46420 loaded minus 1
+chaos;revolver_hud;figure;PER SHOT;1;Fire
+# source: all.dis:46531 @322052 S:WeaponReloadSmg consumes item 126, all.dis:109974 item 126 name "9mm"
+chaos;smg_hud;figure;AMMO;9mm;Reload
+# source: all.dis:109950 item 126 icon "INVBUL"
+chaos;smg_hud;figure;AMMOART;GRAPHICS/INVBUL.png;
+# source: all.dis:15492 @106052 S:WeaponCanReloadSmg loaded < 34, all.dis:46531 tops up 34 minus loaded
+chaos;smg_hud;figure;MAGAZINE;34;Reload
+# source: ACTORS/smg/actions.txt:52 Fire runs WepaonSubtractSmgRound, all.dis:33561 loaded minus 1
+chaos;smg_hud;figure;PER SHOT;1;Fire
+# source: all.dis:20138 @138316 S:WeaponLoadShell consumes 1 of item 100, all.dis:112158 item 100 name "Shotgun Shell"
+chaos;remmington_hud;figure;AMMO;Shotgun Shell;Reload ReloadShell
+# source: all.dis:112134 item 100 icon "INVSHEL"
+chaos;remmington_hud;figure;AMMOART;GRAPHICS/INVSHEL.png;
+# source: all.dis:20243 @139044 S:WeaponCanReloadShells loaded < 4 and _HasShotgunShells
+chaos;remmington_hud;figure;MAGAZINE;4;Reload ReloadShell
+# source: ACTORS/remmington/actions.txt:55 Fire runs WeaponSubtractShell, all.dis:97622 loaded minus 1
+chaos;remmington_hud;figure;PER SHOT;1;Fire
+# source: ACTORS/remmington/actions.txt:108 WeaponLoadShell per pass, :109 A_WeaponReady between shells, :110 loops while below 4
+chaos;remmington_hud;note;RELOAD;Loads one shell at a time and Fire cuts the reload short;ReloadShell
+# source: all.dis:18205 @125028 S:WeaponReloadSSG takes 2 of item 100, all.dis:112158 item 100 name "Shotgun Shell"
+chaos;ssg_hud;figure;AMMO;Shotgun Shell;Fire FireSingle FullReload LoadShellAlreadyHasOne OnlyLoadOneShell
+# source: all.dis:112134 item 100 icon "INVSHEL"
+chaos;ssg_hud;figure;AMMOART;GRAPHICS/INVSHEL.png;
+# source: all.dis:18205 WeaponReloadSSG sets loaded to 2, ACTORS/ssg/actions.txt:137 Reload does nothing at 2
+chaos;ssg_hud;figure;MAGAZINE;2;Reload FullReload
+# source: ACTORS/ssg/actions.txt:56 WeaponEmptySSG (all.dis:29151 loaded to 0) then 8 pellets at :58, one barrel only at FireSingle
+chaos;ssg_hud;figure;PER SHOT;2;Fire
+# source: ACTORS/ssg/actions.txt:55 a lone loaded shell goes to FireSingle (4 pellets), else :56-58 empties both for 8 pellets
+chaos;ssg_hud;note;FIRE;Fires both barrels at once;Fire
+# source: ACTORS/ssg/actions.txt:64-66 and :79-81 call WeaponReloadSSG_Single or WeaponReloadSSG right after firing
+chaos;ssg_hud;note;RELOAD;Reloads itself after every shot while you carry shells;Fire FireSingle FireReloadBothShells FireReloadSingleShell
+# source: all.dis:39736 @273976 S:WeaponReloadNailgun consumes 1 of item 80, all.dis:113887 item 80 name "Nail Box"
+chaos;nailgun_hud;figure;AMMO;Nail Box;Reload
+# source: all.dis:113863 item 80 icon "INVNAIL"
+chaos;nailgun_hud;figure;AMMOART;GRAPHICS/INVNAIL.png;
+# source: all.dis:46164 @319552 S:WeaponCanReloadNailgun loaded < 40, all.dis:39736 sets loaded to 40
+chaos;nailgun_hud;figure;MAGAZINE;40;Reload
+# source: ACTORS/nailgun/actions.txt:52 Fire runs WepaonSubtractNailgunRound, all.dis:40073 loaded minus 1
+chaos;nailgun_hud;figure;PER SHOT;1;Fire
+# source: all.dis:39736 WeaponReloadNailgun takes 1 box and assigns 40 whatever was loaded
+chaos;nailgun_hud;note;RELOAD;Each reload uses a whole Nail Box and the nails left in the gun are lost;Reload
+# source: all.dis:22996 @158288 S:WeaponReloadHarpoon consumes 1 of item 134, all.dis:117587 item 134 name "Harpoon"
+chaos;harpoongun_hud;figure;AMMO;Harpoon;Reload
+# source: all.dis:117530 item 134 icon "IHARP1"
+chaos;harpoongun_hud;figure;AMMOART;GRAPHICS/IHARP1.png;
+# source: all.dis:59445 @408800 S:WeaponCanReloadHarpoon only when empty, all.dis:22996 sets loaded to 1
+chaos;harpoongun_hud;figure;MAGAZINE;1;Reload
+# source: ACTORS/harpoongun/actions.txt:53 Fire runs WeaponUseHarpoon, all.dis:74169 loaded to 0
+chaos;harpoongun_hud;figure;PER SHOT;1;Fire
+# source: ACTORS/harpoongun/actions.txt:63 Fire01 ends in Goto Reload, :90 WeaponReloadHarpoon fails to NoHarpoon without one
+chaos;harpoongun_hud;note;RELOAD;Reloads itself after every shot while you carry harpoons;Fire01 Reload
+# source: ACTORS/harpoongun/actions.txt:204 harpoon_projectile Death A_Jump(115) spawns inventory_harpoon_gravity (item 134)
+chaos;harpoongun_hud;note;FIRE;A fired harpoon drops for pickup where it hits 45 percent of the time;Fire01
+
+# ---- Shotgun alt-fire
+# source: ACTORS/remmington/actions.txt:118 AltFire needs ConsumeStamina (all.dis:59456 subtracts) then A_CustomPunch(4) range 64
+chaos;remmington_hud;note;ALT;Alt-fire is a melee bash that costs stamina;AltFire Melee01 Melee02 Melee03
+# source: ACTORS/ssg/actions.txt:103 AltFire needs ConsumeStamina (all.dis:59456 subtracts) then A_CustomPunch(4) range 64
+chaos;ssg_hud;note;ALT;Alt-fire is a melee bash that costs stamina;AltFire Melee01 Melee02 Melee03
+
+# ---- Melee tools: flag and charged swing
+# source: ACTORS/axe/actions.txt:39 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;axe_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/smallaxe/actions.txt:68 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;smallaxe_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/knife/actions.txt:39 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;knife_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3
+# source: ACTORS/butcherknife/actions.txt:67 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;butcherknife_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3
+# source: ACTORS/shivmetal/actions.txt:67 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;shivmetal_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3
+# source: ACTORS/shivglass/actions.txt:67 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;shivglass_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3
+# source: ACTORS/scissors/actions.txt:67 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;scissors_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3
+# source: ACTORS/meathook/actions.txt:39 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;meathook_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3
+# source: ACTORS/pickaxe/actions.txt:374 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;weapon_pickaxe_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/spade/actions.txt:39 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;spade_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/smallspade/actions.txt:39 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;smallspade_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/sledgehammer/actions.txt:92 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;sledgehammer_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/smallsledge/actions.txt:67 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;smallsledgehammer_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/hammer/actions.txt:39 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;hammer_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3
+# source: ACTORS/wrench/actions.txt:39 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;wrench_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3
+# source: ACTORS/tireiron/actions.txt:260 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;tireiron_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/nailclub/actions.txt:68 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;nailclub_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/bat/actions.txt:67 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;bat_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/nailbat/actions.txt:67 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;nailbat_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/pole/actions.txt:39 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;pole_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/polenailed/actions.txt:67 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
+chaos;polenailed_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
+# source: ACTORS/axe/actions.txt:72 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;axe_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;axe_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+# source: ACTORS/smallaxe/actions.txt:101 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;smallaxe_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;smallaxe_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+# source: ACTORS/pickaxe/actions.txt:407 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;weapon_pickaxe_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;weapon_pickaxe_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+# source: ACTORS/spade/actions.txt:72 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;spade_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;spade_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+# source: ACTORS/smallspade/actions.txt:72 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;smallspade_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;smallspade_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+# source: ACTORS/sledgehammer/actions.txt:125 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;sledgehammer_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;sledgehammer_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+# source: ACTORS/smallsledge/actions.txt:100 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;smallsledgehammer_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;smallsledgehammer_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+# source: ACTORS/tireiron/actions.txt:293 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;tireiron_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;tireiron_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+# source: ACTORS/nailclub/actions.txt:101 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;nailclub_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;nailclub_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+# source: ACTORS/bat/actions.txt:100 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;bat_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;bat_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+# source: ACTORS/nailbat/actions.txt:100 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;nailbat_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;nailbat_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+# source: ACTORS/pole/actions.txt:72 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;pole_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;pole_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+# source: ACTORS/polenailed/actions.txt:100 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
+chaos;polenailed_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+# source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
+chaos;polenailed_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
+
+# ---- Pictures: the game inventory icon of each weapon
+# source: all.dis:115687 item 55 "Axe" icon "INVAX", all.dis:40632 ConfigureWeaponStats pairs its weapon key with axe_hud
+chaos;axe_hud;figure;ART;GRAPHICS/INVAX.png;
+# source: all.dis:126488 item 138 "Small Axe" icon "ISAXE", all.dis:40812 ConfigureWeaponStats pairs its weapon key with smallaxe_hud
+chaos;smallaxe_hud;figure;ART;GRAPHICS/ISAXE.png;
+# source: all.dis:125489 item 50 "Knife" icon "INVKNF", all.dis:40612 ConfigureWeaponStats pairs its weapon key with knife_hud
+chaos;knife_hud;figure;ART;GRAPHICS/INVKNF.png;
+# source: all.dis:113779 item 81 "Butcher Knife" icon "INVW08", all.dis:40592 ConfigureWeaponStats pairs its weapon key with butcherknife_hud
+chaos;butcherknife_hud;figure;ART;GRAPHICS/INVW08.png;
+# source: all.dis:113236 item 87 "Metal Shiv" icon "INVW14", all.dis:40472 ConfigureWeaponStats pairs its weapon key with shivmetal_hud
+chaos;shivmetal_hud;figure;ART;GRAPHICS/INVW14.png;
+# source: all.dis:113329 item 86 "Glass Shiv" icon "INVW13", all.dis:40452 ConfigureWeaponStats pairs its weapon key with shivglass_hud
+chaos;shivglass_hud;figure;ART;GRAPHICS/INVW13.png;
+# source: all.dis:113143 item 88 "Scissors" icon "INVW15", all.dis:40292 ConfigureWeaponStats pairs its weapon key with scissors_hud
+chaos;scissors_hud;figure;ART;GRAPHICS/INVW15.png;
+# source: all.dis:126404 item 137 "Meathook" icon "IMEAT", all.dis:40792 ConfigureWeaponStats pairs its weapon key with meathook_hud
+chaos;meathook_hud;figure;ART;GRAPHICS/IMEAT.png;
+# source: all.dis:125303 item 48 "Pickaxe" icon "INVAXE", all.dis:40432 ConfigureWeaponStats pairs its weapon key with weapon_pickaxe_hud
+chaos;weapon_pickaxe_hud;figure;ART;GRAPHICS/INVAXE.png;
+# source: all.dis:115780 item 54 "Spade" icon "INVSPA", all.dis:40552 ConfigureWeaponStats pairs its weapon key with spade_hud
+chaos;spade_hud;figure;ART;GRAPHICS/INVSPA.png;
+# source: all.dis:113422 item 85 "Small Spade" icon "INVW12", all.dis:40392 ConfigureWeaponStats pairs its weapon key with smallspade_hud
+chaos;smallspade_hud;figure;ART;GRAPHICS/INVW12.png;
+# source: all.dis:115504 item 57 "Sledgehammer" icon "INVSLD", all.dis:40572 ConfigureWeaponStats pairs its weapon key with sledgehammer_hud
+chaos;sledgehammer_hud;figure;ART;GRAPHICS/INVSLD.png;
+# source: all.dis:113515 item 84 "Small Sledgehammer" icon "INVW11", all.dis:40532 ConfigureWeaponStats pairs its weapon key with smallsledgehammer_hud
+chaos;smallsledgehammer_hud;figure;ART;GRAPHICS/INVW11.png;
+# source: all.dis:125396 item 49 "Hammer" icon "INVHAM", all.dis:40332 ConfigureWeaponStats pairs its weapon key with hammer_hud
+chaos;hammer_hud;figure;ART;GRAPHICS/INVHAM.png;
+# source: all.dis:119694 item 59 "Wrench" icon "INVWRN", all.dis:40312 ConfigureWeaponStats pairs its weapon key with wrench_hud
+chaos;wrench_hud;figure;ART;GRAPHICS/INVWRN.png;
+# source: all.dis:115411 item 58 "Pipe" icon "INVTIN", all.dis:40412 ConfigureWeaponStats pairs its weapon key with tireiron_hud
+chaos;tireiron_hud;figure;ART;GRAPHICS/INVTIN.png;
+# source: all.dis:126317 item 136 "Nailclub" icon "INAILP", all.dis:40772 ConfigureWeaponStats pairs its weapon key with nailclub_hud
+chaos;nailclub_hud;figure;ART;GRAPHICS/INAILP.png;
+# source: all.dis:113689 item 82 "Bat" icon "INVW09", all.dis:40372 ConfigureWeaponStats pairs its weapon key with bat_hud
+chaos;bat_hud;figure;ART;GRAPHICS/INVW09.png;
+# source: all.dis:113605 item 83 "Nail Bat" icon "INVW10", all.dis:40512 ConfigureWeaponStats pairs its weapon key with nailbat_hud
+chaos;nailbat_hud;figure;ART;GRAPHICS/INVW10.png;
+# source: all.dis:115579 item 51 "Pole" icon "INVPOL", all.dis:40352 ConfigureWeaponStats pairs its weapon key with pole_hud
+chaos;pole_hud;figure;ART;GRAPHICS/INVPOL.png;
+# source: all.dis:111966 item 102 "Nailed Pole" icon "INVW02", all.dis:40492 ConfigureWeaponStats pairs its weapon key with polenailed_hud
+chaos;polenailed_hud;figure;ART;GRAPHICS/INVW02.png;
+# source: all.dis:111204 item 111 "P08 Pistol" icon "INVPIS", all.dis:40672 ConfigureWeaponStats pairs its weapon key with pistol_hud
+chaos;pistol_hud;figure;ART;GRAPHICS/INVPIS.png;
+# source: all.dis:125785 item 129 "Revolver" icon "INVREV", all.dis:40732 ConfigureWeaponStats pairs its weapon key with revolver_hud
+chaos;revolver_hud;figure;ART;GRAPHICS/INVREV.png;
+# source: all.dis:110031 item 125 "SMG C1" icon "INVSMG", all.dis:40692 ConfigureWeaponStats pairs its weapon key with smg_hud
+chaos;smg_hud;figure;ART;GRAPHICS/INVSMG.png;
+# source: all.dis:112461 item 96 "Shotgun" icon "INVREM", all.dis:40652 ConfigureWeaponStats pairs its weapon key with remmington_hud
+chaos;remmington_hud;figure;ART;GRAPHICS/INVREM.png;
+# source: all.dis:110112 item 124 "Super Shotgun" icon "INVSSG", all.dis:40712 ConfigureWeaponStats pairs its weapon key with ssg_hud
+chaos;ssg_hud;figure;ART;GRAPHICS/INVSSG.png;
+# source: all.dis:126578 item 139 "Nailgun" icon "INLG", all.dis:40832 ConfigureWeaponStats pairs its weapon key with nailgun_hud
+chaos;nailgun_hud;figure;ART;GRAPHICS/INLG.png;
+# source: all.dis:126236 item 135 "Harpoon Gun" icon "IHARP2", all.dis:40752 ConfigureWeaponStats pairs its weapon key with harpoongun_hud
+chaos;harpoongun_hud;figure;ART;GRAPHICS/IHARP2.png;
+
+# ---- Slots: the game equips from the inventory and quick slots only
+# source: ACTORS/axe/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;axe_hud;figure;SLOT;-;
+# source: ACTORS/smallaxe/actions.txt:30 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;smallaxe_hud;figure;SLOT;-;
+# source: ACTORS/knife/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;knife_hud;figure;SLOT;-;
+# source: ACTORS/butcherknife/actions.txt:29 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;butcherknife_hud;figure;SLOT;-;
+# source: ACTORS/shivmetal/actions.txt:29 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;shivmetal_hud;figure;SLOT;-;
+# source: ACTORS/shivglass/actions.txt:29 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;shivglass_hud;figure;SLOT;-;
+# source: ACTORS/scissors/actions.txt:29 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;scissors_hud;figure;SLOT;-;
+# source: ACTORS/meathook/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;meathook_hud;figure;SLOT;-;
+# source: ACTORS/pickaxe/actions.txt:336 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;weapon_pickaxe_hud;figure;SLOT;-;
+# source: ACTORS/spade/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;spade_hud;figure;SLOT;-;
+# source: ACTORS/smallspade/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;smallspade_hud;figure;SLOT;-;
+# source: ACTORS/sledgehammer/actions.txt:54 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;sledgehammer_hud;figure;SLOT;-;
+# source: ACTORS/smallsledge/actions.txt:29 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;smallsledgehammer_hud;figure;SLOT;-;
+# source: ACTORS/hammer/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;hammer_hud;figure;SLOT;-;
+# source: ACTORS/wrench/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;wrench_hud;figure;SLOT;-;
+# source: ACTORS/tireiron/actions.txt:222 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;tireiron_hud;figure;SLOT;-;
+# source: ACTORS/nailclub/actions.txt:30 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;nailclub_hud;figure;SLOT;-;
+# source: ACTORS/bat/actions.txt:29 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;bat_hud;figure;SLOT;-;
+# source: ACTORS/nailbat/actions.txt:29 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;nailbat_hud;figure;SLOT;-;
+# source: ACTORS/pole/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;pole_hud;figure;SLOT;-;
+# source: ACTORS/polenailed/actions.txt:29 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;polenailed_hud;figure;SLOT;-;
+# source: ACTORS/pistol/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;pistol_hud;figure;SLOT;-;
+# source: ACTORS/revolver/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;revolver_hud;figure;SLOT;-;
+# source: ACTORS/smg/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;smg_hud;figure;SLOT;-;
+# source: ACTORS/remmington/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;remmington_hud;figure;SLOT;-;
+# source: ACTORS/ssg/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;ssg_hud;figure;SLOT;-;
+# source: ACTORS/nailgun/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;nailgun_hud;figure;SLOT;-;
+# source: ACTORS/harpoongun/actions.txt:1 no Weapon.SlotNumber and tc_player (ACTORS/player/actions.txt:1) has no Player.WeaponSlot, equipped by _Weapon_Set all.dis:31118
+chaos;harpoongun_hud;figure;SLOT;-;
+
+# ================================================================ Brutal Doom Platinum 4.0 alpha
+# Archive: Mods/Brutal Doom/Brutal Doom - Platinum 4/BrutalDoomPlatinum 4.0 - alpha.pk3 (paths below are inside it).
+
+# ============================================================================================ ARMORY
+# ---- PER SHOT: BDP sets AmmoUse 0 and takes ammo by hand. Magazine guns load 1 round per reserve unit.
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot2/Pistol.txt:399 `A_TakeAmmo("BDPistolAmmo",1)` one round per shot
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot2/Pistol.txt:801 `A_Takeinventory("Clip1",1)` one Pistol Magazine unit per round loaded
+bdp4;BrutalPistol;figure;PER SHOT;1;Fire
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot2/SubMachinegun.txt:223 `A_TakeAmmo("BDSMGAmmo",1)` one round per shot
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot2/SubMachinegun.txt:424 `A_Takeinventory("Clip1",1)` one unit per round loaded
+bdp4;BrutalSMG;figure;PER SHOT;1;Fire
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot2/DoxsRevolver.txt:247 `A_Takeammo("BDRevolverAmmo",1)` one round per shot
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot2/DoxsRevolver.txt:491 `A_Takeinventory("Clip1",1)` one unit per round loaded
+bdp4;DoxsRevolver;figure;PER SHOT;1;Fire
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot2/Mp40.txt:219 `A_Takeinventory("MP40Ammo",1)` one round per shot
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot2/Mp40.txt:356 `A_Takeinventory("Clip1",1)` one unit per round loaded
+bdp4;MP40;figure;PER SHOT;1;Fire
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot3/Shotgun.txt:272 `A_TakeAmmo("ShotgunAmmo",1)` one shell per shot
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot3/Shotgun.txt:719 `A_Takeinventory("AmmoShell",1)` one shell per round loaded
+bdp4;Shot_Gun;figure;PER SHOT;1;Fire
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot3/SuperShotgun.txt:329 `A_TakeAmmo("SSGAmmo", 2)` both barrels per shot
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot3/SuperShotgun.txt:449 `A_TakeInventory("AmmoShell", 2)` two shells reload two barrels
+bdp4;SSG;figure;PER SHOT;2;Fire
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot3/SuperShotgun.txt:554 `A_TakeAmmo("SSGAmmo",1)` first alt-fire press fires one barrel
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot3/SuperShotgun.txt:600 `A_TakeAmmo("SSGAmmo", 1)` second press (AltFire2) fires the other
+bdp4;SSG;note;ALT;Fires one barrel at a time, 1 shell each;AltFire AltfireEvenIfMeathook AltFire2
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot3/AssaultShotgun.txt:217 `A_TakeAmmo("AssaultShotgunAmmo",1)` one shell per shot
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot3/AssaultShotgun.txt:484 `A_Takeinventory("AmmoShell",1)` one shell per round loaded
+bdp4;AssaultShotgun;figure;PER SHOT;1;Fire
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot4/Rifle.txt:252 `A_TakeAmmo("RifleAmmo",1)` one round per shot
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot4/Rifle.txt:437 `A_reload("RifleAmmo",30,"Clip2",1,1,` conversion 1 (WeaponBase.txt:130 A_reload)
+bdp4;RIFLE;figure;PER SHOT;1;Fire
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot4/BattleRifle.txt:171 `A_takeammo("battlerifleammo",1)` one round per shot
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot4/BattleRifle.txt:232 `A_reload("battlerifleammo", 15, "clip2")` default conversion 1
+bdp4;BattleRifle;figure;PER SHOT;1;Fire
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot4/Minigun.txt:482 `A_TakeAmmo("CLip2",1)` one Rifle Magazine unit per bullet, fed straight from the pool
+bdp4;Minigun;figure;PER SHOT;1;Fire Fire3
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot5/RocketLauncher.txt:414 `A_TakeAmmo("RocketRounds",1)` one round per shot (Fire goes to RecoilAnimation)
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot5/RocketLauncher.txt:602 `A_Takeinventory("AmmoRocket",1)` one rocket per round loaded
+bdp4;Rocket_Launcher;figure;PER SHOT;1;Fire RecoilAnimation
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot5/GrenadeLaunch.txt:145 `A_TakeAmmo("GLAmmo", 1)` one grenade per shot
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot5/GrenadeLaunch.txt:331 `A_TakeInventory("AmmoRocket", 1)` one rocket per grenade loaded
+bdp4;GrenadeLauncher;figure;PER SHOT;1;Fire
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot6/Plasma.txt:382 `A_TakeAmmo("PlasmaAmmo",1)` one round per shot
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot6/Plasma.txt:785 `A_Takeinventory("AmmoCell",1)` one cell per round loaded
+bdp4;Plasma_Gun;figure;PER SHOT;1;Fire
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot6/Plasma.txt:441 `A_CHeckIfAmmo("PlasmaAmmo",10)` alt-fire needs 10
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot6/Plasma.txt:450 `"PlasmaCooldownCounter",10,"ContinueAlt"` charge loop takes 1 a step (:451) up to 10, held until release
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot6/Plasma.txt:559 `A_FireCustomMissile("PlasmaBall75", 0,` release fires 9 PlasmaBall75 at -8 to 8 degrees
+bdp4;Plasma_Gun;note;ALT;Hold to charge, release a fan of 9 plasma balls for 10 cells;AltFire AltFireLoop ContinueAlt
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot6/Railgun.txt:102 `A_takeAmmo("nurailgunammo",1)` one round per shot, in A_firenurailgun called from Fire
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot6/Railgun.txt:335 `takeinventory("ammocell",10)` each round loaded costs 10 cells (also :291 after a pump)
+bdp4;Railgun;figure;PER SHOT;10;Fire ReloadInsertShells ReloadFromPumpInsertShells
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot6/Freezer.txt:377 `A_TakeAmmo("FreezerAmmo",1)` one round per two-beam burst
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot6/Freezer.txt:465 `A_Takeinventory("AmmoCell",1)` one cell per round loaded
+bdp4;Freezer;figure;PER SHOT;1;Fire
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot7/BFG.txt:172 `A_JumpIfInventory("AmmoCell",50,2)` needs 50
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot7/BFG.txt:206 `} //49` charge frames take 49, then :207 takes 1 more
+bdp4;BIG_FUCKING_GUN;figure;PER SHOT;50;Fire
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot7/BFG.txt:290 `A_JumpIfInventory("AmmoCell", 4, 2)` alt needs 4 to start
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot7/BFG.txt:301 `A_TakeInventory("AmmoCell",1)` 1 cell before each AlphaBFGBall, one ball a tic while held
+bdp4;BIG_FUCKING_GUN;note;ALT;Hold for a stream of plasma balls, 1 cell each;AltFire AltFireLoop
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot7/BFG10k.txt:230 `A_TakeInventory("AmmoCell",100)` one BFGBallWithTracers per primary shot
+bdp4;BFG10k;figure;PER SHOT;100;Fire
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot7/BFG10k.txt:176 `A_takeinventory("AmmoCell",5)` per BFG10K_Ball while alt-fire is held
+bdp4;BFG10k;note;ALT;Rapid fire, 5 cells a shot;AltFire AltHold
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot7/BFG10k.txt:252 `A_jumpifinventory("nuke",1,"firenuke")` Special Action (user3, StartDualWield) with a Nuke Cell
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot7/BFG10k.txt:331 `A_TakeInventory("Nuke",1)` then :335 fires NuclearRocket
+bdp4;BFG10k;note;KEYS;Special Action fires a nuke, using your Nuke Cell;DualWield Firenuke
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot7/Unmaker.txt:216 `A_TakeInventory("SoulAmmo",3)` three lasers per shot; AmmoUse1 1 is never spent (no attack uses ammo)
+bdp4;Unmaker;figure;PER SHOT;3;Fire ContinueFire
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot7/Unmaker.txt:154 `A_TakeInventory("SoulAmmo",1)` in every 1-tic frame of the AltFire2 beam loop
+bdp4;Unmaker;note;ALT;A steady beam that drains 35 souls a second;AltFire AltFire2
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot8/RevenantJetpack.txt:277 `A_TakeAmmo("soulammo", 1)` one missile per shot
+bdp4;HellishMissileLauncher;figure;PER SHOT;1;Fire
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot8/RevenantJetpack.txt:344 `A_TakeAmmo("soulammo", 1)` AltFire repeats take and revenantseekermissiles3 four times (:344 :371 :395 :419)
+bdp4;HellishMissileLauncher;note;ALT;A volley of 4 seeking missiles, 1 soul each;AltFire
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot8/FlameCannon.txt:124 `A_TakeAmmo("Gas", 7)` one fireball per shot
+bdp4;FlameCannon;figure;PER SHOT;7;Fire Fireball
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot8/FlameCannon.txt:105 `A_JumpIfInventory("Gas", 16, "Fireball")` below 16 the fire button dry-fires
+bdp4;FlameCannon;note;FIRE;Needs at least 16 gasoline to fire;Fire
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot8/FlameCannon.txt:151 `A_TakeAmmo("Gas", 2)` per flame, three flames a cycle while held
+bdp4;FlameCannon;note;ALT;A stream of flames, 2 gasoline each;AltFire Flamethrower
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot8/Tenderizer.txt:348 `takeinventory("soulammo",30)` one hammer slam per swing
+bdp4;Tenderizer;figure;PER SHOT;30;Fire FireHold
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot8/Tenderizer.txt:344 `If(countinv("soulammo") < 30)` then :346 A_damageself(20) before the take
+bdp4;Tenderizer;note;FIRE;Under 30 souls, a swing also costs 20 health;FireHold
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot8/Tenderizer.txt:377 `takeinventory("soulammo",5)` alt swing: A_dohammer(200,45,true,random(50,100)) against Fire's (300,90,true,random(200,500))
+bdp4;Tenderizer;note;ALT;A quicker, weaker swing for 5 souls;AltFire
+
+# ---- FLAGS
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot4/BattleRifle.txt:163 `A_FireBullets (0, 0, -1, 90, "BR45BulletPuff"` hitscan
+# source: BrutalDoomPlatinum-main/DECORATE/EFFECTS/PUFF.txt:515 `Actor BR45BulletPuff: HitPuff` the puff (PUFF.txt:115) only spawns RicoChet, no radius damage
+bdp4;BattleRifle;figure;FLAGS;-EXPLOSIVE;Fire ZoomedFire
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot6/Railgun.txt:98 `A_RailAttack(450, 0, 0, "Blue", "Blue", RGF_FULLBRIGHT, 1, "RailgunPuff2"` a rail
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot6/Railgun.txt:1072 `Damage (random(0, 0))` the RailgunProjectile beside it is a harmless visual (no A_Explode in its states)
+bdp4;Railgun;figure;FLAGS;-EXPLOSIVE;Fire ZoomedFire
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot6/Freezer.txt:385 `A_RailAttack((random(10,15))` two short rails per burst with CryoPuff
+# source: BrutalDoomPlatinum-main/DECORATE/EFFECTS/CryoProjectiles.txt:275 `//BXPL A 0 Bright A_Explode(7, 8, 0)` CryoPuff explosions are commented out
+bdp4;Freezer;figure;FLAGS;-EXPLOSIVE;Fire
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot8/Tenderizer.txt:341 `A_DoHammer(300,90,true,random(200,500))` a hammer swing that hits everything in a cone in front
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot8/Tenderizer.txt:193 `mo.damagemobj(invoker,invoker.owner,damage,damagetype,DMG_THRUSTLESS)` direct damage, no explosion
+bdp4;Tenderizer;figure;FLAGS;+MELEE -EXPLOSIVE;Fire FireHold AltFire
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot7/Unmaker.txt:225 `BDPMath.FireProjectile("UnmakerLaser"` direct-hit lasers
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot7/Unmaker.txt:91 `Damage (random(60, 60))` UnmakerLaser has no A_Explode; alt beam is A_RailAttack (ZScript Unmaker.txt:158)
+bdp4;Unmaker;figure;FLAGS;-EXPLOSIVE;Fire ContinueFire AltFire AltFire2
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot1/Axe.txt:325 `A_Saw("", "", 10, "AxePuffs", 0, 120, 0,1)` a 120-unit melee swing (alt swing :506)
+bdp4;BrutalAxe;figure;FLAGS;+MELEE;Fire Hold AltFire AltHold
+
+# ---- NAME, AMMO, MAGAZINE
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot4/BattleRifle.txt:26 `Inventory.Pickupmessage "You got the Battle Rifle! (Slot 4)"` no Tag
+# source: BrutalDoomPlatinum-main/PYWHEEL.txt:13 `rename "BattleRifle", "Battle Rifle"` the game's weapon wheel name
+bdp4;BattleRifle;figure;NAME;Battle Rifle;
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot7/BFG10k.txt:17 `Inventory.PickupMessage "You got the BFG 10K! Holy Shit! (Slot 7)"` no Tag
+# source: BrutalDoomPlatinum-main/PYWHEEL.txt:20 `rename "BFG10K", "BFG 10k"` the game's weapon wheel name
+bdp4;BFG10k;figure;NAME;BFG 10K;
+
+# source: BrutalDoomPlatinum-main/DECORATE/ITEMS/WeaponSpawners.txt:480 `A_GiveInventory("AxeCounter",1)` each axe pickup adds one; Axe.txt:6 MaxAmount 2
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot1/Axe.txt:619 `A_TakeInventory("AxeCounter",1)` a thrown axe spends one
+bdp4;BrutalAxe;figure;AMMO;Axes;DualWield AltFireThrow ContinueAltThrow
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot1/Axe.txt:591 `AltFireThrow:` the DualWield label (Special Action, user3) falls through to the throw; ZScript WeaponBase.txt:528 dispatches it
+bdp4;BrutalAxe;note;KEYS;Special Action throws the axe. Carry up to 2;DualWield AltFireThrow ContinueAltThrow
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot4/Minigun.txt:13 `Weapon.AmmoType2 "MiniGunCount"` the deployable turret count (Ammo.txt:8 "Picked up a Deployable Turret")
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot4/Minigun.txt:482 `A_TakeAmmo("CLip2",1)` bullets come straight from the Rifle Magazine pool, no magazine
+bdp4;Minigun;figure;MAGAZINE;-;Fire3 Placeturret
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot4/Minigun.txt:272 `A_JumpIfInventory("swapriflespecial",1,"PlaceTurret")` Special Action 2 (user4)
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot4/Minigun.txt:1450 `A_takeinventory("miniguncount",1)` after spawning a minigunturret; Ammo.txt:10 MaxAmount 5
+bdp4;Minigun;note;KEYS;Special Action 2 places a deployable turret. Carry up to 5;Placeturret
+
+# ---- IN HAND: Reload states that reload nothing
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot1/Melee.txt:179 `A_PlaySound("Knuckled")` knuckle crack
+bdp4;Melee_Attacks;page;IN HAND;RELOAD=-;Reload
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot1/Saw.txt:328 `A_PlaySound("DSSAWZIP", 1)` a rev of the engine
+bdp4;Chain_saw;page;IN HAND;RELOAD=-;Reload
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot4/Minigun.txt:218 `Reload:` spins the barrel (foley/MinigunInspectRotor), moves no ammo
+bdp4;Minigun;page;IN HAND;RELOAD=-;Reload
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot7/Unmaker.txt:382 `Reload: //that's actually inspect`
+bdp4;Unmaker;page;IN HAND;RELOAD=-;Reload
+
+# ---- Never given
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Unused/Dragonslayer.txt:1 `There is no way to obtain it in-game without cheat codes.`
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Unused/Dragonslayer.txt:16 `+WEAPON.CHEATNOTWEAPON` so give all skips it; only reference elsewhere is KEYCONF:7 setslot
+bdp4;DSweap;figure;CARD;-;
+
+# source: BrutalDoomPlatinum-main/DECORATE.dec:115 `//Unused` include block for NukeLauncher.txt
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Unused/NukeLauncher.txt:12 `+WEAPON.CHEATNOTWEAPON` no spawner, ACS or give names it; ednum 7452 is placed in none of the 18 shipped maps
+bdp4;NukeLauncher;figure;CARD;-;
+
+# source: BrutalDoomPlatinum-main/DECORATE/ITEMS/Artifact.txt:806 `//DropItem "Flamethrower2"` its only drop is commented out
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Unused/Flamethrower.txt:16 `+WEAPON.CHEATNOTWEAPON` only other reference is KEYCONF:15 setslot
+bdp4;Flamethrower2;figure;CARD;-;
+
+# ========================================================================================= EQUIPMENT
+# ---- Rows the player never holds as their own item
+
+# source: BrutalDoomPlatinum-main/DECORATE/ITEMS/Artifact.txt:690 `A_giveinventory("MG42Pickup",1)` its only giver is its own Use state; nothing spawns or drops it
+bdp4;MG42Pickup;item;ROW;-;
+
+# source: BrutalDoomPlatinum-main/DECORATE/ITEMS/Artifact.txt:721 `//TNT1 A 0 A_GiveInventory("Radsuit2", 1)` its only giver is commented out
+bdp4;RadSuit2;item;ROW;-;
+
+# source: BrutalDoomPlatinum-main/DECORATE/ITEMS/Artifact.txt:720 `A_GiveInventory("Radsuit3", 1)` the effect RadSuits hands over on pickup (auto-activating PowerupGiver)
+bdp4;Radsuit3;item;ROW;-;
+
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot5/RocketLauncher.txt:22 `Actor TimeFreezer2 : PowerupGiver` no file gives, drops or spawns it
+bdp4;TimeFreezer2;item;ROW;-;
+
+# source: BrutalDoomPlatinum-main/DECORATE/Marines/CapturedMarine.txt:1293 `ACTOR BlurSphere2: BlurSphere //Replaces BlurSphere` replacement commented out, no other reference
+bdp4;BlurSphere2;item;ROW;-;
+
+# source: BrutalDoomPlatinum-main/DECORATE/ITEMS/Artifact.txt:158 `A_GiveInventory("NightVisionGiver", 1)` the effect the Night Vision pickup hands over (auto-activating PowerupGiver)
+bdp4;NightVisionGiver;item;ROW;-;
+
+# ---- Names
+
+# source: BrutalDoomPlatinum-main/DECORATE/ITEMS/Artifact.txt:710 `Inventory.PickupMessage "$GOTSUIT"` RadSuits replaces Radsuit (:704), no Tag
+# source: BrutalDoomPlatinum-main/language.enu:36 `GOTSUIT = "Radiation Shielding Suit";`
+bdp4;RadSuits;item;NAME;Radiation Shielding Suit;
+
+# source: BrutalDoomPlatinum-main/ZScript/Items/Artifacts.txt:10 `Inventory.PickupMessage "$GOTMAP";` NewAllMap replaces Allmap (:1), no Tag
+# source: BrutalDoomPlatinum-main/language.enu:37 `GOTMAP = "Computer Area Map";`
+bdp4;NewAllMap;item;NAME;Computer Area Map;
+
+# source: BrutalDoomPlatinum-main/DECORATE/ITEMS/Ammo.txt:33 `Inventory.PickupMessage "$GOTBACKPACK"` AmmoSuply replaces Backpack (:28), no Tag
+# source: BrutalDoomPlatinum-main/language.enu:48 `GOTBACKPACK = "Picked up a backpack full of ammo!";`
+bdp4;AmmoSuply;item;NAME;Backpack;
+
+# source: BrutalDoomPlatinum-main/DECORATE/ITEMS/Artifact.txt:348 `Inventory.PickupMessage "Quad Rampage!"` the Tag at :350 is a copied "Soulsphere"
+bdp4;QuadSigil;item;NAME;Quad Rampage;
+
+# source: BrutalDoomPlatinum-main/DECORATE/ITEMS/Artifact.txt:375 `Inventory.PickupMessage "Haste Sphere!"` the Tag at :377 is a copied "Soulsphere"
+bdp4;HasteSphere;item;NAME;Haste Sphere;
+
+# source: BrutalDoomPlatinum-main/ZScript/Items/DemonRunes.txt:54 `Inventory.PickupMessage "Revenant Rune!";` no Tag
+bdp4;DemonRuneRevenant;item;NAME;Revenant Rune;
+
+# source: BrutalDoomPlatinum-main/ZScript/Items/DemonRunes.txt:89 `Inventory.PickupMessage "Mancubus Rune!";` no Tag
+bdp4;DemonRuneMancubus;item;NAME;Mancubus Rune;
+
+# source: BrutalDoomPlatinum-main/ZScript/Items/DemonRunes.txt:117 `Inventory.PickupMessage "Baron Of Hell Rune!";` no Tag
+bdp4;DemonRuneBaron;item;NAME;Baron of Hell Rune;
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot2/RiotShield.txt:434 `Inventory.Pickupmessage "You got a Riot Shield! Use it with an MP40!";` no Tag
+bdp4;RiotShieldSpawner;item;NAME;Riot Shield;
+
+# source: BrutalDoomPlatinum-main/ZScript/Weapons/Slot2/RiotShield.txt:443 `A_giveinventory("HasRiotSHield",1)` the pickup grants a carried shield
+# source: BrutalDoomPlatinum-main/DECORATE/WEAPONS/Slot2/Mp40.txt:447 `A_JumpIfInventory("HasRiotShield", 1, "SelectShield")` the MP40's Special Action 2 raises it
+bdp4;RiotShieldSpawner;item;CAT;EQUIPMENT;
+
+# source: BrutalDoomPlatinum-main/DECORATE/ITEMS/WeaponSpawners.txt:480 `A_GiveInventory("AxeCounter",1)` one per axe picked up; Axe.txt:6 MaxAmount 2, Axe.txt:619 a throw spends one
+bdp4;AxeCounter;item;NAME;Axes;
+
+# ================================================================ Doom 64 Retribution (D64RTR[v1.5].WAD)
+# Doom 64 Retribution v1.5 ARMORY and EQUIPMENT facts, GAME d64rtr. Format: Addons/CUSTOM/pda/tools/armory_games.txt.
+# Archive is Mods/Doom 64 - Retribution/D64RTR[v1.5].WAD. Paths are its lump names: DECORATE (lump 5), LANGUAGE
+# (lump 6), LOCKDEFS (lump 16). MAPnn/SCRIPTS is the ACS source lump shipped after that map's TEXTMAP.
+# D64RTR_BRIGHTMAPS.PK3 holds only GLDEFS and brightmaps.
+
+# ========================================================================================= ARMORY
+# ---- Unmaker: the demon keys upgrade it
+
+# source: DECORATE:1323 :1333 :1343 Fire jumps on A_JumpIfInventory("UnmakerUpgrades", 1/2/3), every demon key gives UnmakerUpgrades 1 (:1634 :1668 :1702), so the count decides the level
+d64rtr;64Unmaker;note;FIRE;Each demon key you carry raises it one level, whichever key it is;Fire FireUpgradeOne FireUpgradeTwo
+# source: DECORATE:1326-1327 no key fires every 10 tics (3 + 7), :1336-1337 one key every 7 tics (3 + 4)
+d64rtr;64Unmaker;note;FIRE;With 1 key it fires faster;Fire FireUpgradeOne
+# source: DECORATE:1346-1350 two A_FireCustomMissile("UnmakerLaser") at 1 and -1 degrees, each spends AmmoUse 1 (:1286) since useammo defaults on, every 5 tics
+d64rtr;64Unmaker;note;FIRE;With 2 keys it fires 2 beams for 2 cells, faster again;FireUpgradeTwo
+# source: DECORATE:1358-1362 three lasers at 0 and 3 degrees each side, held fire steps the side beams out to 6, 9 and 12 degrees (Hold1 :1372, Hold2 :1384, Hold3 :1396)
+d64rtr;64Unmaker;note;FIRE;With 3 keys it fires 3 beams for 3 cells that fan out while held;FireUpgradeThree Hold1 Hold2 Hold3
+
+# ========================================================================================= EQUIPMENT
+# ---- Demon keys: the three Unmaker upgrades, no Tag (the card shows the class name)
+
+# source: LOCKDEFS:109 `//$Title "201: Orange Demon Key"` lock 201 needs UnmakerUpgrade1Icon, which 64UnmakerUpgrade1 gives (DECORATE:1635), DECORATE:1611 `// Orange Artifact (First Upgrade)`
+d64rtr;64UnmakerUpgrade1;item;NAME;Orange Demon Key;
+# source: LOCKDEFS:119 `//$Title "202: Purple Demon Key"` lock 202 needs UnmakerUpgrade2Icon (DECORATE:1669), DECORATE:1645 `// Purple Artifact (Second Upgrade)`
+d64rtr;64UnmakerUpgrade2;item;NAME;Purple Demon Key;
+# source: LOCKDEFS:129 `//$Title "203: Cyan Demon Key"` lock 203 needs UnmakerUpgrade3Icon (DECORATE:1703), DECORATE:1679 `// Cyan Artifact (Third Upgrade)`
+d64rtr;64UnmakerUpgrade3;item;NAME;Cyan Demon Key;
+
+# ---- Powerups: names the game's LANGUAGE gives
+
+# source: DECORATE:2177 64Megasphere inherits Tag "$TAG_MEGASPHERE", a string UZDoom 5.0.3 language.csv lacks (the card shows the class name), LANGUAGE:17 `GOTMSPHERE = "Mega Sphere!";`
+d64rtr;64Megasphere;item;NAME;Mega Sphere;
+# source: DECORATE:2212 64InvulnerabilitySphereGiver is a CustomInventory with no Tag, :2220 `Inventory.PickupMessage "$GOTINVUL"`, LANGUAGE:18 `GOTINVUL = "Invulnerability!";`
+d64rtr;64InvulnerabilitySphereGiver;item;NAME;Invulnerability;
+# source: LANGUAGE:19 `GOTINVIS = "Partial Invisibility!";` the pickup message of 64BlurSphere (DECORATE:2182), whose inherited engine Tag reads Blur Artifact
+d64rtr;64BlurSphere;item;NAME;Partial Invisibility;
+# source: LANGUAGE:20 `GOTVISOR = "Light Amplification Goggles!";` the pickup message of 64Infrared (DECORATE:2153), whose inherited engine Tag reads Light Amplification Visor
+d64rtr;64Infrared;item;NAME;Light Amplification Goggles;
+# source: LANGUAGE:21 `GOTSUIT = "Radiation Shield!";` the pickup message of 64RadSuit (DECORATE:2133), whose inherited engine Tag reads Radiation Suit
+d64rtr;64RadSuit;item;NAME;Radiation Shield;
+# source: LANGUAGE:22 `GOTMAP = "Computer Area Map!";` the pickup message of 64Allmap (DECORATE:2123), whose inherited engine Tag reads Computer Map
+d64rtr;64Allmap;item;NAME;Computer Area Map;
+
+# ================================================================ The Golden Souls Remastered (GoldenSouls_Remastered_V1.0_hotfix.pk3)
+# The Golden Souls Remastered ARMORY and EQUIPMENT facts, GAME gsouls. Format: Addons/CUSTOM/pda/tools/armory_games.txt.
+# Archive: Mods/The Golden Souls/GoldenSouls_Remastered_V1.0_hotfix.pk3 (md5 12df1e819e7d71401c00fba75ff2aa4d), on
+# DOOM2.WAD. Paths below are inside it. "maps/X.wad SCRIPTS:n" is line n of that map's SCRIPTS lump, the ACS source
+# shipped beside its BEHAVIOR. Map things were read from all 27 map WADs in maps/ (THINGS or TEXTMAP).
+# Magazine guns keep the loaded rounds in an untagged counter and the reserve, loaded rounds included, in AmmoType1.
+# A shot takes 1 from each (a hand-coded A_TakeInventory plus A_FireBullets' default FBF_USEAMMO), and
+# acs/gs_gen.acs:4-28 GSReloader allows a reload while the counter is below the reserve.
+
+# ============================================================================================ ARMORY
+# ---- NAME
+
+# source: decorate/dec_weps.dec:481 OverandUnder `Inventory.PickupMessage "you got the over and under shotgun!"` no Tag
+gsouls;OverandUnder;figure;NAME;Over and Under Shotgun;
+
+# source: decorate/dec_weps.dec:273 AutoShotgun `Inventory.PickupMessage "You got the semi-automatic shotgun!"` no Tag
+gsouls;AutoShotgun;figure;NAME;Semi-Automatic Shotgun;
+
+# ---- AMMO, AMMO picture, MAGAZINE
+
+# source: decorate/dec_weps.dec:725 Rev_Ammo `Inventory.PickupMessage "Picked up 6 revolver rounds and a speedloader."` with Inventory.Amount 6 (:726). Its Tag "Speedloader" (:732) names the loader. Each shot spends 1 of the pool (AmmoUse 1 :620, A_FireBullets FBF_USEAMMO :667)
+gsouls;Revolver;figure;AMMO;Revolver Rounds;
+
+# source: decorate/items/gsitems.dec:41 `ACTOR ShotgunShells : Shell replaces Shell` Spawn SHE2 A (:55, sprites/item/ammo/SHE2A0.png). The card's SHELA0 is Doom 2's shell pickup, which every map spawns as ShotgunShells. sbarinfo.txt:99 the HUD draws SHE2A0 beside this gun's ammo
+gsouls;OverandUnder;figure;AMMOART;SHE2A0;
+
+# source: decorate/items/gsitems.dec:41 :55 the same ShotgunShells pickup. sbarinfo.txt:105 the HUD draws SHE2A0 beside this gun's ammo
+gsouls;AutoShotgun;figure;AMMOART;SHE2A0;
+
+# source: decorate/dec_weps.dec:603-607 OaU_Shot MaxAmount 2 holds the loaded barrels. Fire takes 1 (:516), ReloadEnd gives 2 (:576), sbarinfo.txt:100 draws it as the loaded count. AmmoType2 is the tagged Shell (:478), so the card finds no magazine
+gsouls;OverandUnder;figure;MAGAZINE;2;Fire Reload ReloadEnd
+
+# ---- FLAGS
+
+# source: decorate/dec_weps.dec:141 Fire `A_FireCustomMissile ("Bulletbill_cannon")`, whose Death runs A_Explode (:198) at the default 128 damage and radius
+gsouls;Cannon;figure;FLAGS;+EXPLOSIVE;Fire
+
+# source: decorate/dec_weps.dec:1110 alt-fire `A_FireCustomMissile ("SpikeBomb",0,1,0,0,0,10)`, SpikeBomb Death `A_Explode(64,64)` at :1223 and :1226-1228
+gsouls;SpikeGun;figure;FLAGS;+EXPLOSIVE;AltFire ContinueFire
+
+# ---- Notes
+
+# source: decorate/dec_weps.dec:531-536 AltFire with no barrel spent and 2 Shell goes to AltFireBegin, which takes 1 Shell by hand (:536) and fires 20 pellets (:548) whose default FBF_USEAMMO spends AmmoUse2 1 Shell (:477). :532 with one barrel spent (OaU_1Shot) it goes to Fire
+gsouls;OverandUnder;note;ALT;Fires both barrels for 2 shells. With one barrel spent it fires the other alone;AltFire AltFireBegin
+
+# source: decorate/dec_weps.dec:322-332 ReloadLoop gives 1 Ammoshotgun per pass (:325) and loops below 8 while the reserve allows (:329-332). :328 A_ReFire("ReloadEnd") ends the reload while Fire is held
+gsouls;AutoShotgun;note;RELOAD;Loads one shell at a time and Fire cuts the reload short;Reload ReloadLoop ReloadEnd
+
+# source: decorate/dec_weps.dec:1069 Fire `A_FireCustomMissile ("SpikePlayer",0,1,-5,0,0)` (Fire2 :1087). SpikePlayer +RIPPER (:1179), +BOUNCEONWALLS +BOUNCEONFLOORS with BounceCount 3 (:1176-1181)
+gsouls;SpikeGun;note;FIRE;Spikes pass through foes and bounce off walls and floors;Fire Fire2
+
+# source: decorate/dec_weps.dec:1032 AmmoUse2 10, :1110 SpikeBomb fired with useammo 1. SpikeBomb Bouncecount 2 (:1212), Death A_Explode(64,64) (:1223) and 20 SpikePlayer spikes (:1224). :1115 A_Refire repeats it while held
+gsouls;SpikeGun;note;ALT;Costs 10 spikes. Fires a bouncing bomb that explodes and scatters 20 spikes;AltFire ContinueFire AltReadyToFire
+
+# source: decorate/dec_weps.dec:1280 Fire `A_RailAttack(700, 0, 1, ...)` with no limit argument, so the rail hits every actor on its line (Fire2 the same at :1309)
+gsouls;RailBow;note;FIRE;Fires a rail that hits every foe in its path;Fire Fire2
+
+# source: decorate/dec_weps.dec:1290-1296 AltFire gives IronSightSniper and A_ZoomFactor(4.0) into Ready2. Pressed again it takes the token and zooms back to 1.0 (:1297-1301). Fire while zoomed runs Fire2 (:1267)
+gsouls;RailBow;note;ALT;Toggles a 4x scope;AltFire Ready2 Fire2
+
+# ============================================================================================ EQUIPMENT
+# ---- Names
+
+# source: dec_item.txt:325 1UPMedkit `Inventory.PickupMessage "Picked up a portable medkit."`, Tag "PortableMedkit" (:322). The hub shop sells it: maps/MAP00.wad SCRIPTS:608 "Portable Medkit - price: 80 coins", :624 GiveInventory("1UPMedkit", 1). Its DoomEdNum 13009 is placed in no map
+gsouls;1UPMedkit;item;NAME;Portable Medkit;
+
+# source: decorate/dec_weps.dec:725 Rev_Ammo `"Picked up 6 revolver rounds and a speedloader."` with Amount 6 (:726). The pool counts rounds (Tag "Speedloader" :732 names the loader)
+gsouls;Rev_Ammo;item;NAME;Revolver Rounds;
+
+# source: dec_item.txt:35 Coin_pickup `Inventory.PickupMessage "Picked up a coin"`, gives Gold_Coin (:48) Tag "Coin" (:61). DoomEdNum 13003 placed in 21 maps
+gsouls;Coin_pickup;item;NAME;Coin;
+
+# source: dec_item.txt:66 Coin_Disappear `"Picked up a coin"` (:73) is the coin monsters drop (dec_enem.txt:554 :710 :841, dec_item.txt:121 Coin_Disappear_Move). It fades and removes itself after its Spawn frames (dec_item.txt:89-94). The name keeps it apart from Coin_pickup's row
+gsouls;Coin_Disappear;item;NAME;Dropped Coin;
+
+# source: dec_item.txt:141 Big_Coin_pickup `"Picked up a big coin, nice job!"`, gives Big_Coin (:150) Tag "BigCoin" (:160). DoomEdNum 13004 placed in 12 maps, maps/MAP00.wad SCRIPTS:15 `"/3 Big Coins"`
+gsouls;Big_Coin_pickup;item;NAME;Big Coin;
+
+# source: dec_item.txt:179 Star_Soul_pickup `"YOU GOT A GOLDEN SOUL!"`, gives Star_Soul (:188) Tag "GoldenSoul" (:215). DoomEdNum 13005 placed in 15 maps
+gsouls;Star_Soul_pickup;item;NAME;Golden Soul;
+
+# source: dec_item.txt:256 Red_Coin_pickup `"Picked up a red coin"`. DoomEdNum 13006 placed in 8 maps
+gsouls;Red_Coin_pickup;item;NAME;Red Coin;
+
+# source: dec_item.txt:299 Star_Soul_fake `"YOU GOT A GOLDEN SOUL, OR MAYBE NOT!"`, its Use spawns a MummySoul (:308). DoomEdNum 13008 placed once, maps/Map07.wad
+gsouls;Star_Soul_fake;item;NAME;Fake Golden Soul;
+
+# ---- Rows the game never places
+# Each DoomEdNum below appears in none of the 27 map WADs in maps/. No maps SCRIPTS lump, acs/gs_gen.acs, DECORATE or
+# ZScript file names the class (give, spawn, DropItem or replaces), and mapinfo.txt has no DoomEdNums block.
+# Monsters that drop Doom items (zombies 3004, sergeants 9, chaingunners 65, SS 84) are placed in no map.
+
+# source: DoomEdNum 2022 in no map WAD, the class named nowhere in the archive
+gsouls;InvulnerabilitySphere;item;ROW;-;
+# source: DoomEdNum 2013 in no map WAD, the class named nowhere in the archive
+gsouls;Soulsphere;item;ROW;-;
+# source: DoomEdNum 83 in no map WAD, the class named nowhere in the archive
+gsouls;Megasphere;item;ROW;-;
+# source: DoomEdNum 2024 in no map WAD, the class named nowhere in the archive
+gsouls;BlurSphere;item;ROW;-;
+# source: DoomEdNum 2025 in no map WAD, the class named nowhere in the archive
+gsouls;RadSuit;item;ROW;-;
+# source: DoomEdNum 2045 in no map WAD, the class named nowhere in the archive
+gsouls;Infrared;item;ROW;-;
+# source: DoomEdNum 2026 in no map WAD, the class named nowhere in the archive
+gsouls;Allmap;item;ROW;-;
+# source: DoomEdNum 2023 in no map WAD, the class named nowhere in the archive
+gsouls;Berserk;item;ROW;-;
+# source: DoomEdNum 5 in no map WAD, the class named nowhere in the archive
+gsouls;BlueCard;item;ROW;-;
+# source: DoomEdNum 6 in no map WAD, the class named nowhere in the archive
+gsouls;YellowCard;item;ROW;-;
+# source: DoomEdNum 13 in no map WAD, the class named nowhere in the archive
+gsouls;RedCard;item;ROW;-;
+# source: DoomEdNum 40 in no map WAD, the class named nowhere in the archive
+gsouls;BlueSkull;item;ROW;-;
+# source: DoomEdNum 39 in no map WAD, the class named nowhere in the archive
+gsouls;YellowSkull;item;ROW;-;
+# source: DoomEdNum 38 in no map WAD, the class named nowhere in the archive
+gsouls;RedSkull;item;ROW;-;
+
+# ================================================================ Legacy of Rust, Doom 64: Unseen Evil
+# Legacy of Rust and Doom 64: Unseen Evil: ARMORY and EQUIPMENT facts for tools/armory_games.txt.
+# rust: DOOM2.WAD + Mods/Doom - Legacy of Rust/legacy_of_rust.wad, legacy_of_rust_res.wad, legacy_of_rust_weap.wad
+#   on UZDoom 5.0.3. Sources read "<wad>:<LUMP>:<line>"; engine sources read "uzdoom.pk3 <path>:<line>".
+#   legacy_of_rust.wad:DEHACKED and legacy_of_rust_weap.wad:DEHACKED are byte-identical, as are their DECOHACK
+#   lumps (the readable source the DEHACKED was compiled from). legacy_of_rust_res.wad:DEHACKED edits no weapon,
+#   ammo or string. UZDoom installs all three patches (run_rust_s1.log "Adding dehacked patch ... Patch installed",
+#   "Unknown key Carousel icon encountered in Weapon 5/6").
+#   Every rust row holds only while that DEHACKED is loaded. It rewrites Doom's own PlasmaRifle, BFG9000 and Cell,
+#   which exist in every Doom game, so none of these rows may apply to plain Doom.
+# d64ue: DOOM2.WAD + Mods/Doom 64 - Unseen Evil/D64UnseenEvil-v1.0.3.pk3. Paths are inside the pk3.
+# Classes are spelled as their declarations spell them.
+
+# ============================================================================================ rust: ARMORY
+# ---- The plasma rifle is the Incinerator
+
+# source: legacy_of_rust.wad:DECOHACK:27 `alias weapon Incinerator WP_PLASMA`, :1525 `weapon Incinerator "Incinerator"`, :55 IncineratorPickup is MTF_PLASMARIFLE (DEHACKED:24 Thing 77 (Incinerator), Initial frame 1450 = PLAS B, :2735). DEHACKED:3791 GOTPLASMA = You got the incinerator!
+rust;PlasmaRifle;figure;NAME;Incinerator;
+# source: legacy_of_rust.wad:DECOHACK:1527 the Incinerator's AmmoType AM_CELL, :1854 `ammo AM_CELL "Fuel"` (DEHACKED:3522 Ammo 2 (Fuel)), DEHACKED:3789 GOTCELL = Picked up a fuel can.
+rust;PlasmaRifle;figure;AMMO;Fuel;
+# source: legacy_of_rust.wad:DECOHACK:1552 each shot fires IncineratorFlame, whose death frames run A_RadiusDamage(5, 64) six times (:1594 :1597 :1600 :1603 :1606 :1609, INCINERATOR_BURN_DAMAGE and _RADIUS :254-255) with +FORCERADIUSDMG (:1576). DEHACKED:3702-3708 are the compiled RadiusDamage pointers
+rust;PlasmaRifle;figure;FLAGS;+EXPLOSIVE;
+# source: legacy_of_rust.wad:DECOHACK:1586-1613 the flame's death state holds 22 two-tic frames (about 1.3 seconds) with a 64-unit burst every few frames
+rust;PlasmaRifle;note;FIRE;Flames linger where they land and keep burning anything close;
+
+# ---- The BFG 9000 is the Calamity Blade. PER SHOT 10 is right: the Heatwave's AmmoPerShot, spent per charge step
+
+# source: legacy_of_rust.wad:DECOHACK:28 `alias weapon Heatwave WP_BFG`, :56 HeatwavePickup is MTF_BFG (DEHACKED:19 Thing 73, Initial frame 1562 = BFUG B, :3490), :1838 PickupMessage ID24_GOTCALAMITYBLADE. DEHACKED:3788 GOTBFG9000 = You got the calamity blade!  Hot damn!
+rust;BFG9000;figure;NAME;Calamity Blade;
+# source: legacy_of_rust.wad:DECOHACK:1639 the Heatwave's AmmoType AM_CELL, :1854 `ammo AM_CELL "Fuel"` (DEHACKED:3522 Ammo 2 (Fuel))
+rust;BFG9000;figure;AMMO;Fuel;
+# source: legacy_of_rust.wad:DECOHACK:1640 AmmoPerShot 10 (DEHACKED:3519 Ammo per shot = 10). charge1-charge5 (:1656-1688) each run A_ConsumeAmmo() for the weapon's 10 (uzdoom.pk3 zscript/actors/mbf21.zs:453-454), A_RefireTo moves on while fire is held and A_CheckAmmo fires early when fuel runs short. fire1-fire5 (:1689-1751) launch 3, 6, 9, 12 and 15 waves. No A_FireBFG remains, so Doom's 40 (deh.BFGCells, zscript/actors/doom/weaponbfg.zs:100) never applies
+rust;BFG9000;note;FIRE;Hold to charge. Each step adds 3 blades for 10 more fuel, up to 15 blades for 50;
+# source: legacy_of_rust.wad:DECOHACK:1802 each HeatwaveSpawner spawns a HeatwaveRipper, which has +RIP (:1819) and 10 damage (:1809, HEATWAVE_RIPPER_DAMAGE :257)
+rust;BFG9000;note;FIRE;The blades pass through every foe in their path;
+
+# ---- UZDoom's own ID24 weapons share slots 6 and 7 (uzdoom.pk3 zscript/actors/doom/doomplayer.zs:45-46). LoR never places them
+
+# source: uzdoom.pk3 mapinfo/doomitems.txt:205 ID24Incinerator is DoomEdNum -28619. No thing of legacy_of_rust.wad MAP01-MAP16 or MAP99 has a negative type (THINGS scan of all 17 maps). LoR's Incinerator is type 2004 (19 placements, MAP04-MAP15 and MAP99), the DEHACKED-edited PlasmaRifle. No DEHACKED, DECOHACK or UMAPINFO line names the class. Its pickup frame INCN A (zscript/actors/doom/id24/id24incinerator.zs:36) is in no loaded file, which is why its card shows hands
+rust;ID24Incinerator;figure;CARD;-;
+# source: uzdoom.pk3 mapinfo/doomitems.txt:204 ID24CalamityBlade is DoomEdNum -28620. No LoR map places a negative type. LoR's Calamity Blade is type 2006 (9 placements, MAP06-MAP16 and MAP99), the DEHACKED-edited BFG9000. Its pickup frame CBLD A (zscript/actors/doom/id24/id24calamityblade.zs:169) is in no loaded file
+rust;ID24CalamityBlade;figure;CARD;-;
+
+# ============================================================================================ rust: EQUIPMENT
+
+# source: legacy_of_rust.wad:DECOHACK:1854 `ammo AM_CELL "Fuel"` (DEHACKED:3522 Ammo 2 (Fuel)), :57-58 the cell pickups are FuelAmmoSmall and FuelAmmoLarge (frames CELL B :1869, CELP B :1883). DEHACKED:3789-3790 GOTCELL = Picked up a fuel can. GOTCELLBOX = Picked up a fuel tank.
+rust;Cell;item;NAME;Fuel;
+
+# ============================================================================================ d64ue: ARMORY
+
+# source: zscript/d64ue/weapons/rocketlauncher.zsc:28 A_FireMissile spawns Rocket, which D64UE_Rocket replaces (:54). Its Death runs A_Explode (:114). The weapon sets no +WEAPON.EXPLOSIVE (:3-12)
+d64ue;RocketLauncher64;figure;FLAGS;+EXPLOSIVE;Fire D64UE_Rocket::Death
+# source: zscript/items/ammo.zsc:81 D64UE_RocketAmmo replaces RocketAmmo and spawns as RCKT A (:91), sprites/pickups/ammo/RCKTA0. The pk3 ships no ROCKA0, so the card's ROCKA0 is Doom II's rocket from DOOM2.WAD
+d64ue;RocketLauncher64;figure;AMMOART;RCKTA0;D64UE_RocketAmmo::Spawn
+# source: zscript/d64ue/weapons/unmaker.zsc:109 DepleteAmmo(false, true, 1) takes 1 cell per shot. :102 reads D64UE_ArtifactLevel, which each artifact pickup raises by 1 (:36). Level 1 cuts the 8-tic shot (:186) to 5 (:118), level 2 fires 2 beams at 4 tics (:122-125), level 3 fires 3 (:128-129). Artifacts spawn in BFG spots once a player holds the Unmaker, Orange then Teal then Purple (zscript/d64ue/weapons/aaa-spawners.zsc:23-36)
+d64ue;D64UE_Weapon_Unmaker;note;FIRE;Artifacts found in BFG spots upgrade it. The first speeds it up, the second adds a beam and the third another, still 1 cell a shot;Fire
+
+# ============================================================================================ d64ue: EQUIPMENT
+# ---- Keys: the D64UE pickups print "You pick up a ... keycard" (zscript/items/keys.zsc:41) and give the engine's keys
+
+# source: zscript/items/keys.zsc:79 D64UE_BlueCard PickupMessage "$GOTBLUECARD_D64", LANGUAGE.enu:24 "%s a blue keycard.", gives BlueCard (:80), whose Tag is "Blue Keycard" (uzdoom.pk3 language.csv:4649)
+d64ue;BlueCard;item;NAME;Blue Keycard;
+# source: zscript/items/keys.zsc:105 D64UE_YellowCard "$GOTYELLOWCARD_D64", LANGUAGE.enu:23 "%s a yellow keycard.", gives YellowCard (:106), Tag "Yellow Keycard" (uzdoom.pk3 language.csv:4805)
+d64ue;YellowCard;item;NAME;Yellow Keycard;
+# source: zscript/items/keys.zsc:53 D64UE_RedCard "$GOTREDCARD_D64", LANGUAGE.enu:22 "%s a red keycard.", gives RedCard (:54), Tag "Red Keycard" (uzdoom.pk3 language.csv:4768)
+d64ue;RedCard;item;NAME;Red Keycard;
+# source: zscript/items/keys.zsc:157 D64UE_BlueSkull "$GOTBLUESKULL_D64", LANGUAGE.enu:28 "%s a skull key.", gives BlueSkull (:158), Tag "Blue Skull Key" (uzdoom.pk3 language.csv:4651)
+d64ue;BlueSkull;item;NAME;Blue Skull Key;
+# source: zscript/items/keys.zsc:183 D64UE_YellowSkull "$GOTYELLOWSKULL_D64", LANGUAGE.enu:27 "%s a yellow skull key.", gives YellowSkull (:184), Tag "Yellow Skull Key" (uzdoom.pk3 language.csv:4806)
+d64ue;YellowSkull;item;NAME;Yellow Skull Key;
+# source: zscript/items/keys.zsc:131 D64UE_RedSkull "$GOTREDSKULL_D64", LANGUAGE.enu:26 "%s a red skull key.", gives RedSkull (:132), Tag "Red Skull Key" (uzdoom.pk3 language.csv:4770)
+d64ue;RedSkull;item;NAME;Red Skull Key;
+
+# ---- Powerups: these D64UE classes carry no Tag, so the card reads their class names. The game names them in its pickup messages
+
+# source: zscript/powerups.zsc:52 D64UE_BlurSphere PickupMessage "$GOTINVIS", uzdoom.pk3 language.csv:1450 GOTINVIS = "Partial Invisibility". No Tag in :42-66
+d64ue;D64UE_BlurSphere;item;NAME;Partial Invisibility;
+# source: zscript/powerups.zsc:101 D64UE_InvulnSphere PickupMessage "$GOTINVUL", uzdoom.pk3 language.csv:1451 GOTINVUL = "Invulnerability!". No Tag in :90-112
+d64ue;D64UE_InvulnSphere;item;NAME;Invulnerability;
+# source: zscript/powerups.zsc:123 D64UE_Infrared PickupMessage "$GOTVISOR", uzdoom.pk3 language.csv:1489 GOTVISOR = "Light Amplification Visor". No Tag in :114-132
+d64ue;D64UE_Infrared;item;NAME;Light Amplification Visor;
+# source: zscript/powerups.zsc:150 D64UE_RadSuit PickupMessage "$GOTSUIT", uzdoom.pk3 language.csv:1482 GOTSUIT = "Radiation Shielding Suit". No Tag in :142-160
+d64ue;D64UE_RadSuit;item;NAME;Radiation Shielding Suit;
+
+# ---- Ammo picture. run_d64ue_s1.log lists no AMMO rows at all (see the report); this row applies once they return
+
+# source: zscript/items/ammo.zsc:81 D64UE_RocketAmmo replaces RocketAmmo and spawns as RCKT A (:91), sprites/pickups/ammo/RCKTA0. The pk3 ships no ROCKA0
+d64ue;RocketAmmo;item;ART;RCKTA0;D64UE_RocketAmmo::Spawn
+
+# ================================================================ Siren: Episode One (Siren - Episode One.pk3, SirenMaster/ stripped)
+# Siren: Episode One ARMORY and EQUIPMENT facts, GAME siren. Format: Addons/CUSTOM/pda/tools/armory_games.txt.
+# Archive: Mods/Siren/Siren - Episode One.pk3 on DOOM2.WAD. Every lump sits under SirenMaster/, which the engine
+# strips; paths below leave it out. "Maps/Map02.wad/SCRIPTS:n" is line n of that map's SCRIPTS lump (the ACS source
+# shipped beside its BEHAVIOR), likewise DIALOGUE. Map things were read from TEXTMAP of the episode's three maps,
+# Map01-Map03 (MAPINFO:349-374), all skills. Live code is what zscript.zs and DECORATE.siren include: the DEC/weapons,
+# DEC/items/Keys.txt and DEC/items/HEALTH.txt copies of these classes are dead (DECORATE.siren:19-28 :66-67).
+# Magazine guns keep loaded rounds in an untagged AmmoType1 and the reserve in AmmoType2. The base weapon sets
+# AmmoUse 0 (Rhenium/Weapons/SI_BaseWeapon.zc:23-24) and only the minigun raises it (SI_Minigun.zs:30). The others
+# take ammo by hand, and a magazine reload moves 1 reserve round per loaded round, so PER SHOT counts AMMO units.
+
+# ============================================================================================ ARMORY
+# ---------------------------------------------------------------------------------------------- Knife
+
+# source: Rhenium/Weapons/SI_Melee.zs:42 `//+WEAPON.MELEEWEAPON` commented out. Every stab fires KnifeAttack (:208), a FastProjectile of Speed 15 that lives 2 tics (DEC/weapons/PlayerProjectiles.txt:185 :193), about 30 units of reach
+siren;Knife;figure;FLAGS;+MELEE;Fire LeftStab Fire2 HoldFire AltFire
+
+# source: Rhenium/Weapons/SI_Melee.zs:90-91 the knife's own Spawn is `RIFL A -1`, the Ripley's pickup frame (Rhenium/Weapons/SI_Rifle.zs:175). The knife is a start item (Silicon/SirenPlayer.zc:24) and the pk3 has no floor sprite for it. KDWNI0 is the last frame of its draw (SI_Melee.zs:96)
+siren;Knife;figure;ART;KDWNI0;Spawn Select
+
+# source: Rhenium/Weapons/SI_Melee.zs:204 :179 Fire still held mid-stab goes to HoldFire, which waits while held (:220-221) then fires 7 KnifeAttack with A_recoil(-4) each (:223). LANGUAGE.ENU:13 "Try holding FIRE"
+siren;Knife;note;FIRE;Hold Fire and let go for a lunging flurry of stabs;LeftStab Fire2 HoldFire
+
+# source: Rhenium/Weapons/SI_Melee.zs:63-84 a Fire press during LeftStab, RightHook or CenterStab sets combo 1, 2 or 3, which lead to RightHook (:212), CenterStab (:275) and Uppercut (:192)
+siren;Knife;note;FIRE;Tap Fire again during a swing to chain a hook, a stab and an uppercut;Fire LeftStab RightHook CenterStab Uppercut
+
+# source: Rhenium/Weapons/SI_Melee.zs:67 :75 :83 an Alt-fire press during a swing sets combo 5: Combo from a stab (:184 :215), DragonPunch from the hook or center stab (:278 :327). LANGUAGE.ENU:13 "quickly pressing FIRE then ALT FIRE"
+siren;Knife;note;ALT;Alt-fire during a swing ends the chain in a slashing combo or a rising punch;LeftStab Fire2 RightHook CenterStab Combo DragonPunch
+
+# source: Rhenium/Weapons/SI_Melee.zs:369 Alt-fire still held 5 tics in goes to HoldAlt, which sets block (:231). ModifyDamage cuts "melee" damage to a third while blocking (:56). Imps and Bulldogs strike with DamageType Melee (DEC/monsters/MonsterProjectiles.txt:11 :111). LANGUAGE.ENU:12
+siren;Knife;note;ALT;Tap to kick or hold to block. A blocked melee hit does a third of its damage;AltFire Kick Kick1 HoldAlt HoldLoop
+
+# source: Rhenium/Weapons/SI_Melee.zs:341 A_CheckFloor sends Alt-fire to Kick only on the ground, in the air it falls into FlyingKickAttack (:348), random(35,160) against the kick's random(20,50) (DEC/weapons/PlayerProjectiles.txt:235 :209). Crouched, Kick goes to UpperCut (SI_Melee.zs:368)
+siren;Knife;note;ALT;In the air it is a stronger flying kick. Crouched it is an uppercut;AltFire Kick Uppercut
+
+# source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected weave, respirator, bandage, medkit or syringe (:316-338) and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item". The knife's Ready allows it (SI_Melee.zs:101)
+siren;Knife;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+
+# ---------------------------------------------------------------------------------------------- APX-8 (Si_Pistol)
+
+# source: Rhenium/Weapons/SI_pistol.zs:229 A_Takeinventory("PistolAmmoLoaded",1) per shot (:279 aimed). Reload moves 1 HammerPoint per round (:432-433)
+siren;Si_Pistol;figure;PER SHOT;1;Fire FireAnimate Fire2
+
+# source: Rhenium/Weapons/SI_pistol.zs:275 the aimed Pistol_Bullet flies at angle 0 and pitch 0, the hip shot spreads frandom(-1,1) (:216)
+siren;Si_Pistol;note;ALT;Aims down the sights. Aimed shots have no spread;AltFire Fire2
+
+# source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected item and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item"
+siren;Si_Pistol;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+
+# source: KEYCONF.txt:12-13 "Quick Knife" is +User2, bound to Q. Rhenium/Weapons/SI_BaseWeapon.zc:180-202 User2 fires KnifeAttack (:188 :194). A second press while QMSeq is held goes to QuickKick (:183 :204-214)
+siren;Si_Pistol;note;KEYS;Quick Knife slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
+
+# ---------------------------------------------------------------------------------------------- Combat Shotgun (SI_Shotgun)
+
+# source: Rhenium/Weapons/SI_shotgun.zs:172 A_Takeinventory("ShotgunAmmoLoaded",1) for 9 SH_Bullet (:177, buck 9 at :111). Aimed: 1 for 13 pellets (:334 :337)
+siren;SI_Shotgun;figure;PER SHOT;1;Fire Zoom.Fire
+
+# source: Rhenium/Weapons/SI_shotgun.zs:337 13 SH_Bullet at frandom(-1.5,1.5), the hip shot fires 9 at frandom(-3,3) (:177)
+siren;SI_Shotgun;note;ALT;Aims down the sights. Aimed shots fire 13 pellets in a tighter spread;AltFire Zoom.Fire
+
+# source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected item and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item"
+siren;SI_Shotgun;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+
+# source: KEYCONF.txt:12-13 "Quick Knife" is +User2, bound to Q. Rhenium/Weapons/SI_BaseWeapon.zc:180-202 User2 fires KnifeAttack (:188 :194). A second press while QMSeq is held goes to QuickKick (:183 :204-214)
+siren;SI_Shotgun;note;KEYS;Quick Knife slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
+
+# ---------------------------------------------------------------------------------------------- Yellowboy Shotgun
+
+# source: Rhenium/Weapons/Si_YellowBoy.zs:10 `Inventory.PickupMessage "$Got the YellowBoy Shotgun"`, no Tag. MENUDEF:209 credits "Yellowboy Shotgun:"
+siren;YellowBoyShotgun;figure;NAME;Yellowboy Shotgun;
+
+# source: Rhenium/Weapons/Si_YellowBoy.zs:76 A_Takeinventory("YellowBoyAmmoLoaded",1) after 13 Yellow_Bullet (:69). Reload loads 1 shell per round (:131-132)
+siren;YellowBoyShotgun;figure;PER SHOT;1;Fire
+
+# source: Rhenium/Weapons/Si_YellowBoy.zs:186-191 AltFire spins into Fire2, which needs 2 loaded (:153), takes 2 (:164), fires A_FireBullets (16, 10, 24, 20, "ZShotgunPuff") (:167) and A_recoil(20) (:160)
+siren;YellowBoyShotgun;note;ALT;Spins the gun, then fires a 24-pellet blast for 2 shells that shoves you back;AltFire Fire2
+
+# source: Rhenium/Weapons/Si_YellowBoy.zs:131-132 each pass loads 1 shell, :136 A_Refire fires while Fire is held
+siren;YellowBoyShotgun;note;RELOAD;Loads one shell at a time and holding Fire cuts the reload short;ReloadLoop
+
+# source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected item and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item"
+siren;YellowBoyShotgun;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+
+# source: KEYCONF.txt:12-13 "Quick Knife" is +User2, bound to Q. Rhenium/Weapons/SI_BaseWeapon.zc:180-202 User2 fires KnifeAttack (:188 :194). A second press while QMSeq is held goes to QuickKick (:183 :204-214)
+siren;YellowBoyShotgun;note;KEYS;Quick Knife slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
+
+# ---------------------------------------------------------------------------------------------- Ripley M41B (SI_Rifle)
+
+# source: Rhenium/Weapons/SI_Rifle.zs:303-346 FireAnimate fires 4 Rifle_Bullet, each with A_Takeinventory("RifleAmmoLoaded",1) (:313 :327 :335 :343). Reload moves 1 CAR round per round (:535-536)
+siren;SI_Rifle;figure;PER SHOT;4;Fire FireAnimate
+
+# source: Rhenium/Weapons/SI_Rifle.zs:294 Rifle_Auto sends Fire to AutoFire (:265-280), 1 round (:273) and A_refire (:277). Maps/Map01.wad/DIALOGUE:1445-1452 the gun shop sells it, "Rifle Can be fired in full auto!"
+siren;SI_Rifle;note;FIRE;Fires a 4-round burst. The full-auto upgrade fires one round at a time while held;FireAnimate AutoFire
+
+# source: Rhenium/Weapons/SI_Rifle.zs:369 :384 aimed RifleADS_Bullet at angle 0, 1 round each (:372 :387), with the Scope overlay (:429)
+siren;SI_Rifle;note;ALT;Aims through the scope. Aimed shots fire single rounds with no spread;AltFire Fire2 Muzzle1 Muzzle2
+
+# source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected item and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item"
+siren;SI_Rifle;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+
+# source: KEYCONF.txt:12-13 "Quick Knife" is +User2, bound to Q. Rhenium/Weapons/SI_BaseWeapon.zc:180-202 User2 fires KnifeAttack (:188 :194). A second press while QMSeq is held goes to QuickKick (:183 :204-214)
+siren;SI_Rifle;note;KEYS;Quick Knife slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
+
+# ---------------------------------------------------------------------------------------------- Concorde Minigun
+
+# source: Rhenium/Weapons/SI_Minigun.zs:5 MinigunAmmo `Inventory.PickupMessage "MinigunAmmo."`, no Tag. Rhenium/Armour/Armour.zc:141 the backpack gives "Minigunammo"
+siren;ConcordeMinigun;figure;AMMO;Minigun Ammo;
+
+# source: Rhenium/Weapons/SI_Minigun.zs:17 MinigunAmmo's Spawn is PINA E, the shell icon ShotgunAmmo uses (Rhenium/Weapons/SI_shotgun.zs:43). Its own Inventory.Icon is CALOA0 (SI_Minigun.zs:11), a belt of rounds
+siren;ConcordeMinigun;figure;AMMOART;CALOA0;MinigunAmmo::Spawn
+
+# source: Rhenium/Weapons/SI_Minigun.zs:97-139 each Hold loop fires 3 Nail_Bullet (:105 :121 :134) before A_ReFire
+siren;ConcordeMinigun;note;FIRE;Each pull fires at least 3 rounds;Fire Hold
+
+# source: Rhenium/Weapons/SI_Minigun.zs:153-228 Fire2 fires 8 Nail_Bullet at frandom(-1,1), the primary spreads frandom(-2,2) (:105). The 8 rounds come off together with A_Takeinventory("MinigunAmmo",8) (:229)
+siren;ConcordeMinigun;note;ALT;Fires a tighter 8-round burst for 8 rounds;AltFire Fire2
+
+# source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected item and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item"
+siren;ConcordeMinigun;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+
+# source: KEYCONF.txt:12-13 "Quick Knife" is +User2, bound to Q. Rhenium/Weapons/SI_BaseWeapon.zc:180-202 User2 fires KnifeAttack (:188 :194). A second press while QMSeq is held goes to QuickKick (:183 :204-214)
+siren;ConcordeMinigun;note;KEYS;Quick Knife slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
+
+# ---------------------------------------------------------------------------------------------- Flamethrower
+
+# source: Rhenium/Weapons/SI_FlameThrower.zs:80 `Inventory.PickupMessage "Picked up The FlameThrower"`, no Tag
+siren;TheFlameThrower;figure;NAME;Flamethrower;
+
+# source: Rhenium/Weapons/SI_FlameThrower.zs:247 FlameThrowerAmmo `Inventory.PickupMessage "FlameThrowerFuel"`, no Tag
+siren;TheFlameThrower;figure;AMMO;Flamethrower Fuel;
+
+# source: Rhenium/Weapons/SI_FlameThrower.zs:165 `FLTH AABBCCD 0` fires 7 FlackBall, each with A_takeinventory("FlameThrowerAmmo",2)
+siren;TheFlameThrower;figure;PER SHOT;14;Fire Hold
+
+# source: Rhenium/Weapons/SI_FlameThrower.zs:162 A_refire loops Hold while Fire is held, each loop cuts the spread by 0.2 (:160). Letting go fires the volley (:165) and resets the spread to 5 (:169)
+siren;TheFlameThrower;note;FIRE;Hold Fire to tighten the spread and let go to fire 7 fireballs;Fire Hold
+
+# source: Rhenium/Weapons/SI_FlameThrower.zs:152 Fire with Alt-fire held goes to FlamethrowerFire, whose FLTH FGFGFG 2 frames each fire FlamesThrown and take 1 fuel (:189-200), repeating while Alt-fire is held (:203)
+siren;TheFlameThrower;note;ALT;Hold Alt-fire and press Fire for a stream of flame. It burns about 17 fuel a second;Fire FlamethrowerFire
+
+# source: Rhenium/Weapons/SI_FlameThrower.zs:227-232 each 2-tic BAltHold frame sprays WaterThrown and takes 1 fuel. WaterThrown leaves a GasolenePuddle (Rhenium/Bullets/ThrownFlames.zs:405), shootable with 1 health (:477 :479), whose Death raises a FirePillar (:511) that burns what touches it (Nitrogen/Fire.zc:74)
+siren;TheFlameThrower;note;ALT;Hold to spray fuel that pools on the floor, about 17 a second. A pool bursts into flame when it takes damage;AltFire BAltHold
+
+# source: Maps/Map02.wad/SCRIPTS:396-399 with TheFlameThrower in hand and Use held, a fuel pump gives 1 FlameThrowerammo per tic (Maps/Map03.wad/SCRIPTS:34-37 the same)
+siren;TheFlameThrower;note;RELOAD;Refill it at fuel pumps by holding Use with it in hand;
+
+# source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected item and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item"
+siren;TheFlameThrower;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+
+# source: KEYCONF.txt:12-13 "Quick Knife" is +User2, bound to Q. Rhenium/Weapons/SI_BaseWeapon.zc:180-202 User2 fires KnifeAttack (:188 :194). A second press while QMSeq is held goes to QuickKick (:183 :204-214)
+siren;TheFlameThrower;note;KEYS;Quick Knife slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
+
+# ---------------------------------------------------------------------------------------------- GEP Rifle (PlasmaGun)
+# Episode One never gives it. The rows after CARD describe the gun for a stack that keeps the card.
+
+# source: Rhenium/Weapons/SI_PlasmaRifle.zs:1 PlasmaGun replaces PlasmaRifle, uzdoom.pk3/mapinfo/doomitems.txt:89 2004 = PlasmaRifle, and no thing of type 2004 on Map01-Map03
+# source: no DropItem, A_SpawnItem, GiveInventory, ACS spawn, map DIALOGUE, user_drop or Thing_Spawn names PlasmaGun or PlasmaRifle. The only other mention is Silicon/SirenPlayer.zc:43 Player.WeaponSlot 6, "PlasmaRifle"
+siren;PlasmaGun;figure;CARD;-;
+
+# ========================================================================================= EQUIPMENT
+# ---- Doom's keys: no map places or gives them. lockdefs.txt:4 ClearLocks, and every locked line on Map01-Map03 uses
+# locknumber 1-7 (Map01 1-3, Map02 4-6, Map03 4 6 7), Siren's biometric cards (lockdefs.txt:6-71). Doom's keys appear only
+# in locks 101 and 129-229, which no line uses, and in DEC/items/Keys.txt, which DECORATE.siren:67 leaves out. No map
+# SCRIPTS, BEHAVIOR or DIALOGUE names them (the Insert*card scripts of Maps/Map01.wad/SCRIPTS:254-285 only move floors).
+
+# source: uzdoom.pk3/mapinfo/doomitems.txt:3 5 = BlueCard (no thing of type 5 on Map01-Map03)
+siren;BlueCard;item;ROW;-;
+# source: uzdoom.pk3/mapinfo/doomitems.txt:4 6 = YellowCard (no thing of type 6 on Map01-Map03)
+siren;YellowCard;item;ROW;-;
+# source: uzdoom.pk3/mapinfo/doomitems.txt:10 13 = RedCard (no thing of type 13 on Map01-Map03)
+siren;RedCard;item;ROW;-;
+# source: uzdoom.pk3/mapinfo/doomitems.txt:36 40 = BlueSkull (no thing of type 40 on Map01-Map03)
+siren;BlueSkull;item;ROW;-;
+# source: uzdoom.pk3/mapinfo/doomitems.txt:35 39 = YellowSkull (no thing of type 39 on Map01-Map03)
+siren;YellowSkull;item;ROW;-;
+# source: uzdoom.pk3/mapinfo/doomitems.txt:34 38 = RedSkull (no thing of type 38 on Map01-Map03)
+siren;RedSkull;item;ROW;-;
+
+# ---- Pickups in Doom powerup places that no map places. None of these classes, nor the Doom class each replaces,
+# is named by a DropItem, spawner, GiveInventory, map SCRIPTS, DIALOGUE or user_drop field.
+
+# source: DEC/items/ARTIFACT.txt:1 SI_Map replaces Allmap, uzdoom.pk3/mapinfo/doomitems.txt:108 2026 = Allmap (no thing of type 2026 on Map01-Map03)
+siren;SI_Map;item;ROW;-;
+# source: DEC/items/ARTIFACT.txt:43 BdMegaSphere replaces Megasphere, uzdoom.pk3/mapinfo/doomitems.txt:79 83 = Megasphere (no thing of type 83 on Map01-Map03)
+siren;BdMegaSphere;item;ROW;-;
+# source: Rhenium/Armour/Armour.zc:507 InvHelmet replaces invulnerabilitysphere, uzdoom.pk3/mapinfo/doomitems.txt:104 2022 = InvulnerabilitySphere (no thing of type 2022 on Map01-Map03)
+siren;InvHelmet;item;ROW;-;
+# source: Rhenium/Armour/Armour.zc:158 HazHelmet replaces RadSuit, uzdoom.pk3/mapinfo/doomitems.txt:107 2025 = RadSuit (no thing of type 2025 on Map01-Map03). Its only giver is the Respirator's Use (Armour.zc:391), which puts it on as the switched-on mask (zscript/Glass/HUD.zc:1161 draws HAZHA0 while held). The RESPIRATOR row covers it
+siren;HazHelmet;item;ROW;-;
+
+# ---- Inventory-bar items listed under POWERUPS because they take a Doom powerup's place
+
+# source: DEC/items/ARTIFACT.txt:15 +INVENTORY.INVBAR, Use heals 100 up to 200 (:29-31, SoulSphereHealth :38-39), used from the inventory bar like the medkit (Rhenium/Weapons/SI_BaseWeapon.zc:336 :338). It takes Soulsphere's place (ARTIFACT.txt:12), on Map01 and Map02
+siren;SuperSyringe;item;CAT;EQUIPMENT;
+# source: Rhenium/Weapons/Grenades.zc:135 +INVENTORY.INVBAR, thrown with Use Inventory Item (Rhenium/Weapons/SI_BaseWeapon.zc:343 ThrowFlare). It takes Infrared's place (Grenades.zc:127) and is placed as thing 9053 (MAPINFO:219) on Map03
+siren;G_Flare;item;CAT;EQUIPMENT;
+# source: Rhenium/Weapons/Grenades.zc:190 +INVENTORY.INVBAR, thrown as a proximity mine with Use Inventory Item (Rhenium/Weapons/SI_BaseWeapon.zc:345 ThrowChaff). It takes BlurSphere's place (Grenades.zc:182) and is placed as thing 9052 (MAPINFO:218) on Map02
+siren;G_Chaff;item;CAT;EQUIPMENT;
+
+# ---- Ammo names and pictures
+
+# source: Rhenium/Weapons/SI_Minigun.zs:5 MinigunAmmo `Inventory.PickupMessage "MinigunAmmo."`, no Tag
+siren;MinigunAmmo;item;NAME;Minigun Ammo;
+# source: Rhenium/Weapons/SI_Minigun.zs:17 Spawn PINA E is ShotgunAmmo's shell icon (Rhenium/Weapons/SI_shotgun.zs:43). Inventory.Icon "CALOA0" (SI_Minigun.zs:11) is the minigun's belt
+siren;MinigunAmmo;item;ART;CALOA0;Spawn
+# source: Rhenium/Weapons/SI_FlameThrower.zs:247 FlameThrowerAmmo `Inventory.PickupMessage "FlameThrowerFuel"`, no Tag
+siren;FlameThrowerAmmo;item;NAME;Flamethrower Fuel;
+
+# ---- Untagged inventory-bar item the maps place
+
+# source: Rhenium/Objects/health.zc:71 Bandages `Inventory.PickupMessage "Picked up a bandage"`, no Tag, +INVENTORY.INVBAR (:69). It takes Stimpack's place (:63) on all three maps and Black Ops drop it (Silicon/Monsters/BlackOps.zc:57). Use heals 25 up to 100 (health.zc:87-89)
+siren;Bandages;item;NAME;Bandage;
+
+# ================================================================ Brutal Wolfenstein 7.0 Final
+# Brutal Wolfenstein 7.0 Final: ARMORY and EQUIPMENT facts for tools/armory_games.txt.
+# Archive: Mods/Brutal Wolfenstein/Brutal Wolfenstein 7.0 - Final.pk3 (paths below are inside it; maps/*.wad cite the
+# map's SCRIPTS lump). DECORATE only. Every gun sets AmmoUse 0 and takes rounds by hand from a magazine (AmmoType2)
+# that its reload fills 1 round per reserve unit. The AllowReload cvar (CVARINFO.txt:16, default 0) swaps in FireNoReload
+# states that take the same count straight from the reserve.
+
+# ============================================================================================ ARMORY
+# ---- NAME: the two untagged weapons, the "(SLOT n)" Tags, and the akimbo Luger that shares the single's Tag
+
+# source: actors/weaps/Knife.txt:316 `ACTOR Melee_Attacks : DefaultBWgun Replaces Fist` no Tag; Fire and AltFire throw punches (PunchAttack :367, PunchAttack2 :378)
+bwolf;Melee_Attacks;figure;NAME;Fists;
+
+# source: actors/weaps/LUGERX2.txt:58 `Inventory.PickuPMessage "Luger P08 Akimbo"`; its Tag (:63) "Luger P08" repeats the single Luger's (actors/weaps/LUGER.txt:22)
+bwolf;DoubleLuger;figure;NAME;Luger P08 Akimbo;
+
+# source: actors/weaps/PPSH41.txt:24 `Tag "Pistolet-Pulemyot Shpagina 1941(SLOT 3)"` the slot hint copied from the pickup message (:19)
+bwolf;PPSH41;figure;NAME;Pistolet-Pulemyot Shpagina 1941;
+
+# source: actors/weaps/BAR.txt:22 `tag "Browning automatic rifle(SLOT 4)"`; pickup :17 "Picked up a Browning Automatic Rifle(SLOT 4)"
+bwolf;BWBar;figure;NAME;Browning Automatic Rifle;
+
+# source: actors/weaps/STG44AMBO.txt:26 `Tag "Sturmgewehr 44 UberVest(SLOT 4)"`
+bwolf;DoubleSTG44;figure;NAME;Sturmgewehr 44 UberVest;
+
+# source: actors/weaps/STG44.txt:22 `Tag "Sturmgewehr 44(SLOT 4)"`
+bwolf;STG44;figure;NAME;Sturmgewehr 44;
+
+# source: actors/weaps/LANCIAMERDA.txt:28 `tag "Flammenwerfer 35(SLOT 7)"`
+bwolf;Flamethrower_BW;figure;NAME;Flammenwerfer 35;
+
+# source: actors/weaps/PANZERSHRECK.txt:38 `Inventory.PickupMessage "Picked up a M1A1 Bazooka(Slot 8)"` no Tag; :18 "This ain't a Panzershreck.Is a Bazooka"; maps/MAP61.wad:208 reward "M1A1 Bazooka!"
+bwolf;PanzerShreck;figure;NAME;M1A1 Bazooka;
+
+# ---- AMMO
+
+# source: actors/weaps/M1GARAND.txt:366 `Inventory.PickupMessage "M1 Garand's clip"` on m1clip, which nothing places. Its pickups say ".30-06 Springfield ammo box" and ".30-06 Springfield magazine" (actors/props/WOLF.txt:218 :234), and the BAR fires it too (actors/weaps/BAR.txt:9)
+bwolf;BWBar;figure;AMMO;.30-06 Springfield;
+
+# source: actors/weaps/M1GARAND.txt:366 `Inventory.PickupMessage "M1 Garand's clip"` on m1clip, which nothing places. Its pickups say ".30-06 Springfield ammo box" and ".30-06 Springfield magazine" (actors/props/WOLF.txt:218 :234)
+bwolf;M1GARAND;figure;AMMO;.30-06 Springfield;
+
+# source: actors/weaps/PanzerFaust.txt:5 PanzerFaustAmmo has no Tag or pickup message. Its only giver is the weapon's `Weapon.AmmoGive 1` (:30), one per Panzerfaust picked up, MaxAmount 5 (:9)
+bwolf;Panzerfaust;figure;AMMO;Panzerfausts;
+
+# ---- PER SHOT: one round from the magazine per shot unless noted. Each reload moves 1 reserve unit per round.
+
+# source: actors/weaps/HolyLance.txt:205 `A_RAILATTACK(50,0,0` then :206 `A_TAKEINVENTORY("SpearAmmo",1)` per beam pulse (second pulse :212 :213)
+bwolf;SpearOfDestiny;figure;PER SHOT;1;Fire Hold
+
+# source: actors/weaps/LUGER.txt:91 `A_Takeinventory("LUGERAmmoAlt",1)` per shot; :250 `A_Takeinventory("WolfClip",1)` per round loaded
+bwolf;Luger;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/LUGERX2.txt:206 :207 two A_FireBullets, then :211 `A_Takeinventory("LUGER2AmmoAlt",2)`; :459 `A_Takeinventory("WolfClip",1)` per round loaded
+bwolf;DoubleLuger;figure;PER SHOT;2;Fire
+
+# source: actors/weaps/P38.txt:89 `A_Takeinventory("WaltherAmmoAlt",1)` per shot; :239 `A_Takeinventory("WolfClip",1)` per round loaded
+bwolf;WaltherP38;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/P38.txt:587 :588 two A_FireBullets, then :592 `A_Takeinventory("Walther2AmmoAlt",2)`; :860 `A_Takeinventory("WolfClip",1)` per round loaded
+bwolf;WaltherAkimbo;figure;PER SHOT;2;Fire
+
+# source: actors/weaps/1911.txt:84 `A_Takeinventory("BDPistolAmmoAlt",1)` per shot; :258 `A_Takeinventory("ThompsonMag",1)` per round loaded
+bwolf;Colt;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/GoldenLuger.txt:112 `A_TakeInventory("GoldenAmmo",1)` per shot; :290 `A_Takeinventory("GoldenAmmoReserve",1)` per round loaded
+bwolf;GoldenLuger;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/THOMP.txt:78 `A_Takeinventory("ThomAmmo",1)` per shot; :265 `A_Takeinventory("ThompsonMag",1)` per round loaded
+bwolf;Thompson;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/PPSH41.txt:90 `A_TakeInventory("PPSHAmmo",1)` per shot; :284 `A_Takeinventory("PPSHReserve",1)` per round loaded
+bwolf;PPSH41;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/MP40AMBO.txt:120 `A_TakeInventory("MP40X2AMMO",2)` before two A_FireBullets (:125 :126); :373 `A_Takeinventory("WolfClip",1)` per round loaded
+bwolf;MP40Akimbo;figure;PER SHOT;2;Fire
+
+# source: actors/weaps/MP40.txt:82 `A_Takeinventory("MPAmmo",1)` per shot; :265 `A_Takeinventory("WolfClip",1)` per round loaded
+bwolf;SecretWeapon_MP40;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/BAR.txt:91 `A_Takeinventory("BarReserve",1)` per shot; :271 `A_Takeinventory("M1CLIP",1)` per round loaded
+bwolf;BWBar;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/AA12.txt:89 `A_TakeInventory("AA12AMMO",1)` per 10-pellet shot (:86); :197 `A_Takeinventory("TGAMMO",1)` per shell loaded
+bwolf;AA12;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/FG42.txt:87 `A_TakeInventory("FG42AMMO",1)` per shot; :257 `A_Takeinventory("KARClip",1)` per round loaded
+bwolf;FG42;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/STG44AMBO.txt:81 :82 two A_FireBullets, then :83 `A_TakeInventory("DoubleSTG544",2)`; :245 `A_Takeinventory("KARClip",1)` per round loaded
+bwolf;DoubleSTG44;figure;PER SHOT;2;Fire
+
+# source: actors/weaps/STG44.txt:88 `A_TakeInventory("STGAmmo",1)` per shot; :265 `A_Takeinventory("KARClip",1)` per round loaded
+bwolf;STG44;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/TRENCHGUN.txt:90 `A_Takeinventory("TRENCHAMMO",1)` per 10-pellet shot (:86); :245 `A_Takeinventory("TGAMMO",1)` per shell loaded
+bwolf;TRGUN;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/M1GARAND.txt:162 `A_Takeinventory("M1LOAD",1)` per shot (last round :228); :348 `A_Takeinventory("M1CLIP",1)` per round loaded
+bwolf;M1GARAND;figure;PER SHOT;1;FIRE LastFIRE
+
+# source: actors/weaps/G43.txt:103 `A_Takeinventory("G43Ammo",1)` per shot; :259 `A_Takeinventory("MauserClip",1)` per round loaded
+bwolf;G43;figure;PER SHOT;1;FIRE
+
+# source: actors/weaps/KAR98.txt:93 `A_Takeinventory("karabineAmmo",1)` per shot; :259 `A_Takeinventory("MauserClip",1)` per round loaded
+bwolf;Karabine98;figure;PER SHOT;1;FIRE
+
+# source: actors/weaps/mg42.txt:92 `A_TakeInventory("MGAMMO",1)` per shot; :283 `A_Takeinventory("MGAmmoReserve",1)` per round loaded
+bwolf;MG42;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/CHAINGUN.txt:151 one A_FireBullets, then :154 `A_TakeInventory("Chaingunmag",2)` (same in Hold :186 :189); :423 `A_Takeinventory("MGAmmoReserve",1)` per round loaded
+bwolf;BWGatling;figure;PER SHOT;2;Fire Fire2 Hold
+
+# source: actors/weaps/LANCIAMERDA.txt:204 `A_FireCustomMissile("FTFire_2",1, 1, 1)` then :205 `A_TakeInventory("GAS",1)` per flame
+bwolf;Flamethrower_BW;figure;PER SHOT;1;Fire
+
+# source: actors/weaps/TeslaGun:122 :123 a zap and its arc, then :124 `A_TAKEINVENTORY("TeslaCharge",1)`; :265 `A_Takeinventory("TeslaAmmo",1)` per charge loaded
+bwolf;TeslaGun;figure;PER SHOT;1;Fire Hold
+
+# source: actors/weaps/PANZERSHRECK.txt:90 `A_FireCustomMissile("RockettaroPlayer"` then :91 `A_TakeInventory("MISSILAMMO",1)`; :158 `A_Takeinventory("PANZERAmmo",1)` per rocket loaded
+bwolf;PanzerShreck;figure;PER SHOT;1;Fire KeepFiring
+
+# source: actors/weaps/PanzerFaust.txt:170 `A_FireCustomMissile("PanzerFaustGrenade"` then :171 `A_TakeInventory("PanzerFaustAmmo",1)`
+bwolf;Panzerfaust;figure;PER SHOT;1;Fire KeepFiring
+
+# source: actors/weaps/BFG43.txt:118 `A_FireCustomMissile("LFBALL"` then :120 `A_TakeInventory("LeichenfaustAmmo",1)`
+bwolf;LeichenFaust1943;figure;PER SHOT;1;Fire
+
+# ---- Akimbo fire: both guns per shot while both hold rounds, one gun when the other is empty
+
+# source: actors/weaps/LUGERX2.txt:211 takes 2 for both pistols; Fire3 :278 and Fire4 :300 take 1 when one pistol is empty
+bwolf;DoubleLuger;note;FIRE;Fires both pistols for 2 rounds. With one empty the other fires for 1;Fire Fire3 Fire4
+
+# source: actors/weaps/P38.txt:592 takes 2 for both pistols; Fire3 :659 and Fire4 :681 take 1 when one pistol is empty
+bwolf;WaltherAkimbo;note;FIRE;Fires both pistols for 2 rounds. With one empty the other fires for 1;Fire Fire3 Fire4
+
+# source: actors/weaps/MP40AMBO.txt:120 takes 2 for both guns; Fire3 :204 and Fire5 :223 take 1 when one gun is empty
+bwolf;MP40Akimbo;note;FIRE;Fires both guns for 2 rounds. With one empty the other fires for 1;Fire Fire3 Fire5
+
+# ---- MAGAZINE: a reload from empty fills the magazine. A reload with rounds left adds one more (the card shows that maximum).
+
+# source: actors/weaps/1911.txt:251 `A_JumpIfInventory("BDPistolAmmoAlt",7,"RealReady")` stops an empty reload at 7
+bwolf;Colt;figure;MAGAZINE;7;Reload InsertBullets
+# source: actors/weaps/1911.txt:323 `A_JumpIfInventory("BDPistolAmmoAlt",8,"RealReady")` a reload with rounds left stops at 8
+bwolf;Colt;note;RELOAD;A reload with rounds left holds 8;Reload2 InsertBullets2
+
+# source: actors/weaps/THOMP.txt:259 `A_JumpIfInventory("ThomAmmo",30,"NOBUG")` stops an empty reload at 30
+bwolf;Thompson;figure;MAGAZINE;30;Reload InsertBullets
+# source: actors/weaps/THOMP.txt:274 `A_JumpIfInventory("ThomAmmo",31,"NOBUG")` a reload with rounds left stops at 31
+bwolf;Thompson;note;RELOAD;A reload with rounds left holds 31;Reload2 InsertBullets2
+
+# source: actors/weaps/BAR.txt:265 `A_JumpIfInventory("BarReserve",20,"RealReady")` stops an empty reload at 20
+bwolf;BWBar;figure;MAGAZINE;20;Reload InsertBullets
+# source: actors/weaps/BAR.txt:254 `A_JumpIfInventory("BarReserve",21,"RealReady")` a reload with rounds left stops at 21
+bwolf;BWBar;note;RELOAD;A reload with rounds left holds 21;Reload2 InsertBullets2
+
+# source: actors/weaps/STG44.txt:259 `A_JumpIfInventory("STGAmmo",30,"RealReady")` stops an empty reload at 30
+bwolf;STG44;figure;MAGAZINE;30;Reload InsertBullets
+# source: actors/weaps/STG44.txt:338 `A_JumpIfInventory("STGAmmo",31,"RealReady")` a reload with rounds left stops at 31
+bwolf;STG44;note;RELOAD;A reload with rounds left holds 31;Reload2 InsertBullets2
+
+# source: actors/weaps/STG44AMBO.txt:239 `A_JumpIfInventory("DoubleSTG544",60,"RealReady")` stops an empty reload at 60
+bwolf;DoubleSTG44;figure;MAGAZINE;60;Reload InsertBullets
+# source: actors/weaps/STG44AMBO.txt:308 `A_JumpIfInventory("DoubleSTG544",62,"RealReady")` a reload with rounds left stops at 62
+bwolf;DoubleSTG44;note;RELOAD;A reload with rounds left holds 62;Reload2 InsertBullets2
+
+# source: actors/weaps/M1GARAND.txt:92 `A_Print("You have to empty the clip first!")` from CantReload (:85), which reloads only after LastFIRE gives CanReload (:234)
+bwolf;M1GARAND;note;RELOAD;Reloads only once the clip is empty;CantReload LastFIRE
+
+# ---- FIRE, ALT and RELOAD notes
+
+# source: actors/weaps/HolyLance.txt:198-215 Hold fires two rails (:205 :212) and takes 1 energy each (:206 :213) per 6-tic loop, A_REFIRE (:215)
+bwolf;SpearOfDestiny;note;FIRE;Hold for a lightning beam that drains about 12 energy a second;Fire Hold
+# source: actors/weaps/HolyLance.txt:177 `A_firecustommissile("SpearMelee",0,0,0,0)` a Damage (120) stab (:29) with no ammo take, A_REFIRE (:180)
+bwolf;SpearOfDestiny;note;ALT;Stabs with the spear. Costs nothing;Altfire AltHold
+
+# source: actors/weaps/CHAINGUN.txt:134-141 eight spin frames (24 tics) before the first shot unless GatlingSpin is held (:128)
+bwolf;BWGatling;note;FIRE;Spins up for about 0.7 seconds before it fires;Fire
+# source: actors/weaps/CHAINGUN.txt:214 AltFire with GatlingSpin goes to SpinFinish2 (stops), else :219 gives GatlingSpin and Ready2 keeps the barrels turning, so Fire jumps straight to Fire2 (:128)
+bwolf;BWGatling;note;ALT;Starts or stops the barrels spinning. While they spin Fire shoots at once;AltFire Ready2 SpinFinish2
+
+# source: actors/weaps/STG44AMBO.txt:129 :130 two A_FireBullets (0, 0, ...) with no spread, :131 takes 2, no A_Refire (:142)
+bwolf;DoubleSTG44;note;ALT;A precise double shot for 2 rounds;AltFire
+
+# source: actors/weaps/TeslaGun:116-134 Hold zaps twice per 6-tic loop, 1 charge each (:124 :132), A_REFIRE (:134)
+bwolf;TeslaGun;note;FIRE;Hold for a stream of zaps, about 12 cells a second;Fire Hold
+# source: actors/weaps/TeslaGun:109 `A_JumpIf(waterlevel > 1, "Cosa")` prints "I wouldn't do that if i were you" (:164) and does not fire
+bwolf;TeslaGun;note;FIRE;Will not fire in deep water;Fire COSA
+# source: actors/weaps/TeslaGun:217 `A_FireCustomMissile("TeslaJar"` in a reload from an empty charge (:179 skips it otherwise), TeslaJar Damage (150) (:389)
+bwolf;TeslaGun;note;RELOAD;A reload from empty throws the spent jar at foes;Reload
+
+# source: actors/weaps/LANCIAMERDA.txt:203-209 one FTFire_2 per 2 tics while held; FTFire_2 is +Ripper (:364)
+bwolf;Flamethrower_BW;note;FIRE;Hold for a stream of flames that pass through foes, about 17 gas a second;Fire Fire2
+# source: actors/weaps/LANCIAMERDA.txt:197 `A_JumpIf(waterlevel > 1, "Cosa")` prints "Are you trying to roast the fish?" (:213) and does not fire
+bwolf;Flamethrower_BW;note;FIRE;Will not fire in deep water;Fire Cosa
+
+# source: actors/weaps/BFG43.txt:181 LFBall `+RIPPER`, :192 `A_Explode(800,300,...)` on impact
+bwolf;LeichenFaust1943;note;FIRE;The ball rips through foes and bursts in a wide blast;Fire
+
+# ---- FLAGS: rocket weapons whose projectiles explode
+
+# source: actors/weaps/PANZERSHRECK.txt:90 fires RockettaroPlayer, whose Death runs :328 `A_Explode(400,150,1,...)`
+bwolf;PanzerShreck;figure;FLAGS;+EXPLOSIVE;Fire KeepFiring
+
+# source: actors/weaps/PanzerFaust.txt:170 fires PanzerFaustGrenade, whose Death runs :245 `A_Explode(400,150,1,...)`
+bwolf;Panzerfaust;figure;FLAGS;+EXPLOSIVE;Fire KeepFiring
+
+# source: actors/weaps/BFG43.txt:118 fires LFBALL, whose Death runs :192 `A_Explode(800,300,0,true,true,...)`
+bwolf;LeichenFaust1943;figure;FLAGS;+EXPLOSIVE;Fire
+
+# ---- Picture
+
+# source: actors/weaps/P38.txt:1234 `DMST A -1` is the Luger's sprite (actors/weaps/LUGER.txt:328). The pickup that gives it is P38Spawner, WLTR B (actors/weaps/P38.txt:395), which adds WaltherAkimbo on a second pickup (actors/weaps/P38.txt:407)
+bwolf;WaltherAkimbo;figure;ART;WLTRB0;Spawn
+
+# ---- IN HAND
+
+# source: actors/weaps/Knife.txt:332 `PUNS E 7 A_PlaySound("Knuckled")` a knuckle crack that moves no ammo
+bwolf;Melee_Attacks;page;IN HAND;RELOAD=-;Reload
+
+# source: actors/weaps/HolyLance.txt:106 Ready goes to CutsceneReady and Ready3 (:118, WRF_NOFIRE) only with CantUseSpear, which maps/FLOR18.wad:127 gives when cvar SODTOKEN3 is 1. The idle is RealReady (actors/weaps/HolyLance.txt:130)
+bwolf;SpearOfDestiny;page;IN HAND;HOLD=RealReady;Ready3 RealReady
+
+# source: actors/weaps/CHAINGUN.txt:256 no state goes to Ready3 (its only jump, :257, is to its own Ready3NORELOAD :605). The idle is RealReady (:44)
+bwolf;BWGatling;page;IN HAND;HOLD=RealReady;Ready3 RealReady
+
+# ========================================================================================= EQUIPMENT
+# ---- Names
+
+# source: actors/weaps/M1GARAND.txt:366 m1clip's own message "M1 Garand's clip" never shows (no ednum, no drop). Its pickups: actors/props/WOLF.txt:218 ".30-06 Springfield ammo box", :234 ".30-06 Springfield magazine"
+bwolf;m1clip;item;NAME;.30-06 Springfield;
+
+# source: actors/weaps/PanzerFaust.txt:5 no Tag or pickup message; only `Weapon.AmmoGive 1` on each Panzerfaust (:30) gives it
+bwolf;PanzerFaustAmmo;item;NAME;Panzerfausts;
+
+# source: LANGUAGE.enu:74 `GOTBLUECARD = "Picked up a Silver key.";` and :106 PD_BLUEK "You need a Silver key to open this door"
+bwolf;BlueCard;item;NAME;Silver Key;
+
+# source: LANGUAGE.enu:75 `GOTYELWCARD = "Picked up a Gold key.";` and :108 PD_YELLOWK "You need a Gold key to open this door"
+bwolf;YellowCard;item;NAME;Gold Key;
+
+# source: LANGUAGE.enu:76 `GOTREDCARD = "Picked up a Red key.";` (the door string :107 says Bronze)
+bwolf;RedCard;item;NAME;Red Key;
+
+# source: actors/misc/HEALTH2.txt:115 `Inventory.PickupMessage "First Aid Kit"` MegaMedikit replaces SoulSphere (:113)
+bwolf;MegaMedikit;item;NAME;First Aid Kit;
+
+# source: actors/misc/HEALTH2.txt:448 `Inventory.PickupMessage "First Aid Kit"` the Can I play, Daddy? skill's SoulSphere (MapInfo.txt:1204)
+bwolf;BabyMegaMedikit;item;NAME;First Aid Kit;
+
+# source: actors/misc/HEALTH2.txt:130 `Inventory.PickupMessage "Uber-Health"` ednum 9090 (:128), placed in 179 map things
+bwolf;TheRealUberHealth;item;NAME;Uber-Health;
+
+# source: actors/misc/HEALTH2.txt:463 `Inventory.PickupMessage "Uber-Health"` the Can I play, Daddy? skill's TheRealUberHealth (MapInfo.txt:1205)
+bwolf;BabyTheRealUberHealth;item;NAME;Uber-Health;
+
+# source: actors/misc/UberSkill.txt:98 `Inventory.PickupMessage "Uber-Health"` the UBER skill's TheRealUberHealth (MapInfo.txt:1378)
+bwolf;UberTheRealUberHealth;item;NAME;Uber-Health;
+
+# source: actors/weaps/AMMO.txt:9 `Inventory.PickupMessage "Pickeup a backpack full of ammo!"` AmmoSuply replaces Backpack (:3)
+bwolf;AmmoSuply;item;NAME;Backpack;
+
+# source: actors/Maps/mapprops.txt:1261 HealingBasin1_1, the basin family's 100-health pool ($Category BW Basins :1263), pickup "You drank from a pit!" (:1272)
+bwolf;HealingBasin1_1;item;NAME;Healing Basin;
+
+# ---- Rows the game never places. Checked: thing types in all 100 maps/*.wad, every DECORATE DropItem/A_SpawnItem/give,
+# ---- map SCRIPTS and BEHAVIOR strings, the acs/*.o libraries, and Thing_Spawn IDs (1 2 3 32 34 125, none of these).
+
+# source: uzdoom.pk3/mapinfo/doomitems.txt:106 2024 = BlurSphere; no map thing of type 2024 and no file in the pk3 names BlurSphere
+bwolf;BlurSphere;item;ROW;-;
+
+# source: uzdoom.pk3/mapinfo/doomitems.txt:107 2025 = RadSuit; no map thing of type 2025 and no file in the pk3 names RadSuit
+bwolf;RadSuit;item;ROW;-;
+
+# source: actors/misc/ARTIFACT.txt:26 EnergySphere replaces Megasphere; no map thing of type 83, nothing spawns or drops it (actors/misc/PLAYER.txt:2029 gives stock Megasphere in a PvP fatality)
+bwolf;EnergySphere;item;ROW;-;
+
+# source: actors/misc/ARTIFACT.txt:46 Berserl1 replaces Berserk; no map thing of type 2023, nothing spawns, drops or gives it or its child DemonStrengthRune (:72)
+bwolf;Berserl1;item;ROW;-;
+
+# source: uzdoom.pk3/mapinfo/doomitems.txt:36 40 = BlueSkull; no map thing of type 40, only SBARINFO.txt:77 reads it
+bwolf;BlueSkull;item;ROW;-;
+
+# source: uzdoom.pk3/mapinfo/doomitems.txt:35 39 = YellowSkull; no map thing of type 39, only SBARINFO.txt:79 reads it
+bwolf;YellowSkull;item;ROW;-;
+
+# source: uzdoom.pk3/mapinfo/doomitems.txt:34 38 = RedSkull; no map thing of type 38, only SBARINFO.txt:81 reads it
+bwolf;RedSkull;item;ROW;-;
+
+# ================================================================ Titan (titan_base.pk3)
+
+# ============================================================================================ ARMORY
+
+# source: decorate/weapons/0_fists.txt:3 D4_Fists Spawn is CLIP A -1, the bullet clip's sprite; its Inventory.Icon BRLGA0 (sprites/BRLGA0.png) is a blank 1x1 patch, and no pickup of its own exists
+titan;D4_Fists;figure;ART;-;Spawn
+
+# ========================================================================================= EQUIPMENT
+
+# source: decorate/upgrades.txt:85 Redcard_Pickup replaces RedCard and gives it (:101), with PickupMessage "$GOTBLUECARD" (:87)
+titan;RedCard;item;NAME;Red Keycard;
+# source: decorate/upgrades.txt:54 yellowcard_Pickup replaces YellowCard and gives it (:70), with PickupMessage "$GOTYELLOWCARD" (:56), a key no LANGUAGE lump defines (the engine's is GOTYELWCARD)
+titan;YellowCard;item;NAME;Yellow Keycard;
+# source: decorate/upgrades.txt:184 RedSkull_Pickup replaces RedSkull and gives it (:200), with PickupMessage "$GOTBLUESKUL" (:186)
+titan;RedSkull;item;NAME;Red Skull Key;
+# ================================================================ Death Foretold (D4Tv2.5BFGEdition.pk3)
+
+# ============================================================================================ ARMORY
+
+# source: Scripts/Counters.acs:746-754 gives D4DFistDM in place of D4DFist only when GameType() is 2 or 4 (competitive); KEYCONF.D4T and MAPINFO.D4T offer only Doom4Player, never Doom4PlayerDMWeps (Decorate/Doom4Player.D4T:237), which starts with the DM set
+foretold;D4DFistDM;figure;CARD;-;
+# source: Scripts/Counters.acs:746-754 gives D4PistolDM in place of D4Pistol only when GameType() is 2 or 4 (competitive); KEYCONF.D4T and MAPINFO.D4T offer only Doom4Player, never Doom4PlayerDMWeps (Decorate/Doom4Player.D4T:237), which starts with the DM set
+foretold;D4PistolDM;figure;CARD;-;
+# source: Scripts/Counters.acs:1033 swaps D4Chainsaw for D4ChainsawDM only when GameType() >= 2 (:1031, deathmatch); its other gives are the deathmatch bots' (Scripts/MultPlay.acs:240-262)
+foretold;D4ChainsawDM;figure;CARD;-;
+# source: Scripts/Counters.acs:1034 swaps D4Shotgun for D4ShotgunDM only when GameType() >= 2 (:1031, deathmatch); its other gives are the deathmatch bots' (Scripts/MultPlay.acs:240-262)
+foretold;D4ShotgunDM;figure;CARD;-;
+# source: Scripts/Counters.acs:1035 swaps D4SuperShotgun for D4SuperShotgunDM only when GameType() >= 2 (:1031, deathmatch); its other gives are the deathmatch bots' (Scripts/MultPlay.acs:240-262)
+foretold;D4SuperShotgunDM;figure;CARD;-;
+# source: Scripts/Counters.acs:1036 swaps D4HAR for D4HARDM only when GameType() >= 2 (:1031, deathmatch); its other gives are the deathmatch bots' (Scripts/MultPlay.acs:240-262)
+foretold;D4HARDM;figure;CARD;-;
+# source: Scripts/Counters.acs:1037 swaps D4Chaingun for D4ChaingunDM only when GameType() >= 2 (:1031, deathmatch); its other gives are the deathmatch bots' (Scripts/MultPlay.acs:240-262)
+foretold;D4ChaingunDM;figure;CARD;-;
+# source: Scripts/Counters.acs:1038 swaps D4GrenadeLauncher for D4GrenadeLauncherDM only when GameType() >= 2 (:1031, deathmatch); its other gives are the deathmatch bots' (Scripts/MultPlay.acs:240-262)
+foretold;D4GrenadeLauncherDM;figure;CARD;-;
+# source: Scripts/Counters.acs:1039 swaps D4RocketLauncher for D4RocketLauncherDM only when GameType() >= 2 (:1031, deathmatch); its other gives are the deathmatch bots' (Scripts/MultPlay.acs:240-262)
+foretold;D4RocketLauncherDM;figure;CARD;-;
+# source: Scripts/Counters.acs:1040 swaps D4PlasmaRifle for D4PlasmaRifleDM only when GameType() >= 2 (:1031, deathmatch); its other gives are the deathmatch bots' (Scripts/MultPlay.acs:240-262)
+foretold;D4PlasmaRifleDM;figure;CARD;-;
+# source: Scripts/Counters.acs:1041 swaps D4VortexRifle for D4VortexRifleDM only when GameType() >= 2 (:1031, deathmatch); its other gives are the deathmatch bots' (Scripts/MultPlay.acs:240-262)
+foretold;D4VortexRifleDM;figure;CARD;-;
+# source: Scripts/Counters.acs:1042 swaps D4LightningGun for D4LightningGunDM only when GameType() >= 2 (:1031, deathmatch); its other gives are the deathmatch bots' (Scripts/MultPlay.acs:240-262)
+foretold;D4LightningGunDM;figure;CARD;-;
+# source: Scripts/Counters.acs:1043 swaps D4StaticRifle for D4StaticRifleDM only when GameType() >= 2 (:1031, deathmatch); its other gives are the deathmatch bots' (Scripts/MultPlay.acs:240-262)
+foretold;D4StaticRifleDM;figure;CARD;-;
+# source: Decorate/Weapons/Hellshot.D4T:947 the Hellshot pickup gives D4HellShotDM (:953) only when MultiplayerCheck is 2 (deathmatch), D4HellShot otherwise (:948)
+foretold;D4HellShotDM;figure;CARD;-;
+# source: Decorate/Weapons/Repeater.D4T:651 the Repeater pickup gives D4RepeaterDM (:657) only when MultiplayerCheck is 2 (deathmatch), D4Repeater otherwise (:652)
+foretold;D4RepeaterDM;figure;CARD;-;
+# source: Decorate/Weapons/BFG.D4T:1287 the BFG pickup gives D4BFG when MultiplayerCheck <= 1 (:1292), else a deathmatch power weapon: D4BFGDM (:1293)
+foretold;D4BFGDM;figure;CARD;-;
+# source: Decorate/Weapons/BFG.D4T:1287 the BFG pickup gives D4BFG when MultiplayerCheck <= 1 (:1292), else a deathmatch power weapon: D4GaussCannonDM (:1294)
+foretold;D4GaussCannonDM;figure;CARD;-;
+# source: Decorate/Weapons/BFG.D4T:1287 the BFG pickup gives D4BFG when MultiplayerCheck <= 1 (:1292), else a deathmatch power weapon: D4MobileTurretDM (:1295)
+foretold;D4MobileTurretDM;figure;CARD;-;
+# source: Decorate/Weapons/BFG.D4T:1287 the BFG pickup gives D4BFG when MultiplayerCheck <= 1 (:1292), else a deathmatch power weapon: D4ReaperDM (:1296)
+foretold;D4ReaperDM;figure;CARD;-;
+# source: Decorate/Weapons/GrenLaunch.D4T:27-28 AmmoType1 VirtualGrenade, AmmoType2 D4Rockets; loading takes one rocket for two grenades (:77 :116 :159), each shot spends one grenade (:217)
+foretold;D4GrenadeLauncher;figure;AMMO;Rockets;CanLoadRocket SpendRocket FireLoadRocket EndFireFlash
+foretold;D4GrenadeLauncher;figure;AMMOART;AMRKA0;SpendRocket
+foretold;D4GrenadeLauncher;figure;PER SHOT;-;SpendRocket EndFireFlash
+foretold;D4GrenadeLauncher;note;FIRE;Each rocket loads two grenades;CanLoadRocket FireLoadRocket EndFireFlash
+# source: Decorate/Weapons/Reaper.D4T:26 AmmoType1 D4Souls, whose PickupMessage is "You have reaped some souls." (Decorate/Ammo.D4T:691)
+foretold;D4Reaper;figure;AMMO;Souls;
+
+# ========================================================================================= EQUIPMENT
+
+# source: Decorate/Weapons/GrenLaunch.D4T:293 VirtualGrenade, MaxAmount 2, nothing places it: the grenade launcher's loaded pair (:27 :77 :159)
+foretold;VirtualGrenade;item;ROW;-;
+# source: Decorate/Ammo.D4T:691 D4Souls, no Tag, PickupMessage "You have reaped some souls."
+foretold;D4Souls;item;NAME;Souls;
+# source: Decorate/Weapons/Grenades.D4T:317 Grenadelessness, PickupMessage "Dropped the equipment." (:319), no editor number; it empties the equipment slot
+foretold;Grenadelessness;item;ROW;-;
+# source: Decorate/Weapons/Grenades.D4T:121 FragGrenadeWorld, an AbstractGrenadeWorld (:13) the player equips
+foretold;FragGrenadeWorld;item;CAT;EQUIPMENT;
+# source: Decorate/Weapons/Grenades.D4T:144 SyphonGrenadeWorld, an AbstractGrenadeWorld (:13) the player equips
+foretold;SyphonGrenadeWorld;item;CAT;EQUIPMENT;
+# source: Decorate/Weapons/Grenades.D4T:168 TeslaRocketWorld, an AbstractGrenadeWorld (:13) the player equips
+foretold;TeslaRocketWorld;item;CAT;EQUIPMENT;
+# source: Decorate/Weapons/Grenades.D4T:191 ShieldWallWorld, an AbstractGrenadeWorld (:13) the player equips
+foretold;ShieldWallWorld;item;CAT;EQUIPMENT;
+# source: Decorate/Weapons/Grenades.D4T:214 KineticMineWorld, an AbstractGrenadeWorld (:13) the player equips
+foretold;KineticMineWorld;item;CAT;EQUIPMENT;
+# source: Decorate/Weapons/Grenades.D4T:237 HologramWorld, an AbstractGrenadeWorld (:13) the player equips
+foretold;HologramWorld;item;CAT;EQUIPMENT;
+# source: Decorate/Weapons/Grenades.D4T:260 PersonalTeleporterWorld, an AbstractGrenadeWorld (:13) the player equips
+foretold;PersonalTeleporterWorld;item;CAT;EQUIPMENT;
+# source: Decorate/Weapons/Grenades.D4T:283 DemonTrackerWorld, an AbstractGrenadeWorld (:13) the player equips
+foretold;DemonTrackerWorld;item;CAT;EQUIPMENT;
+# source: Decorate/Powerups.D4T:28 D4Megasphere, no Tag, PickupMessage "$GOTMSPHERE" (:33), the engine's "MegaSphere!"
+foretold;D4Megasphere;item;NAME;Megasphere;
+# source: Decorate/Powerups.D4T:251 D4InvulnerabilitySphere, no Tag, PickupMessage "Invulnerability!" (:256)
+foretold;D4InvulnerabilitySphere;item;NAME;Invulnerability;
+# source: Decorate/Powerups.D4T:317 D4Infrared, no Tag, PickupMessage "$GOTVISOR" (:323), the engine's "Light Amplification Visor"
+foretold;D4Infrared;item;NAME;Light Amplification Visor;
+# source: Decorate/Powerups.D4T:364 D4Radsuit, no Tag, PickupMessage "$GOTSUIT" (:371), the engine's "Radiation Shielding Suit"
+foretold;D4Radsuit;item;NAME;Radiation Shielding Suit;
+# source: Decorate/Powerups.D4T:422 D4QuadDamage, no Tag, PickupMessage "Quad Damage!" (:430)
+foretold;D4QuadDamage;item;NAME;Quad Damage;
+# source: Decorate/Powerups.D4T:558 D4Regeneration, no Tag, PickupMessage "Regeneration!" (:566)
+foretold;D4Regeneration;item;NAME;Regeneration;
+# source: Decorate/Powerups.D4T:679 D4Haste, no Tag, PickupMessage "Haste!" (:687)
+foretold;D4Haste;item;NAME;Haste;
+# source: Decorate/Powerups.D4T:1025 D4Allmap, no Tag, PickupMessage "Picked up the computer area map." (:1029)
+foretold;D4Allmap;item;NAME;Computer Area Map;
+# source: Decorate/Powerups.D4T:1072 D4DBackPackGiver, no Tag, PickupMessage "Picked up a backpack." (:1075)
+foretold;D4DBackPackGiver;item;NAME;Backpack;
+# source: Decorate/Weapons/Grenades.D4T:121 FragGrenadeWorld, PickupMessage "Equipped a Frag Grenade." (:127)
+foretold;FragGrenadeWorld;item;NAME;Frag Grenade;
+# source: Decorate/Weapons/Grenades.D4T:144 SyphonGrenadeWorld, PickupMessage "Equipped a Syphon Grenade." (:150)
+foretold;SyphonGrenadeWorld;item;NAME;Syphon Grenade;
+# source: Decorate/Weapons/Grenades.D4T:168 TeslaRocketWorld, PickupMessage "Equipped a Tesla Rocket." (:174)
+foretold;TeslaRocketWorld;item;NAME;Tesla Rocket;
+# source: Decorate/Weapons/Grenades.D4T:191 ShieldWallWorld, PickupMessage "Equipped a Shield Wall." (:197)
+foretold;ShieldWallWorld;item;NAME;Shield Wall;
+# source: Decorate/Weapons/Grenades.D4T:214 KineticMineWorld, PickupMessage "Equipped a Kinetic Mine." (:220)
+foretold;KineticMineWorld;item;NAME;Kinetic Mine;
+# source: Decorate/Weapons/Grenades.D4T:237 HologramWorld, PickupMessage "Equipped a Hologram." (:243)
+foretold;HologramWorld;item;NAME;Hologram;
+# source: Decorate/Weapons/Grenades.D4T:260 PersonalTeleporterWorld, PickupMessage "Equipped a Personal Teleporter." (:266)
+foretold;PersonalTeleporterWorld;item;NAME;Personal Teleporter;
+# source: Decorate/Weapons/Grenades.D4T:283 DemonTrackerWorld, PickupMessage "Equipped a Demon Tracker." (:289)
+foretold;DemonTrackerWorld;item;NAME;Demon Tracker;
+
+# ================================================================ Zion (ZION_HD.pk3)
+
+# ========================================================================================= EQUIPMENT
+
+# source: DECORATE.00Items:2 PlaceholderItem, a Health class with PickupMessage "Placeholder item aquired!" (:9); no editor number, and no other lump of the archive names it
+zion;PlaceholderItem;item;ROW;-;
+# source: DECORATE.00Items:51 Dumb4SoulSphere, no Tag, PickupMessage "$GOTSUPER" (:58), LANGUAGE "Soulsphere"
+zion;Dumb4SoulSphere;item;NAME;Soulsphere;
+# source: DECORATE.00Items:73 Dumb4Megasphere, no Tag, PickupMessage "$GOTMSPHERE" (:78), LANGUAGE "Megasphere"
+zion;Dumb4Megasphere;item;NAME;Megasphere;
+# source: DECORATE.00Items:363 D4Berserk, no Tag, PickupMessage "$GOTBERSERK" (:365), LANGUAGE "Berserk"
+zion;D4Berserk;item;NAME;Berserk;
+# source: DECORATE.00Items:756 D4Backpack, no Tag, PickupMessage "$GOTBACKPACK" (:759), LANGUAGE "Backpack"
+zion;D4Backpack;item;NAME;Backpack;
+
+# ================================================================ Doom 4 Vanilla (D4V2.wad); its LANGUAGE renames Doom's weapon tags to slot labels
+
+# ============================================================================================ ARMORY
+
+# source: D4V2.wad LANGUAGE:918 TAG_FIST = "Slot 01a"; DH_Fist (DECORATE:2011) has no pickup, so the name is the engine's TAG_FIST
+d4v;DH_Fist;figure;NAME;Fist;
+# source: D4V2.wad LANGUAGE:919 TAG_CHAINSAW = "Slot 01b"; :99 GOTCHAINSAW = "A chainsaw!  Find some meat!"
+d4v;DH_Chainsaw;figure;NAME;Chainsaw;
+# source: D4V2.wad LANGUAGE:920 TAG_PISTOL = "Slot 02"; :119 PICKUP_PISTOL_DROPPED = "Picked up a pistol."
+d4v;DH_Pistol2;figure;NAME;Pistol;
+# source: D4V2.wad LANGUAGE:921 TAG_SHOTGUN = "Slot 03a"; :102 GOTSHOTGUN = "You got the shotgun!"
+d4v;DH_Shotgun;figure;NAME;Shotgun;
+# source: D4V2.wad LANGUAGE:922 TAG_SUPERSHOTGUN = "Slot 03b"; :103 GOTSHOTGUN2 = "You got the super shotgun!"
+d4v;DH_SuperShotgun;figure;NAME;Super Shotgun;
+# source: D4V2.wad LANGUAGE:923 TAG_CHAINGUN = "Slot 04"; :98 GOTCHAINGUN = "You got the chaingun!"
+d4v;DH_Chaingun;figure;NAME;Chaingun;
+# source: D4V2.wad LANGUAGE:924 TAG_ROCKETLAUNCHER = "Slot 05"; :100 GOTLAUNCHER = "You got the rocket launcher!"
+d4v;DH_RocketLauncher;figure;NAME;Rocket Launcher;
+# source: D4V2.wad LANGUAGE:925 TAG_PLASMARIFLE = "Slot 06"; :101 GOTPLASMA = "You got the plasma gun!"
+d4v;DH_PlasmaRifle;figure;NAME;Plasma Gun;
+# source: D4V2.wad LANGUAGE:926 TAG_BFG9000 = "Slot 07"; :97 GOTBFG9000 = "You got the BFG9000!  Oh, yes."
+d4v;DH_BFG9000;figure;NAME;BFG9000;
+# ================================================================ D4D (3-D4D.pk3)
+
+# ========================================================================================= EQUIPMENT
+
+# source: ZD4D/Pickups.txt:432 D4Backpack, no Tag, PickupMessage "Picked up a backpack" (:437)
+d4d;D4Backpack;item;NAME;Backpack;
+# source: ZD4D/Powerups.txt:87 D4Megasphere, no Tag, PickupMessage "Megacharge" (:95)
+d4d;D4Megasphere;item;NAME;Megacharge;
+# source: ZD4D/Powerups.txt:266 D4ExtraLife, no Tag, PickupMessage "Extra life!" (:271)
+d4d;D4ExtraLife;item;NAME;Extra Life;
+# source: ZD4D/Powerups.txt:335 D4RadSuit, no Tag, PickupMessage "Radiation Suit" (:343)
+d4d;D4RadSuit;item;NAME;Radiation Suit;
+# source: ZD4D/Powerups.txt:369 D4AllMap, no Tag, PickupMessage "$GOTMAP" (:378), the engine's "Computer Area Map"
+d4d;D4AllMap;item;NAME;Computer Area Map;
+# source: ZD4D/Powerups.txt:567 D4QuadDamage, no Tag, PickupMessage "Quad Damage!" (:572)
+d4d;D4QuadDamage;item;NAME;Quad Damage;
+# source: ZD4D/Powerups.txt:719 D4Regeneration, no Tag, PickupMessage "Supercharge!" (:723)
+d4d;D4Regeneration;item;NAME;Supercharge;
+# source: ZD4D/Powerups.txt:825 D4QuadMoney, no Tag, PickupMessage "Quad Credits!" (:830)
+d4d;D4QuadMoney;item;NAME;Quad Credits;
+# source: ZD4D/Powerups.txt:1016 D4Haste, no Tag, PickupMessage "Haste!" (:1021)
+d4d;D4Haste;item;NAME;Haste;
+
+# ================================================================ Argent (Argent.pk3)
+
+# ========================================================================================= EQUIPMENT
+
+# source: zscript/argent/items/health.txt:71 SphereMega, no Tag, PickupMessage "$GOTMSPHERE" (:75), the engine's "MegaSphere!"
+argent;SphereMega;item;NAME;Megasphere;
+# source: zscript/argent/items/powerups.txt:59 ArgQuadDamage, no Tag, PickupMessage "$ARG_GOT_QUAD" (:63) = "Quad Damage!"
+argent;ArgQuadDamage;item;NAME;Quad Damage;
+# source: zscript/argent/items/powerups.txt:100 ArgHaste, no Tag, PickupMessage "$ARG_GOT_HASTE" (:104) = "Haste!"
+argent;ArgHaste;item;NAME;Haste;
+# source: zscript/argent/items/powerups.txt:133 ArgRegen, no Tag, PickupMessage "$ARG_GOT_REGEN" (:137) = "Regeneration!"
+argent;ArgRegen;item;NAME;Regeneration;
+# source: zscript/argent/items/powerups.txt:164 ArgInvuln, no Tag, PickupMessage "$ARG_GOT_INVULN" (:168) = "Invulnerability! Holy shit!"
+argent;ArgInvuln;item;NAME;Invulnerability;

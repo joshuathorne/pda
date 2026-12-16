@@ -1,8 +1,7 @@
-// PDA_Wheel: the rail as a wheel, its center off the left or right edge of the screen. Each
-// destination is a spoke: its name along the spoke, its icon at the rim. The wheel turns the open
-// one to the pointer. A skin asks for it with nav=wheel, sets how many destinations show at once,
-// and dresses it with the wheel art slots (PDA_Skin); undressed, it draws the PDA's own art in the
-// skin's colors. Art is drawn for the left edge, and mirrored for the right.
+// PDA_Wheel: the navigation as a wheel, its center off the left edge of the screen. Each destination
+// is a spoke: its name along the spoke, its icon at the rim. The wheel turns the open one to the
+// pointer. A skin offers it by dressing it with the wheel art slots (PDA_Skin, wheelArt at least),
+// and sets how many destinations show at once (wheelShows).
 class PDA_Wheel : PDA_Tabs
 {
 	// Design units from the center. Art is one pixel a unit (tools/make_wheelart.py).
@@ -39,10 +38,6 @@ class PDA_Wheel : PDA_Tabs
 	const TURN_MS = 110.0;
 	const OPEN_BY = 2.0;
 
-	const FIELD_ART = "graphics/pdaui/wheel_field.png";
-	const LINES_ART = "graphics/pdaui/wheel_lines.png";
-	const TICKS_ART = "graphics/pdaui/wheel_ticks.png";
-
 	// Spoke at the pointer, and where it is going; both run on past the ends of the list.
 	private double turn, turnTo;
 	private int wasActive;
@@ -50,23 +45,15 @@ class PDA_Wheel : PDA_Tabs
 	private bool opened;
 
 	private double cx, cy;		// the center, screen pixels
-	private int dir;			// 1 with the spokes pointing right, -1 left
 
 	private int shows;			// PDA_Skin.wheelShows
 	private double rolledMS;	// last Roll; 0 when it has turned back
-
-	private TextureID field, lines, ticks;
 
 	ui static PDA_Wheel MakeWheel(int shows)
 	{
 		let t = new("PDA_Wheel");
 		t.hover = -1;
 		t.shows = shows;
-
-		t.field = TexMan.CheckForTexture(FIELD_ART, TexMan.Type_Any);
-		t.lines = TexMan.CheckForTexture(LINES_ART, TexMan.Type_Any);
-		t.ticks = TexMan.CheckForTexture(TICKS_ART, TexMan.Type_Any);
-
 		return t;
 	}
 
@@ -93,8 +80,7 @@ class PDA_Wheel : PDA_Tabs
 		w = Width(unit, sk);
 		h = Screen.GetHeight();
 
-		dir = edge == PDA_Layout.NAV_RIGHT ? -1 : 1;
-		cx = dir > 0 ? x + CENTER * u : x + w - CENTER * u;
+		cx = x + CENTER * u;
 		cy = h * 0.5;
 	}
 
@@ -176,7 +162,7 @@ class PDA_Wheel : PDA_Tabs
 		int n = labels.Size();
 		if(n == 0 || u <= 0) return -1;
 
-		double dx = (mx - cx) * dir, dy = my - cy;
+		double dx = mx - cx, dy = my - cy;
 		double r = sqrt(dx * dx + dy * dy) / u;
 
 		if(dx <= 0 || r < HUB || r > RIM) return -1;
@@ -222,17 +208,9 @@ class PDA_Wheel : PDA_Tabs
 	{
 		double spin = turn * step;
 
-		if(sk.wheelArt.IsValid()) Still(sk.wheelArt, alpha);
-		else
-		{
-			Still(field, 0.86 * alpha, sk.well);
-			Still(lines, 0.60 * alpha, sk.rule);
-		}
-
+		Still(sk.wheelArt, alpha);
 		if(sk.wheelHubArt.IsValid()) Turning(sk.wheelHubArt, spin, alpha);
-
 		if(sk.wheelRimArt.IsValid()) Turning(sk.wheelRimArt, spin, alpha);
-		else if(!sk.wheelArt.IsValid()) Turning(ticks, spin, 0.55 * alpha, sk.rule);
 
 		// The spokes' edges.
 		int la = int(clamp(0.30 * alpha, 0.0, 1.0) * 255);
@@ -244,7 +222,7 @@ class PDA_Wheel : PDA_Tabs
 			double k = lo + j - off;
 			if(abs(k * step) > 85) continue;
 
-			double c = cos(k * step) * dir, s = sin(k * step);
+			double c = cos(k * step), s = sin(k * step);
 
 			Screen.DrawThickLine(cx + c * (HUB + 8) * u, cy + s * (HUB + 8) * u,
 								 cx + c * (LABEL_OUT + 8) * u, cy + s * (LABEL_OUT + 8) * u,
@@ -265,7 +243,7 @@ class PDA_Wheel : PDA_Tabs
 
 		// Icon
 		double ico = (ICON_PX + ICON_GAIN * near) * u;
-		double px = cx + dir * c * SEAT * u, py = cy + s * SEAT * u;
+		double px = cx + c * SEAT * u, py = cy + s * SEAT * u;
 
 		TextureID back = on ? sk.seatOnArt : sk.seatArt;
 
@@ -313,11 +291,11 @@ class PDA_Wheel : PDA_Tabs
 		// Past the spread a spoke is its icon alone.
 		alpha *= clamp(Shown(ang, step) * 2.0 - 1.0, 0.0, 1.0);
 
-		double from = LABEL_OUT * u - (dir > 0 ? wide : 0.0);
-		double nx = cx + dir * c * from, ny = cy + s * from;
+		double from = LABEL_OUT * u - wide;
+		double nx = cx + c * from, ny = cy + s * from;
 
-		Along(f, said, nx, ny, dir * ang, scl, col, alpha, true);
-		Along(f, said, nx, ny, dir * ang, scl, col, alpha, false);
+		Along(f, said, nx, ny, ang, scl, col, alpha, true);
+		Along(f, said, nx, ny, ang, scl, col, alpha, false);
 	}
 
 	// Text from a point, `ang` degrees clockwise of level, or its shadow.
@@ -347,7 +325,7 @@ class PDA_Wheel : PDA_Tabs
 
 	private void DrawPointer(PDA_Skin sk, double alpha)
 	{
-		double px = cx + dir * POINTER * u;
+		double px = cx + POINTER * u;
 
 		if(sk.pointerArt.IsValid())
 		{
@@ -355,49 +333,38 @@ class PDA_Wheel : PDA_Tabs
 
 			Screen.DrawTexture(sk.pointerArt, false, px - sz.x * u * 0.5, cy - sz.y * u * 0.5,
 							   DTA_DestWidthF, sz.x * u, DTA_DestHeightF, sz.y * u,
-							   DTA_TopLeft, true, DTA_FlipX, dir < 0, DTA_Alpha, alpha);
+							   DTA_TopLeft, true, DTA_Alpha, alpha);
 			return;
 		}
 
-		PDA_Chrome.Chevron(px - (dir < 0 ? 14 * u : 0.0), cy - 14 * u, 28 * u, sk.accent, 0.95 * alpha, u * 2, dir < 0);
+		PDA_Chrome.Chevron(px, cy - 14 * u, 28 * u, sk.accent, 0.95 * alpha, u * 2, false);
 	}
 
-	// Art that stays put: its left edge at the screen's edge, centered on the wheel. `tint` colors
-	// white art; 0 leaves the art as it is.
-	private void Still(TextureID t, double alpha, Color tint = 0)
+	// Art that stays put: its left edge at the screen's edge, centered on the wheel.
+	private void Still(TextureID t, double alpha)
 	{
 		Vector2 sz = TexMan.GetScaledSize(t);
 
-		Art(t, dir > 0 ? x : x + w - sz.x * u, cy - sz.y * u * 0.5, 0, 0, 0, alpha, tint);
+		Art(t, x, cy - sz.y * u * 0.5, 0, 0, 0, alpha);
 	}
 
 	// Art that turns about the wheel's center, its own center there.
-	private void Turning(TextureID t, double ang, double alpha, Color tint = 0)
+	private void Turning(TextureID t, double ang, double alpha)
 	{
 		Vector2 sz = TexMan.GetScaledSize(t);
 
-		Art(t, cx, cy, sz.x * 0.5, sz.y * 0.5, ang * dir, alpha, tint);
+		Art(t, cx, cy, sz.x * 0.5, sz.y * 0.5, ang, alpha);
 	}
 
 	// `px`, `py` is where the art's point (ox, oy) goes.
-	private void Art(TextureID t, double px, double py, double ox, double oy, double ang,
-					 double alpha, Color tint)
+	private void Art(TextureID t, double px, double py, double ox, double oy, double ang, double alpha)
 	{
 		if(!t.IsValid()) return;
 
 		Vector2 sz = TexMan.GetScaledSize(t);
 
-		// DTA_FillColor replaces the art's own color, so it is left out for colored art.
-		if(tint.a + tint.r + tint.g + tint.b > 0)
-			Screen.DrawTexture(t, false, px, py,
-							   DTA_DestWidthF, sz.x * u, DTA_DestHeightF, sz.y * u,
-							   DTA_LeftOffsetF, ox, DTA_TopOffsetF, oy, DTA_Rotate, ang, DTA_FlipX, dir < 0,
-							   DTA_FillColor, int(Color(tint.r, tint.g, tint.b)),
-							   DTA_Alpha, alpha);
-		else
-			Screen.DrawTexture(t, false, px, py,
-							   DTA_DestWidthF, sz.x * u, DTA_DestHeightF, sz.y * u,
-							   DTA_LeftOffsetF, ox, DTA_TopOffsetF, oy, DTA_Rotate, ang, DTA_FlipX, dir < 0,
-							   DTA_Alpha, alpha);
+		Screen.DrawTexture(t, false, px, py,
+						   DTA_DestWidthF, sz.x * u, DTA_DestHeightF, sz.y * u,
+						   DTA_LeftOffsetF, ox, DTA_TopOffsetF, oy, DTA_Rotate, ang, DTA_Alpha, alpha);
 	}
 }

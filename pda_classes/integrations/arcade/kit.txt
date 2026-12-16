@@ -11,6 +11,7 @@ class CSH_Kit ui
 		CAT_ARMOR,
 		CAT_KEYS,
 		CAT_POWER,
+		CAT_UPGRADE,
 		CAT_COUNT,
 	}
 
@@ -35,6 +36,10 @@ class CSH_Kit ui
 	private int kitSize;
 
 	private CSH_Effects effects;
+
+	// The game's own upgrade screen's key label, or "" (PDA_Shop).
+	private String shopName;
+	String ShopLabel() const { return shopName; }
 
 	// Name and art per effect class seen; an empty name is an effect that stays unlisted.
 	private Array<class<Inventory> > seenType;
@@ -88,12 +93,16 @@ class CSH_Kit ui
 
 	bool CarriedAt(int i) const { return AmountAt(i) > 0; }
 
-	// A powerup stays hidden until found; every other row is known.
+	// A powerup stays hidden until found, any class a merged row counts; every other row is known.
 	bool FoundAt(int i) const
 	{
 		if(CatAt(i) != CAT_POWER || i >= kitSize) return true;
+		if(CarriedAt(i) || PDA_Finds.AllUnlocked() || PDA_Powerups.Found(invs[i])) return true;
 
-		return CarriedAt(i) || PDA_Finds.AllUnlocked() || PDA_Powerups.Found(invs[i]);
+		for(int k = 0; k < alsoRow.Size(); k++)
+			if(alsoRow[k] == i && PDA_Powerups.Found(alsoCls[k])) return true;
+
+		return false;
 	}
 
 	// Fill fraction, 0..1.
@@ -135,6 +144,7 @@ class CSH_Kit ui
 			case CAT_ARMOR: return "ARMOR";
 			case CAT_KEYS:  return "KEYS";
 			case CAT_POWER: return "POWERUPS";
+			case CAT_UPGRADE: return "UPGRADES";
 		}
 
 		return "";
@@ -166,7 +176,10 @@ class CSH_Kit ui
 		PDA_Powerups.List(powers);
 
 		for(int i = 0; i < powers.Size(); i++)
-			if(Here(powers[i])) Push(CAT_POWER, PDA_Monsters.NameOf(powers[i]), powers[i], PDA_Powerups.ArtOf(powers[i]));
+			if(Here(powers[i])) PushPower(powers[i]);
+
+		AddUpgrades();
+		shopName = PDA_Shop.Label();
 
 		kitSize = names.Size();
 
@@ -213,6 +226,12 @@ class CSH_Kit ui
 			}
 
 			if(cats[i] == CAT_KEYS) status[i] = amounts[i] > 0 ? "CARRIED" : "NOT FOUND";
+			else if(cats[i] == CAT_UPGRADE && status[i].Length() > 0)
+			{
+				// AddUpgrades set a depth for a gauge, else a status: a count (a currency) or OWNED.
+				bool count = status[i].ByteAt(0) >= 48 && status[i].ByteAt(0) <= 57;
+				status[i] = count ? String.Format("%d", amounts[i]) : amounts[i] > 0 ? "OWNED" : "LOCKED";
+			}
 			else maxima[i] = MaxOf(pm, invs[i]);
 		}
 
@@ -361,8 +380,9 @@ class CSH_Kit ui
 		{
 			let c = (class<Inventory>)(AllActorClasses[i]);
 
+			// An untagged item counts when the game's facts name it (BlooM's Doctor's Bag).
 			if(c && GetDefaultByType(c).bInvBar && GetDefaultByType(c).MaxAmount > 0
-			   && PDA_GridTab.TagOf(c.GetClassName()).Length() > 0
+			   && (PDA_GridTab.TagOf(c.GetClassName()).Length() > 0 || ItemFact(c.GetClassName(), "NAME").Length() > 0)
 			   && !(c is 'Weapon') && !(c is 'Ammo') && !(c is 'Key') && !PDA_Powerups.Listed(c) && Placeable(c))
 				PushBase(GetDefaultByType(c).bIsKeyItem ? CAT_KEYS : CAT_KIT, c);
 		}
@@ -478,19 +498,29 @@ class CSH_Kit ui
 	// its own (@ammoart).
 	private void PushBase(int cat, class<Inventory> placed)
 	{
-		if(!placed || !PDA_Powerups.Spawns(placed) || !Here(placed)) return;
+		if(!placed || !Here(placed)) return;
+
+		class<Inventory> standIn = cat == CAT_AMMO ? AmmoStandIn(placed) : null;
+		if(!PDA_Powerups.Spawns(placed) && !standIn) return;
 
 		let c = Held(placed);
 		if(!c || invs.Find(c) < invs.Size()) return;
 
-		// Ammo with no floor sprite of its own shows its inventory icon.
-		String art = PDA_Powerups.ArtOf(c);
+		// Ammo with no floor sprite of its own shows its inventory icon; ammo another class stands in for shows
+		// that class's pickup.
+		String art = PDA_Powerups.ArtOf(standIn ? standIn : c);
 		if(art.Length() == 0 && cat == CAT_AMMO) art = PDA_Powerups.IconOf(c);
 		bool tagged = cat == CAT_AMMO && PDA_GridTab.TagOf(c.GetClassName()).Length() > 0;
 		if(art.Length() == 0 && !tagged) return;
 
-		// A row that reads the same, under the same picture, counts this class too.
-		String nm = PDA_Monsters.ItemNameOf(c).MakeUpper();
+		// A row that reads the same, under the same picture, counts this class too, the game's facts applied first
+		// (Brutal Wolfenstein's Uber-Health has one class per skill).
+		String nm = ItemFact(c.GetClassName(), "NAME");
+		if(nm.Length() == 0) nm = PDA_Monsters.ItemNameOf(c);
+		nm = nm.MakeUpper();
+
+		String drawn = ItemFact(c.GetClassName(), "ART");
+		if(drawn.Length() > 0) art = drawn;
 
 		for(int i = 0; i < names.Size(); i++)
 		{
@@ -594,6 +624,65 @@ class CSH_Kit ui
 		status[at] = StateOf(it);
 	}
 
+	// One powerup row, or a count on a row that reads the same under the same picture once the game's facts apply
+	// (Brutal Wolfenstein's Uber-Health has one class per skill, MAPINFO's skill ReplaceActor).
+	private void PushPower(class<Inventory> c)
+	{
+		String nm = ItemFact(c.GetClassName(), "NAME");
+		if(nm.Length() == 0) nm = PDA_Monsters.NameOf(c);
+		nm = nm.MakeUpper();
+
+		String art = ItemFact(c.GetClassName(), "ART");
+		if(art.Length() == 0) art = PDA_Powerups.ArtOf(c);
+
+		for(int i = 0; i < names.Size(); i++)
+		{
+			if(cats[i] != CAT_POWER || names[i] != nm || icons[i] != art) continue;
+
+			alsoRow.Push(i);
+			alsoCls.Push(c);
+			return;
+		}
+
+		Push(CAT_POWER, nm, c, art);
+	}
+
+	// The running game's upgrades kept as inventory, from pda_game_upgrades.txt's @kit section
+	// (tools/make_game_upgrades.py): CLASS;NAME;ICON;TIERS. TIERS 0 is a count (a currency), 1 owned or not, more a
+	// tier that many deep.
+	private void AddUpgrades()
+	{
+		let g = CSH_GenLump.ForGame("pda_game_upgrades.txt");
+		Array<String> f;
+
+		for(int i = 0; i < g.Size(); i++)
+		{
+			if(g.SectionAt(i) != "kit") continue;
+
+			f.Clear();
+			g.RowAt(i).Split(f, ";");
+			if(f.Size() < 4) continue;
+
+			Name cn = f[0];
+			let c = (class<Inventory>)(cn);
+			if(!c || invs.Find(c) < invs.Size() || !Push(CAT_UPGRADE, f[1], c, f[2])) continue;
+
+			// A count and one owned or not read as a key does, by a status; a depth as a gauge.
+			int tiers = f[3].ToInt();
+			if(tiers <= 1) status[status.Size() - 1] = tiers == 0 ? "0" : "LOCKED";
+			else maxima[maxima.Size() - 1] = tiers;
+		}
+	}
+
+	// The Ammo subclass a game places in an ammo class's place, or null. Picking it up fills the parent pool
+	// (Ammo.CreateCopy gives GetParentAmmo, ammo.zs:143-153): Doom 64 Retribution's 64Clip for Clip (DECORATE:2086).
+	private clearscope static class<Inventory> AmmoStandIn(class<Inventory> placed)
+	{
+		let by = (class<Inventory>)(Actor.GetReplacement(placed));
+
+		return (by && by != placed && by is 'Ammo' && Descends(by, placed)) ? by : null;
+	}
+
 	// The listed powerup that is `c`, or one a reskin apart; -1 for none.
 	private int RowOf(class<Inventory> c) const
 	{
@@ -647,7 +736,7 @@ class CSH_Kit ui
 		itemKey.Clear();
 		itemValue.Clear();
 
-		let facts = CSH_GenLump.GameFacts();
+		let facts = CSH_GenLump.ForGame("pda_game_facts.txt");
 		Array<String> f;
 
 		for(int i = 0; i < facts.Size(); i++)

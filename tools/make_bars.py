@@ -18,14 +18,51 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from make_wheels import GFX, solid, shape, outline, glow, SLATE, CYAN, STEEL, NAVY, BLUE, ICE  # noqa: E402
-
 try:
-    from PIL import Image
+    from PIL import Image, ImageDraw, ImageFilter
 except ImportError:
     sys.path.insert(0, "E:/tmp/pylibs")
-    from PIL import Image
+    from PIL import Image, ImageDraw, ImageFilter
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GFX = os.path.join(HERE, "..", "graphics")
+
+SLATE = np.array([16, 22, 26.0])
+CYAN = np.array([96, 206, 214.0])
+STEEL = np.array([150, 176, 183.0])
+NAVY = np.array([6, 14, 28.0])
+BLUE = np.array([24, 110, 210.0])
+ICE = np.array([110, 214, 255.0])
+
+
+def solid(rgb, alpha):
+    a = np.dstack([np.clip(rgb, 0, 255), np.clip(alpha, 0, 255)])
+    return Image.fromarray(a.astype(np.uint8), "RGBA")
+
+
+def glow(im, r, k=1.0):
+    """A soft halo of the image's own color under it."""
+    halo = im.filter(ImageFilter.GaussianBlur(r))
+    a = np.asarray(halo).astype(float)
+    a[..., 3] *= k
+    out = solid(a[..., :3], a[..., 3])
+    out.alpha_composite(im)
+    return out
+
+
+def shape(n, pts, ss=4):
+    """A polygon as an L mask, n by n pixels (or (w, h)), drawn supersampled."""
+    w, h = (n, n) if isinstance(n, int) else n
+    im = Image.new("L", (w * ss, h * ss), 0)
+    ImageDraw.Draw(im).polygon([(x * ss, y * ss) for x, y in pts], fill=255)
+    return np.asarray(im.resize((w, h), Image.LANCZOS)).astype(float) / 255
+
+
+def outline(mask, t):
+    """The inner edge of a mask, `t` pixels."""
+    m = Image.fromarray((mask * 255).astype(np.uint8))
+    inner = np.asarray(m.filter(ImageFilter.MinFilter(int(t) * 2 + 1))).astype(float) / 255
+    return np.clip(mask - inner, 0, 1)
 
 
 def save(im, folder, name, ins=None):

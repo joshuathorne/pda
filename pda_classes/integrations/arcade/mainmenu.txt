@@ -11,6 +11,52 @@ class CSH_MainMenu : ListMenu
 
 	const PAGE = "CSH_ResultsPage";
 
+	override void Init(Menu parent, ListMenuDescriptor desc)
+	{
+		Super.Init(parent, desc);
+		MatchIndent();
+	}
+
+	// The PDA row takes the x and leading spaces of the text row above it, so it lines up with a
+	// column a mod indents by spaces: BlooM sets its labels six spaces in from Position 97 and
+	// draws the selector in that gap.
+	private void MatchIndent()
+	{
+		Name want = PAGE;
+		ListMenuItemTextItem above;
+		for(int i = 0; i < mDesc.mItems.Size(); i++)
+		{
+			let item = mDesc.mItems[i];
+			if(!item.Selectable()) continue;
+
+			let row = ListMenuItemTextItem(item);
+			Name act = item.GetAction();
+			if(act != want)
+			{
+				above = row;
+				continue;
+			}
+			if(!row || !above) return;
+
+			int lead = LeadingSpaces(StringTable.Localize(above.mText));
+			if(lead == 0) return;
+
+			String own = StringTable.Localize(row.mText);
+			own = own.Mid(LeadingSpaces(own));
+			row.mText = StringTable.Localize(above.mText).Left(lead) .. own;
+			row.SetX(above.GetX());
+			return;
+		}
+	}
+
+	private int LeadingSpaces(String s) const
+	{
+		int n = 0;
+		int len = s.Length();
+		while(n < len && s.ByteAt(n) == 32) n++;
+		return n;
+	}
+
 	override void Ticker()
 	{
 		Super.Ticker();

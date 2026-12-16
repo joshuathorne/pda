@@ -1055,7 +1055,8 @@ class PDA_SavePanel ui
 		what.Push(saveMode ? "Save" : "Load");	keys.Push("Enter");
 		what.Push("Delete");					keys.Push("Del");
 
-		if(SyncMods()) { what.Push(showMods ? "Details" : "Mods"); keys.Push(MODS_KEY); }
+		// Pad Y reaches PDA_TabSaveBase.Toggled, which toggles the list too.
+		if(SyncMods()) { what.Push(showMods ? "Details" : "Mods"); keys.Push(MODS_KEY .. "|Pad_Y"); }
 
 		if(saveMode) { what.Push("Autosave"); keys.Push("<>"); }
 	}

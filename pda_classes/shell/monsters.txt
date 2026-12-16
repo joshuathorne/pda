@@ -1,7 +1,9 @@
 // PDA_Monsters: the monsters of the loaded game, by class walk.
 class PDA_Monsters
 {
-	// One class per name, weakest first, scenery that counts as a kill last.
+	// One class per name, weakest first, scenery that counts as a kill last. Of two with one name, a class that
+	// replaces the other's parent wins: Titan's Titan_LostSoul_Arcade replaces LostSoul, the parent of the
+	// engine's BetaSkull.
 	clearscope static void List(out Array<class<Actor> > list)
 	{
 		list.Clear();
@@ -14,13 +16,34 @@ class PDA_Monsters
 			if(!Listed(c)) continue;
 
 			String n = NameOf(c);
-			if(seen.CheckKey(n)) continue;
+			if(seen.CheckKey(n))
+			{
+				int had = Holding(list, n);
+				if(had < 0 || !StandsFor(c, list[had])) continue;
+
+				list.Delete(had);
+			}
 			seen.Insert(n, 1);
 
 			int at = 0;
 			while(at < list.Size() && !Before(c, list[at])) at++;
 			list.Insert(at, c);
 		}
+	}
+
+	// c replaces a class `copy` descends from.
+	private clearscope static bool StandsFor(class<Actor> c, class<Actor> copy)
+	{
+		let was = Actor.GetReplacee(c);
+		return was != c && copy != was && Inherits(copy, was);
+	}
+
+	private clearscope static int Holding(Array<class<Actor> > list, String n)
+	{
+		for(int i = 0; i < list.Size(); i++)
+			if(NameOf(list[i]) == n) return i;
+
+		return -1;
 	}
 
 	// Real, of this game, drawable, and the class that spawns under its name.
@@ -165,12 +188,24 @@ class PDA_Monsters
 		return s;
 	}
 
-	// The class's tag, else its class name in words. GetTag returns its argument only for a class with no tag
+	// The class's tag; for a monster, else the tag of the class it replaces when its name holds that class's
+	// (Titan's Titan_ZombieMan_Arcade replaces Zombieman, decorate/monsters/arcade/possessed.txt:7; D4D's
+	// D4OldZombieMan); else its class name in words. GetTag returns its argument only for a class with no tag
 	// (p_mobj.cpp:7886-7906), and the key of one no LANGUAGE lump defines: UZDoom 5's Megasphere.
 	clearscope static String NameOf(class<Actor> c)
 	{
 		String t = GetDefaultByType(c).GetTag(" ");
-		if(t == " " || t.Left(4) == "TAG_" || t.Left(5) == "$TAG_") t = Words(String.Format("%s", c.GetClassName()));
+		if(Untagged(t))
+		{
+			String cn = String.Format("%s", c.GetClassName());
+			class<Actor> was = Actor.GetReplacee(c);
+			String wn = String.Format("%s", was.GetClassName());
+			String wt = GetDefaultByType(was).GetTag(" ");
+
+			bool standIn = was != c && GetDefaultByType(c).bIsMonster && !Untagged(wt)
+				&& cn.MakeLower().IndexOf(wn.MakeLower()) >= 0;
+			t = standIn ? wt : Words(cn);
+		}
 
 		// Brutal Wolfenstein ends some Tags with their slot: "Browning Automatic Rifle(Slot 4)".
 		t = StringTable.Localize(t, false).MakeUpper();
@@ -180,10 +215,24 @@ class PDA_Monsters
 		return t;
 	}
 
+	private clearscope static bool Untagged(String t)
+	{
+		return t == " " || t.Left(4) == "TAG_" || t.Left(5) == "$TAG_";
+	}
+
 	// An item's name: its Tag, else what its pickup message calls it, else for ammo the shortest name its pickups
 	// give (BlooM names TommyClip's only on them: "Bullets", "Bullet Box", Blood_Ammo.txt), else NameOf. Brutal Doom
 	// Platinum tags none of its ammo: "Picked up a Pistol Magazine." names Clip1 (DECORATE/ITEMS/Ammo.txt).
+	// A multiplication sign reads as x, which every face prints (Brutal Wolfenstein's 7,62×25mm).
 	clearscope static String ItemNameOf(class<Inventory> c)
+	{
+		String n = RawItemName(c);
+		n.Replace("×", "x");
+
+		return n;
+	}
+
+	private clearscope static String RawItemName(class<Inventory> c)
 	{
 		String t = GetDefaultByType(c).GetTag(" ");
 
@@ -242,6 +291,7 @@ class PDA_Monsters
 		m = Behead(m, "FOUND ");
 		m = Behead(m, "YOU ACQUIRED ");
 		m = Behead(m, "ACQUIRED ");
+		m = Behead(m, "EQUIPPED ");
 		m = Behead(m, "A ");
 		m = Behead(m, "AN ");
 		m = Behead(m, "THE ");
@@ -258,6 +308,7 @@ class PDA_Monsters
 			m = Behead(m, "HANDFUL OF ");
 			m = Behead(m, "BUNDLE OF ");
 			m = Behead(m, "CAN OF ");
+			m = Behead(m, "BATTERY OF ");
 		}
 
 		// A count ahead of the noun: "Picked up 4 shotgun shells."
@@ -265,6 +316,12 @@ class PDA_Monsters
 		int at = 0;
 		while(at < len && m.ByteAt(at) >= 48 && m.ByteAt(at) <= 57) at++;
 		if(at > 0 && at < len && m.ByteAt(at) == 32) m = m.Mid(at + 1);
+
+		// A count after it: Zion's "Shells +4" (ZION_HD.pk3 DECORATE.00Items:622).
+		len = m.Length();
+		at = len;
+		while(at > 0 && m.ByteAt(at - 1) >= 48 && m.ByteAt(at - 1) <= 57) at--;
+		if(at < len && at >= 3 && m.ByteAt(at - 1) == 43 && m.ByteAt(at - 2) == 32) m = m.Left(at - 2);
 
 		len = m.Length();
 

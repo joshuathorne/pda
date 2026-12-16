@@ -1,6 +1,9 @@
-// PDA_Keycap: draws the keys bound to a command, read from the global `Bindings` (base.zs:197).
-// Pad keys (c_bind.cpp:147-150) draw as A/B/X/Y, LB/RB, LT/RT; keyboard and mouse keys use
-// the engine's name, as in the Controls menu.
+// PDA_Keycap: draws keys, read from the global `Bindings` (base.zs:197) or named by a legend. Keyboard and
+// mouse keys print the engine's name on a cap, as in the Controls menu. Controller keys draw as the buttons
+// of the controller pda_pad_style names; the engine names them by an Xbox pad's positions (VkDoom
+// c_bind.cpp:144-150; UZDoom 5 adds Paddle_1-4, Guide, Pad_Misc and Pad_Touchpad, uzdoom.pk3
+// zscript/engine/inputevents.zs), so each style labels the same position.
+// A command bound on both shows the kind pda_key_icons picks (PadShown).
 // Shapes are filled rows; uzdoom.pk3 has no pad glyphs (one "pad" hit, a source file).
 class PDA_Keycap ui
 {
@@ -13,11 +16,69 @@ class PDA_Keycap ui
 	// Pixel block size, design units.
 	const PIXEL = 4.0;
 
+	// A symbol's share of its button, and a stick label's share of TEXT_PX.
+	const SYMBOL_K = 0.52;
+	const STICK_TEXT_K = 0.8;
+
 	enum EKind
 	{
-		KIND_KEY,		// keyboard or mouse - a rectangular cap
-		KIND_FACE,		// a pad's A/B/X/Y - round, and its own color
-		KIND_PAD,		// anything else on a pad - a capsule
+		KIND_KEY,		// keyboard or mouse: a rectangular cap
+		KIND_FACE,		// a face button: round, in the style's look
+		KIND_PAD,		// any other controller key: a capsule with its label
+		KIND_DPAD,		// a D-pad or hat direction: a cross, that arm lit
+		KIND_STICK,		// a stick pushed or pressed: a round thumb, the push's edge lit
+		KIND_MARK,		// Start and Back where the style marks them with a symbol: round
+	}
+
+	// pda_pad_style.
+	enum EPadStyle
+	{
+		PAD_XBOX,
+		PAD_PLAYSTATION,
+		PAD_NINTENDO,
+	}
+
+	// pda_key_icons.
+	enum EKeyIcons
+	{
+		ICONS_AUTO,			// the device pressed last (PDA_Input.padLast)
+		ICONS_KEYBOARD,
+		ICONS_PAD,
+	}
+
+	// Pictures: rows of cells joined by '|'; '.' is empty. Square, so a row's length is the side.
+	const PIC_N = 9;
+
+	const DPAD_PIC = "...UUU...|...UUU...|...UUU...|LLLCCCRRR|LLLCCCRRR|LLLCCCRRR|...DDD...|...DDD...|...DDD...";
+
+	const PS_CROSS    = "oo.....oo|ooo...ooo|.ooo.ooo.|..ooooo..|...ooo...|..ooooo..|.ooo.ooo.|ooo...ooo|oo.....oo";
+	const PS_CIRCLE   = "...ooo...|.ooooooo.|.oo...oo.|oo.....oo|oo.....oo|oo.....oo|.oo...oo.|.ooooooo.|...ooo...";
+	const PS_SQUARE   = ".........|.ooooooo.|.ooooooo.|.oo...oo.|.oo...oo.|.oo...oo.|.ooooooo.|.ooooooo.|.........";
+	const PS_TRIANGLE = "....o....|...ooo...|...ooo...|..oo.oo..|..oo.oo..|.oo...oo.|.oo...oo.|ooooooooo|ooooooooo";
+
+	const XB_MENU = ".......|ooooooo|.......|ooooooo|.......|ooooooo|.......";
+	const XB_VIEW = "ooooo..|o...o..|o.ooooo|o.ooooo|ooooooo|..ooooo|..ooooo";
+	const NS_PLUS  = ".......|...o...|...o...|.ooooo.|...o...|...o...|.......";
+	const NS_MINUS = ".......|.......|.......|.ooooo.|.......|.......|.......";
+
+	// True when commands show their controller keys: pda_key_icons Controller, or Auto after a press on a
+	// controller.
+	ui static bool PadShown()
+	{
+		if(pda_key_icons == ICONS_PAD) return true;
+		if(pda_key_icons == ICONS_KEYBOARD) return false;
+
+		let p = PDA_Input.Get();
+
+		return p && p.padLast;
+	}
+
+	// pda_pad_style, Xbox for a value out of range.
+	ui static int PadStyle()
+	{
+		int st = pda_pad_style;
+
+		return (st >= PAD_XBOX && st <= PAD_NINTENDO) ? st : PAD_XBOX;
 	}
 
 	// Engine names of every key bound to a command; empty when unbound.
@@ -38,6 +99,23 @@ class PDA_Keycap ui
 		}
 	}
 
+	// The keys of a command for the device shown: its controller keys while PadShown, else its keyboard and
+	// mouse keys; every key when it has none of that kind.
+	ui static void ShownFor(String command, out Array<String> names)
+	{
+		Array<String> all;
+		NamesFor(command, all);
+
+		names.Clear();
+
+		bool pad = PadShown();
+
+		for(int i = 0; i < all.Size(); i++)
+			if(IsPad(all[i]) == pad) names.Push(all[i]);
+
+		if(names.Size() == 0) names.Copy(all);
+	}
+
 	// The engine's name for one key. Second key 0 returns it with no color escapes
 	// (c_bind.cpp:262-284).
 	clearscope static String NameOf(int key)
@@ -45,61 +123,151 @@ class PDA_Keycap ui
 		return KeyBindings.NameKeys(key, 0);
 	}
 
-	clearscope static int KindOf(String key)
+	// True for a controller's key name: buttons, hats, axes, sticks, triggers and the D-pad. Legends add
+	// "DPad", "DPadUpDown" and "DPadLeftRight".
+	clearscope static bool IsPad(String key)
 	{
 		String k = key.MakeLower();
 
-		if(k == "pad_a" || k == "pad_b" || k == "pad_x" || k == "pad_y")
-			return KIND_FACE;
-
-		if(k.IndexOf("pad_") == 0 || k.IndexOf("dpad") == 0
-		   || k.IndexOf("joy") == 0 || k.IndexOf("stick") >= 0
-		   || k == "lshoulder" || k == "rshoulder"
-		   || k == "ltrigger" || k == "rtrigger"
-		   || k == "lthumb" || k == "rthumb")
-			return KIND_PAD;
-
-		return KIND_KEY;
+		return k.IndexOf("pad_") == 0 || k.IndexOf("dpad") == 0 || k.IndexOf("joy") == 0
+			|| k.IndexOf("pov") == 0 || k.IndexOf("axis") == 0 || k.IndexOf("paddle") == 0
+			|| k.IndexOf("stick") == 1
+			|| k == "lshoulder" || k == "rshoulder" || k == "ltrigger" || k == "rtrigger"
+			|| k == "lthumb" || k == "rthumb" || k == "guide";
 	}
 
-	// Text printed on the cap; keyboard keys print their own name.
-	clearscope static String GlyphOf(String key)
+	ui static int KindOf(String key)
 	{
+		if(!IsPad(key)) return KIND_KEY;
+
 		String k = key.MakeLower();
 
-		if(k == "pad_a") return "A";
-		if(k == "pad_b") return "B";
-		if(k == "pad_x") return "X";
-		if(k == "pad_y") return "Y";
+		if(FaceIndex(k) >= 0) return KIND_FACE;
+		if(k.IndexOf("dpad") == 0 || k.IndexOf("pov") == 0) return KIND_DPAD;
+		if(StickSide(k).Length() > 0) return KIND_STICK;
 
-		if(k == "lshoulder") return "LB";
-		if(k == "rshoulder") return "RB";
-		if(k == "ltrigger")  return "LT";
-		if(k == "rtrigger")  return "RT";
-		if(k == "lthumb")    return "LS";
-		if(k == "rthumb")    return "RS";
+		if((k == "pad_start" || k == "pad_back") && PadStyle() != PAD_PLAYSTATION) return KIND_MARK;
 
-		if(k == "pad_start") return "START";
-		if(k == "pad_back")  return "BACK";
+		return KIND_PAD;
+	}
 
-		if(k == "dpadup")    return "D-UP";
-		if(k == "dpaddown")  return "D-DN";
-		if(k == "dpadleft")  return "D-LF";
-		if(k == "dpadright") return "D-RT";
+	// A face button's position: 0 bottom, 1 right, 2 left, 3 top; -1 for any other key.
+	private clearscope static int FaceIndex(String k)
+	{
+		if(k == "pad_a") return 0;
+		if(k == "pad_b") return 1;
+		if(k == "pad_x") return 2;
+		if(k == "pad_y") return 3;
+
+		return -1;
+	}
+
+	// "L" or "R" for a stick key, pushed or pressed; "" for any other.
+	private clearscope static String StickSide(String k)
+	{
+		if(k == "lthumb" || k.IndexOf("lstick") == 0) return "L";
+		if(k == "rthumb" || k.IndexOf("rstick") == 0) return "R";
+
+		return "";
+	}
+
+	private clearscope static String ByStyle(int st, String xbox, String ps, String nintendo)
+	{
+		return st == PAD_PLAYSTATION ? ps : st == PAD_NINTENDO ? nintendo : xbox;
+	}
+
+	// Text printed on the cap: a keyboard key's own name, a controller key's label in the style shown, "" where
+	// a symbol stands alone.
+	ui static String GlyphOf(String key)
+	{
+		if(!IsPad(key)) return key;
+
+		String k = key.MakeLower();
+		int st = PadStyle();
+		int face = FaceIndex(k);
+
+		if(face >= 0)
+			return st == PAD_PLAYSTATION ? "" : (st == PAD_NINTENDO ? "BAYX" : "ABXY").Mid(face, 1);
+
+		if(k == "lshoulder") return ByStyle(st, "LB", "L1", "L");
+		if(k == "rshoulder") return ByStyle(st, "RB", "R1", "R");
+		if(k == "ltrigger")  return ByStyle(st, "LT", "L2", "ZL");
+		if(k == "rtrigger")  return ByStyle(st, "RT", "R2", "ZR");
+		if(k == "lthumb")    return ByStyle(st, "LS", "L3", "LS");
+		if(k == "rthumb")    return ByStyle(st, "RS", "R3", "RS");
+
+		String side = StickSide(k);
+		if(side.Length() > 0) return side;
+
+		if(k == "pad_start") return st == PAD_PLAYSTATION ? "OPTIONS" : "";
+		if(k == "pad_back")  return st == PAD_PLAYSTATION ? "SHARE" : "";
+
+		if(k == "guide")        return ByStyle(st, "GUIDE", "PS", "HOME");
+		if(k == "pad_misc")     return ByStyle(st, "SHARE", "MIC", "CAPTURE");
+		if(k == "pad_touchpad") return "TOUCHPAD";
+
+		if(k.IndexOf("paddle_") == 0) return "P" .. k.Mid(7);
+		if(k.IndexOf("dpad") == 0 || k.IndexOf("pov") == 0) return "";
+		if(k.IndexOf("joy") == 0) return "JOY" .. k.Mid(3);
+
+		// Axis1Plus .. Axis8Minus.
+		if(k.IndexOf("axis") == 0) return "AXIS" .. k.Mid(4, 1) .. (k.IndexOf("plus") > 0 ? "+" : "-");
 
 		return key;
 	}
 
-	clearscope static Color FaceColorOf(String key)
+	// The picture a button carries in place of a label: PlayStation's face symbols, the Xbox Menu and View
+	// marks, Nintendo's + and -. "" for a labeled key.
+	ui static String PictureOf(String key)
 	{
 		String k = key.MakeLower();
+		int st = PadStyle();
+		int face = FaceIndex(k);
 
-		if(k == "pad_a") return Color(64, 160, 72);
-		if(k == "pad_b") return Color(180, 56, 50);
-		if(k == "pad_x") return Color(54, 104, 184);
-		if(k == "pad_y") return Color(198, 162, 46);
+		if(face >= 0 && st == PAD_PLAYSTATION)
+		{
+			if(face == 0) return PS_CROSS;
+			if(face == 1) return PS_CIRCLE;
+			if(face == 2) return PS_SQUARE;
+			return PS_TRIANGLE;
+		}
 
-		return Color(80, 80, 90);
+		if(k == "pad_start" && st != PAD_PLAYSTATION) return st == PAD_NINTENDO ? NS_PLUS : XB_MENU;
+		if(k == "pad_back" && st != PAD_PLAYSTATION) return st == PAD_NINTENDO ? NS_MINUS : XB_VIEW;
+
+		return "";
+	}
+
+	// Hardware colors: Xbox's face buttons, PlayStation's symbols, the gray of a button whose label or symbol
+	// carries the color.
+	ui static Color FaceColorOf(String key)
+	{
+		int face = FaceIndex(key.MakeLower());
+
+		if(PadStyle() != PAD_XBOX || face < 0) return ButtonGray();
+
+		if(face == 0) return Color(64, 160, 72);
+		if(face == 1) return Color(180, 56, 50);
+		if(face == 2) return Color(54, 104, 184);
+		return Color(198, 162, 46);
+	}
+
+	private ui static Color SymbolColorOf(String key)
+	{
+		int face = FaceIndex(key.MakeLower());
+
+		if(face == 0) return Color(124, 170, 230);
+		if(face == 1) return Color(232, 94, 94);
+		if(face == 2) return Color(220, 130, 204);
+		if(face == 3) return Color(74, 196, 166);
+
+		return Color(236, 236, 240);
+	}
+
+	// A mid gray: near-black disappears on a dark page.
+	private clearscope static Color ButtonGray()
+	{
+		return Color(78, 80, 90);
 	}
 
 	// Either side of the glyph on a keyboard cap: PAD, or the end of the skin's chip art where that is
@@ -116,7 +284,7 @@ class PDA_Keycap ui
 
 		int kind = KindOf(key);
 
-		if(kind == KIND_FACE) return CAP_H * u;
+		if(kind == KIND_FACE || kind == KIND_DPAD || kind == KIND_STICK || kind == KIND_MARK) return CAP_H * u;
 
 		double scl = PDA_Text.Scale(f, TEXT_PX, u);
 		double pad = kind == KIND_KEY ? EndPad(sk, u) : PAD * u;
@@ -124,11 +292,11 @@ class PDA_Keycap ui
 		return f.StringWidth(GlyphOf(key)) * scl + pad * 2;
 	}
 
-	// The whole row of caps for one command, including the gaps.
+	// The whole row of caps for one command, for the device shown, including the gaps.
 	ui static double WidthForCommand(Font f, String command, double u, PDA_Skin sk = null)
 	{
 		Array<String> names;
-		NamesFor(command, names);
+		ShownFor(command, names);
 
 		if(names.Size() == 0) return WidthOf(f, "UNBOUND", u, sk);
 
@@ -156,16 +324,40 @@ class PDA_Keycap ui
 		double bh = max(px * 3, Snap(h, px));
 		double bx = floor(x + (w - bw) * 0.5);
 		double by = floor(y + (h - bh) * 0.5);
+		double tk = 1.0;
 
-		if(kind == KIND_FACE)
-			Round(FaceColorOf(key), bx, by, bw, bh, px, alpha);
-		else if(kind == KIND_PAD)
-			Capsule(sk, bx, by, bw, bh, px, alpha);
-		else
-			KeyBody(sk, bx, by, bw, bh, px, u, alpha);
+		switch(kind)
+		{
+			case KIND_FACE:
+			case KIND_MARK:
+				Round(FaceColorOf(key), bx, by, bw, bh, px, alpha);
+				break;
+
+			case KIND_DPAD:
+				DPad(sk, key, bx, by, bw, bh, alpha);
+				break;
+
+			case KIND_STICK:
+				Stick(sk, key, bx, by, bw, bh, px, alpha);
+				tk = STICK_TEXT_K;
+				break;
+
+			case KIND_PAD:
+				Capsule(sk, bx, by, bw, bh, px, alpha);
+				break;
+
+			default:
+				KeyBody(sk, bx, by, bw, bh, px, u, alpha);
+				break;
+		}
+
+		String pic = PictureOf(key);
+		if(pic.Length() > 0) Symbol(pic, SymbolColorOf(key), bx, by, bw, bh, alpha);
 
 		String g = GlyphOf(key);
-		double scl = PDA_Text.Scale(f, TEXT_PX, u);
+		if(g.Length() == 0) return w;
+
+		double scl = PDA_Text.Scale(f, TEXT_PX * tk, u);
 
 		// No outline ring: on a filled cap it reads as a muddy halo.
 		PDA_Text.Draw(f, g, bx + (bw - f.StringWidth(g) * scl) * 0.5,
@@ -200,12 +392,13 @@ class PDA_Keycap ui
 		else PDA_Chrome.Body(x, y, w, h, u, sk, sk.accentDim, 0.88 * alpha, sk.rule, 0.55 * alpha);
 	}
 
-	// Every cap for one command, left to right; returns the width. Unbound draws "UNBOUND".
+	// Every cap for one command, for the device shown, left to right; returns the width. Unbound draws
+	// "UNBOUND".
 	ui static double DrawCommand(Font f, PDA_Skin sk, String command, double x,
 							  double y, double u, double alpha = 1.0)
 	{
 		Array<String> names;
-		NamesFor(command, names);
+		ShownFor(command, names);
 
 		if(names.Size() == 0)
 			return Draw(f, sk, "UNBOUND", x, y, u, alpha * 0.55);
@@ -235,6 +428,120 @@ class PDA_Keycap ui
 		if(w < px * 0.5) return;
 
 		PDA_Clip.Fill(c, alpha, int(x), int(y), max(1, int(w)), max(1, int(px)));
+	}
+
+	// A picture's cells, each s square, from the top left (x, y): a cell whose letter is in `lit` takes `on`,
+	// any other takes `off`. Runs of one color fill as one block.
+	private ui static void Cells(String pic, double x, double y, double s, Color on, Color off, String lit,
+								 double alpha)
+	{
+		Array<String> rows;
+		pic.Split(rows, "|");
+
+		for(int r = 0; r < rows.Size(); r++)
+		{
+			String row = rows[r];
+			int n = row.Length();
+			int c = 0;
+
+			while(c < n)
+			{
+				// 46 is '.'.
+				if(row.ByteAt(c) == 46) { c++; continue; }
+
+				bool hot = lit.IndexOf(row.Mid(c, 1)) >= 0;
+				int end = c + 1;
+
+				while(end < n && row.ByteAt(end) != 46 && (lit.IndexOf(row.Mid(end, 1)) >= 0) == hot) end++;
+
+				Blocks(hot ? on : off, x + c * s, y + r * s, (end - c) * s, s, alpha);
+				c = end;
+			}
+		}
+	}
+
+	// A picture centered on a button, SYMBOL_K of its size, in one color.
+	private ui static void Symbol(String pic, Color c, double x, double y, double w, double h, double alpha)
+	{
+		int n = pic.IndexOf("|");
+		if(n <= 0) return;
+
+		double s = max(1.0, floor(min(w, h) * SYMBOL_K / n));
+		double side = s * n;
+
+		Cells(pic, floor(x + (w - side) * 0.5), floor(y + (h - side) * 0.5), s, c, c, "", alpha);
+	}
+
+	// The D-pad arms a key presses, as DPAD_PIC's letters: every arm and the hub for "DPad" alone.
+	private clearscope static String ArmsOf(String key)
+	{
+		// "dpadup" and "pov1up" both keep "up".
+		String way = key.MakeLower().Mid(4);
+
+		if(way.Length() == 0) return "UDLRC";
+
+		String arms = "";
+
+		if(way.IndexOf("up") >= 0)    arms = arms .. "U";
+		if(way.IndexOf("down") >= 0)  arms = arms .. "D";
+		if(way.IndexOf("left") >= 0)  arms = arms .. "L";
+		if(way.IndexOf("right") >= 0) arms = arms .. "R";
+
+		return arms;
+	}
+
+	// D-pad: the cross, its pressed arms lit, over a shadow one cell down and right.
+	private ui static void DPad(PDA_Skin sk, String key, double x, double y, double w, double h, double alpha)
+	{
+		double s = max(1.0, floor(min(w, h) / (PIC_N + 1)));
+		double side = s * PIC_N;
+		double ox = floor(x + (w - side - s) * 0.5);
+		double oy = floor(y + (h - side - s) * 0.5);
+
+		Cells(DPAD_PIC, ox + s, oy + s, s, sk.ground, sk.ground, "", 0.55 * alpha);
+		Cells(DPAD_PIC, ox, oy, s, sk.ink, sk.accentDim, ArmsOf(key), 0.92 * alpha);
+	}
+
+	// Stick: a round thumb with its side's letter. A push lights a quarter of the rim on its side; a press
+	// sinks the middle.
+	private ui static void Stick(PDA_Skin sk, String key, double x, double y, double w, double h, double px,
+								 double alpha)
+	{
+		String k = key.MakeLower();
+		String way = k.IndexOf("stick") == 1 ? k.Mid(6) : "";
+
+		int rows = int(h / px);
+		int band = max(1, rows / 4);
+		double r = w * 0.5;
+
+		for(int i = 0; i < rows; i++)
+		{
+			double t = ((i + 0.5) / rows - 0.5) * 2.0;
+			double half = Snap(min(r, r * sqrt(max(0.0, 1.0 - t * t)) + px * 0.5), px);
+
+			if(half < px * 0.5) continue;
+
+			double lx = x + r - half;
+			double ry = y + i * px;
+
+			if((way == "up" && i < band) || (way == "down" && i >= rows - band))
+			{
+				Blocks(sk.ink, lx, ry, half * 2, px, 0.95 * alpha);
+				continue;
+			}
+
+			Blocks(sk.accentDim, lx, ry, half * 2, px, 0.92 * alpha);
+
+			if(abs(t) > 0.6) continue;
+
+			if(way == "left")  Blocks(sk.ink, lx, ry, band * px, px, 0.95 * alpha);
+			if(way == "right") Blocks(sk.ink, lx + half * 2 - band * px, ry, band * px, px, 0.95 * alpha);
+		}
+
+		if(way.Length() > 0) return;
+
+		double iw = max(px, Snap(w * 0.6, px));
+		Round(sk.ground, floor(x + (w - iw) * 0.5), floor(y + (h - iw) * 0.5), iw, iw, px, 0.5 * alpha);
 	}
 
 	// Keyboard/mouse cap: one block cut from each end row, lit second row, shaded
@@ -281,7 +588,7 @@ class PDA_Keycap ui
 		}
 	}
 
-	// Face button: circle profile sampled onto the grid.
+	// Round button: circle profile sampled onto the grid.
 	private ui static void Round(Color c, double x, double y, double w, double h,
 							  double px, double alpha)
 	{
@@ -290,9 +597,10 @@ class PDA_Keycap ui
 
 		for(int i = 0; i < rows; i++)
 		{
-			// Row center as a signed distance in radii; sampling the center keeps the end rows.
+			// Row center as a signed distance in radii; sampling the center keeps the end rows. The half-width
+			// rounds to the nearest block, which keeps the middle rows full width.
 			double t = ((i + 0.5) / rows - 0.5) * 2.0;
-			double half = Snap(r * sqrt(max(0.0, 1.0 - t * t)), px);
+			double half = Snap(min(r, r * sqrt(max(0.0, 1.0 - t * t)) + px * 0.5), px);
 
 			if(half < px * 0.5) continue;
 

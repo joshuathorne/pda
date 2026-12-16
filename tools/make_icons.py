@@ -60,6 +60,7 @@ RAIL = [
     ("pdaicon/pda_tab_map",       0xF14E),   # compass
     ("pdaicon/pda_tab_newgame",   0xF144),   # circle-play
     ("pdaicon/pda_tab_replaceui", 0xF362),   # arrow-right-arrow-left
+    ("pdaicon/pda_tab_layout",    0xF5CB),   # vector-square
 ]
 
 # Results-grid scroll carets, at CARET_SIZE.

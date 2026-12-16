@@ -154,7 +154,7 @@ class PDA_List : PDA_Tabs
 			if(on && sk.rowArt) sk.rowArt.Draw(int(x), int(TabTop(i)), int(w), int(h), u, alpha, false, flip);
 
 			PDA_Text.Draw(nf, s, Mx(nx, nf.StringWidth(s) * scl), PDA_Text.MidTop(nf, scl, TabTop(i), h),
-						  sk.headFace ? (on || hot || sk.restText < 0 ? Font.CR_UNTRANSLATED : sk.restText) : on ? Font.CR_WHITE : Font.CR_GRAY,
+						  sk.headFace ? (on || hot || sk.restText < 0 ? sk.HeadColor() : sk.restText) : on ? Font.CR_WHITE : Font.CR_GRAY,
 						  scl, false, (on ? 1.0 : hot ? 0.9 : sk.restText < 0 ? RESTING : 1.0) * alpha, 0, sk.ringScale);
 
 			if(sk.listIcons) DrawIcon(sk, i, Mx(x + EDGE_GAP * u, box), mid - box * 0.5, box, on, hot, alpha);

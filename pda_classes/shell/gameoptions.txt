@@ -1,0 +1,235 @@
+// PDA_GameOptions: what the running game asks for before a new game (pda_game_options.txt,
+// tools/make_game_options.py), and the screen its own New Game opens.
+// The game reads its cvar as each map loads (Brutal Doom Platinum: BDPModifier_Events.WorldLoaded), and a
+// write to a server cvar lands a tic later (d_netinfo.cpp:654, D_SendServerInfoChange), so NEW GAME holds that
+// cvar at the choice while it is open (Hold, Apply) and gives the run its own value back when it closes
+// without a launch (Release).
+class PDA_GameOptions ui
+{
+	String title;
+	Array<String> keys, names, notes, icons;
+
+	private String onCvar, unlockedCvar, everyCvar;
+	private String held;
+	private bool holding;
+
+	// The running game's section, keeping the rows whose class is loaded; empty for a game with none.
+	ui static PDA_GameOptions Load()
+	{
+		let o = new("PDA_GameOptions");
+
+		String game = PDA_Presence.Game();
+		int lump = Wads.CheckNumForFullName("pda_game_options.txt");
+		if(game.Length() == 0 || lump < 0) return o;
+
+		Array<String> lines;
+		Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
+
+		bool mine = false;
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			String l = lines[i];
+			l.Replace("\r", "");
+			if(l.Length() == 0 || l.Left(1) == "#") continue;
+
+			Array<String> f;
+
+			if(l.Left(1) == "@")
+			{
+				String head = l.Mid(1);
+				head.Split(f, ";");
+				mine = f.Size() >= 5 && f[0] ~== game;
+
+				if(mine)
+				{
+					o.title = f[1];
+					o.onCvar = f[2];
+					o.unlockedCvar = f[3];
+					o.everyCvar = f[4];
+				}
+
+				continue;
+			}
+
+			if(!mine) continue;
+
+			l.Split(f, ";");
+			if(f.Size() < 4) continue;
+
+			Name cn = f[0];
+			if(!(class<Object>)(cn)) continue;
+
+			o.keys.Push(f[0]);
+			o.names.Push(f[1]);
+			o.notes.Push(f[2]);
+			o.icons.Push(f[3]);
+		}
+
+		if(!CVar.FindCVar(o.onCvar)) o.keys.Clear();
+
+		return o;
+	}
+
+	int Count() const
+	{
+		return keys.Size();
+	}
+
+	// Unlocked as the game keeps it: in its list of unlocked options, or every one while its switch is on.
+	bool Open(int i) const
+	{
+		if(i < 0 || i >= keys.Size()) return false;
+
+		let every = CVar.FindCVar(everyCvar);
+		if(every && every.GetBool()) return true;
+
+		let unlocked = CVar.FindCVar(unlockedCvar);
+		return unlocked && Listed(unlocked.GetString(), keys[i]);
+	}
+
+	// Chosen in NEW GAME: pda_newgame_options names it.
+	bool On(int i) const
+	{
+		return i >= 0 && i < keys.Size() && Listed(pda_newgame_options, keys[i]);
+	}
+
+	TextureID IconAt(int i) const
+	{
+		TextureID none;
+		none.SetInvalid();
+
+		if(i < 0 || i >= icons.Size() || icons[i].Length() == 0) return none;
+
+		return TexMan.CheckForTexture(icons[i], TexMan.Type_Any);
+	}
+
+	// Flips row i in pda_newgame_options, which keeps every game's choices, then applies it.
+	void Toggle(int i)
+	{
+		if(i < 0 || i >= keys.Size()) return;
+
+		Array<String> list;
+		String raw = pda_newgame_options;
+		raw.Split(list, ",", TOK_SKIPEMPTY);
+
+		bool was = false;
+
+		for(int k = list.Size() - 1; k >= 0; k--)
+		{
+			String one = list[k];
+			one.StripLeftRight();
+
+			if(one ~== keys[i])
+			{
+				list.Delete(k);
+				was = true;
+			}
+		}
+
+		if(!was) list.Push(keys[i]);
+
+		String joined = "";
+
+		for(int k = 0; k < list.Size(); k++)
+		{
+			String one = list[k];
+			one.StripLeftRight();
+			if(one.Length() == 0) continue;
+
+			joined = joined.Length() > 0 ? joined .. "," .. one : one;
+		}
+
+		CVar.FindCVar('pda_newgame_options').SetString(joined);
+
+		if(holding) Apply();
+	}
+
+	// The game's value for the chosen rows it has unlocked: class names joined by ", ", as its own menu
+	// writes them (Brutal Doom Platinum: BDP_ModifierMenu.OnMenuThink).
+	String Wanted() const
+	{
+		String v = "";
+
+		for(int i = 0; i < keys.Size(); i++)
+		{
+			if(!On(i) || !Open(i)) continue;
+
+			v = v.Length() > 0 ? v .. ", " .. keys[i] : keys[i];
+		}
+
+		return v;
+	}
+
+	// Keeps the run's value, then sets the choice.
+	void Hold()
+	{
+		let cv = CVar.FindCVar(onCvar);
+		if(!cv || keys.Size() == 0) return;
+
+		if(!holding)
+		{
+			held = cv.GetString();
+			holding = true;
+		}
+
+		Apply();
+	}
+
+	private void Apply()
+	{
+		let cv = CVar.FindCVar(onCvar);
+		String want = Wanted();
+
+		if(cv && cv.GetString() != want) cv.SetString(want);
+	}
+
+	// Ends a hold: a launch keeps the choice, anything else gives the run its own value back.
+	void Release(bool keep)
+	{
+		if(!holding) return;
+
+		holding = false;
+		if(keep) return;
+
+		let cv = CVar.FindCVar(onCvar);
+		if(cv && cv.GetString() != held) cv.SetString(held);
+	}
+
+	// Whether the comma list `list` names `key`, as the game reads it: case and spaces ignored
+	// (BDPModifier_Events.getActiveModifiers, checkModifierUnlocked).
+	private ui static bool Listed(String list, String key)
+	{
+		Array<String> parts;
+		list.Split(parts, ",", TOK_SKIPEMPTY);
+
+		for(int k = 0; k < parts.Size(); k++)
+		{
+			String one = parts[k];
+			one.Replace(" ", "");
+			one.Replace("\t", "");
+
+			if(one ~== key) return true;
+		}
+
+		return false;
+	}
+
+	// The menu the main menu's first row opens: the game's own New Game (the first row in all 15 games
+	// measured, 2026-12-15); PlayerclassMenu without one (menudef.txt, MainMenu).
+	ui static Name NewGameMenu()
+	{
+		let lm = ListMenuDescriptor(MenuDescriptor.GetDescriptor('MainMenu'));
+
+		for(int i = 0; lm && i < lm.mItems.Size(); i++)
+		{
+			let it = lm.mItems[i];
+			if(!it || !it.Selectable()) continue;
+
+			Name act = it.GetAction();
+			if(act != 'None') return act;
+		}
+
+		return 'PlayerclassMenu';
+	}
+}

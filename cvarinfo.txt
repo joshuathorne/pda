@@ -41,7 +41,7 @@ nosave noarchive int pda_find_grace = 2;
 // (c_cvars.cpp:1430-1445).
 nosave noarchive bool pda_dev = false;
 
-// True while the device's active tab is bare and shows the game (SETTINGS WATCH); written by PDA_Page.
+// True while the device's active tab is bare and shows the game; written by PDA_Page.
 // A mod whose overlays hide under a menu reads it by name and draws them.
 nosave noarchive bool pda_watching = false;
 
@@ -52,11 +52,12 @@ nosave string pda_skin = "";
 // The skin's textScale, published by PDA_SkinService.Resolve.
 nosave noarchive float pda_text_gain = 1.0;
 
-// Its textPixel, whether that face also stands at half steps (textHalf), and its face's height where
-// textPixel is set. Published with pda_text_gain.
+// Its textPixel, whether that face also stands at half steps (textHalf), its face's height where textPixel is set,
+// and its textPairAt. Published with pda_text_gain.
 nosave noarchive int pda_text_pixel = 0;
 nosave noarchive bool pda_text_half = false;
 nosave noarchive int pda_text_face = 0;
+nosave noarchive int pda_text_pair_at = 0;
 
 // Whether such a face is drawn with an outline: ringScale is not 0.
 nosave noarchive bool pda_text_ring = true;
@@ -68,10 +69,23 @@ nosave noarchive int pda_text_gray = -1;
 nosave noarchive int pda_text_dim = -1;
 nosave noarchive int pda_text_gold = -1;
 
-// Navigation, PDA_Page.ENav; the bar's edge, PDA_Page.EBarEdge; the rail's and wheel's side, PDA_Page.ENavSide.
+// Navigation, PDA_Page.ENav; where a menu or a rail stands, PDA_Page.ENavEdge; a rail's icons alone or with their
+// names, PDA_Page.ERailNames.
 nosave int pda_nav = 0;
-nosave int pda_bar_edge = 0;
-nosave int pda_nav_side = 0;
+nosave int pda_nav_edge = 0;
+nosave int pda_rail_names = 0;
+
+// Where LAYOUT's panel stands: 0 left, 1 center, 2 right (PDA_TabLayout.ESide).
+nosave int pda_layout_side = 2;
+
+// Which keys a command shows, PDA_Keycap.EKeyIcons: the device pressed last, the keyboard's, the controller's.
+// The controller's buttons as PDA_Keycap.EPadStyle draws them: Xbox, PlayStation, Nintendo.
+nosave int pda_key_icons = 0;
+nosave int pda_pad_style = 0;
+
+// Pointer travel, in screen pixels, after which Auto key prompts return from the controller to the keyboard
+// (PDA_Input.MouseMoved).
+nosave noarchive int pda_mouse_slack = 32;
 
 // Live skin overrides, "role=value|role=value", applied over the current skin.
 // The same format as skin.roles.
@@ -153,6 +167,9 @@ nosave int		pda_newgame_grants = 0;
 
 // Last launched loadout set, as one pda_loadout_sets record.
 nosave string	pda_loadout_chosen = "";
+
+// Options chosen in NEW GAME's column of a game's own (PDA_GameOptions), by class name joined by ',', every game's.
+nosave string	pda_newgame_options = "";
 
 // Set by LAUNCH, consumed by the next new game.
 nosave noarchive bool	pda_launch = false;

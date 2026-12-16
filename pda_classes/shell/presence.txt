@@ -28,11 +28,25 @@ class PDA_Presence
 		return PDA_Declared.Has('thv_scope');
 	}
 
+	// Meteor Smash. meteor_punch is its right-punch trigger, which the fists' ARMORY card describes.
+	clearscope static bool Meteor()
+	{
+		return PDA_Declared.Has('meteor_punch');
+	}
+
 	// The game running, as tools/games.py and pda_game_facts.txt name it; "" for Doom and Project Brutality.
 	// A conversion is found by a class only it declares, as Arcade Doom's CSH_Game.Id finds it: BlooMClass
 	// (Actors/Players.txt:24), Ashesmap (E1 POWER.txt:14, E2 :36) with Afterglow's AshesBlueCard (E2
-	// DECORATE.TXT:146), tc_player (ACTORS/player/actions.txt:1), MeleeAttackSlide (Brutal Doom Platinum
-	// ZScript/Weapons/Slot1/Melee.txt:359).
+	// DECORATE.TXT:146), tc_player (ACTORS/player/actions.txt:1), Siren_BasePlayer (Silicon/Siren_BasePlayer.zc:2),
+	// DefaultBWgun (Brutal Wolfenstein actors/weaps/DefaultWeapon.txt:58), D64UE_Player (Unseen Evil zscript/d64ue/player.zsc:4), 64Unmaker
+	// (Doom 64 Retribution DECORATE:1274; Brutal Doom 64 declares 64DoomPlayer too), ZGSPlayer (The Golden Souls
+	// zscript/zplayer.zc:1), MeleeAttackSlide (Brutal Doom
+	// Platinum ZScript/Weapons/Slot1/Melee.txt:359). The Doom 2016 family: D4ReplaceService (D4D 3-D4D.pk3
+	// ZD4D/Spawners.txt:544; the add-on DmgIndicatorsv2.pk3 declares D4D's D4DHandler too), EOA_StaticEventHandler
+	// (Embers of Armageddon EOA Code.pk3 ZScript/EOA/Base.txt:1), Titan_Player (Titan decorate/default_player.txt:6),
+	// Doom4PlayerDMWeps (Death Foretold Decorate/Doom4Player.D4T:237; Titan's folder ships it in
+	// d4t_monsters_standalone.pk3, so Titan is asked first), ArgPlayer (Argent zscript/argent/player.txt:7),
+	// Dumb4Player (Zion Dec.Player:2), D4V_Shotgun (Doom 4 Vanilla D4V2.wad DECORATE:823).
 	clearscope static String Game()
 	{
 		if(gameinfo.gametype & GAME_Hexen)   return "hexen";
@@ -40,6 +54,22 @@ class PDA_Presence
 		if(HasClass('BlooMClass'))           return "bloom";
 		if(HasClass('Ashesmap'))             return HasClass('AshesBlueCard') ? "ashes2" : "ashes1";
 		if(HasClass('tc_player'))            return "chaos";
+		if(HasClass('Siren_BasePlayer'))     return "siren";
+		if(HasClass('DefaultBWgun'))         return "bwolf";
+		if(HasClass('D64UE_Player'))         return "d64ue";
+		if(HasClass('64Unmaker'))            return "d64rtr";
+		if(HasClass('ZGSPlayer'))            return "gsouls";
+		if(HasClass('D4ReplaceService'))     return "d4d";
+		if(HasClass('EOA_StaticEventHandler')) return "embers";
+		if(HasClass('Titan_Player'))         return "titan";
+		if(HasClass('Doom4PlayerDMWeps'))    return "foretold";
+		if(HasClass('ArgPlayer'))            return "argent";
+		if(HasClass('Dumb4Player'))          return "zion";
+		if(HasClass('D4V_Shotgun'))          return "d4v";
+
+		// Legacy of Rust rewrites Doom's own plasma rifle and BFG by DEHACKED, and every class it touches is the
+		// engine's; its pickup line for the plasma rifle marks the patch (legacy_of_rust.wad DEHACKED:3791).
+		if(StringTable.Localize("$GOTPLASMA") ~== "You got the incinerator!") return "rust";
 		if(HasClass('MeleeAttackSlide'))     return "bdp4";
 
 		return "";
@@ -52,6 +82,7 @@ class PDA_Presence
 		if(word ~== "arcade")    return Arcade();
 		if(word ~== "cards")     return Cards();
 		if(word ~== "thermal")   return Thermal();
+		if(word ~== "meteor")    return Meteor();
 
 		return false;
 	}

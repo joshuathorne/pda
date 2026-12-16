@@ -53,6 +53,7 @@ class PDA_Page : GenericMenu
 	// Page tic of the last destination change; -1 = never.
 	int viewFlareTic;
 	private double viewFlareMS;		// MSTimeF of it
+	private int seekCorner;			// where that change's one-pass sweep starts (PDA_Chrome.Transition)
 	private PDA_Turn turn;
 	private PDA_Wire wire;
 
@@ -168,12 +169,7 @@ class PDA_Page : GenericMenu
 		let wheel = PDA_Wheel(rail);
 		if(wheel && was) wheel.Carry(was);
 
-		// The bar stands at the edge the player puts it (pda_bar_edge), the rail and the wheel on the side the
-		// player picks (pda_nav_side); on Auto, the skin's.
-		lay.navEdge = rail is "PDA_Bar" ? (pda_bar_edge == BAR_TOP ? PDA_Layout.NAV_TOP
-										   : pda_bar_edge == BAR_BOTTOM ? PDA_Layout.NAV_BOTTOM : skin.BarEdge())
-					: pda_nav_side == SIDE_LEFT ? PDA_Layout.NAV_LEFT : pda_nav_side == SIDE_RIGHT ? PDA_Layout.NAV_RIGHT
-					: rail is "PDA_Wheel" ? skin.WheelEdge() : skin.RailEdge();
+		lay.navEdge = rail is "PDA_Wheel" ? PDA_Layout.NAV_LEFT : NavEdge(Form());
 		rail.edge = lay.navEdge;
 
 		for(int i = 0; i < tabs.Size(); i++)
@@ -187,31 +183,32 @@ class PDA_Page : GenericMenu
 		rail.active = active;
 	}
 
-	// pda_nav, MENUDEF's PDA_Nav: the skin's own, its rail, its wheel, its bar. A skin's nav and rail also
-	// name NAV_LIST, a rail of names.
+	// pda_nav, MENUDEF's PDA_Nav: the skin's own; a rail of icons, or icons and names; a wheel; a menu, the
+	// destinations' names as a game's menu.
 	enum ENav
 	{
 		NAV_SKIN,
 		NAV_RAIL,
 		NAV_WHEEL,
-		NAV_BAR,
-		NAV_LIST,
+		NAV_MENU,
 	}
 
-	// pda_bar_edge, MENUDEF's PDA_BarEdge.
-	enum EBarEdge
+	// pda_nav_edge, MENUDEF's PDA_NavEdge: where a menu or a rail stands, the skin's on Auto.
+	enum ENavEdge
 	{
-		BAR_SKIN,
-		BAR_TOP,
-		BAR_BOTTOM,
+		EDGE_SKIN,
+		EDGE_LEFT,
+		EDGE_RIGHT,
+		EDGE_TOP,
+		EDGE_BOTTOM,
 	}
 
-	// pda_nav_side, MENUDEF's PDA_NavSide.
-	enum ENavSide
+	// pda_rail_names, MENUDEF's PDA_RailNames: a rail's icons alone, or icons and names; the skin's on Auto.
+	enum ERailNames
 	{
-		SIDE_SKIN,
-		SIDE_LEFT,
-		SIDE_RIGHT,
+		NAMES_SKIN,
+		NAMES_NONE,
+		NAMES_SHOWN,
 	}
 
 	// Icon for a framework tab (SAVE, LOAD, SETTINGS), which ship no art and
@@ -221,25 +218,56 @@ class PDA_Page : GenericMenu
 	// Override to rearrange regions.
 	virtual PDA_Layout MakeLayout() { return PDA_Layout.Default(); }
 
-	// Override to replace the rail with a PDA_Tabs subclass.
+	// Override to replace the rail with a PDA_Tabs subclass. A menu down a side is a list of names, along the top
+	// or bottom a bar of them; a rail down a side is rows of icons, with names unless the rail shows icons alone,
+	// along the top or bottom a bar of the same.
 	virtual PDA_Tabs MakeRail()
 	{
 		int form = Form();
-
 		if(form == NAV_WHEEL) return PDA_Wheel.MakeWheel(skin.wheelShows);
-		if(form == NAV_BAR) return PDA_Bar.MakeBar();
-		if(skin.RailForm() == NAV_LIST) return PDA_List.MakeList();
 
-		return PDA_Tabs.Create();
+		int at = NavEdge(form);
+		bool across = at == PDA_Layout.NAV_TOP || at == PDA_Layout.NAV_BOTTOM;
+
+		if(form == NAV_MENU)
+		{
+			if(across) return PDA_Bar.MakeBar(false);
+			return PDA_List.MakeList();
+		}
+
+		bool bare = IconsOnly();
+		if(across) return PDA_Bar.MakeBar(true, !bare);
+
+		let t = PDA_Tabs.Create();
+		t.iconsOnly = bare;
+		return t;
 	}
 
-	// NAV_WHEEL, NAV_BAR or NAV_RAIL: the player's pda_nav, or on Auto the skin's nav. Any other value
-	// of pda_nav is the rail.
-	protected int Form() const
+	// NAV_MENU, NAV_RAIL or NAV_WHEEL: the player's pda_nav, or on Auto the skin's nav. A wheel needs a skin that
+	// dresses one; without it the skin's own navigation shows, a menu when that is the wheel.
+	int Form() const
 	{
 		int want = pda_nav == NAV_SKIN ? skin.nav : pda_nav;
+		if(want == NAV_WHEEL && !skin.HasWheel()) want = skin.nav == NAV_WHEEL ? NAV_MENU : skin.nav;
 
-		return want == NAV_WHEEL || want == NAV_BAR ? want : NAV_RAIL;
+		return want == NAV_WHEEL || want == NAV_MENU ? want : NAV_RAIL;
+	}
+
+	// The edge a menu or a rail stands on: the player's pda_nav_edge, or on Auto the skin's for that form.
+	int NavEdge(int form) const
+	{
+		if(pda_nav_edge == EDGE_LEFT)   return PDA_Layout.NAV_LEFT;
+		if(pda_nav_edge == EDGE_RIGHT)  return PDA_Layout.NAV_RIGHT;
+		if(pda_nav_edge == EDGE_TOP)    return PDA_Layout.NAV_TOP;
+		if(pda_nav_edge == EDGE_BOTTOM) return PDA_Layout.NAV_BOTTOM;
+
+		return form == NAV_MENU ? skin.MenuEdge() : skin.RailEdge();
+	}
+
+	// Whether a rail shows its icons alone: the player's pda_rail_names, or on Auto the skin's.
+	bool IconsOnly() const
+	{
+		return pda_rail_names == NAMES_SKIN ? skin.railIconsOnly : pda_rail_names == NAMES_NONE;
 	}
 
 	// The face a surface draws in: the skin's own, else PDAFACE, else BigFont.
@@ -636,7 +664,7 @@ class PDA_Page : GenericMenu
 		// Thin heading strokes are lost in dark gray.
 		if(hf != f)
 		{
-			if(col == Font.CR_WHITE || col == Font.CR_GRAY) col = Font.CR_UNTRANSLATED;
+			if(col == Font.CR_WHITE || col == Font.CR_GRAY) col = skin ? skin.HeadColor() : Font.CR_UNTRANSLATED;
 			else if(col == Font.CR_DARKGRAY)                col = Font.CR_GRAY;
 		}
 
@@ -843,13 +871,15 @@ class PDA_Page : GenericMenu
 		rail.active = i;
 		viewFlareTic = pageTic;
 		viewFlareMS = MSTimeF();
+		seekCorner = (seekCorner + 1 + MSTime() % 3) % 4;
 
 		let now = ActiveTab();
 		if(now) now.OnEnter();
 
-		// Remember the tab for the next open. Action tabs are excluded.
+		// Remember the tab for the next open. Action tabs and bare ones are excluded: the device reopens on a tab
+		// with its rail.
 		let br = PDA_Bridge.Get();
-		if(br && now && !now.IsAction())
+		if(br && now && !now.IsAction() && !now.Bare())
 		{
 			if(context == CTX_LEVEL)      br.lastTabLevel = TabKey(now);
 			else if(context == CTX_TITLE) br.lastTabTitle = TabKey(now);
@@ -909,6 +939,10 @@ class PDA_Page : GenericMenu
 	{
 		let p = PDA_Input.Get();
 		if(!p) return true;
+
+		// The first event after Rearm has no previous point to measure travel from.
+		if(type == MOUSE_Move && p.live) p.MouseMoved(abs(mx - p.curX) + abs(my - p.curY));
+		else if(type == MOUSE_Click) p.KeyPressed(-1, "click");
 
 		p.curX = mx;
 		p.curY = my;
@@ -973,6 +1007,14 @@ class PDA_Page : GenericMenu
 
 	private bool TakeInput(InputEvent ev)
 	{
+		let p = PDA_Input.Get();
+
+		if(p && ev.Type == InputEvent.Type_KeyDown)
+		{
+			if(PDA_Input.PadCode(ev.KeyScan)) p.PadPressed(ev.KeyScan, "");
+			else p.KeyPressed(ev.KeyScan, "");
+		}
+
 		if(ev.Type == InputEvent.Type_KeyDown
 		   && ev.KeyScan == InputEvent.Key_Pad_Y)
 			return Secondary("pad Y");
@@ -990,6 +1032,13 @@ class PDA_Page : GenericMenu
 	private bool TakeUI(UIEvent ev)
 	{
 		bool up = ev.Type == UIEvent.Type_KeyUp;
+
+		// Keyboard keys arrive here; a controller's arrive as MenuEvent or OnInputEvent.
+		if(ev.Type == UIEvent.Type_KeyDown)
+		{
+			let typing = PDA_Input.Get();
+			if(typing) typing.KeyPressed(-1, "keyboard");
+		}
 
 		if(up || ev.Type == UIEvent.Type_KeyDown || ev.Type == UIEvent.Type_KeyRepeat)
 		{
@@ -1174,6 +1223,13 @@ class PDA_Page : GenericMenu
 	{
 		if(!fromcontroller && mkey <= MKEY_PageDown) return true;
 
+		// A controller press the menu translated; MKEY_Input and later come from helper menus (menu.zs, EMenuKey).
+		if(fromcontroller && mkey <= MKEY_Clear)
+		{
+			let p = PDA_Input.Get();
+			if(p) p.PadPressed(-1, "menu key");
+		}
+
 		bool took = MenuKey(mkey, fromcontroller);
 		ActInEvent();
 		return took;
@@ -1222,17 +1278,17 @@ class PDA_Page : GenericMenu
 			case MKEY_PageUp:   p.navY -= PAGE_STEP; return true;
 			case MKEY_PageDown: p.navY += PAGE_STEP; return true;
 
-			// MenuKeyFor sends Backspace as MKEY_Clear; offer it to the tab as
-			// Key_Backspace first.
+			// A controller's X is its delete key, as in the engine's menus (VkDoom menu.cpp:705-708); keyboard DEL
+			// arrives in OnUIEvent as Key_DEL. MenuKeyFor sends Backspace as MKEY_Clear, offered to the tab as
+			// Key_Backspace.
 			case MKEY_Clear:
 			{
 				let t = ActiveTab();
 				if(!t) break;
 
-				if(t.TypedKey(UIEvent.Key_Backspace)) return true;
-
-				// Controller delete. Keyboard DEL arrives in OnUIEvent as Key_DEL.
 				if(fromcontroller) { t.Remove(); return true; }
+
+				if(t.TypedKey(UIEvent.Key_Backspace)) return true;
 
 				break;
 			}
@@ -1531,8 +1587,9 @@ class PDA_Page : GenericMenu
 		// which needs the unit scale first.
 		u = lay.UnitFor(W, H);
 
-		// Bare tab: skip all device drawing; regions cover the whole frame.
+		// Bare tab: skip all device drawing; regions cover the whole frame, at the tab's unit.
 		bool bare = IsBare();
+		if(bare) u = ActiveTab().BareUnit(W, H, u);
 
 		double railW = 0;
 
@@ -1620,7 +1677,7 @@ class PDA_Page : GenericMenu
 
 		// Transition lines draw over everything; the skin's own runs under the navigation.
 		if(turning && !PDA_Turn.Has(skin))
-			PDA_Chrome.Transition(glass.x, glass.y, glass.w, glass.h, u, turnAge, skin);
+			PDA_Chrome.Transition(glass.x, glass.y, glass.w, glass.h, u, turnAge, skin, seekCorner);
 		else if(turning && PDA_Turn.Running(turnAge, skin))
 		{
 			let box = NavBox();

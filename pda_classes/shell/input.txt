@@ -1,5 +1,5 @@
-// PDA_Input: cursor and travel counters for a PDA page, kept across pages. The page (a Menu) writes
-// them from its event overrides and polls them from its Drawer.
+// PDA_Input: cursor and travel counters for a PDA page, kept across pages, and the device pressed last. The
+// page (a Menu) writes them from its event overrides and polls them from its Drawer.
 class PDA_Input : StaticEventHandler
 {
 	// Real screen pixels, same space as Screen.GetWidth/GetHeight.
@@ -17,6 +17,69 @@ class PDA_Input : StaticEventHandler
 
 	// Bumped on "next destination".
 	ui int viewSeq;
+
+	// The device pressed last: true for a controller (PDA_Keycap.PadShown). InputProcess sees play input; a
+	// page writes it from its own events, which the menu takes first (VkDoom menu.cpp:612-632). Each change
+	// prints under pda_dev 1.
+	ui bool padLast;
+
+	// Mouse travel since the last controller press. The mouse takes over past pda_mouse_slack, so a nudge or a
+	// pointer the system moves leaves the controller shown.
+	ui int mouseTravel;
+
+	// A controller's key code: joystick buttons and hats, axes, sticks and pad buttons. The mouse buttons and
+	// wheel sit in between (uzdoom.pk3 zscript/engine/inputevents.zs).
+	clearscope static bool PadCode(int key)
+	{
+		return (key >= InputEvent.Key_FirstJoyButton && key < InputEvent.Key_MWheelUp)
+			|| key >= InputEvent.Key_JoyAxis1Plus;
+	}
+
+	// `key` is the key code, -1 where the event has none; `what` names the event then.
+	ui void PadPressed(int key, String what)
+	{
+		mouseTravel = 0;
+		Saw(true, key, what);
+	}
+
+	ui void KeyPressed(int key, String what)
+	{
+		Saw(false, key, what);
+	}
+
+	ui void MouseMoved(int dist)
+	{
+		if(!padLast) return;
+
+		mouseTravel += dist;
+
+		if(mouseTravel > pda_mouse_slack) Saw(false, -1, "mouse travel");
+	}
+
+	private ui void Saw(bool pad, int key, String what)
+	{
+		if(pad != padLast && PDA_Report.On())
+			PDA_Report.Note(String.Format("KEYS %s: %s", pad ? "controller" : "keyboard",
+										  key >= 0 ? PDA_Keycap.NameOf(key) : what));
+
+		padLast = pad;
+	}
+
+	// Play input: a key press names its device; mouse motion counts toward pda_mouse_slack. Passes every event
+	// on. Every handler's InputProcess sees an event before the bindings act on it (VkDoom events.cpp:903-914,
+	// g_game.cpp:990; mouse motion d_main.cpp:2723).
+	override bool InputProcess(InputEvent e)
+	{
+		if(e.Type == InputEvent.Type_KeyDown)
+		{
+			if(PadCode(e.KeyScan)) PadPressed(e.KeyScan, "");
+			else KeyPressed(e.KeyScan, "");
+		}
+		else if(e.Type == InputEvent.Type_Mouse)
+			MouseMoved(abs(e.MouseX) + abs(e.MouseY));
+
+		return false;
+	}
 
 	// Must be StaticEventHandler.Find: EventHandler.Find searches the level
 	// list (events.cpp:1638) and returns null for a static handler (:1649).

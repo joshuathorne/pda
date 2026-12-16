@@ -1,0 +1,11 @@
+// PDA_Ask: a Service's answer to a discovery request. D4D's D4ReplaceService answers every request it does not
+// know with the request's own text (3-D4D.pk3 ZD4D/Spawners.txt:544-602), so an answer equal to the request is
+// no answer.
+class PDA_Ask ui
+{
+	ui static String Of(Service s, String request, String arg = "")
+	{
+		String got = s.GetStringUI(request, arg);
+		return got == request ? "" : got;
+	}
+}

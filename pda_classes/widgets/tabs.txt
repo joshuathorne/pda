@@ -25,6 +25,9 @@ class PDA_Tabs ui
 	// The edge it is on, PDA_Layout.ENavEdge.
 	int edge;
 
+	// A rail of icons alone, narrower (PDA_Page.IconsOnly).
+	bool iconsOnly;
+
 	// Wheel travel with the pointer on the rail; true takes it from the destination.
 	virtual bool Roll(int step) { return false; }
 
@@ -72,12 +75,12 @@ class PDA_Tabs ui
 		let fr = sk ? sk.navArt : null;
 		double ft = fr ? fr.top * u : 0.0, room = foot - y - (fr ? (fr.top + fr.bottom) * u : 0.0);
 
-		h = min(((sk && sk.railIconsOnly) ? ICON_H : TAB_H * (fr ? NameGain(sk) : 1.0)) * u, room / n);
+		h = min((iconsOnly ? ICON_H : TAB_H * (fr ? NameGain(sk) : 1.0)) * u, room / n);
 		if(fr) y += ft + (room - n * h) * 0.5;
 	}
 
 	// A pure function of the unit: the page needs the rail's width before
-	// Layout() runs. See PDA_Skin.railIconsOnly.
+	// Layout() runs. See iconsOnly.
 	const ICON_W = 74.0;
 
 	// Row height in an icon-only rail.
@@ -87,7 +90,7 @@ class PDA_Tabs ui
 	{
 		double frame = sk && sk.navArt ? sk.navArt.left + sk.navArt.right : 0.0;
 
-		return ((sk && sk.railIconsOnly) ? ICON_W : TAB_W * NameGain(sk) + frame) * unit;
+		return (iconsOnly ? ICON_W : TAB_W * NameGain(sk) + frame) * unit;
 	}
 
 	// The skin's size for the navigation's names.
@@ -137,9 +140,9 @@ class PDA_Tabs ui
 	{
 		if(!sk || labels.Size() == 0 || alpha <= 0.0) return;
 
-		let fr = sk.navArt;
+		let fr = sk.railFrame ? sk.navArt : null;
 		double gain = fr ? NameGain(sk) : 1.0;
-		double iconPx = min((sk.railIconsOnly ? ICON_SM : ICON * gain) * u, h - 3 * u);
+		double iconPx = min((iconsOnly ? ICON_SM : ICON * gain) * u, h - 3 * u);
 		double scl = PDA_Text.Scale(f, LABEL_PX * NameGain(sk), u);
 
 		// Drawn for the left edge and mirrored on the right: the art, and each row's icon at the outer edge with
@@ -182,7 +185,7 @@ class PDA_Tabs ui
 			}
 
 			// Icon at the outer edge before the label; centered when the rail is icon-only.
-			bool bare = sk.railIconsOnly;
+			bool bare = iconsOnly;
 
 			if(icons[i].Length() > 0)
 			{

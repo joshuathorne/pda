@@ -13,7 +13,27 @@
 - Load/Save/Exit
 - Enhanced save data with suggested WAD/Map save names, and record of mod stack used.
 - Autosave with configurable criteria
-- Fully compatible Vanilla, with Bloom, Hexen or Heretic
+- Works with Doom, Heretic, Hexen and the games under Compatibility
+
+## Compatibility
+
+Tested on these versions. BESTIARY, ARMORY and EQUIPMENT list each game's own monsters, weapons and items.
+
+| Game | Version | Notes |
+|---|---|---|
+| Doom, Doom II, Heretic, Hexen | | Hexen's ARMORY follows the class you play |
+| Project Brutality | Staging 11-1-26 | Weapon modes and upgrades, equipment cards. Also loads over Ashes, Heretic, Hexen and Total Chaos |
+| Brutal Doom Platinum | 4.0 alpha | Its game modifiers are a column in NEW GAME |
+| Ashes 2063, Ashes: Afterglow | Enriched 2.23, Afterglow 1.10 | |
+| BlooM | | |
+| Total Chaos | | |
+| Siren: Episode One | | Siren itself stops on UZDoom 5; it runs on GZDoom 4.12.2 |
+| Brutal Wolfenstein | 7.0 | |
+| Doom 64: Unseen Evil, Doom 64 Retribution | 1.0.3, 1.5 | |
+| The Golden Souls Remastered | 1.0 | |
+| Legacy of Rust | | |
+| Embers of Armageddon | 1.9.3 | Weapon mods, upgrades, masteries, runes and points on ARMORY and EQUIPMENT; U opens its upgrade menu |
+| D4D (Doom 4 For Doom) | 3.0 Alpha 8.8 | Weapon mods, upgrades and credits on ARMORY and EQUIPMENT; U opens its upgrade menu. D4D itself stops on UZDoom 5; it runs on GZDoom 4.14 |
 
 # For Developers
 Any mod can add themes, tabs, and SKILLS (tutorial) pages with video clips. The guides and working examples are in [pda_themes](https://github.com/joshuathorne/pda_themes).
@@ -69,17 +89,17 @@ Listed in rail order. TAB opens the next tab and Shift+TAB the one before, round
 
 | Tab | Shows | You can |
 |---|---|---|
-| NEW GAME | Player class and episode (when the stack has more than one), map, skill, loadout and start options | Pick each, then LAUNCH |
+| NEW GAME | Player class and episode (when the stack has more than one), map, skill, loadout and start options, and the game's own options before a start (Brutal Doom Platinum's modifiers: its locked ones stay locked until its pickup unlocks them) | Pick each, then LAUNCH |
 | LOADOUT | Your named weapon sets and every weapon the stack loads, with PB upgrades under their gun. A weapon is locked until you find it; your class's starting weapons are always open | Build and name sets from the weapons you have found; set each set's rules (below) |
 | THIS MAP | The level just finished (end of level only; Arcade Doom) | |
 | PROGRESS | Records for the current mapset (Arcade Doom; appears once a record exists) | |
 | BESTIARY | The monsters of the stack, each grayed until you kill one, and a card for the one picked: its health, and with Arcade Doom its kills and, per element, the damage it takes against normal (BLAST +120% red, ACID -5% blue). An element whose weapons hit differently shows both ends: PB's zombies take +120% from rockets and -60% from grenade fragments | |
-| ARMORY | The stack's weapons and upgrades, each weapon grayed until you find it: pick it up in a game and draw it. A weapon from a cheat (`give`), a loadout or ALL FOUND WEAPONS never counts. A card shows the floor pickup, the weapon in hand on a loop (held, fired, alt-fired, reloaded), and the buttons it answers. Project Brutality's weapons add their modes by button (fire modes, alt-fire, akimbo, attachments), what alt-fire does, and a page for each mode drawn differently; V turns the pages | |
-| EQUIPMENT | PB's equipment, or without it your items, ammo, armor and keys; and every powerup, grayed until you pick one up, with the time left on those running | |
+| ARMORY | The stack's weapons and upgrades, each weapon grayed until you find it: pick it up in a game and draw it. A weapon from a cheat (`give`), a loadout or ALL FOUND WEAPONS never counts. A card shows the floor pickup, the weapon in hand on a loop (held, fired, alt-fired, reloaded), and the buttons it answers. Project Brutality's weapons add their modes by button (fire modes, alt-fire, akimbo, attachments), what alt-fire does, and a page for each mode drawn differently; V turns the pages. In D4D, Embers of Armageddon, Death Foretold and Titan a weapon lists its mods, upgrades and masteries, lit when you own them | |
+| EQUIPMENT | PB's equipment, or without it your items, ammo, armor and keys; and every powerup, grayed until you pick one up, with the time left on those running. In D4D, Embers of Armageddon, Death Foretold and Titan, UPGRADES lists suit upgrades, runes and currency. In D4D, Embers and Titan, U on ARMORY or EQUIPMENT closes the PDA and opens the game's own upgrade screen | |
 | SKILLS | Guide pages, the PDA's own and those of every loaded mod that offers them | Read text, key binds, pictures and video |
 | MAP | The automap, flat or 3D (in a level and at the end of one) | Drag to orbit (3D) or pan (flat); turn the orbit with the corner dial; pan with WASD; change the style with M or the STYLE button; toggle layers with the chips under the map. Monsters, items and keys show only in rooms you have explored |
-| SETTINGS | The whole Options menu, drawn by the device: the engine's categories in a column, GENERAL for its single rows, a mod with its own main menu entry at the top, every other mod under MODS. A changed setting reads (changed), and each category counts them | Search by typing: the column keeps the categories with matching settings, each with its count, and those whose own name or a submenu's matches, so a mod or a category is found by name; opening one clears the search and shows its page; change any setting; type a slider's value with Enter, or drag its number; remove one key from a binding with its x or Del; Undo (Backspace) and Undo All; Reset Page; watch a setting change over the game with Shift+Enter or pad Y |
-| HUD MAP | Boxes for other mods' HUD elements (HUD Arranger; in a level or at the title) | Drag or nudge a box to move that element; PLACE lines a box up with the real one when they differ; Del undoes it |
+| SETTINGS | The whole Options menu, drawn by the device: the engine's categories in a column, GENERAL for its single rows, a mod with its own main menu entry at the top, every other mod under MODS. A changed setting reads (changed), and the page counts them | Search by typing: the column keeps the categories with matching settings, each with its count, and those whose own name or a submenu's matches, so a mod or a category is found by name; opening one clears the search and shows its page; change any setting; type a slider's value with Enter, or drag its number; remove one key from a binding with its x or Del; Undo (Backspace) and Undo All; Reset Page |
+| LAYOUT | The game, with a panel listing PICTURE (brightness, contrast, FOV, screen size, scaling and the other display settings, anywhere) and, once you are in a level, every HUD element the loaded mods position (the minimap, PB's HUD, Gearbox's weapon blocks, the arcade's cards and more), grouped by mod | Pick an element; drag on the game to move it and turn the wheel to size it; its other settings are in the panel, with Undo (Backspace); P moves the panel left, center or right; the PDA plate at the panel's top, or Tab, goes back to the device, which always reopens on a tab with its rail. Some mods draw an element only at a moment of play (Gearbox's blocks while its menu is open): press E to edit it in play, then in the game hold the Layout key (' by default, under THE PDA in Customize Controls) to move it with the mouse and size it with the wheel; Esc, or any menu, ends it. IN PLAY lists settings you feel in play (Glory Kills' stun, Bullet Time X's speeds and length): E pins one, and in the game Lower and Raise (keypad - and + where free, under THE PDA in Customize Controls) step it |
 | AUTOSAVE | The autosave's settings | See [Autosave](#autosave) |
 | SAVE | Your saves (in a level only) | Save to a new slot or over an old one |
 | LOAD | Your saves | Load or delete a save |
@@ -103,10 +123,13 @@ Options > PDA Settings.
 | Setting | Default | Effect |
 |---|---|---|
 | Theme | DOOM 1993 | The device's theme: DOOM 1993, UAC Station, Ghost, or one from another mod; while that mod is not loaded, DOOM 1993. Also on UI |
-| Navigation | Auto | Every theme has a rail down one side, a bar along the top or bottom and a wheel of its own: Rail, Bar or Wheel shows that one, Auto the one it is made with. The mouse wheel turns a wheel that does not show every destination. Also on UI |
-| Rail And Wheel Position | Auto | Which side the rail and the wheel stand on: Left, Right, or on Auto each theme's own. On the right a rail is the mirror of itself on the left. Also on UI |
-| Bar Position | Auto | Where the bar stands: along the top of the screen or the bottom, or on Auto each theme's own: the bottom in DOOM 1993 and Grimoire, the top in the others. Also on UI |
+| Navigation | Auto | Menu: the destinations' names, as a game's menu. Rail: their icons, with or without names. Wheel, on themes that have one (Grimoire, Charnel, Wasteland): a wheel on the left, which the mouse wheel turns when it does not show every destination. Auto shows the one the theme is made with. Also on UI, which shows only the rows the navigation in use takes |
+| Position | Auto | Where the menu or the rail stands: Left, Right, Top or Bottom, or on Auto each theme's own. On the right a menu or rail is the mirror of itself on the left; along the top or bottom it is a bar. Also on UI |
+| Rail Shows | Auto | A rail's icons alone, or its icons and names, or on Auto each theme's own. Also on UI |
+| Layout Panel Position | Right | Where LAYOUT's panel stands over the game: Left, Center or Right. P moves it while LAYOUT is open |
 | Theme Effects | On | Off: no page transitions, text effects, frame or status bar |
+| Key Prompts | Auto | The keys shown for an action on SKILLS pages, ARMORY, the key legends and the automap: Keyboard, Controller, or on Auto whichever you pressed last. On a controller, A opens, B goes back, X deletes, Y does a screen's second action, LB and RB page, the D-pad moves. SETTINGS shows every bind, a controller's as its button |
+| Controller Buttons | Xbox | How controller buttons are drawn: Xbox (A B X Y, LB RB LT RT), PlayStation (Cross Circle Square Triangle, L1 R1 L2 R2) or Nintendo (B A Y X, L R ZL ZR). Each style labels the same spot on the pad. Also on UI, with a sample of the buttons |
 | PDA Replaces Main Menu | Off | Escape opens the device in place of the main menu |
 | PDA Map Replaces Automap | On | The device's map draws over the automap |
 | Automap Opens In | 3D | The automap overlay's first view: Flat, 3D or Last Used |
@@ -137,6 +160,7 @@ The autosave saves after you make progress, at a moment when it is safe.
 - Progress: secrets, weapons new to you, bosses (Cyberdemon and Spider Mastermind tier), new areas, and time alive each add points. A secret or a new weapon is 100, a boss 120, a new area 15, a second alive 1. A weapon counts once per level.
 - Safe: no awake monster within range targets you, no sleeping monster within range can see you, health is at or above the preset's lowest health, you are on the ground, you have not just been hurt, you are not firing, you are not morphed, you are not on a damaging floor, the preset's calm time has passed, and its wait has passed since you took a key, used a switch or crossed a trigger line, or a shot by you or at you set one off.
 - A save also lands one second into a new game.
+- Any other autosave counts as one of its own: a mod's checkpoint or the engine's level-start save starts progress and the time between saves over.
 - It never saves in a multiplayer game or on a practice map that another mod marks.
 - AUTOSAVING shows at the bottom center of the screen while it saves.
 - The load list marks each autosave with a note.

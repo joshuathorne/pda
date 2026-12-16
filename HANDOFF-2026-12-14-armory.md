@@ -32,11 +32,11 @@ Layer 1 figures that are inferences, and can mislead on a conversion:
 | PER SHOT | `AmmoUse1` | PB chainsaw: 3, though sawing spends none; hidden by a hand `figure` line |
 | Alt-fire / Zoom / Modes pairs | The weapon declares `AltFire` / `Zoom` / `WeaponSpecial` itself | A state that does nothing shows a dead key (PB axe, MG42, Zorch rifle; hidden by hand). Alt-fire done by an overlay shows no key (PB grenade launcher) |
 | Pickup picture | `AltHUDIcon`, else the Spawn frame (`PDA_SpriteFrame.Pickup`) | Brutal Doom Platinum fists: a medkit. PB fists: a kukri, which is PB's own icon (its weapon menu shows it) |
-| IN HAND loop | `PDA_WeaponView` walks the weapon's own states; framing boxes for PB, Heretic, Hexen, Brutal Doom Platinum, Ashes 1 and 2, BlooM (`pda_weapon_crops.txt`), else the union of the step's frame rectangles | Overlays (akimbo, dual wield) never draw. Total Chaos weapons have no sprites (MD3) |
+| IN HAND loop | `PDA_WeaponView` walks the weapon's own states; a step a loaded gun plays past a jump comes from `pda_weapon_walks.txt` (`make_weapon_walks.py`); framing boxes per game (`pda_weapon_crops.txt`), else the union of the step's frame rectangles | Overlays (akimbo, dual wield) never draw. Total Chaos weapons have no sprites (MD3). DEHACKED-edited states are outside the walk generator (Legacy of Rust's plasma rifle and BFG) |
 
 EQUIPMENT, untouched in this session: with PB over Ashes it shows PB's kit only (`BuildKit` non-empty skips `BuildBase`); Brutal Doom Platinum's counters and magazines are unhandled (memory `brutal-doom-platinum-compat`).
 
-A per-game data route exists for crops only: `make_weapon_crops.py` reads every game in its `GAMES` table, and a row applies where its frame names and sizes match what the engine loaded. `make_equipment.py` and `armory_hand.txt` still describe PB alone.
+Per-game data: `make_weapon_crops.py` reads every game in `tools/games.py`, and a crop row applies where its frame names and sizes match what the engine loaded. `tools/armory_games.txt` holds each conversion's hand facts (`make_game_facts.py`, locked like `armory_hand.txt`); `armory_hand.txt` stays PB's.
 
 ## Built this session
 
@@ -93,6 +93,8 @@ Then confirm the staged hash equals the target. Until then the pair is mismatche
 
 - PB's source files are CRLF; a regex `$` misses `\r`.
 - In a ZScript code line, `Actor proj = ...` looks like a class header to a naive splitter.
+- DECORATE reads states with escapes off: `"\"` and `"[\"` are frame strings, and an escape-aware comment stripper runs on past them.
+- A mod's archive can hold dead script copies (Brutal Wolfenstein's `source/unused/texts/TRENCHGUN.txt`); read only what the root DECORATE and ZSCRIPT include, and an `#include` may name a root lump by its short name (Golden Souls' `#include DEC_ITEM`).
 - Labels written back to back share one body.
 - The Bash tool collapses backslashes inside heredocs: write Python patches with the Write tool.
 - `PDA_Text.Snap` rounds small shrink steps back on pixel faces, so shrinking type to fit does nothing there.

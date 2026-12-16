@@ -101,7 +101,7 @@ class PDA_Guide ui
 		{
 			if(!s) continue;
 
-			String want = s.GetStringUI("guide.for");
+			String want = PDA_Ask.Of(s, "guide.for");
 
 			if(want.Length() > 0 && want != host)
 			{
@@ -113,7 +113,7 @@ class PDA_Guide ui
 				continue;
 			}
 
-			String packed = s.GetStringUI("guide.entries");
+			String packed = PDA_Ask.Of(s, "guide.entries");
 			if(packed.Length() == 0) continue;
 
 			// A list begins with its first title.

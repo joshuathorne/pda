@@ -116,7 +116,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		{
 			if (!s) continue;
 
-			String desc = s.GetStringUI("pda.tab");
+			String desc = PDA_Ask.Of(s, "pda.tab");
 
 			// An empty answer is a non-module service; excluded from `offered`.
 			if (desc.Length() == 0) continue;
