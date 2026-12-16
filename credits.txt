@@ -30,8 +30,8 @@ Clips and the autosave notice
 -----------------------------------------------------------------
 
 `clips/` are recordings of the game being played, and show its owners' art.
-`graphics/tt_spin*.png`, the autosave notice, is drawn by `make_notice.py`: a
-turning bronze cube faced with Font Awesome's skull (below).
+`graphics/tt_spin*.png`, the autosave notice, is cut from a GIF of Doom's art
+(`make_notice.py`), which is id Software's.
 
 
 Font Awesome 6 Free Solid — the icons
@@ -73,11 +73,7 @@ of the 1-bit rail icon set, which a theme asks for with `iconSuffix=_r`, and
   pdaicon/csh_caretup              U+F0D8  caret-up
   pdaicon/csh_caretdn              U+F0D7  caret-down
 
-  graphics/<stem>                  <stem>.png
-  tt_spin0-7                       U+F54C  skull, on each face of the notice's cube
-
-Generators: `tools/make_icons.py` (full-color frames), `make_notice.py` (the
-spinner) and
+Generators: `tools/make_icons.py` (full-color frames) and
 `make_retro_icons.py` (1-bit `_r` frames on an 18-pixel grid).
 `make_retro_icons.py` records why its glyphs differ.
 
