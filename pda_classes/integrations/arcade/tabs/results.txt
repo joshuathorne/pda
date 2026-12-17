@@ -28,11 +28,15 @@ class CSH_TabResults : PDA_GridTab
 
 	private String Summary(int field) const { return sum[field]; }
 
-	// Foot strips, design units from page.bottom. The zones strip rises above it; the
-	// elements strip drops below the bottom chassis rule into the footer band left of the
-	// footer button (PDA_Layout.FOOT_BAND), over the mapset line at FOOT_INSET.
+	// Foot strips, design units from page.bottom. The zones strip rises above it. With a header bar the
+	// elements strip drops below the bottom chassis rule into the footer band left of the footer button
+	// (PDA_Layout.FOOT_BAND), over the mapset line at FOOT_INSET. A skin without one draws the map line in
+	// that row (CSH_ResultsPage.DrawFooter), so the elements strip takes the hint line below it, at the
+	// line's size, ahead of the set count.
 	const ZONES_RISE    = 48.0;
 	const ELEMENTS_DROP = 26.0;
+	const ELEMENTS_ICON = 44.0;
+	const HINT_ICON     = 30.0;
 
 	// Figure-column scale that clears the footer; only shrinks within a visit.
 	private double leftFit;
@@ -131,13 +135,26 @@ class CSH_TabResults : PDA_GridTab
 
 		// Foot strips.
 		DrawZones(f, left, floorY, u);
-		DrawElements(f, left, page.bottom + ELEMENTS_DROP * u, u);
 
 		String set = MapsetContext();
+		double setScl = 0.26 * u;
+
+		if(Sk().header)
+		{
+			DrawElements(f, left, page.bottom + ELEMENTS_DROP * u, ELEMENTS_ICON * u, 0.28 * u, u);
+
+			if(set.Length() > 0)
+				page.PText(f, set, left, page.hintY, Font.CR_DARKGRAY, setScl, false, 1.0);
+
+			return;
+		}
+
+		double icon = HINT_ICON * u;
+		double x = DrawElements(f, left, page.hintY, icon, setScl, u);
 
 		if(set.Length() > 0)
-			page.PText(f, set, left, page.hintY, Font.CR_DARKGRAY, 0.26 * u,
-					   false, 1.0);
+			page.PText(f, set, x, x > left ? page.hintY + (icon - page.PHeight(f, setScl)) / 2 : page.hintY,
+					   Font.CR_DARKGRAY, setScl, false, 1.0);
 	}
 
 	// Engine tally (MONSTERS, ITEMS, SECRETS, TIME, PAR TIME, TOTAL) via PDA_Bridge.
@@ -278,13 +295,14 @@ class CSH_TabResults : PDA_GridTab
 		return -1;
 	}
 
-	// Elemental damage as the same icons used for the in-world pips.
-	private void DrawElements(Font f, double lx, double y, double u)
+	// Elemental damage as the same icons used for the in-world pips, `icon` tall, figures at `scl`.
+	// Returns the x past the strip.
+	private double DrawElements(Font f, double lx, double y, double icon, double scl, double u)
 	{
-		if(elements.Size() == 0) return;
-
 		double x = lx;
-		double icon = 44 * u;
+		if(elements.Size() == 0) return x;
+
+		double ty = y + (icon - page.PHeight(f, scl)) / 2;
 
 		for(int i = 0; i < elements.Size(); i++)
 		{
@@ -308,11 +326,13 @@ class CSH_TabResults : PDA_GridTab
 								   DTA_Alpha, page.LabelAlpha(ep));
 
 			page.PText(f, page.Count(kv[1].ToInt(), ep), x + icon + 8 * u,
-					   y + icon * 0.28, Font.CR_WHITE, 0.28 * u, false,
+					   ty, Font.CR_WHITE, scl, false,
 					   page.LabelAlpha(ep));
 
-			x += icon + 20 * u + page.PWidth(f, kv[1], 0.28 * u) + 40 * u;
+			x += icon + 20 * u + page.PWidth(f, kv[1], scl) + 40 * u;
 		}
+
+		return x;
 	}
 
 	private clearscope static int ElemIndex(String label)
