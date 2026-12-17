@@ -771,13 +771,21 @@ class PDA_NewGameGrants : StaticEventHandler
 		{
 			let w = guns[i];
 			String cn = w.GetClassName();
-			if(pm.FindInventory(w) || PDA_LoadoutRoster.IndexOf(ups, cn) >= 0 || !gate.Open(cn)) continue;
+			if(pm.FindInventory(w) || PDA_LoadoutRoster.IndexOf(ups, cn) >= 0 || !gate.Open(cn) || OtherGame(cn)) continue;
 
 			pm.GiveInventoryType(w);
 		}
 
 		// After the weapons, so their ammo pools exist.
 		FillAmmo(pm);
+	}
+
+	// A gun PB carries for another game. PB slots the Zorch Rifle with its rifles (ZSPlayer.zsc:62) and only
+	// Chex Quest's replacers drop it (filter/chex/ACTORS/REPLACERS/WeaponReplace.dec:50). ARMORY still lists it;
+	// the arsenal leaves it out of the other games (user).
+	private clearscope static bool OtherGame(String cn)
+	{
+		return cn ~== "PB_ChexRifle" && !(gameinfo.gametype & GAME_Chex);
 	}
 
 	// Every PB upgrade the player has found (PDA_WeaponFinds.Open), given with or onto its gun. With a
