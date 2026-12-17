@@ -11,8 +11,12 @@ class PDA_TabLayout : PDA_TabSettings
 	override int Order() { return 810; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
-	// Held out of 1.0.
-	override bool Listed() { return false; }
+	// 0 holds LAYOUT out of 1.0, 1 ships it; an int, since a bool constant fails the load. The rail, the SKILLS page
+	// and INTEGRATIONS line (PDA_Pages) and the PDA Settings row (PDA_MenuRows) read it; LAYOUT's keys are KEYCONF's
+	// LAYOUT block at pda 495dabd.
+	const SHIPS = 0;
+
+	override bool Listed() { return SHIPS != 0; }
 
 	// U+F5CB vector-square, tools/make_icons.py.
 	override String Icon() { return "graphics/pdaicon/pda_tab_layout.png"; }

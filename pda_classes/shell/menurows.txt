@@ -1,5 +1,5 @@
-// PDA_MenuRows: takes the device's option rows that need an absent mod out of their menus, for the
-// engine's screens and PDA_TabSettings alike. Rows are named by their MENUDEF label.
+// PDA_MenuRows: takes the device's option rows that need an absent mod or an unlisted destination out of
+// their menus, for the engine's screens and PDA_TabSettings alike. Rows are named by their MENUDEF label.
 class PDA_MenuRows : StaticEventHandler
 {
 	private ui bool done;
@@ -20,6 +20,8 @@ class PDA_MenuRows : StaticEventHandler
 			Drop('PDA_Options', "$PDA_TITLE_QUIET");
 			Drop('PDA_Options', "$PDA_TITLE_QUIET_NOTE");
 		}
+
+		if(PDA_TabLayout.SHIPS == 0) Drop('PDA_Options', "$PDA_LAYOUT_SIDE");
 	}
 
 	// Removes the row, then a blank line left beside another or at the end. Other mods call it for their own menus.

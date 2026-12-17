@@ -108,7 +108,7 @@ Environment:
 
 ## PDA compile
 
-Proof readouts: `pda_dev 1` and `temporal_dev 1`.
+Proof readouts: `pda_dev 1` and `temporal_dev 1`. `temporal_dev`: 1 draws the autosave gate's state, progress and threat counts over play; 2 adds quiet time, lockout, cooldown, secrets and areas; 3 also prints the gate to the console once a second.
 
 Single archive: the Compile loop command.
 
@@ -351,7 +351,7 @@ New rail icons need a Font Awesome line in `credits.txt`.
 
 ## Load order
 
-The order and its rules are in README.md Load order; consumer load errors are in `../pda_themes/DEVELOPING.md` Load order.
+The player's order is in README.md Requirements; consumer load errors are in `../pda_themes/DEVELOPING.md` Load order.
 
 - The end-of-level tally draws Doom's layout in Doom and Chex Quest and `RavenStatusScreen`'s in the other games (`DrawRaven`, in `PDA_StatusScreen`).
 - `statscreen_single`: last archive wins (`gi.cpp:477`; read at `wi_stuff.cpp:1168`). The PDA names `CSH_StatusScreen`; the arcade sets none.
@@ -613,6 +613,8 @@ Probes: `E:/tmp/setshot.ps1` with `E:/tmp/setprobe` photographs categories, a se
 
 ## Layout tab
 
+Held out of 1.0 (user, 2026-12-16: "I just want that tab to not be available to people"; "I'll undo it when I'm ready"). `PDA_TabLayout.SHIPS` is 0: `Listed` is false, `PDA_Pages` leaves out LAYOUT's SKILLS page and INTEGRATIONS' HUD-mods lines, and `PDA_MenuRows` drops Layout Panel Position from PDA Settings (`audit_dials.py` still reads the row in MENUDEF). KEYCONF's LAYOUT block (`+pda_layout`, `pda_layout_lower`, `pda_layout_raise`, default `'`, KP-, KP+) is removed: KEYCONF runs a fixed command set on every line (VkDoom `c_dispatch.cpp:178-189`, `keysections.cpp:156-225`) and `filter/` selects by game, so nothing gates it. Nothing else pins, so `PDA_LayoutPlay` stays idle. To ship LAYOUT: set `SHIPS` to 1 and restore `KEYCONF.txt` from pda 495dabd. Proof of both states: `E:/tmp/layout_v1/live.sh` with the probe `E:/tmp/layout_v1/probe`.
+
 `PDA_TabLayout` (`screens/tablayout.txt`) subclasses `PDA_TabSettings`. It is always bare. Its column lists PICTURE's pages and CONTROLLER's, then over a fully entered level the HUD elements, each element's page its own option menu in SETTINGS' rows and journal. Mods add elements and settings through `layout.*` (`../pda_themes/docs/layout.md`). Design map: https://claude.ai/artifact/E67RgaaX3ccVrKQcRDmfD3.
 
 | Member | Behavior |
@@ -695,6 +697,8 @@ Each build needs its own `--stage` and `--pack`: the tool empties a stage it mad
 - `demo.zs` (DEMO tab) and `demoskills.zs` (SKILLS DEMO pages) show every Service answer while `pda_dev` is 1. A new layout, `pda.open` answer or page block gets a row or page there.
 - Its repository is public and this one is private. Keep working notes, quotations, paths, names of unpublished mods and links to this repository out of it.
 - No file of it names a PDA class. Every class begins `PDAThemes_`, and every include, sound and cvar `pda_themes`.
+- Its generators and pack are in its `DEVELOPING.md` Building this module. The SKILLS DEMO clip comes from this mod's tool: from `pda_themes`, `python ../pda/tools/make_clip.py VIDEO -o clips` writes `clips/charnel.ivf`.
+- Before shipping it, from `Addons/CUSTOM/pda`: `python ../joshs_arcade_doom/tools/audit_dependencies.py ../pda_themes` and `python tools/engine_matrix.py --after ../pda_themes`.
 
 Unheard by ear: the sounds of `pda_themes`' `tools/make_sound.py`.
 
