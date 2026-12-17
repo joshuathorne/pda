@@ -270,13 +270,25 @@ class PDA_GridTab : PDA_Tab
 		return int(y + lh);
 	}
 
-	// The banked map summary's figure rows (PDA_ArcData.ESummary), for THIS MAP and PROGRESS.
-	// Rows after BEST CHAIN draw only when above zero. Returns the next y.
+	// The banked map summary's figure rows (PDA_ArcData.ESummary), for THIS MAP and PROGRESS, then the times
+	// the map was finished. Rows after BEST CHAIN draw only when above zero. Returns the next y.
 	protected double SummaryFigures(Font f, double lx, double rx, double y, double lh,
-									double scl, in Array<String> sum)
+									double scl, in Array<String> sum, int finished)
 	{
-		if(!page || sum.Size() < PDA_ArcData.SUM_COUNT) return y;
+		if(!page) return y;
 
+		if(sum.Size() >= PDA_ArcData.SUM_COUNT) y = RunFigures(f, lx, rx, y, lh, scl, sum);
+
+		// Every run's, set apart from the one run's figures above.
+		if(finished <= 0) return y;
+
+		return SumFig(f, lx, rx, y + lh * 0.3, lh, scl, "TIMES FINISHED",
+					  String.Format("%d", finished), Font.CR_WHITE);
+	}
+
+	private double RunFigures(Font f, double lx, double rx, double y, double lh,
+							  double scl, in Array<String> sum)
+	{
 		y = SumFig(f, lx, rx, y, lh, scl, "KILLS", sum[PDA_ArcData.SUM_KILLS], Font.CR_WHITE, true);
 		y = SumFig(f, lx, rx, y, lh, scl, "HEADSHOTS", sum[PDA_ArcData.SUM_HEADSHOTS],
 				   Font.CR_WHITE, true);
@@ -296,21 +308,8 @@ class PDA_GridTab : PDA_Tab
 		// KILLS + INFIGHTING + ENVIRONMENT partition all deaths (score.txt SlayerOf).
 		y = SumFig(f, lx, rx, y, lh, scl, "INFIGHTING", sum[PDA_ArcData.SUM_INFIGHTS],
 				   Font.CR_GREEN);
-		y = SumFig(f, lx, rx, y, lh, scl, "ENVIRONMENT", sum[PDA_ArcData.SUM_MAP_DEATHS],
-				   Font.CR_DARKGRAY);
-
-		if(sum[PDA_ArcData.SUM_FLAWLESS].ToInt() != 0)
-		{
-			y += lh * 0.3;
-
-			double p = page.Reveal(PDA_Page.ROW_STEP * 2);
-
-			page.PText(f, "FLAWLESS", lx, y, Font.CR_FIRE, scl * 1.15, false,
-					   page.LabelAlpha(p));
-			y += lh;
-		}
-
-		return y;
+		return SumFig(f, lx, rx, y, lh, scl, "ENVIRONMENT", sum[PDA_ArcData.SUM_MAP_DEATHS],
+					  Font.CR_DARKGRAY);
 	}
 
 	// One counted summary row; `always` false skips a value of zero or less.
@@ -721,12 +720,19 @@ class PDA_GridTab : PDA_Tab
 			{
 				artW = (CARD_H - CARD_FOOT) * u - 10 * u;
 
-				// The picture stands on its phase caption, under it.
+				// The picture stands on its phase caption, centered under it and reaching at most 2 units inside
+				// the backing's edge; the text beside starts further out. A word wider than that at the face's
+				// least size draws nowhere, since a cut one reads as nothing.
 				double capH = page.PHeight(f, 0.16 * u);
 				view.Draw(lx + pad, y - pad * 0.5, artW, artW - capH - 2 * u, 1.0);
 
-				page.PText(f, view.PhaseName(), lx + pad + artW * 0.5, y - pad * 0.5 + artW - capH,
-						   Font.CR_DARKGRAY, 0.16 * u, true, 0.8);
+				String phase = view.PhaseName();
+				double room = artW + 2 * (pad - 2 * u);
+				double cs = page.PShrink(f, phase, 0.16 * u, room);
+
+				if(page.PWidth(f, phase, cs) <= room + 0.5)
+					page.PText(f, phase, lx + pad + artW * 0.5, y - pad * 0.5 + artW - capH,
+							   Font.CR_DARKGRAY, cs, true, 0.8);
 
 				artW += 14 * u;
 			}

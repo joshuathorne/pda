@@ -67,13 +67,7 @@ class CSH_TabResults : PDA_GridTab
 
 	override String HeadSub(double p)
 	{
-		String grade = "GRADE " .. Summary(PDA_ArcData.SUM_GRADE)
-					 .. "   PAR SCORE " .. Summary(PDA_ArcData.SUM_PAR);
-
-		// Completion percent; the grade does not include it.
-		String cleared = Summary(PDA_ArcData.SUM_CLEARED);
-
-		return cleared.Length() > 0 ? grade .. "   CLEARED " .. cleared .. "%" : grade;
+		return "GRADE " .. Summary(PDA_ArcData.SUM_GRADE) .. "   PAR SCORE " .. Summary(PDA_ArcData.SUM_PAR);
 	}
 
 	override void Draw(Font f, double left, double right, double top, double u)
@@ -114,7 +108,10 @@ class CSH_TabResults : PDA_GridTab
 
 		ly = DrawEngineFigures(f, left, colSplit, ly, lh, rowScl);
 
-		ly = SummaryFigures(f, left, colSplit, ly, lh, rowScl, sum);
+		// An older arcade writes no finishes.
+		int finished = sum.Size() > PDA_ArcData.SUM_FINISHED ? sum[PDA_ArcData.SUM_FINISHED].ToInt() : 0;
+
+		ly = SummaryFigures(f, left, colSplit, ly, lh, rowScl, sum, finished);
 
 		ly = DrawSetFigures(f, left, colSplit, ly, lh, rowScl);
 

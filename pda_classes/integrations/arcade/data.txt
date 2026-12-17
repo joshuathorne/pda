@@ -118,14 +118,14 @@ class PDA_ArcData
 		SUM_SET_SCORED,
 		SUM_SET_MAPS,
 		SUM_STYLES,
-		SUM_FLAWLESS,
 		SUM_SPARE1,			// empty; hold the later fields in place
 		SUM_SPARE2,
+		SUM_SPARE3,
 		SUM_SET_BEST,
 		SUM_SET_MEAN,
-		SUM_CLEARED,
-		SUM_SPARE3,			// empty; hold the later fields in place
-		SUM_SPARE4,
+		SUM_SPARE4,			// empty; hold the later fields in place
+		SUM_SPARE5,
+		SUM_SPARE6,
 		SUM_SCOPED,
 		SUM_SIGHTED,
 		SUM_INFIGHTS,
@@ -134,8 +134,9 @@ class PDA_ArcData
 
 		SUM_COUNT,			// a record with fewer fields is no record
 
-		// Appended later: read it only where Size() holds it (an older arcade, a map banked before it).
-		SUM_CANCELS = SUM_COUNT
+		// Appended later: read them only where Size() holds them (an older arcade, a map banked before them).
+		SUM_CANCELS = SUM_COUNT,
+		SUM_FINISHED		// times the map was finished, this time included
 	}
 
 	// Column list must match CSH_Records.OpenScores; a missing column is appended
@@ -145,7 +146,7 @@ class PDA_ArcData
 		return PDA_Table.Open('csh_score_table',
 							  "KEY;SCORE;RANK;TITLE;SET"
 							  ";KILLS;MAXKILLS;ITEMS;MAXITEMS"
-							  ";SECRETS;MAXSECRETS;TIME;PAR");
+							  ";SECRETS;MAXSECRETS;TIME;PAR;FINISHED");
 	}
 
 	// Mapset fingerprint the arcade writes at map load; "" when unidentified.

@@ -390,14 +390,17 @@ class CSH_TabProgress : PDA_GridTab
 		return Killed(f, left, right, x0, cw, y, ch, u, i, twoCol);
 	}
 
-	// Detail stats under the card, from the banked summary (PDA_ArcData.ESummary).
+	// Detail stats under the card, from the banked summary (PDA_ArcData.ESummary), and the times the map was
+	// finished, which a record banked without a summary still has.
 	private double DetailTable(Font f, double lx, double rx, double y,
 							   double u, int i)
 	{
 		Array<String> sum;
 		set.SummaryFor(i).Split(sum, "|");
 
-		if(sum.Size() < PDA_ArcData.SUM_COUNT) return y;
+		int finished = set.Finished(i);
+
+		if(sum.Size() < PDA_ArcData.SUM_COUNT && finished <= 0) return y;
 
 		double scl = DETAIL_SCL * u;
 		double lh = page.PHeight(f, scl) + 7 * u;
@@ -409,7 +412,7 @@ class CSH_TabProgress : PDA_GridTab
 				   page.LabelAlpha(p));
 		y += page.PHeight(f, CAPTION_SCL * u) + 8 * u;
 
-		y = SummaryFigures(f, lx, split, y, lh, scl, sum);
+		y = SummaryFigures(f, lx, split, y, lh, scl, sum, finished);
 
 		y = Strip(f, lx, rx, y + 8 * u, u, "HIT ZONES", set.ZonesFor(i));
 		y = Strip(f, lx, rx, y + 4 * u, u, "ELEMENTS", set.ElementsFor(i));

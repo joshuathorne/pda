@@ -22,6 +22,9 @@ class CSH_SetRecords ui
 	private Array<int> mapSecrets, mapMaxSecrets;
 	private Array<int> mapTimes, mapPars;
 
+	// Times each map was finished, every run counted (CSH_Records.AddFinish).
+	private Array<int> mapFinished;
+
 	// Per-map detail from csh_map_tally, joined with csh_bestiary; SyncDetail only.
 	private Array<String> summaries, zones, elements, species;
 	private PDA_ArcFakes fakes;
@@ -58,6 +61,7 @@ class CSH_SetRecords ui
 	int MaxSecrets(int i) const { return Rows() == 0 ? -1 : mapMaxSecrets[Safe(i)]; }
 	int Time(int i) const       { return Rows() == 0 ? 0 : mapTimes[Safe(i)]; }
 	int Par(int i) const        { return Rows() == 0 ? 0 : mapPars[Safe(i)]; }
+	int Finished(int i) const   { return Rows() == 0 ? 0 : mapFinished[Safe(i)]; }
 
 	private bool Detailed() const { return haveDetail && Rows() > 0; }
 
@@ -139,6 +143,7 @@ class CSH_SetRecords ui
 		mapItems.Clear();    mapMaxItems.Clear();
 		mapSecrets.Clear();  mapMaxSecrets.Clear();
 		mapTimes.Clear();    mapPars.Clear();
+		mapFinished.Clear();
 
 		setTotal = 0;
 		setDone = 0;
@@ -159,6 +164,7 @@ class CSH_SetRecords ui
 		int cItems = t.ColOf("ITEMS"),   cMaxI = t.ColOf("MAXITEMS");
 		int cSecr  = t.ColOf("SECRETS"), cMaxS = t.ColOf("MAXSECRETS");
 		int cTime  = t.ColOf("TIME"),    cPar  = t.ColOf("PAR");
+		int cDone  = t.ColOf("FINISHED");
 
 		String key = want.MakeUpper();
 
@@ -199,6 +205,7 @@ class CSH_SetRecords ui
 			mapMaxSecrets.Insert(at, ms);
 			mapTimes.Insert(at, t.GetInt(i, cTime));
 			mapPars.Insert(at, t.GetInt(i, cPar));
+			mapFinished.Insert(at, t.GetInt(i, cDone));
 
 			setTotal += sc;
 			setDone++;
