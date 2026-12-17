@@ -11,6 +11,9 @@ class PDA_TabLayout : PDA_TabSettings
 	override int Order() { return 810; }
 	override int Contexts() { return PDA_Page.CTX_ALL; }
 
+	// Held out of 1.0.
+	override bool Listed() { return false; }
+
 	// U+F5CB vector-square, tools/make_icons.py.
 	override String Icon() { return "graphics/pdaicon/pda_tab_layout.png"; }
 
