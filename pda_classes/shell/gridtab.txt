@@ -860,6 +860,9 @@ class PDA_GridTab : PDA_Tab
 				      int(cx - w * 0.5), int(thumbY), max(1, int(w)),
 				      max(1, int(thumbH)));
 
+		// The bar's column takes the pointer.
+		grid.Grip().Show(bx, trackY, cx - bx + 11 * u, trackH, thumbY, thumbH, u);
+
 		Caret(cx, by + caret * 0.5, caret, "Graphics/pdaicon/csh_caretup.png",
 			  grid.scroll > 0);
 		Caret(cx, by + h - caret * 0.5, caret,

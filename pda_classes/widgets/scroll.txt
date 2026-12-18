@@ -19,6 +19,9 @@ class PDA_Scroll ui
 	private double vx, vy, vw, vh;
 	private double extent;
 
+	// The bar as a control the pointer can take (Draw).
+	private PDA_Grip grip;
+
 	// Clip in force before Begin; End restores it for nested panels.
 	private int oldX, oldY, oldW, oldH;
 	private bool clipped;
@@ -66,6 +69,12 @@ class PDA_Scroll ui
 
 	// Row a body without uniform rows steps by, design units.
 	const WHEEL_ROW = 48.0;
+
+	// The offset `frac` of the way down (PDA_Grip.Hold).
+	void ScrollFraction(double frac)
+	{
+		scroll = clamp(int(round(frac * MaxScroll())), 0, MaxScroll());
+	}
 
 	bool Home()
 	{
@@ -162,10 +171,14 @@ class PDA_Scroll ui
 		double frac = clamp(vh / max(1.0, extent), 0.0, 1.0);
 		double th = max(PDA_Grid.THUMB_MIN * u, vh * frac);
 		double t = double(scroll) / max(1, MaxScroll());
+		double ty = vy + (vh - th) * t;
 
 		PDA_Clip.Fill(skin.ink, 0.80 * alpha,
-				      int(x), int(vy + (vh - th) * t), max(1, int(w)),
+				      int(x), int(ty), max(1, int(w)),
 				      max(1, int(th)));
+
+		if(!grip) grip = PDA_Grip.Of(self);
+		grip.Show(x, vy, w, vh, ty, th, u);
 
 		if(!f) return;
 

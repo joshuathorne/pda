@@ -13,8 +13,9 @@ class PDA_Legend ui
 
 	// The key drawn for `key` on the device shown. "M|Pad_Y" names a keyboard key and the controller key that
 	// does the same. On a controller the page's keys become the buttons the menu reads for them: A Enter, B Esc,
-	// X Del, LB and RB the page keys, the D-pad the arrows (VkDoom menu.cpp:690-745), Y Shift+Enter
-	// (PDA_Page.Secondary, PDA_Page.MenuKey). A key with no button, Backspace among them, stays a keyboard key.
+	// X Del, the D-pad the arrows (VkDoom menu.cpp:690-745), Y Shift+Enter, LB and RB TAB's destination steps,
+	// LT and RT the page keys (PDA_Page.Secondary, MenuKey, TakeInput). A key with no button, Backspace among
+	// them, stays a keyboard key.
 	ui static String Shown(String key)
 	{
 		int bar = key.IndexOf("|");
@@ -27,7 +28,8 @@ class PDA_Legend ui
 		if(key == "Esc")                       return "Pad_B";
 		if(key == "Del")                       return "Pad_X";
 		if(key == "Shift+Enter")               return "Pad_Y";
-		if(key == "PgUp/PgDn")                 return "LShoulder+RShoulder";
+		if(key == "PgUp/PgDn")                 return "LTrigger+RTrigger";
+		if(key == "Tab")                       return "LShoulder+RShoulder";
 		if(key == "Arrows")                    return "DPad";
 		if(key == "Up+Down")                   return "DPadUpDown";
 		if(key == "<>")                        return "DPadLeftRight";

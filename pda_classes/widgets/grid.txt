@@ -214,9 +214,24 @@ class PDA_Grid ui
 	const BAR_LINE  =  3.0;
 	const THUMB_MIN = 16.0;
 
-	// The scrollbar, `h` pixels tall from the grid's top, at the gutter's middle.
-	// Nothing when every row fits.
-	void DrawBar(PDA_Skin sk, double h, double alpha = 1.0) const
+	// The scrollbar as a control the pointer can take (DrawBar, PDA_GridTab.DrawScrollBar).
+	private PDA_Grip barGrip;
+
+	PDA_Grip Grip()
+	{
+		if(!barGrip) barGrip = PDA_Grip.Of(self);
+		return barGrip;
+	}
+
+	// The view `frac` of the way down, the cursor pulled into it as the wheel pulls it (PDA_Grip.Hold).
+	void ScrollFraction(double frac)
+	{
+		ScrollView(int(round(frac * maxScroll)) - scroll);
+	}
+
+	// The scrollbar, `h` pixels tall from the grid's top, at the gutter's middle; the whole gutter takes the
+	// pointer. Nothing when every row fits.
+	void DrawBar(PDA_Skin sk, double h, double alpha = 1.0)
 	{
 		if(!sk || !Scrollable()) return;
 
@@ -229,6 +244,8 @@ class PDA_Grid ui
 		double at = (h - tall) * scroll / maxScroll;
 
 		PDA_Clip.Fill(sk.ink, 0.85 * alpha, bx, int(y + at), bw, int(tall));
+
+		Grip().Show(x + w - barWDesign * u, y, barWDesign * u, h, y + at, tall, u);
 	}
 
 	// Takes accumulated travel. A vertical step is one row in the same column, limited to one

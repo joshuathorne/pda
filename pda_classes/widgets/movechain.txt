@@ -1,0 +1,267 @@
+// PDA_MoveChain: one move's inputs in order, as a SKILLS page's MOVE block writes them (pda_themes
+// docs/skills.md): "Run + [+crouch] -> [+altattack]". A bracketed console command draws as the player's keys
+// for it, every key with a slash between; a bare word draws as a control (PDA_Keycap.Control), and words in a
+// row are one control. Joiners: "+" held together, "->" then, "," the next press of a series.
+class PDA_MoveChain ui
+{
+	enum EStep
+	{
+		STEP_CONTROL,
+		STEP_KEYS,
+		STEP_AND,
+		STEP_THEN,
+		STEP_AGAIN,
+	}
+
+	// Design units, and shares of a cap's height.
+	const JOIN_GAP  = 9.0;		// either side of a joiner
+	const SLASH_GAP = 5.0;		// either side of the slash between two keys of one command
+	const PLUS_K    = 0.36;		// a plus's side
+	const ARROW_K   = 0.62;		// an arrow's length
+	const HEAD_K    = 0.42;		// its head's height
+	const SLASH_K   = 0.26;		// a slash's run
+	const COMMA_K   = 0.16;		// a comma's height
+
+	Array<int> kinds;
+	Array<String> words;
+
+	// Why the text is no chain; empty when it is one.
+	String fault;
+
+	ui static PDA_MoveChain Read(String text)
+	{
+		let c = new("PDA_MoveChain");
+		c.fault = c.Take(text);
+		return c;
+	}
+
+	// Splits the text into steps and checks their order: inputs and joiners alternate, an input at each end.
+	private String Take(String s)
+	{
+		int n = s.Length();
+		int i = 0;
+
+		while(i < n)
+		{
+			int b = s.ByteAt(i);
+
+			if(b == 32)
+			{
+				i++;
+				continue;
+			}
+
+			if(b == 93) return "a ']' has no '['";
+
+			if(b == 91)
+			{
+				int close = s.IndexOf("]", i + 1);
+				if(close < 0) return "a '[' has no ']'";
+
+				String cmd = s.Mid(i + 1, close - i - 1);
+				cmd.StripLeftRight();
+
+				if(cmd.Length() == 0) return "a [] names no command";
+				if(cmd.IndexOf("[") >= 0) return "a '[' inside []";
+
+				kinds.Push(STEP_KEYS);
+				words.Push(cmd);
+				i = close + 1;
+				continue;
+			}
+
+			int join = JoinAt(s, i);
+
+			if(join >= 0)
+			{
+				kinds.Push(join);
+				words.Push("");
+				i += join == STEP_THEN ? 2 : 1;
+				continue;
+			}
+
+			int at = i;
+			while(i < n && s.ByteAt(i) != 32 && s.ByteAt(i) != 91 && s.ByteAt(i) != 93 && JoinAt(s, i) < 0) i++;
+
+			String word = s.Mid(at, i - at);
+			int last = kinds.Size() - 1;
+
+			if(last >= 0 && kinds[last] == STEP_CONTROL)
+			{
+				words[last] = words[last] .. " " .. word;
+				continue;
+			}
+
+			kinds.Push(STEP_CONTROL);
+			words.Push(word);
+		}
+
+		if(kinds.Size() == 0) return "no inputs";
+
+		for(int k = 0; k < kinds.Size(); k++)
+		{
+			bool joiner = Joiner(k);
+
+			if(joiner && (k == 0 || k == kinds.Size() - 1)) return "a joiner at an end";
+			if(k > 0 && joiner == Joiner(k - 1))
+				return joiner ? "two joiners in a row" : "two inputs with no joiner between";
+		}
+
+		return "";
+	}
+
+	// The joiner that starts at byte i: "+", "->" or ","; -1 for none.
+	private clearscope static int JoinAt(String s, int i)
+	{
+		int b = s.ByteAt(i);
+		int n = s.Length();
+
+		if(b == 43) return STEP_AND;
+		if(b == 44) return STEP_AGAIN;
+		if(b == 45 && i + 1 < n && s.ByteAt(i + 1) == 62) return STEP_THEN;
+
+		return -1;
+	}
+
+	int Steps() const { return kinds.Size(); }
+
+	bool Joiner(int i) const { return kinds[i] >= STEP_AND; }
+
+	// An input and the joiner after it: the run that stays on one line.
+	double StepWidth(Font f, PDA_Skin sk, int i, double u)
+	{
+		double w = InputWidth(f, sk, i, u);
+
+		return i + 1 < kinds.Size() ? w + JoinWidth(kinds[i + 1], u) : w;
+	}
+
+	// The widest step, which a line must hold.
+	double Widest(Font f, PDA_Skin sk, double u)
+	{
+		double most;
+
+		for(int i = 0; i < kinds.Size(); i++)
+			if(!Joiner(i)) most = max(most, StepWidth(f, sk, i, u));
+
+		return most;
+	}
+
+	// Draws step i at x, y, a cap's height tall. Returns its width.
+	double DrawStep(Font f, PDA_Skin sk, int i, double x, double y, double u, double alpha = 1.0)
+	{
+		double w = DrawInput(f, sk, i, x, y, u, alpha);
+
+		if(i + 1 >= kinds.Size()) return w;
+
+		DrawJoin(sk, kinds[i + 1], x + w, y, u, alpha);
+
+		return w + JoinWidth(kinds[i + 1], u);
+	}
+
+	private double InputWidth(Font f, PDA_Skin sk, int i, double u)
+	{
+		if(kinds[i] == STEP_CONTROL) return PDA_Keycap.ControlWidth(f, words[i], u);
+
+		Array<String> names;
+		PDA_Keycap.ShownFor(words[i], names);
+
+		if(names.Size() == 0) return PDA_Keycap.WidthOf(f, "UNBOUND", u, sk);
+
+		double w;
+
+		for(int k = 0; k < names.Size(); k++)
+			w += PDA_Keycap.WidthOf(f, names[k], u, sk) + (k > 0 ? SlashWidth(u) : 0);
+
+		return w;
+	}
+
+	private double DrawInput(Font f, PDA_Skin sk, int i, double x, double y, double u, double alpha)
+	{
+		if(kinds[i] == STEP_CONTROL) return PDA_Keycap.Control(f, sk, words[i], x, y, u, alpha);
+
+		Array<String> names;
+		PDA_Keycap.ShownFor(words[i], names);
+
+		if(names.Size() == 0) return PDA_Keycap.Draw(f, sk, "UNBOUND", x, y, u, alpha * 0.55);
+
+		double w;
+
+		for(int k = 0; k < names.Size(); k++)
+		{
+			if(k > 0)
+			{
+				Slash(sk, x + w, y, u, alpha);
+				w += SlashWidth(u);
+			}
+
+			w += PDA_Keycap.Draw(f, sk, names[k], x + w, y, u, alpha);
+		}
+
+		return w;
+	}
+
+	private clearscope static double SlashWidth(double u)
+	{
+		return PDA_Keycap.CAP_H * u * SLASH_K + SLASH_GAP * u * 2;
+	}
+
+	private clearscope static double JoinWidth(int kind, double u)
+	{
+		double h = PDA_Keycap.CAP_H * u;
+
+		if(kind == STEP_AND) return h * PLUS_K + JOIN_GAP * u * 2;
+		if(kind == STEP_THEN) return h * ARROW_K + JOIN_GAP * u * 2;
+
+		// A comma sits against its input.
+		return h * COMMA_K + JOIN_GAP * u;
+	}
+
+	// Joiners are geometry in the skin's ink, centered on a cap's height from y.
+	private ui static void DrawJoin(PDA_Skin sk, int kind, double x, double y, double u, double alpha)
+	{
+		double h = PDA_Keycap.CAP_H * u;
+		int t = int(max(1.0, floor(2.0 * u)));
+		double a = 0.9 * alpha;
+		double mid = floor(y + h * 0.5);
+
+		if(kind == STEP_AND)
+		{
+			int d = int(h * PLUS_K);
+			int cx = int(x + JOIN_GAP * u);
+
+			PDA_Clip.Fill(sk.ink, a, cx, int(mid - t * 0.5), d, t);
+			PDA_Clip.Fill(sk.ink, a, int(cx + (d - t) * 0.5), int(mid - d * 0.5), t, d);
+			return;
+		}
+
+		if(kind == STEP_THEN)
+		{
+			double head = h * HEAD_K;
+			double tip = x + JOIN_GAP * u + h * ARROW_K;
+			int from = int(x + JOIN_GAP * u);
+
+			PDA_Clip.Fill(sk.ink, a, from, int(mid - t * 0.5), max(1, int(tip - from - t)), t);
+			PDA_Chrome.Chevron(tip - head * 0.5, mid - head * 0.5, head, sk.ink, a, u, false);
+			return;
+		}
+
+		// A comma: a stroke from the baseline, down and back.
+		double c = h * COMMA_K;
+		double base = y + h * 0.78;
+		double cx = x + c * 0.5;
+
+		PDA_Clip.Line(int(cx + c * 0.3), int(base - c * 0.4), int(cx - c * 0.3), int(base + c * 0.6), t * 1.5, sk.ink,
+					  int(clamp(a, 0.0, 1.0) * 255));
+	}
+
+	// The slash between two keys of one command: either key works.
+	private ui static void Slash(PDA_Skin sk, double x, double y, double u, double alpha)
+	{
+		double h = PDA_Keycap.CAP_H * u;
+		double run = h * SLASH_K;
+		double x0 = x + SLASH_GAP * u;
+
+		PDA_Clip.Line(int(x0), int(y + h * 0.8), int(x0 + run), int(y + h * 0.2), max(1.0, floor(2.0 * u)),
+					  sk.inkDim, int(clamp(0.9 * alpha, 0.0, 1.0) * 255));
+	}
+}

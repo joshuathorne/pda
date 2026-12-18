@@ -43,7 +43,7 @@ BESTIARY, ARMORY and EQUIPMENT list each game's own monsters, weapons and items.
 - The main menu's PDA row opens the device. With PDA Replaces Main Menu on, Esc opens it.
 - Esc closes it. TAB and Shift+TAB move between tabs.
 - Del deletes a save, removes a key from a binding or resets a setting.
-- On a controller, A selects, B goes back, X deletes, Y runs a screen's second action, and LB and RB change pages.
+- On a controller, A selects, B goes back, X deletes, Y runs a screen's second action, LB and RB move between tabs, and LT and RT change pages.
 
 Automap keys, under THE PDA in Customize Controls. A default key applies while nothing else uses it.
 

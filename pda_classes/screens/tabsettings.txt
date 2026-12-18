@@ -250,6 +250,18 @@ class PDA_TabSettings : PDA_SharedTab
 	private Array<OptionMenuItem> general;
 	private Array<OptionMenuItem> screenDoors;	// the one row of each main-menu screen's page (MainMenuDoors)
 
+	// Each connected controller's page (PDA_PadPages), walked into from its door in JoystickOptions as "*pad<n>":
+	// the engine's JoystickConfigMenu holds the rows of the last controller opened, whose object dies with it
+	// (joystickmenu.zs, OptionMenuItemJoyConfigMenu.SetController). Built on entering the tab, again in Tick when
+	// a controller comes or goes.
+	protected PDA_PadPages pads;
+	const PAD_ACT = "*pad";
+
+	// A list menu of static text and pictures (StaticPage), hosted as a page of headings and pictures: its rows,
+	// built as the walk enters it (FillStatic) so the list's objects stay the same each tic (Stale).
+	private String staticFor;
+	private Array<OptionMenuItem> staticRows;
+
 	private int category;				// -1 without categories
 	private int catCursor;				// the keyboard's place in the column
 	private bool onCats;				// the keyboard is in the column
@@ -373,6 +385,8 @@ class PDA_TabSettings : PDA_SharedTab
 		if(scroll) scroll.Reset();
 		if(catScroll) catScroll.Reset();
 
+		if(!pads || pads.Stale()) RefreshPads();
+
 		BuildCategories();
 
 		category = FirstCategory();
@@ -449,7 +463,8 @@ class PDA_TabSettings : PDA_SharedTab
 			String act = at.trail[i];
 
 			FillReverb(act);
-			if(!CanHost(act)) break;
+			FillStatic(act, at.crumbs[i]);
+			if(!Hostable(act)) break;
 
 			trail.Push(act);
 			crumbs.Push(at.crumbs[i]);
@@ -529,6 +544,23 @@ class PDA_TabSettings : PDA_SharedTab
 
 		Settle();
 
+		// The engine refills JoystickOptions when a controller comes or goes, deleting the old objects at once
+		// (UZDoom 5.0.3 source, i_xinput.cpp:1050-1059): the pages are built again, and a walk into one whose
+		// controller is gone climbs out of it.
+		if(pads && pads.Stale())
+		{
+			RefreshPads();
+			ListSubs();
+
+			for(int i = 0; i < trail.Size(); i++)
+			{
+				if(trail[i].IndexOf(PAD_ACT) != 0 || PadIndex(trail[i]) >= 0) continue;
+
+				while(trail.Size() > i) Ascend();
+				break;
+			}
+		}
+
 		if(typing < 0 && !grab && !scrub && !foreign && !paint && Stale()) Refill();
 
 		if(Here() ~== "ReverbEdit") ShowEnvironment();
@@ -574,7 +606,99 @@ class PDA_TabSettings : PDA_SharedTab
 	// MENUDEF Tooltip); false leaves the page to the menu `here` names.
 	protected virtual bool OwnRows(String here, out Array<OptionMenuItem> rows, out Array<String> menus) const
 	{
-		return false;
+		int at = PadIndex(here);
+		return at >= 0 && pads.PadRows(at, rows, menus);
+	}
+
+	// Controllers
+
+	// Builds the controller pages again, forgetting the undo steps of the rows they replace.
+	protected void RefreshPads()
+	{
+		if(!pads) pads = new("PDA_PadPages");
+
+		Array<OptionMenuItem> gone;
+		pads.Build(gone);
+
+		for(int i = 0; i < gone.Size(); i++) DropSteps(gone[i]);
+
+		if(PDA_Report.On()) PDA_Report.Note(String.Format("SETTINGS controllers %d", pads.names.Size()));
+	}
+
+	// The controller page a walk step names ("*pad<n>"), or -1.
+	private int PadIndex(String act) const
+	{
+		if(!pads || act.IndexOf(PAD_ACT) != 0) return -1;
+
+		int at = act.Mid(PAD_ACT.Length()).ToInt();
+		return at >= 0 && at < pads.pages.Size() ? at : -1;
+	}
+
+	// The page a controller's door opens, or -1 for any other row.
+	private int PadPage(OptionMenuItem item) const
+	{
+		return pads && item is "OptionMenuItemJoyConfigMenu" ? pads.PageOf(item) : -1;
+	}
+
+	// The walk step a door opens: a controller's page, else its menu.
+	private String DoorAct(OptionMenuItem item) const
+	{
+		int at = PadPage(item);
+		if(at >= 0) return String.Format("%s%d", PAD_ACT, at);
+
+		String act = item.GetAction();
+		return act;
+	}
+
+	// A walk step the tab shows: a controller's page, or an option menu it can host.
+	private bool Hostable(String act) const
+	{
+		return PadIndex(act) >= 0 || CanHost(act) || StaticPage(act);
+	}
+
+	// A list menu whose every item is static text or a picture: a reference page with nothing to choose, which
+	// the tab shows itself (listmenuitems.zs, ListMenuItemStaticText, ListMenuItemStaticPatch).
+	private bool StaticPage(String act) const
+	{
+		let lm = ListMenuDescriptor(MenuDescriptor.GetDescriptor(act));
+		if(!lm || lm.mItems.Size() == 0) return false;
+
+		for(int i = 0; i < lm.mItems.Size(); i++)
+		{
+			let it = lm.mItems[i];
+			if(!(it is "ListMenuItemStaticText") && !(it is "ListMenuItemStaticPatch")) return false;
+		}
+
+		return true;
+	}
+
+	// A static page's rows, in its order: each text a heading, less one that repeats the door's `label`, each
+	// picture a PDA_PictureRow.
+	private void FillStatic(String act, String label)
+	{
+		if(act ~== staticFor || !StaticPage(act)) return;
+
+		staticFor = act;
+		staticRows.Clear();
+
+		let lm = ListMenuDescriptor(MenuDescriptor.GetDescriptor(act));
+
+		for(int i = 0; i < lm.mItems.Size(); i++)
+		{
+			let pic = ListMenuItemStaticPatch(lm.mItems[i]);
+
+			if(pic)
+			{
+				if(pic.mTexture.IsValid()) staticRows.Push(new("PDA_PictureRow").Make(pic.mTexture));
+				continue;
+			}
+
+			let text = ListMenuItemStaticText(lm.mItems[i]);
+			String words = text ? StringTable.Localize(text.mText) : "";
+
+			if(words.Length() > 0 && !(words ~== label))
+				staticRows.Push(new("OptionMenuItemStaticText").Init(words, 1));
+		}
 	}
 
 	// Enter or a click on a row a subclass acts on itself, from the tab's input (menu code); true when it acted.
@@ -622,6 +746,17 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(!om)
 		{
+			if(here ~== staticFor)
+			{
+				for(int i = 0; i < staticRows.Size(); i++)
+				{
+					rows.Push(staticRows[i]);
+					menus.Push(here);
+				}
+
+				return;
+			}
+
 			for(int i = 0; i < screenDoors.Size(); i++)
 			{
 				String act = screenDoors[i].GetAction();
@@ -1234,8 +1369,8 @@ class PDA_TabSettings : PDA_SharedTab
 			let item = om.mItems[i];
 			if(Omitted(item) || !IsDoor(item)) continue;
 
-			String act = item.GetAction();
-			if(!CanHost(act) || IndexOfName(acts, act) >= 0) continue;
+			String act = DoorAct(item);
+			if(!Hostable(act) || IndexOfName(acts, act) >= 0) continue;
 
 			acts.Push(act);
 			labels.Push(StringTable.Localize(item.mLabel));
@@ -1272,6 +1407,7 @@ class PDA_TabSettings : PDA_SharedTab
 	private void Walk(String act, String label)
 	{
 		FillReverb(act);
+		FillStatic(act, label);
 
 		trail.Push(act);
 		crumbs.Push(label);
@@ -1564,6 +1700,10 @@ class PDA_TabSettings : PDA_SharedTab
 		Array<OptionMenuDescriptor> menus;
 		Reachable(RootMenu(), seen, menus, 0);
 
+		// The main menu's categories (MainMenuDoors) stand outside the root's tree.
+		for(int c = 0; c < catKind.Size(); c++)
+			if(catKind[c] == CAT_MENU) Reachable(catAct[c], seen, menus, 0);
+
 		Array<int> tally;
 		tally.Resize(KIND_COUNT);
 
@@ -1590,8 +1730,8 @@ class PDA_TabSettings : PDA_SharedTab
 
 				if(!IsDoor(item)) continue;
 
-				String act = item.GetAction();
-				if(!CanHost(act))
+				String act = DoorAct(item);
+				if(!Hostable(act))
 					engineDoors.Push(String.Format("%s -> %s",
 						StringTable.Localize(item.mLabel), act));
 			}
@@ -1879,6 +2019,9 @@ class PDA_TabSettings : PDA_SharedTab
 		if(!item) return "";
 
 		String help = RowHelp(item);
+		if(help.Length() > 0) return help;
+
+		help = pads ? pads.HelpFor(item) : "";
 		if(help.Length() > 0) return help;
 
 		return TipOf(item, at < workMenu.Size() ? workMenu[at] : Here());
@@ -2763,8 +2906,10 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		if(!IsDoor(item)) return false;
 
-		String act = item.GetAction();
-		if(!CanHost(act)) return false;
+		if(item is "OptionMenuItemJoyConfigMenu" && (!pads || pads.Stale())) RefreshPads();
+
+		String act = DoorAct(item);
+		if(!Hostable(act)) return false;
 
 		KeepPlace();
 		Walk(act, StringTable.Localize(item.mLabel));
@@ -3740,6 +3885,9 @@ class PDA_TabSettings : PDA_SharedTab
 		let item = ItemAt(i);
 		if(!item) return rowH;
 
+		let pic = PDA_PictureRow(item);
+		if(pic) return pic.Tall(ValueRight(u) - RowLeft(u), u) + rowH * SPACER_K;
+
 		if(IsHeading(item))
 		{
 			String hd = HeadingText(item);
@@ -4327,6 +4475,14 @@ class PDA_TabSettings : PDA_SharedTab
 		// The label sits in the row's first band, rowH tall, also on a wrapped row.
 		double ty = page.PMidTop(f, scl, y, rowH);
 
+		let pic = PDA_PictureRow(item);
+
+		if(pic)
+		{
+			pic.Draw(lx, y, rx - lx, u);
+			return;
+		}
+
 		// Heading: a group divider, or the source menu in search results.
 		if(IsHeading(item))
 		{
@@ -4580,8 +4736,8 @@ class PDA_TabSettings : PDA_SharedTab
 
 		double tagX = rx - 22 * u;
 
-		// Doors CanHost refuses are labeled; pressing one opens the engine's option menu.
-		if(!CanHost(item.GetAction()))
+		// Doors the tab cannot host are labeled; pressing one opens the engine's option menu.
+		if(!Hostable(DoorAct(item)))
 		{
 			String tag = "ENGINE SCREEN";
 
@@ -5428,5 +5584,37 @@ class PDA_SetStep ui
 				binds.SetBind(key, text);
 				return;
 		}
+	}
+}
+
+// A picture on a SETTINGS page: a static list menu's patch (PDA_TabSettings.FillStatic), fitted to the list's width at
+// most MOST design units tall, at the top of its row.
+class PDA_PictureRow : OptionMenuItem
+{
+	TextureID tex;
+
+	const MOST = 560.0;
+
+	PDA_PictureRow Make(TextureID t)
+	{
+		Init("", "");
+		tex = t;
+		return self;
+	}
+
+	override bool Selectable() { return false; }
+
+	// The fitted height in `w` pixels of width.
+	double Tall(double w, double u) const
+	{
+		int tw, th;
+		[tw, th] = TexMan.GetSize(tex);
+
+		return tw > 0 && th > 0 ? min(w * th / tw, MOST * u) : 0;
+	}
+
+	void Draw(double x, double y, double w, double u)
+	{
+		PDA_Viewport.DrawFitted(PDA_Rect.Make(x, y, w, Tall(w, u)), tex, 1.0, true, PDA_Viewport.FIT_TOP);
 	}
 }

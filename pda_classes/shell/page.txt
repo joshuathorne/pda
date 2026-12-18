@@ -66,6 +66,9 @@ class PDA_Page : GenericMenu
 	int dragX, dragY;
 	bool dragging;
 
+	// The scrollbar the pointer holds (PDA_Grip), from the press to the release.
+	PDA_Grip heldGrip;
+
 	// Resolved by the shell each frame; tabs read them through `page`. `bottom` is
 	// REG_CONTENT's bottom edge, the floor every tab body stops at.
 	double u, left, right, cx, top, bottom, glassX;
@@ -1012,6 +1015,15 @@ class PDA_Page : GenericMenu
 		   && ev.KeyScan == InputEvent.Key_Pad_Y)
 			return Secondary("pad Y");
 
+		// The triggers page, as PgUp and PgDn; the menu leaves them untranslated too. An open prompt or entry
+		// takes no travel (MenuKey).
+		if(p && ev.Type == InputEvent.Type_KeyDown
+		   && (ev.KeyScan == InputEvent.Key_Pad_LTrigger || ev.KeyScan == InputEvent.Key_Pad_RTrigger))
+		{
+			if(!askOn && !entryOn) p.navY += ev.KeyScan == InputEvent.Key_Pad_LTrigger ? -PAGE_STEP : PAGE_STEP;
+			return true;
+		}
+
 		return Super.OnInputEvent(ev);
 	}
 
@@ -1156,7 +1168,7 @@ class PDA_Page : GenericMenu
 			}
 
 			// TAB steps to the next destination and Shift+TAB to the one before, each round from the end to
-			// the start; MenuEvent sees only MKEY_* keys.
+			// the start; MenuEvent sees only MKEY_* keys. A controller's RB and LB do the same (MenuKey).
 			if(ev.Type == UIEvent.Type_KeyDown && ev.KeyChar == UIEvent.Key_Tab)
 			{
 				p.viewSeq += ev.IsShift ? -1 : 1;
@@ -1268,8 +1280,17 @@ class PDA_Page : GenericMenu
 			case MKEY_Left:  p.navX--; return true;
 			case MKEY_Right: p.navX++; return true;
 
-			case MKEY_PageUp:   p.navY -= PAGE_STEP; return true;
-			case MKEY_PageDown: p.navY += PAGE_STEP; return true;
+			// A controller's LB and RB arrive as the page keys (VkDoom menu.cpp:711-718) and step destinations, as
+			// TAB and Shift+TAB do; its triggers page (TakeInput), as the keyboard's PgUp and PgDn.
+			case MKEY_PageUp:
+				if(fromcontroller) p.viewSeq--;
+				else p.navY -= PAGE_STEP;
+				return true;
+
+			case MKEY_PageDown:
+				if(fromcontroller) p.viewSeq++;
+				else p.navY += PAGE_STEP;
+				return true;
 
 			// A controller's X is its delete key, as in the engine's menus (VkDoom menu.cpp:705-708); keyboard DEL
 			// arrives in OnUIEvent as Key_DEL. MenuKeyFor sends Backspace as MKEY_Clear, offered to the tab as
@@ -1387,10 +1408,11 @@ class PDA_Page : GenericMenu
 		bool moved = (p.moveSeq != seenMove);
 		seenMove = p.moveSeq;
 
-		if(t && p.live) t.Hover(p.curX, p.curY, moved);
+		// A held scrollbar keeps the rows under the pointer from taking the cursor or the press.
+		if(t && p.live) t.Hover(p.curX, p.curY, moved && !heldGrip);
 
 		// After Hover, so the press lands on this frame's cell.
-		if(t) t.Press(mMouseCapture && p.live);
+		if(t) t.Press(mMouseCapture && p.live && !heldGrip);
 
 		// After Hover. mMouseCapture is set on MOUSE_Click and cleared on release
 		// (MouseWithoutBack) or when a child menu closes (OnReturn).
@@ -1405,9 +1427,14 @@ class PDA_Page : GenericMenu
 			dragX = p.curX;
 			dragY = p.curY;
 
-			if(t && (ddx != 0 || ddy != 0)) t.Drag(ddx, ddy);
+			if(heldGrip) heldGrip.Hold(p.curY);
+			else if(t && (ddx != 0 || ddy != 0)) t.Drag(ddx, ddy);
 		}
-		else dragging = false;
+		else
+		{
+			dragging = false;
+			heldGrip = null;
+		}
 
 		// Latched; DispatchClick acts on it after drawing.
 		clickPending = clicks > 0 && p.live;
@@ -1444,6 +1471,16 @@ class PDA_Page : GenericMenu
 
 		let p = PDA_Input.Get();
 		if(!p) return;
+
+		// A scrollbar takes the press before the row under it.
+		for(int i = 0; i < p.grips.Size(); i++)
+		{
+			if(!p.grips[i].Hit(p.curX, p.curY)) continue;
+
+			heldGrip = p.grips[i];
+			heldGrip.Take(p.curY);
+			return;
+		}
 
 		// Click ownership in order: rail, footer, tab.
 		int railHit = RailAt(p);
@@ -1659,6 +1696,9 @@ class PDA_Page : GenericMenu
 		footHot = FootAt(p);
 
 		if(acts) DrainInput();
+
+		// This frame's scrollbars list themselves as the destination draws.
+		if(p) p.grips.Clear();
 
 		let t = ActiveTab();
 

@@ -392,6 +392,36 @@ class PDA_Keycap ui
 		else PDA_Chrome.Body(x, y, w, h, u, sk, sk.accentDim, 0.88 * alpha, sk.rule, 0.55 * alpha);
 	}
 
+	// A control: an input with no key of its own, such as Run, which Always Run may hold. Its width.
+	ui static double ControlWidth(Font f, String word, double u)
+	{
+		return f ? f.StringWidth(word) * PDA_Text.Scale(f, TEXT_PX, u) + PAD * u * 2 : 0;
+	}
+
+	// A control drawn as an outline in the skin's control form with its word in the accent, so it reads apart
+	// from a key's filled cap. Returns the width it took.
+	ui static double Control(Font f, PDA_Skin sk, String word, double x, double y, double u, double alpha = 1.0)
+	{
+		if(!f || !sk) return 0;
+
+		double w = ControlWidth(f, word, u);
+		double px = max(2.0, floor(PIXEL * u));
+		double bw = max(px * 3, Snap(w, px));
+		double bh = max(px * 3, Snap(CAP_H * u, px));
+		double bx = floor(x + (w - bw) * 0.5);
+		double by = floor(y + (CAP_H * u - bh) * 0.5);
+
+		PDA_Chrome.Body(bx, by, bw, bh, u, sk, sk.accentDim, 0.16 * alpha, sk.accent, 0.9 * alpha, false,
+						max(1.0, floor(2.0 * u)));
+
+		double scl = PDA_Text.Scale(f, TEXT_PX, u);
+
+		PDA_Text.Draw(f, word, bx + (bw - f.StringWidth(word) * scl) * 0.5, PDA_Text.MidTop(f, scl, by, bh),
+					  Font.CR_WHITE, scl, false, alpha, sk.accent);
+
+		return w;
+	}
+
 	// Every cap for one command, for the device shown, left to right; returns the width. Unbound draws
 	// "UNBOUND".
 	ui static double DrawCommand(Font f, PDA_Skin sk, String command, double x,

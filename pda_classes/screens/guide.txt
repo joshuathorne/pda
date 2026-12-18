@@ -44,8 +44,10 @@ class PDA_Guide ui
 	private PDA_Grid list;
 	private PDA_Scroll body;
 
-	// Current page's blocks, re-split only when the selected entry changes.
+	// Current page's blocks, re-split only when the selected entry changes, and the chain of each MOVE
+	// block (null for any other).
 	private Array<String> blocks;
+	private Array<PDA_MoveChain> chains;
 	private int blocksFor;
 
 	// The page's first LINK block: its label and the option menu it opens (FindLink).
@@ -80,6 +82,7 @@ class PDA_Guide ui
 		vis.Clear();
 
 		blocks.Clear();
+		chains.Clear();
 		blocksFor = -1;
 		FindLink();
 
@@ -541,6 +544,7 @@ class PDA_Guide ui
 			if(doc.Length() > 0) doc.Split(blocks, "|");
 
 			DropBadKeyRows(owners[e], keys[e]);
+			ReadMoves(owners[e], keys[e]);
 			FindLink();
 
 			if(body) body.Home();
@@ -664,8 +668,15 @@ class PDA_Guide ui
 				y = Para(PDA_Page.ReadFace(f), arg, x, y, w, u, TEXT_PX, Font.CR_WHITE, a);
 			else if(kind == "NOTE")
 				y = Para(PDA_Page.ReadFace(f), arg, x, y, w, u, NOTE_PX, Font.CR_DARKGRAY, 0.9 * a);
-			else if(kind == "KEYS")
-				y = KeyRows(f, sk, arg, x, y, w, u, show);
+			else if(kind == "KEYS" || kind == "MOVE")
+			{
+				// Adjacent KEYS and MOVE blocks share one key column and the spacing of one block.
+				double col = KeyColumn(f, sk, i, x, w, u);
+				bool last = !KeyBlock(i + 1);
+
+				y = kind == "KEYS" ? KeyRows(f, sk, arg, x, y, w, u, show, col, last)
+								   : MoveRow(f, sk, i, arg, x, y, w, u, show, col, last);
+			}
 			else if(kind == "LINK")
 				y = LinkButton(f, sk, blocks[i], x, y, u, show);
 			else if(kind == "RULE")
@@ -747,10 +758,139 @@ class PDA_Guide ui
 		}
 	}
 
+	// Parses every MOVE block's chain into `chains`, parallel to `blocks`. A block that is no "LABEL=chain"
+	// is removed and reported, so the rows around it close up.
+	private void ReadMoves(Service s, String key)
+	{
+		chains.Clear();
+
+		for(int i = 0; i < blocks.Size(); i++)
+		{
+			if(blocks[i].IndexOf("MOVE;") != 0)
+			{
+				chains.Push(null);
+				continue;
+			}
+
+			String spec = blocks[i].Mid(5);
+			int eq = spec.IndexOf("=");
+			let c = PDA_MoveChain.Read(eq > 0 ? spec.Mid(eq + 1) : "");
+			String why = eq <= 0 ? "it has no LABEL" : c.fault;
+
+			if(why.Length() == 0)
+			{
+				chains.Push(c);
+				continue;
+			}
+
+			PDA_Report.Bad(s, String.Format("guide.page %s", key), spec,
+						   why .. ". A MOVE block is \"LABEL=chain\": inputs as [command] or a word, "
+						   .. "joined by +, -> or ','. Block skipped.");
+			blocks.Delete(i);
+			i--;
+		}
+	}
+
+	// Block i is KEYS or MOVE.
+	private bool KeyBlock(int i) const
+	{
+		return i >= 0 && i < blocks.Size() && (blocks[i].IndexOf("KEYS;") == 0 || blocks[i].IndexOf("MOVE;") == 0);
+	}
+
+	// The key column of the run of KEYS and MOVE blocks holding block i: 30 units past the widest label,
+	// limited by the pane edge less the widest row of caps or the widest step of a chain.
+	private double KeyColumn(Font f, PDA_Skin sk, int i, double x, double w, double u)
+	{
+		int head = i, tail = i;
+
+		while(KeyBlock(head - 1)) head--;
+		while(KeyBlock(tail + 1)) tail++;
+
+		Font bf = PDA_Page.ReadFace(f);
+		double scl = PDA_Text.Scale(bf, TEXT_PX, u);
+		double capW, labW;
+
+		for(int b = head; b <= tail; b++)
+		{
+			String spec = blocks[b].Mid(5);
+
+			if(b < chains.Size() && chains[b])
+			{
+				labW = max(labW, bf.StringWidth(spec.Left(spec.IndexOf("="))) * scl);
+				capW = max(capW, chains[b].Widest(bf, sk, u));
+				continue;
+			}
+
+			if(spec.Length() == 0) continue;
+
+			Array<String> rows;
+			spec.Split(rows, ",");
+
+			for(int r = 0; r < rows.Size(); r++)
+			{
+				Array<String> p;
+				rows[r].Split(p, "=");
+
+				capW = max(capW, PDA_Keycap.WidthForCommand(bf, p[1], u, sk));
+				labW = max(labW, bf.StringWidth(p[0]) * scl);
+			}
+		}
+
+		return min(x + labW + 30 * u, x + w - capW);
+	}
+
+	// MOVE block: "LABEL=chain", one move's inputs in order (PDA_MoveChain). The chain sets from the key column
+	// and wraps there after a joiner; a chain whose widest step outruns the column starts under its label.
+	private double MoveRow(Font f, PDA_Skin sk, int at, String spec, double x, double y, double w, double u,
+						   bool show, double capX, bool last)
+	{
+		let c = at < chains.Size() ? chains[at] : null;
+		if(!c || !sk) return y;
+
+		Font bf = PDA_Page.ReadFace(f);
+		double scl = PDA_Text.Scale(bf, TEXT_PX, u);
+		double capH = PDA_Keycap.CAP_H * u;
+		double rowH = max(capH, bf.GetHeight() * scl) + 9 * u;
+		double right = x + w;
+		double start = capX;
+		double cy = y;
+
+		if(show)
+			PDA_Text.Draw(bf, spec.Left(spec.IndexOf("=")), x, PDA_Text.MidTop(bf, scl, y, capH),
+						  Font.CR_WHITE, scl, false, 1.0);
+
+		if(c.Widest(bf, sk, u) > right - capX)
+		{
+			start = x;
+			cy += rowH;
+		}
+
+		double cx = start;
+
+		for(int i = 0; i < c.Steps(); i++)
+		{
+			if(c.Joiner(i)) continue;
+
+			double sw = c.StepWidth(bf, sk, i, u);
+
+			if(cx > start && cx + sw > right)
+			{
+				cx = start;
+				cy += rowH;
+			}
+
+			if(show) c.DrawStep(bf, sk, i, cx, cy, u);
+
+			cx += sw;
+		}
+
+		return cy + rowH + (last ? 6 * u : 0);
+	}
+
 	// KEYS block: "LABEL=command,LABEL=command". One row per command with every bound key drawn;
-	// PDA_Keycap labels unbound commands. Caps share one column.
+	// PDA_Keycap labels unbound commands. Caps start at capX (KeyColumn).
 	private double KeyRows(Font f, PDA_Skin sk, String spec, double x, double y,
-						double w, double u, bool show)
+						double w, double u, bool show, double capX, bool last)
 	{
 		if(spec.Length() == 0 || !sk) return y;
 
@@ -761,23 +901,9 @@ class PDA_Guide ui
 		double scl = PDA_Text.Scale(bf, TEXT_PX, u);
 		double capH = PDA_Keycap.CAP_H * u;
 		double rowH = max(capH, bf.GetHeight() * scl) + 9 * u;
-		double end = y + rows.Size() * rowH + 6 * u;
+		double end = y + rows.Size() * rowH + (last ? 6 * u : 0);
 
 		if(!show) return end;
-
-		// Caps start 30 units past the widest label, limited by the pane edge.
-		double capW, labW;
-
-		for(int i = 0; i < rows.Size(); i++)
-		{
-			Array<String> p;
-			rows[i].Split(p, "=");
-
-			capW = max(capW, PDA_Keycap.WidthForCommand(bf, p[1], u, sk));
-			labW = max(labW, bf.StringWidth(p[0]) * scl);
-		}
-
-		double capX = min(x + labW + 30 * u, x + w - capW);
 
 		for(int i = 0; i < rows.Size(); i++)
 		{

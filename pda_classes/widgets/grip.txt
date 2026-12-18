@@ -1,0 +1,66 @@
+// PDA_Grip: a scrollbar the pointer can take. A region that draws a bar shows its grip that frame (Show), which lists
+// it on PDA_Input; a press on one belongs to the page (PDA_Page.DispatchClick), never to the row under it, and while
+// the button stays down the page moves the region under the pointer (Hold). A press on the thumb keeps the thumb
+// where it was taken; a press on the track centers the thumb under the pointer. Owners: PDA_Scroll (pixels) and
+// PDA_Grid (rows).
+class PDA_Grip ui
+{
+	// The track and the thumb as last drawn, screen pixels.
+	double x, y, w, h, thumbY, thumbH;
+
+	// The lane a press takes, at least LANE design units wide about the track.
+	private double laneX, laneW;
+	const LANE = 18.0;
+
+	private Object owner;
+
+	// While held: where in the thumb the pointer took it.
+	private double grabAt;
+
+	ui static PDA_Grip Of(Object owner)
+	{
+		let g = new("PDA_Grip");
+		g.owner = owner;
+		return g;
+	}
+
+	// The bar as drawn this frame; lists the grip for this frame's clicks.
+	void Show(double bx, double by, double bw, double bh, double ty, double th, double u)
+	{
+		x = bx;
+		y = by;
+		w = bw;
+		h = bh;
+		thumbY = ty;
+		thumbH = th;
+
+		laneW = max(bw, LANE * u);
+		laneX = bx + (bw - laneW) * 0.5;
+
+		let p = PDA_Input.Get();
+		if(p && p.grips.Find(self) == p.grips.Size()) p.grips.Push(self);
+	}
+
+	bool Hit(double mx, double my) const
+	{
+		return h > 0 && mx >= laneX && mx <= laneX + laneW && my >= y && my <= y + h;
+	}
+
+	void Take(double my)
+	{
+		grabAt = (my >= thumbY && my <= thumbY + thumbH) ? my - thumbY : thumbH * 0.5;
+		Hold(my);
+	}
+
+	// The thumb's top follows the pointer, less where it was taken.
+	void Hold(double my)
+	{
+		double frac = clamp((my - grabAt - y) / max(1.0, h - thumbH), 0.0, 1.0);
+
+		let s = PDA_Scroll(owner);
+		if(s) { s.ScrollFraction(frac); return; }
+
+		let g = PDA_Grid(owner);
+		if(g) g.ScrollFraction(frac);
+	}
+}

@@ -3,7 +3,7 @@
 // and those a Service declares (layout.*, pda_themes docs/layout.md). An element's page is its own menu, in
 // SETTINGS' rows and journal; a drag on the game moves it through its X and Y sliders, the wheel steps its size.
 // IN PLAY lists the settings Services mark as felt in play (layout.play); E pins one for the Lower and Raise keys.
-// CONTROLLER lists the engine's controller options and a page per connected controller (PDA_LayoutPads), shows what
+// CONTROLLER lists the engine's controller options and a page per connected controller (PDA_PadPages), shows what
 // each stick gives, and in a level lets the look stick turn the view while the level holds still (UpdateLive).
 class PDA_TabLayout : PDA_TabSettings
 {
@@ -39,9 +39,6 @@ class PDA_TabLayout : PDA_TabSettings
 	// field of view once play resumes, some HUDs draw at their own scale, some games draw their own crosshair.
 	override String RowHelp(OptionMenuItem item)
 	{
-		String pad = pads ? pads.HelpFor(item) : "";
-		if(pad.Length() > 0) return pad;
-
 		String cv = "";
 		if(item) cv = item.GetAction();
 		cv = cv.MakeLower();
@@ -63,10 +60,9 @@ class PDA_TabLayout : PDA_TabSettings
 	const PLAY_ACT = "*play";
 
 	// CONTROLLER's pages: the engine's options, "*controller"; its rumble, "*rumble"; a connected controller's,
-	// "*pad<index>".
+	// SETTINGS' own "*pad<index>" (PAD_ACT, pads).
 	const CONTROLLER_ACT = "*controller";
 	const RUMBLE_ACT = "*rumble";
-	const PAD_ACT = "*pad";
 
 	// The sticks' readout: each square's side, design units.
 	const STICK_PX = 64.0;
@@ -100,8 +96,7 @@ class PDA_TabLayout : PDA_TabSettings
 	// IN PLAY's category, or -1.
 	private int playCat;
 
-	// CONTROLLER: its pages, and the first and last of their categories (BuildCategories).
-	private PDA_LayoutPads pads;
+	// CONTROLLER: the first and last of its categories (BuildCategories).
 	private int padFirst, padLast;
 
 	// The look stick's view (UpdateLive): play runs under the device, `asking` while a hold renewal is out, the
@@ -238,7 +233,7 @@ class PDA_TabLayout : PDA_TabSettings
 	{
 		if(pads && here == CONTROLLER_ACT) return pads.OptionRows(rows, menus);
 		if(pads && here == RUMBLE_ACT) return pads.RumbleRows(rows, menus);
-		if(pads && here.IndexOf(PAD_ACT) == 0) return pads.PadRows(here.Mid(PAD_ACT.Length()).ToInt(), rows, menus);
+		if(Super.OwnRows(here, rows, menus)) return true;
 
 		if(!found) return false;
 
@@ -340,19 +335,6 @@ class PDA_TabLayout : PDA_TabSettings
 
 	// CONTROLLER
 
-	// Builds the controller pages again, forgetting the undo steps of the rows they replace.
-	private void RefreshPads()
-	{
-		if(!pads) pads = new("PDA_LayoutPads");
-
-		Array<OptionMenuItem> gone;
-		pads.Build(gone);
-
-		for(int i = 0; i < gone.Size(); i++) DropSteps(gone[i]);
-
-		if(PDA_Report.On()) PDA_Report.Note(String.Format("LAYOUT controllers %d", pads.names.Size()));
-	}
-
 	// True on a CONTROLLER page.
 	private bool OnPads() const
 	{
@@ -428,13 +410,13 @@ class PDA_TabLayout : PDA_TabSettings
 
 		bool done = false;
 
-		for(int k = 0; k < PDA_LayoutPads.STICK_KEYS; k++)
+		for(int k = 0; k < PDA_PadPages.STICK_KEYS; k++)
 		{
-			int key = PDA_LayoutPads.StickKey(k);
+			int key = PDA_PadPages.StickKey(k);
 			if(Bindings.GetBinding(key).Length() > 0) continue;
 
 			let was = PDA_SetStep.OfKey(item, Bindings, key);
-			Bindings.SetBind(key, PDA_LayoutPads.StickCommand(k));
+			Bindings.SetBind(key, PDA_PadPages.StickCommand(k));
 			Record(was, done);
 			done = true;
 		}
@@ -999,7 +981,7 @@ class PDA_TabLayout : PDA_TabSettings
 
 		if(on && !on.GetBool())                                      return "CONTROLLER SUPPORT IS OFF";
 		if(!pads || pads.names.Size() == 0)                          return "NO CONTROLLER FOUND";
-		if(pads.Unbound() == PDA_LayoutPads.STICK_KEYS)              return "STICKS UNBOUND: BIND STICKS ON OPTIONS";
+		if(pads.Unbound() == PDA_PadPages.STICK_KEYS)              return "STICKS UNBOUND: BIND STICKS ON OPTIONS";
 		if(gamestate != GS_LEVEL || !PDA_Bridge.LevelIsRun())        return "LOOK STICK: TURNS THE VIEW IN A LEVEL";
 		if(!ready)                                                   return "LOOK STICK: " .. why;
 		if(multiplayer)                                              return "LOOK STICK: TURNS THE VIEW";
@@ -1973,342 +1955,5 @@ class PDA_LayoutFinder ui
 		}
 
 		return s;
-	}
-}
-
-// CONTROLLER's pages. Options: the engine's controller options (JoystickOptions) less its controller doors and the
-// notes that name them, with Bind sticks under the switch that turns controllers on. Each connected controller: the
-// rows the engine's own builder gives it (OptionMenuItemJoyConfigMenu.SetController), which hold its engine object.
-// The engine fills JoystickOptions with new doors whenever a controller comes, goes or is switched off, and switching
-// XInput off deletes the objects at once; a page whose door is gone is built again (Stale). UZDoom 5.0.3 source:
-// joystickmenu.cpp:207-262 (UpdateJoystickMenu), i_xinput.cpp:1050-1059. Also each tic's stick output (Sample).
-class PDA_LayoutPads ui
-{
-	Array<OptionMenuItem> options;
-	Array<String> names;
-	Array<OptionMenuDescriptor> pages;
-	PDA_StickBindRow bindRow;
-
-	// Rumble: the engine's haptics rows (HapticsOptions, UZDoom 5), then a one-second test pulse at full strength
-	// on every motor through the engine's rumble command (UZDoom 5.0.3 source, m_haptics.cpp CCMD rumble), which
-	// the strength rows scale. Empty where the engine has no haptics.
-	Array<OptionMenuItem> rumble;
-	OptionMenuItemCommand testRow;
-	const TEST_LINE = "rumble 35 1 1 1 1";
-
-	// The door each page was built from, in JoystickOptions' order.
-	private Array<OptionMenuItem> doors;
-
-	// The sticks' output this tic: turn and look as a share of a full push at speed 1.0, move and strafe as a share
-	// of full run; right and up positive. yaw and pitch are the command's own.
-	double turn, look, move, strafe;
-	int yaw, pitch;
-	private int sampledAt;
-
-	// A full push at speed 1.0, angle units a tic (UZDoom 5.0.3 g_game.cpp:90, ANALOG_LOOK_BASE).
-	const LOOK_FULL = 1280.0;
-
-	const STICK_KEYS = 8;
-
-	// Builds every page from JoystickOptions; `gone` gets each row of the pages it replaces.
-	void Build(out Array<OptionMenuItem> gone)
-	{
-		for(int i = 0; i < pages.Size(); i++)
-			for(int k = 0; k < pages[i].mItems.Size(); k++) gone.Push(pages[i].mItems[k]);
-
-		options.Clear();
-		names.Clear();
-		pages.Clear();
-		doors.Clear();
-		rumble.Clear();
-
-		if(!bindRow) bindRow = new("PDA_StickBindRow").Make();
-
-		let hm = OptionMenuDescriptor(MenuDescriptor.GetDescriptor('HapticsOptions'));
-
-		if(hm)
-		{
-			for(int i = 0; i < hm.mItems.Size(); i++) rumble.Push(hm.mItems[i]);
-
-			if(!testRow) testRow = new("OptionMenuItemCommand").Init("Test rumble", TEST_LINE);
-			rumble.Push(testRow);
-		}
-
-		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor('JoystickOptions'));
-		if(!om) return;
-
-		for(int i = 0; i < om.mItems.Size(); i++)
-		{
-			let it = om.mItems[i];
-			let door = OptionMenuItemJoyConfigMenu(it);
-
-			if(door)
-			{
-				doors.Push(door);
-				AddPage(door);
-				continue;
-			}
-
-			// The notes that name the doors, or why none show, give way to LAYOUT's line under the list.
-			if(it is "OptionMenuItemStaticTextSwitchable") continue;
-
-			options.Push(it);
-		}
-	}
-
-	// A controller's page, its rows named in player terms. Class names stay strings: the curve, threshold and reset
-	// row classes exist from UZDoom 5 on.
-	private void AddPage(OptionMenuItemJoyConfigMenu door)
-	{
-		let d = OptionMenuDescriptor(new("OptionMenuDescriptor"));
-		OptionMenuItemJoyConfigMenu.SetController(d, door.mJoy);
-
-		for(int i = 0; i < d.mItems.Size(); i++)
-		{
-			let it = d.mItems[i];
-			Name cls = it.GetClassName();
-
-			// The engine's reset asks in its message box (OptionMenuJoyReset.Activate); this one asks on the device.
-			if(cls == 'OptionMenuJoyReset')                         d.mItems[i] = new("PDA_PadReset").Make(it.mLabel, door.mJoy);
-			else if(cls == 'OptionMenuSliderJoyScale')              it.mLabel = "Speed";
-			else if(cls == 'OptionMenuSliderJoyDigitalThreshold')   it.mLabel = "Press point";
-			else if(cls == 'OptionMenuSliderJoyCurve')              it.mLabel = CurveLabel(it.mLabel);
-		}
-
-		names.Push(StringTable.Localize(door.mLabel));
-		pages.Push(d);
-	}
-
-	// The custom curve's points, labeled X1 Y1 X2 Y2 by the engine: the push and speed of two Bezier control points
-	// between rest (0,0) and a full push (1,1) (UZDoom 5.0.3 source, m_joy.cpp:496-504).
-	private clearscope static String CurveLabel(String lab)
-	{
-		if(lab == "X1") return "Curve point 1 push";
-		if(lab == "Y1") return "Curve point 1 speed";
-		if(lab == "X2") return "Curve point 2 push";
-		if(lab == "Y2") return "Curve point 2 speed";
-
-		return lab;
-	}
-
-	// True when JoystickOptions' doors differ from the ones the pages were built from.
-	bool Stale() const
-	{
-		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor('JoystickOptions'));
-		if(!om) return doors.Size() > 0;
-
-		int n = 0;
-
-		for(int i = 0; i < om.mItems.Size(); i++)
-		{
-			let door = OptionMenuItemJoyConfigMenu(om.mItems[i]);
-			if(!door) continue;
-
-			if(n >= doors.Size() || doors[n] != door) return true;
-			n++;
-		}
-
-		return n != doors.Size();
-	}
-
-	// Stick directions without a bind, where sticks move the player through binds; else 0.
-	int Unbound() const
-	{
-		if(!PDA_EngineCaps.StickBinds()) return 0;
-
-		int n = 0;
-
-		for(int k = 0; k < STICK_KEYS; k++)
-			if(Bindings.GetBinding(StickKey(k)).Length() == 0) n++;
-
-		return n;
-	}
-
-	bool OptionRows(out Array<OptionMenuItem> rows, out Array<String> menus) const
-	{
-		bool binds = Unbound() > 0;
-
-		for(int i = 0; i < options.Size(); i++)
-		{
-			rows.Push(options[i]);
-			menus.Push("JoystickOptions");
-
-			Name act;
-			int unused;
-			[act, unused] = options[i].GetAction();
-
-			if(binds && act == 'use_joystick')
-			{
-				rows.Push(bindRow);
-				menus.Push("JoystickOptions");
-				binds = false;
-			}
-		}
-
-		if(binds)
-		{
-			rows.Push(bindRow);
-			menus.Push("JoystickOptions");
-		}
-
-		return true;
-	}
-
-	bool RumbleRows(out Array<OptionMenuItem> rows, out Array<String> menus) const
-	{
-		for(int i = 0; i < rumble.Size(); i++)
-		{
-			rows.Push(rumble[i]);
-			menus.Push("HapticsOptions");
-		}
-
-		return true;
-	}
-
-	bool PadRows(int at, out Array<OptionMenuItem> rows, out Array<String> menus) const
-	{
-		if(at < 0 || at >= pages.Size()) return true;
-
-		for(int i = 0; i < pages[at].mItems.Size(); i++)
-		{
-			rows.Push(pages[at].mItems[i]);
-			menus.Push("JoystickConfigMenu");
-		}
-
-		return true;
-	}
-
-	// The help line of a controller row, or "".
-	String HelpFor(OptionMenuItem item) const
-	{
-		if(!item) return "";
-		if(item == bindRow) return "Binds the stick directions without a bind: left stick moves, right stick turns and looks.";
-		if(item == testRow) return "One second on every motor at full pattern strength, scaled by the strength above.";
-
-		Name cls = item.GetClassName();
-
-		if(cls == 'OptionMenuSliderJoySensitivity')      return "Scales every axis of this controller.";
-		if(cls == 'OptionMenuSliderJoyScale')            return "The speed this axis gives at a full push.";
-		if(cls == 'OptionMenuItemJoyCurve')              return "How the speed grows as the stick goes out.";
-		if(cls == 'OptionMenuSliderJoyCurve')            return "Custom curve: the push and speed it bends toward, at two points.";
-		if(cls == 'OptionMenuSliderJoyDeadZone')         return "Travel around the center that does nothing.";
-		if(cls == 'OptionMenuSliderJoyDigitalThreshold') return "How far a push goes before it acts as a button press.";
-
-		Name act;
-		int unused;
-		[act, unused] = item.GetAction();
-
-		if(act == 'm_blockcontrollers')  return "The controller does nothing in menus, this device included.";
-		if(act == 'cl_analog_sensitivity_yaw')   return "How fast a full push turns you: at 1.0 about 246 degrees a second.";
-		if(act == 'cl_analog_sensitivity_pitch') return "How fast a full push looks up or down: at 1.0 as fast as turning at 1.0.";
-		if(act == 'haptics_compat')      return "A sound with no rumble of its own: Match guesses one from its name, All gives a medium pulse, None stays still, Warn guesses and prints it.";
-		if(act == 'haptics_do_menus')    return "Menu sounds rumble.";
-		if(act == 'haptics_do_action')   return "The sounds you and your shots make rumble: weapons, melee, pickups.";
-		if(act == 'haptics_do_damage')   return "Getting hurt and dying rumble.";
-		if(act == 'haptics_do_world')    return "Landing, quakes, being pushed, teleporting and secrets rumble.";
-		if(act == 'cl_analog_run')       return "A full push on the move stick runs.";
-		if(act == 'cl_analog_straferun') return "A diagonal push runs as fast as a straight one.";
-
-		return "";
-	}
-
-	// This tic's stick output. A played tic leaves the command as the player's think changed it (CF_FROZEN zeroes
-	// the move), with the command as built in original_cmd; a paused tic leaves the command as built, since G_Ticker
-	// copies it in every tic. UZDoom 5.0.3 source: p_user.cpp:1676-1677, g_game.cpp:1337-1348.
-	void Sample()
-	{
-		bool ran = level.maptime != sampledAt;
-		sampledAt = level.maptime;
-
-		int fwd, side;
-
-		if(ran)
-		{
-			yaw = players[consoleplayer].original_cmd.yaw;
-			pitch = players[consoleplayer].original_cmd.pitch;
-			fwd = players[consoleplayer].original_cmd.forwardmove;
-			side = players[consoleplayer].original_cmd.sidemove;
-		}
-		else
-		{
-			yaw = players[consoleplayer].cmd.yaw;
-			pitch = players[consoleplayer].cmd.pitch;
-			fwd = players[consoleplayer].cmd.forwardmove;
-			side = players[consoleplayer].cmd.sidemove;
-		}
-
-		// A full run is the game's run speed shifted into the command (UZDoom 5.0.3 source, g_game.cpp:900-901).
-		double runF = max(1.0, gameinfo.normforwardmove[1] * 256);
-		double runS = max(1.0, gameinfo.normsidemove[1] * 256);
-
-		turn = -yaw / LOOK_FULL;
-		look = pitch / LOOK_FULL;
-		move = fwd / runF;
-		strafe = side / runS;
-	}
-
-	// The stick directions and the engine's binds for them (uzdoom.pk3 engine/commonbinds.txt).
-	clearscope static int StickKey(int k)
-	{
-		switch(k)
-		{
-			case 0: return InputEvent.Key_Pad_LThumb_Up;
-			case 1: return InputEvent.Key_Pad_LThumb_Down;
-			case 2: return InputEvent.Key_Pad_LThumb_Left;
-			case 3: return InputEvent.Key_Pad_LThumb_Right;
-			case 4: return InputEvent.Key_Pad_RThumb_Up;
-			case 5: return InputEvent.Key_Pad_RThumb_Down;
-			case 6: return InputEvent.Key_Pad_RThumb_Left;
-		}
-
-		return InputEvent.Key_Pad_RThumb_Right;
-	}
-
-	clearscope static String StickCommand(int k)
-	{
-		switch(k)
-		{
-			case 0: return "+forward";
-			case 1: return "+back";
-			case 2: return "+moveleft";
-			case 3: return "+moveright";
-			case 4: return "+lookup";
-			case 5: return "+lookdown";
-			case 6: return "+left";
-		}
-
-		return "+right";
-	}
-}
-
-// A controller's reset, asked on the device (PDA_TabSettings.RunCommand); YES (Confirmed) resets it.
-class PDA_PadReset : OptionMenuItemSafeCommand
-{
-	JoystickConfig mJoy;
-
-	PDA_PadReset Make(String label, JoystickConfig joy)
-	{
-		Init(label, 'none');
-		mJoy = joy;
-		return self;
-	}
-
-	override bool MenuEvent(int mkey, bool fromcontroller)
-	{
-		if(mkey != Menu.MKEY_MBYes) return Super.MenuEvent(mkey, fromcontroller);
-
-		Menu.MenuSound("menu/choose");
-		PDA_EngineCaps.ResetPad(mJoy);
-		return true;
-	}
-}
-
-// Bind sticks, on CONTROLLER's Options page; LAYOUT acts on it (PDA_TabLayout.ActRow).
-class PDA_StickBindRow : OptionMenuItemCommand
-{
-	PDA_StickBindRow Make()
-	{
-		Init("Bind sticks", 'none');
-		return self;
 	}
 }

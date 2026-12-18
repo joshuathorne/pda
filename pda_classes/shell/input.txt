@@ -18,6 +18,9 @@ class PDA_Input : StaticEventHandler
 	// Bumped on "next destination".
 	ui int viewSeq;
 
+	// The scrollbars drawn this frame (PDA_Grip.Show); the page empties it before the destination draws.
+	ui Array<PDA_Grip> grips;
+
 	// The device pressed last: true for a controller (PDA_Keycap.PadShown). InputProcess sees play input; a
 	// page writes it from its own events, which the menu takes first (VkDoom menu.cpp:612-632). Each change
 	// prints under pda_dev 1.
