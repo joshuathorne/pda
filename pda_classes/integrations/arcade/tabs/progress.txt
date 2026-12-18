@@ -1,7 +1,8 @@
 // CSH_TabProgress: PROGRESS tab, one page per recorded map (score, grade,
 // clear meters, kill roster). LEFT/RIGHT page maps; UP/DOWN walk the roster.
-// Every figure describes the record-holding run: the arcade writes csh_score_table and
-// csh_map_tally together (score.txt SaveProgress), read by CSH_SetRecords.
+// Every arcade figure describes the record-holding run: the arcade writes csh_score_table and
+// csh_map_tally together (score.txt SaveProgress), read by CSH_SetRecords. KEYS and KEY DOORS are the
+// PDA's own record of the map's best (PDA_MapKeys.Recorded).
 class CSH_TabProgress : PDA_GridTab
 {
 	override String Label() { return "PROGRESS"; }
@@ -52,7 +53,26 @@ class CSH_TabProgress : PDA_GridTab
 		Super.OnEnter();
 
 		located = false;
+		recName = "";
 	}
+
+	// The shown map's PDA_MapKeys record, read when the page shows another map; recName "" reads again.
+	private String recName;
+	private bool recHave;
+	private int recKeys, recMaxKeys, recDoors, recMaxDoors;
+
+	private void ReadRecord(int i)
+	{
+		String name = set.MapName(i);
+		if(name == recName) return;
+
+		recName = name;
+		[recHave, recKeys, recMaxKeys, recDoors, recMaxDoors] = PDA_MapKeys.Recorded(name);
+	}
+
+	// KEYS and KEY DOORS meters: NOT RECORDED before the PDA kept the map's record; none for what the map lacks.
+	private bool KeysRow() const { return !recHave || recMaxKeys > 0; }
+	private bool DoorsRow() const { return !recHave || recMaxDoors > 0; }
 
 	// Roster grid; DrawRoster reads grid.cursor, so this must return the grid.
 	override PDA_Grid NavGrid() { return grid; }
@@ -277,6 +297,8 @@ class CSH_TabProgress : PDA_GridTab
 		double cw = twoCol ? min(full * 0.52, 900 * u) : min(full, 900 * u);
 		double x0 = twoCol ? left : (left + right - cw) * 0.5;
 
+		ReadRecord(i);
+
 		// Full content height; the scroll region handles overflow.
 		double ch = CardHeight(f, u);
 
@@ -351,6 +373,14 @@ class CSH_TabProgress : PDA_GridTab
 				   set.Items(i), set.MaxItems(i));
 		cy = Meter(f, lx, rx, cy, u, "SECRETS",
 				   set.Secrets(i), set.MaxSecrets(i));
+
+		if(KeysRow())
+			cy = Meter(f, lx, rx, cy, u, "KEYS",
+					   recHave ? recKeys : -1, recHave ? recMaxKeys : -1);
+
+		if(DoorsRow())
+			cy = Meter(f, lx, rx, cy, u, "KEY DOORS",
+					   recHave ? recDoors : -1, recHave ? recMaxDoors : -1);
 
 		// Band 4: time and par.
 		int t = set.Time(i), par = set.Par(i);
@@ -504,6 +534,8 @@ class CSH_TabProgress : PDA_GridTab
 		h += page.PHeight(f, CAPTION_SCL * u);
 
 		h += METER_H * u * 3;						// monsters, items, secrets
+		if(KeysRow()) h += METER_H * u;
+		if(DoorsRow()) h += METER_H * u;
 
 		// Clock band and bottom padding.
 		h += 10 * u + page.PHeight(f, CLOCK_SCL * u) + 28 * u;

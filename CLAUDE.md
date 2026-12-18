@@ -187,7 +187,7 @@ Further rules:
 | `zscript.txt` | Includes in dependency order. A file may move folders; its include position must stay ahead of its users. |
 | `pda_classes/engine/` | Engine differences: `caps.txt` (compile gate, `PDA_EngineCaps`), `mapinfolists.txt` (MAPINFO reader), `skills.txt` (its skill list) |
 | `pda_classes/widgets/` | ui-scope drawing and navigation primitives; take skin, font and rect as arguments |
-| `pda_classes/shell/` | Page, tab base, skin, skin service, input, bridge, report, status screen, mod presence, monster list, what the player has found, loadout and new-game data, map identity, title quiet, option-row removal, map overlay, face ink, controller pages |
+| `pda_classes/shell/` | Page, tab base, skin, skin service, input, bridge, report, status screen, mod presence, monster list, what the player has found, the map's keys and key doors, loadout and new-game data, map identity, title quiet, option-row removal, map overlay, face ink, controller pages |
 | `pda_classes/screens/` | One destination or modal per file: save panel, settings, layout, map, new game, loadout, replace UI, BESTIARY, ARMORY, EQUIPMENT, SKILLS, QUIT, guide, the PDA's SKILLS pages, module tab. No screen opens or names another destination. |
 | `pda_classes/integrations/` | `ccbridge.txt`, `corruptioncards.txt`, `arcade/` (data readers, `tabs/`, results page, main-menu gate, `CSH_StatusScreen`). BESTIARY, ARMORY and EQUIPMENT there run without Arcade Doom; its data adds figures, and its records unlock too |
 | `pda_classes/temporal/` | Autosave: `temporal.zs` (`Temporal_Handler`, `Preset`) |
@@ -347,6 +347,7 @@ New rail icons need a Font Awesome line in `credits.txt`.
 | Record a find, or test for one | `PDA_Finds.Add`, `Has`, `List`, `Forget`; `PDA_Finds.Counts` for a level where finds count; `PDA_WeaponFinds` for what a loadout may give | `shell/finds.txt` |
 | Tell which species are killed | `PDA_Monsters.Found` | `shell/monsters.txt` |
 | Tell a powerup pickup, or whether it is found | `PDA_Powerups.Kind`, `Listed`, `Found` | `shell/powerfinds.txt` |
+| Read the map's keys and key doors | `PDA_MapKeys.Get()`, then `KeyCount`, `KeyAt`, `KeyFound`, `KeysFound`, `DoorCount`, `DoorsOpened`: live in play, settled at `WorldUnloaded` (`Ready`); a level handler that saves carry. A key door is a locked door special or `ACS_LockedExecuteDoor` (`KindOf`); it opens on a successful activation or a risen sector. `LockOf` is the automap's lock reading, shared with MAP. Each map's best pair of each kind is kept in `pda_map_keys` (`Record`, `Better`: the larger share found) under `RecordKey` (name plus a hash of its lumps); `Recorded(map)` reads it, for MAP's caption and PROGRESS's meters. `pda_dev 1` prints `MAPKEYS` lines at load and at the map's end | `shell/mapkeys.txt`, MAP (`KeysText`), THIS MAP (`DrawKeyFigures`), PROGRESS (`ReadRecord`) |
 | Request an autosave | `Autosave()` (special 15) | `temporal/temporal.zs`, `Temporal_Handler.Fire` |
 | Offer a game's own options at NEW GAME | A recipe in `RECIPES`, then rerun the generator | `tools/make_game_options.py`, `shell/gameoptions.txt` |
 | Add a handler | Class + `mapinfo.txt` `AddEventHandlers` | `mapinfo.txt` |
@@ -788,10 +789,12 @@ Shipping: the user often has the game open. Check `tasklist` for an engine; pack
 | `setshot.ps1` with `setprobe/` | SETTINGS: categories, a search, an undo of a mod cvar |
 | `keyshot.ps1` with `keyprobe/` | SETTINGS: a click on a key's x removes it, a click on UNDO restores it. Run once with `pda_dev 1` for the positions the readout prints, then again with `kp_x`, `kp_y`, `kp_ux`, `kp_uy` in the `-Cfg` file |
 | `findprobe_run.ps1` with `findprobe/` | Finds: provenance of a weapon, the reset events |
+| `keystats/run.ps1 [-Phase 0/1/2] [-Load auto02.zds] [-Shots 1] [-Extra "+set csh_tally_page 3"] [-Files ...]` with `keystats/probe/` | KEYS and KEY DOORS on Doom II MAP04: a locked switch pressed without and with its key, a door opened by script, a key left lying; phase 1 autosaves and phase 2 loads it; `-Shots 1` ends on the intermission |
+| `keystats/run2.ps1 -Name r [-Files ...]` with `keystats/probe2/` | `pda_map_keys` over three MAP04 visits in one session (a worse run keeps the record, a better key count replaces only the keys); photographs MAP and PROGRESS (screenshots every 35 tics, each view held 140) |
 | `modsprobe/run.ps1 -Out n` with `modsprobe/probe/` | SAVE and LOAD over copies of saves in `modsprobe/saves`, records seeded: no record, same mods, the mod list, another mod setup, codes, the name entry over the mod list |
 | `ldprobe_run.ps1` with `ldprobe/` | LOADOUT and NEW GAME: slot table, sets, a launched kit (`-Chosen`), the weapons held and their ammo |
 | `pda_audit.ps1`, `pda_audit2.ps1` | ARMORY, BESTIARY, EQUIPMENT, LOADOUT and NEW GAME photographed in each conversion |
-| `fatal_text.ps1 -Id <pid>` | The text of an engine's Fatal Error window, which never reaches `-stdout` |
+| `fatal_text.ps1 -Id <pid>` | The text of an engine's Fatal Error window, which never reaches `-stdout`. UZDoom 5 draws that window itself (ZWidget) and the script reads nothing; capture it with `keystats/grab.ps1 -Id <pid> -Out <png>` and read the image |
 | `engine_sweep.ps1` | Closes the engines a run left behind |
 | `demo/batch.ps1 [-Only a,b]` with `demo/dp` | Showcase clips at 2560x1440 60 fps: PDA tours, arcade fights, parry kicks, per game (`demo/games.ps1`). `demo/rec.ps1` films at `i_timescale 0.25`; `demo/finish.sh` encodes to `E:/M.Doom/Captures/pda_demo` |
 

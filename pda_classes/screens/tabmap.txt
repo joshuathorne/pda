@@ -477,7 +477,14 @@ class PDA_TabMap : PDA_SharedTab
 			zoomMul = ZOOM_MIN;
 			thTic = -1;
 		}
+
+		// Written only as a map ends, so once a visit.
+		[recHave, recKeys, recMaxKeys, recDoors, recMaxDoors] = PDA_MapKeys.Recorded(level.MapName);
 	}
+
+	// This map's record in pda_map_keys (PDA_MapKeys.Recorded), read on entering.
+	private bool recHave;
+	private int recKeys, recMaxKeys, recDoors, recMaxDoors;
 
 	override void OnLeave()
 	{
@@ -784,38 +791,7 @@ class PDA_TabMap : PDA_SharedTab
 		ax[at] = l.v1.p.x; ay[at] = l.v1.p.y;
 		bx[at] = l.v2.p.x; by[at] = l.v2.p.y;
 
-		lineLock[at] = LockOf(l);
-	}
-
-	// Specials that take a lock (VkDoom actionspecials.h).
-	const LS_DOOR_LOCKED   =  13;
-	const LS_DOOR_ANIMATED =  14;
-	const LS_ACS_LOCKED    =  83;
-	const LS_ACS_LOCKED2   =  85;
-	const LS_FS_EXECUTE    = 158;
-	const LS_GENERIC_DOOR  = 202;
-
-	// The lock on a line, 0 for none, as the engine automap reads it (am_map.cpp:2498-2546).
-	private clearscope static int LockOf(Line l)
-	{
-		if(l.locknumber != 0) return l.locknumber;
-
-		switch(l.special)
-		{
-			case LS_DOOR_LOCKED:
-			case LS_DOOR_ANIMATED:
-				return l.args[3];
-
-			case LS_ACS_LOCKED:
-			case LS_ACS_LOCKED2:
-			case LS_GENERIC_DOOR:
-				return l.args[4];
-
-			case LS_FS_EXECUTE:
-				return l.args[2];
-		}
-
-		return 0;
+		lineLock[at] = PDA_MapKeys.LockOf(l);
 	}
 
 	// Floor and ceiling z of cached line `at`, per endpoint: a sloped sector differs at each end.
@@ -1796,14 +1772,14 @@ class PDA_TabMap : PDA_SharedTab
 		// the lines the caption reads.
 		DrawBody(f, left, y, right - left, panelH, u);
 
-		DrawCaption(f, top, capScl);
+		DrawCaption(f, top, capScl, right - left);
 
 		DrawStrip(f, left, right, y + panelH + STRIP_GAP * u, u, chipScl, noteScl);
 	}
 
-	// Map name, explored percentage and secrets on one row; three draws so the
-	// percentage keeps its color.
-	private void DrawCaption(Font f, double y, double capScl)
+	// Map name, explored percentage, secrets, keys and key doors on one row; three draws so the
+	// percentage keeps its color. A row wider than `room` shrinks to fit.
+	private void DrawCaption(Font f, double y, double capScl, double room)
 	{
 		double p = page.Reveal(PDA_Page.ROW_STEP);
 
@@ -1812,11 +1788,20 @@ class PDA_TabMap : PDA_SharedTab
 
 		String capA = head .. "   ";
 		String capB = page.Count(mappedN * 100 / max(1, mappableN), p) .. "%";
-		String capC = " EXPLORED    " .. SecretsText(p);
+		String capC = " EXPLORED    " .. SecretsText(p) .. KeysText(p);
 
 		double wA = page.PWidth(f, capA, capScl);
 		double wB = page.PWidth(f, capB, capScl);
 		double wC = page.PWidth(f, capC, capScl);
+
+		if(wA + wB + wC > room && room > 0)
+		{
+			capScl *= room / (wA + wB + wC);
+
+			wA = page.PWidth(f, capA, capScl);
+			wB = page.PWidth(f, capB, capScl);
+			wC = page.PWidth(f, capC, capScl);
+		}
 
 		double capX = page.cx - (wA + wB + wC) * 0.5;
 		double alpha = page.LabelAlpha(p);
@@ -1951,6 +1936,40 @@ class PDA_TabMap : PDA_SharedTab
 		if(page) DrawTools(f, u);
 
 		DrawZoomReadout(f, u);
+	}
+
+	// "    KEYS 2 / 3    KEY DOORS 1 / 4" for what the map has (PDA_MapKeys), each followed by the map's record
+	// while an earlier run did better. Empty without PDA_MapKeys: a save made before it.
+	private String KeysText(double p)
+	{
+		let mk = PDA_MapKeys.Get();
+		if(!mk) return "";
+
+		String s = "";
+
+		int keys = mk.KeyCount();
+		int got = mk.KeysFound();
+
+		if(keys > 0)
+			s = s .. "    KEYS " .. page.Count(got, p) .. String.Format(" / %d", keys)
+				.. BestText(recKeys, recMaxKeys, got, keys);
+
+		int doors = mk.DoorCount();
+		int opened = mk.DoorsOpened();
+
+		if(doors > 0)
+			s = s .. "    KEY DOORS " .. page.Count(opened, p) .. String.Format(" / %d", doors)
+				.. BestText(recDoors, recMaxDoors, opened, doors);
+
+		return s;
+	}
+
+	// " (BEST 3 / 3)" when the record's share beats this run's, the comparison PDA_MapKeys.Better keeps.
+	private String BestText(int had, int hadTotal, int have, int total) const
+	{
+		if(!recHave || hadTotal <= 0 || had * total <= have * hadTotal) return "";
+
+		return String.Format(" (BEST %d / %d)", had, hadTotal);
 	}
 
 	private String SecretsText(double p)

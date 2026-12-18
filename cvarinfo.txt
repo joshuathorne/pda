@@ -31,6 +31,9 @@ nosave string pda_monsters_found = "";
 nosave string pda_weapons_found  = "";
 nosave string pda_powerups_found = "";
 
+// Each map's best keys found and key doors opened. Format: PDA_MapKeys.COLUMNS in PDA_Table rows.
+nosave string pda_map_keys = "";
+
 // A weapon is found only when it arrives within pda_find_grace tics of a pickup leaving the world within
 // pda_find_reach map units of the player, or is a start item at a new game (PDA_FindWatch.Track).
 nosave noarchive int pda_find_reach = 96;

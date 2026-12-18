@@ -1,0 +1,550 @@
+// PDA_MapKeys: the loaded map's keys and key doors, for the MAP tab, THIS MAP and PROGRESS. A level handler:
+// saves and hub snapshots carry it (p_saveg.cpp:1030), and a save made before it existed loads without one.
+//
+// Keys: each Key class lying in the map, dropped into it later, or on a monster's drop list, and each one a
+// game's own pickup stands in for (the CustomInventory that replaces it, as EQUIPMENT reads it: PDA_Powerups.Placed).
+// One is found when a pickup of it leaves the world (picked up, or taken as a duplicate) or a player holds it.
+// Key doors: lines with a door special or ACS_LockedExecuteDoor behind a lock (LockOf). Lines that move one
+// sector are one door. A door opens when one of its lines activates (WorldLineActivated fires only on
+// success, p_spec.cpp:183) or its sector's ceiling rises above its height at the map's start.
+// Settle fixes both at WorldUnloaded, before G_PlayerFinishLevel takes the keys (g_level.cpp:804, 1272), and
+// Record keeps each map's best in pda_map_keys.
+class PDA_MapKeys : EventHandler
+{
+	// pda_map_keys: one row per map, KEY its RecordKey; each found/total pair is the best leaving of that map.
+	const COLUMNS = "KEY;KEYS;MAXKEYS;DOORS;MAXDOORS";
+
+	// Specials that take a lock (VkDoom actionspecials.h).
+	const LS_POLY_SWING      =   7;
+	const LS_POLY_SLIDE      =   8;
+	const LS_DOOR_CLOSE      =  10;
+	const LS_DOOR_OPEN       =  11;
+	const LS_DOOR_RAISE      =  12;
+	const LS_DOOR_LOCKED     =  13;
+	const LS_DOOR_ANIMATED   =  14;
+	const LS_ACS_LOCKED      =  83;
+	const LS_ACS_LOCKED_DOOR =  85;
+	const LS_DOOR_WAIT_RAISE = 105;
+	const LS_DOOR_WAIT_CLOSE = 106;
+	const LS_FS_EXECUTE      = 158;
+	const LS_GENERIC_DOOR    = 202;
+	const LS_DOOR_CLOSE_WAIT = 249;
+	const LS_DOOR_ANIM_CLOSE = 274;
+
+	// Generic_Door's kind bit for a manual door with a light tag in arg0 (p_lnspec.cpp:333-338).
+	const GENERIC_MANUAL = 128;
+
+	// What a key door moves.
+	enum EDoorKind
+	{
+		K_SECTOR,
+		K_POLY,
+		K_ACS,
+		K_FS,
+	}
+
+	// Tics between door-sector checks: a door stays open 150 tics (xlat VDOORWAIT).
+	const POLL_TICS = 16;
+
+	// Map units a door's ceiling rises before it counts as opened.
+	const RISE = 1.0;
+
+	// Watched key pickups and the key each gives; a destroyed pickup reads null.
+	private Array<Inventory> lying;
+	private Array<class<Key> > lyingType;
+
+	// Keys a pickup of another class stands in for, and that class (Brutal Doom Platinum's Keys.txt, Ashes'
+	// Quest.txt).
+	private Array<class<Key> > standKey;
+	private Array<class<Actor> > standBy;
+
+	// The map's key classes in the engine's key order, and once settled whether each was found.
+	private Array<class<Key> > types;
+	private Array<bool> found;
+	private bool settled;
+
+	// One entry per key door: what it moves, the polyobject or script number (-1 for sectors), its lock.
+	private Array<int> doorKind, doorId, doorLock;
+	private Array<bool> doorOpen;
+
+	// Locked door lines by index, and their door.
+	private Array<int> lineAt, lineDoor;
+
+	// Door sectors by index, their door, and their ceiling at the map's start.
+	private Array<int> secAt, secDoor;
+	private Array<double> secShut;
+
+	// EventHandler.Find searches the level's list (events.cpp:1638); the level stays loaded through the
+	// intermission (p_setup.cpp:377 clears it at the next load).
+	clearscope static PDA_MapKeys Get()
+	{
+		return PDA_MapKeys(EventHandler.Find("PDA_MapKeys"));
+	}
+
+	// The lock on a line, 0 for none, as the engine automap reads it (am_map.cpp:2498-2546).
+	clearscope static int LockOf(Line l)
+	{
+		if(l.locknumber != 0) return l.locknumber;
+
+		switch(l.special)
+		{
+			case LS_DOOR_LOCKED:
+			case LS_DOOR_ANIMATED:
+				return l.args[3];
+
+			case LS_ACS_LOCKED:
+			case LS_ACS_LOCKED_DOOR:
+			case LS_GENERIC_DOOR:
+				return l.args[4];
+
+			case LS_FS_EXECUTE:
+				return l.args[2];
+		}
+
+		return 0;
+	}
+
+	// What a locked line opens, or -1 for a lock on a switch or script. FS_Execute is a door when its message
+	// type is 0, which the engine words as a door (p_lnspec.cpp:2033).
+	clearscope static int KindOf(Line l)
+	{
+		switch(l.special)
+		{
+			case LS_POLY_SWING:
+			case LS_POLY_SLIDE:
+				return K_POLY;
+
+			case LS_DOOR_CLOSE:
+			case LS_DOOR_OPEN:
+			case LS_DOOR_RAISE:
+			case LS_DOOR_LOCKED:
+			case LS_DOOR_ANIMATED:
+			case LS_DOOR_WAIT_RAISE:
+			case LS_DOOR_WAIT_CLOSE:
+			case LS_GENERIC_DOOR:
+			case LS_DOOR_CLOSE_WAIT:
+			case LS_DOOR_ANIM_CLOSE:
+				return K_SECTOR;
+
+			case LS_ACS_LOCKED_DOOR:
+				return K_ACS;
+
+			case LS_FS_EXECUTE:
+				return l.args[3] == 0 ? K_FS : -1;
+		}
+
+		return -1;
+	}
+
+	clearscope bool Ready() const { return settled; }
+
+	clearscope int KeyCount() const { return types.Size(); }
+
+	clearscope class<Key> KeyAt(int i) const { return types[i]; }
+
+	// Live until the map ends, then as it ended.
+	clearscope bool KeyFound(int i) const { return settled ? found[i] : Taken(types[i]); }
+
+	clearscope int KeysFound() const
+	{
+		int n = 0;
+
+		for(int i = 0; i < types.Size(); i++)
+			if(KeyFound(i)) n++;
+
+		return n;
+	}
+
+	clearscope int DoorCount() const { return doorOpen.Size(); }
+
+	clearscope int DoorsOpened() const
+	{
+		int n = 0;
+
+		for(int i = 0; i < doorOpen.Size(); i++)
+			if(doorOpen[i]) n++;
+
+		return n;
+	}
+
+	// A hub return restores the snapshot's state, live again; a loaded save raises no WorldLoaded here
+	// (events.cpp:662).
+	override void WorldLoaded(WorldEvent e)
+	{
+		if(e.IsReopen)
+		{
+			settled = false;
+			return;
+		}
+
+		for(int i = 0; i < Key.GetKeyTypeCount(); i++)
+		{
+			class<Key> k = Key.GetKeyType(i);
+			let by = Actor.GetReplacement(k);
+
+			if(by && by != k && !(by is 'Key') && (by is 'CustomInventory'))
+			{
+				standKey.Push(k);
+				standBy.Push(by);
+			}
+		}
+
+		for(int i = 0; i < level.Lines.Size(); i++)
+		{
+			let l = level.Lines[i];
+			int lock = LockOf(l);
+
+			if(lock > 0) AddLine(l, lock);
+		}
+
+		let walk = ThinkerIterator.Create("Actor", Thinker.STAT_DEFAULT);
+		Actor mo;
+
+		while(mo = Actor(walk.Next())) Note(mo);
+
+		Report("loaded");
+	}
+
+	// Map things raise this on their first tic too (dthinker.cpp:602-610); Watch skips the ones already seen.
+	override void WorldThingSpawned(WorldEvent e)
+	{
+		if(e.Thing) Note(e.Thing);
+	}
+
+	override void WorldLineActivated(WorldEvent e)
+	{
+		if(!e.ActivatedLine) return;
+
+		int at = lineAt.Find(e.ActivatedLine.Index());
+		if(at < lineAt.Size()) doorOpen[lineDoor[at]] = true;
+	}
+
+	override void WorldTick()
+	{
+		if(level.maptime % POLL_TICS == 0) Poll();
+	}
+
+	override void WorldUnloaded(WorldEvent e)
+	{
+		Settle();
+		Record();
+		Report("settled");
+	}
+
+	private void Note(Actor mo)
+	{
+		let it = Inventory(mo);
+
+		if(it)
+		{
+			class<Key> k = KeyOf(it.GetClass());
+			if(k) Watch(it, k);
+		}
+		else if(mo.bIsMonster) NoteDrops(mo);
+	}
+
+	// A key pickup on the ground. One handed to a player by a script or cheat arrives owned and stays out.
+	private void Watch(Inventory it, class<Key> k)
+	{
+		if(it.owner || lying.Find(it) < lying.Size()) return;
+
+		lying.Push(it);
+		lyingType.Push(k);
+		AddType(k);
+	}
+
+	// A drop list names a class by Name; the spawn takes its replacement (p_enemy.cpp, A_NoBlocking).
+	private void NoteDrops(Actor mo)
+	{
+		for(let di = mo.GetDropItems(); di; di = di.Next)
+		{
+			let c = (class<Actor>)(di.Name);
+			if(!c) continue;
+
+			class<Key> k = KeyOf(Actor.GetReplacement(c));
+			if(k) AddType(k);
+		}
+	}
+
+	// The key a pickup class is or stands in for, or null.
+	private class<Key> KeyOf(class<Actor> c) const
+	{
+		let k = (class<Key>)(c);
+		if(k) return k;
+
+		int at = standBy.Find(c);
+		return at < standBy.Size() ? standKey[at] : null;
+	}
+
+	// In the order the alternative HUD draws keys (Key.GetKeyType, alt_hud.zs:359-364).
+	private void AddType(class<Key> c)
+	{
+		if(types.Find(c) < types.Size()) return;
+
+		int at = 0;
+		while(at < types.Size() && KeyOrder(types[at]) <= KeyOrder(c)) at++;
+
+		types.Insert(at, c);
+		found.Insert(at, false);
+	}
+
+	// Joins the door that already moves one of the line's sectors, or that runs the same polyobject or script.
+	private void AddLine(Line l, int lock)
+	{
+		int kind = KindOf(l);
+		if(kind < 0) return;
+
+		Array<int> secs;
+		int door = -1;
+
+		if(kind == K_SECTOR)
+		{
+			DoorSectors(l, secs);
+			if(secs.Size() == 0) return;
+
+			for(int i = 0; i < secs.Size() && door < 0; i++)
+			{
+				int at = secAt.Find(secs[i]);
+				if(at < secAt.Size()) door = secDoor[at];
+			}
+		}
+		else
+		{
+			for(int d = 0; d < doorKind.Size() && door < 0; d++)
+				if(doorKind[d] == kind && doorId[d] == l.args[0]) door = d;
+		}
+
+		if(door < 0)
+		{
+			door = doorKind.Size();
+			doorKind.Push(kind);
+			doorId.Push(kind == K_SECTOR ? -1 : l.args[0]);
+			doorLock.Push(lock);
+			doorOpen.Push(false);
+		}
+
+		lineAt.Push(l.Index());
+		lineDoor.Push(door);
+
+		for(int i = 0; i < secs.Size(); i++)
+		{
+			if(secAt.Find(secs[i]) < secAt.Size()) continue;
+
+			secAt.Push(secs[i]);
+			secDoor.Push(door);
+			secShut.Push(level.Sectors[secs[i]].CenterCeiling());
+		}
+	}
+
+	// A manual door moves the line's back sector; a tagged one, every sector with the tag (a_doors.cpp:434-499).
+	private void DoorSectors(Line l, out Array<int> secs)
+	{
+		bool manual = l.args[0] == 0 || (l.special == LS_GENERIC_DOOR && (l.args[2] & GENERIC_MANUAL) != 0);
+
+		if(manual)
+		{
+			if(l.backsector) secs.Push(l.backsector.Index());
+			return;
+		}
+
+		let it = level.CreateSectorTagIterator(l.args[0], l);
+		int s;
+
+		while((s = it.Next()) >= 0) secs.Push(s);
+	}
+
+	// Marks each door whose sector has risen.
+	private void Poll()
+	{
+		for(int i = 0; i < secAt.Size(); i++)
+		{
+			int d = secDoor[i];
+
+			if(!doorOpen[d] && level.Sectors[secAt[i]].CenterCeiling() > secShut[i] + RISE) doorOpen[d] = true;
+		}
+	}
+
+	// Found flags as of the map's end.
+	private void Settle()
+	{
+		Poll();
+
+		for(int i = 0; i < types.Size(); i++) found[i] = Taken(types[i]);
+
+		settled = true;
+	}
+
+	// Keeps this map's better pair of each kind in pda_map_keys (Better). A practice map, the title map and a demo
+	// keep none (PDA_Finds.Counts), nor does a map with neither keys nor key doors.
+	private void Record()
+	{
+		if(!PDA_Finds.Counts() || (types.Size() == 0 && doorOpen.Size() == 0)) return;
+
+		let store = CVar.FindCVar('pda_map_keys');
+		if(!store) return;
+
+		let t = PDA_Table.Parse(store.GetString(), COLUMNS, "pda_map_keys");
+		String key = RecordKey(level.MapName);
+		int r = t.Find(t.ColOf("KEY"), key);
+
+		int keys = KeysFound(), maxKeys = types.Size();
+		int doors = DoorsOpened(), maxDoors = DoorCount();
+
+		if(r >= 0)
+		{
+			[keys, maxKeys] = Better(keys, maxKeys, t.GetInt(r, t.ColOf("KEYS")), t.GetInt(r, t.ColOf("MAXKEYS")));
+			[doors, maxDoors] = Better(doors, maxDoors, t.GetInt(r, t.ColOf("DOORS")),
+									   t.GetInt(r, t.ColOf("MAXDOORS")));
+		}
+
+		// Stored column order wins (PDA_Table).
+		Array<String> cols;
+		t.HeaderLine().Split(cols, ";");
+
+		String row = "";
+
+		for(int c = 0; c < cols.Size(); c++)
+		{
+			String v = "";
+
+			if(cols[c] == "KEY")           v = key;
+			else if(cols[c] == "KEYS")     v = String.Format("%d", keys);
+			else if(cols[c] == "MAXKEYS")  v = String.Format("%d", maxKeys);
+			else if(cols[c] == "DOORS")    v = String.Format("%d", doors);
+			else if(cols[c] == "MAXDOORS") v = String.Format("%d", maxDoors);
+
+			row = row .. (c > 0 ? ";" : "") .. v;
+		}
+
+		String packed = String.Format("%d|%s", PDA_Table.FORMAT, t.HeaderLine());
+
+		for(int i = 0; i < t.Rows(); i++)
+			if(i != r) packed = packed .. "|" .. t.PackRow(i);
+
+		store.SetString(packed .. "|" .. row);
+	}
+
+	// The pair with the larger share found; the stored one on a tie, or when the new one has no total.
+	private clearscope static int, int Better(int have, int total, int had, int hadTotal)
+	{
+		if(total <= 0) return had, hadTotal;
+		if(hadTotal <= 0) return have, total;
+
+		if(have * hadTotal > had * total) return have, total;
+
+		return had, hadTotal;
+	}
+
+	// The stored record for `map`: keys found and total, key doors opened and total; false when none is stored.
+	clearscope static bool, int, int, int, int Recorded(String map)
+	{
+		let t = PDA_Table.Open('pda_map_keys', COLUMNS);
+		int r = t.Find(t.ColOf("KEY"), RecordKey(map));
+
+		if(r < 0) return false, 0, 0, 0, 0;
+
+		return true, t.GetInt(r, t.ColOf("KEYS")), t.GetInt(r, t.ColOf("MAXKEYS")),
+			   t.GetInt(r, t.ColOf("DOORS")), t.GetInt(r, t.ColOf("MAXDOORS"));
+	}
+
+	// The map's name and a hash of the lengths of the lumps the engine opens for it (PDA_MapName.MapLump), so each
+	// mapset's MAP01 keeps its own record. The hash Arcade Doom's records use (CSH_Records.KeyOf).
+	clearscope static String RecordKey(String map)
+	{
+		String base = map.MakeUpper();
+		int lump = PDA_MapName.MapLump(base);
+		if(lump < 0) return base;
+
+		int h = 0;
+
+		// A header's map data follows it; a maps/ archive is one lump, and its length is the hash.
+		if(PDA_MapName.LumpAt(lump) == base)
+		{
+			for(int i = lump + 1; i < lump + 13 && IsMapData(PDA_MapName.LumpAt(i)); i++)
+				h = h * 31 + Wads.GetLumpLength(i);
+		}
+		else h = Wads.GetLumpLength(lump);
+
+		if(h == 0) return base;
+
+		h = (h ^ (h >> 16)) & 0xFFFF;
+		if(h == 0) h = 1;
+
+		return String.Format("%s#%04X", base, h);
+	}
+
+	// A lump a map header can own (p_openmap.cpp:68-106).
+	private clearscope static bool IsMapData(String n)
+	{
+		return n == "TEXTMAP" || n == "THINGS" || n == "LINEDEFS" || n == "SIDEDEFS" || n == "VERTEXES"
+			|| n == "SECTORS" || n == "SEGS" || n == "SSECTORS" || n == "NODES" || n == "REJECT"
+			|| n == "BLOCKMAP" || n == "BEHAVIOR" || n == "DIALOGUE" || n == "ZNODES" || n == "LIGHTMAP"
+			|| n == "ENDMAP";
+	}
+
+	// An actor of the class left the world (Inventory.BecomeItem, GoAwayAndDie), or a player holds the class.
+	private clearscope bool Taken(class<Key> c) const
+	{
+		for(int i = 0; i < lying.Size(); i++)
+		{
+			if(lyingType[i] != c) continue;
+
+			let k = lying[i];
+			if(!k || k.owner || k.bNoSector) return true;
+		}
+
+		for(int i = 0; i < MAXPLAYERS; i++)
+			if(playeringame[i] && players[i].mo && players[i].mo.FindInventory(c)) return true;
+
+		return false;
+	}
+
+	private clearscope static int KeyOrder(class<Key> c)
+	{
+		int n = Key.GetKeyTypeCount();
+
+		for(int i = 0; i < n; i++)
+			if(Key.GetKeyType(i) == c) return i;
+
+		return n;
+	}
+
+	// Readout under pda_dev: the keys, the stored record, then each door with its lock and lines.
+	private void Report(String when)
+	{
+		if(!PDA_Report.On()) return;
+
+		String keys = "";
+
+		for(int i = 0; i < types.Size(); i++)
+		{
+			keys.AppendFormat(" %s", types[i].GetClassName());
+			keys = keys .. (KeyFound(i) ? "=found" : "=missed");
+		}
+
+		PDA_Report.Note(String.Format("MAPKEYS %s %s keys:%s | doors %d opened %d", when, level.MapName,
+									  keys, DoorCount(), DoorsOpened()));
+
+		bool have;
+		int k, kMax, d, dMax;
+		[have, k, kMax, d, dMax] = Recorded(level.MapName);
+
+		if(have)
+			PDA_Report.Note(String.Format("MAPKEYS   record %s keys %d/%d doors %d/%d", RecordKey(level.MapName),
+										  k, kMax, d, dMax));
+
+		for(int d = 0; d < doorKind.Size(); d++)
+		{
+			String at = "";
+
+			for(int i = 0; i < lineAt.Size(); i++)
+				if(lineDoor[i] == d) at.AppendFormat(" line%d", lineAt[i]);
+
+			for(int i = 0; i < secAt.Size(); i++)
+				if(secDoor[i] == d) at.AppendFormat(" sector%d", secAt[i]);
+
+			PDA_Report.Note(String.Format("MAPKEYS   door %d kind %d id %d lock %d%s %s", d, doorKind[d],
+										  doorId[d], doorLock[d], at, doorOpen[d] ? "opened" : "shut"));
+		}
+	}
+}

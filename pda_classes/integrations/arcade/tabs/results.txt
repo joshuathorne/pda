@@ -6,6 +6,7 @@
 //
 // Engine figures (MONSTERS, ITEMS, SECRETS, TIME, PAR TIME) come through
 // PDA_Bridge, published by the status screen; ui scope cannot read wbs/Plrs.
+// KEYS and KEY DOORS come from PDA_MapKeys, settled when the map ended.
 //
 // Intermission only: elsewhere csh_last_summary is the previous map and PDA_Bridge is stale.
 // PDA_Page.Discover calls Label() before assigning `page`, so Label() cannot read the context.
@@ -25,6 +26,15 @@ class CSH_TabResults : PDA_GridTab
 	// Read once per visit: score.txt SaveProgress banks csh_last_* at WorldUnloaded, before the device opens.
 	private Array<String> sum, zones, elements;
 	private String tallyRows;	// shared row format; csh_bestiary's columns
+
+	// The map's keys, each one's picture and whether it was found; its key doors and how many opened.
+	private Array<class<Key> > keyTypes;
+	private Array<String> keyArt;
+	private Array<bool> keyFound;
+	private int keyDoors, doorsOpened;
+
+	// Opacity of a missed key's picture against a found one's.
+	const MISSED_ALPHA = 0.3;
 
 	private String Summary(int field) const { return sum[field]; }
 
@@ -58,6 +68,37 @@ class CSH_TabResults : PDA_GridTab
 
 		tallyRows = PDA_Table.Open('csh_last_tally',
 								   "SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS").PackRows();
+
+		ReadKeys();
+	}
+
+	// Pictured as EQUIPMENT pictures keys (CSH_Kit.AddKey): the pickup the game places, else the key.
+	private void ReadKeys()
+	{
+		keyTypes.Clear();
+		keyArt.Clear();
+		keyFound.Clear();
+		keyDoors = 0;
+		doorsOpened = 0;
+
+		let mk = PDA_MapKeys.Get();
+		if(!mk || !mk.Ready()) return;
+
+		for(int i = 0; i < mk.KeyCount(); i++)
+		{
+			class<Key> c = mk.KeyAt(i);
+
+			String art = PDA_Powerups.ArtOf(PDA_Powerups.Placed(c));
+			if(art.Length() == 0) art = PDA_Powerups.ArtOf(c);
+			if(art.Length() == 0) art = PDA_Powerups.IconOf(c);
+
+			keyTypes.Push(c);
+			keyArt.Push(art);
+			keyFound.Push(mk.KeyFound(i));
+		}
+
+		keyDoors = mk.DoorCount();
+		doorsOpened = mk.DoorsOpened();
 	}
 
 	override String HeadFigure(double p)
@@ -106,7 +147,7 @@ class CSH_TabResults : PDA_GridTab
 		// rewound to colStart before the roster draws, then the two are merged.
 		int colStart = page.revealAt;
 
-		ly = DrawEngineFigures(f, left, colSplit, ly, lh, rowScl);
+		ly = DrawMapFigures(f, left, colSplit, ly, lh, rowScl, u);
 
 		// An older arcade writes no finishes.
 		int finished = sum.Size() > PDA_ArcData.SUM_FINISHED ? sum[PDA_ArcData.SUM_FINISHED].ToInt() : 0;
@@ -154,53 +195,144 @@ class CSH_TabResults : PDA_GridTab
 					   Font.CR_DARKGRAY, setScl, false, 1.0);
 	}
 
-	// Engine tally (MONSTERS, ITEMS, SECRETS, TIME, PAR TIME, TOTAL) via PDA_Bridge.
-	// Drawn only when the page replaces the engine's tally; the other modes show both.
-	private double DrawEngineFigures(Font f, double lx, double rx, double y,
-									 double lh, double scl)
+	// MONSTERS, ITEMS, SECRETS, KEYS, KEY DOORS, TIME, PAR TIME, TOTAL. The engine's rows (PDA_Bridge) draw only
+	// when the page replaces the engine's tally, which shows them in the other modes; KEYS and KEY DOORS always.
+	private double DrawMapFigures(Font f, double lx, double rx, double y,
+								  double lh, double scl, double u)
 	{
-		if(PDA_ArcData.Int('csh_tally_page') != PDA_StatusScreen.PM_INSTEAD) return y;
+		double top = y;
 
 		let br = PDA_Bridge.Get();
-		if(!br || !br.valid) return y;
+		bool tally = br && br.valid && PDA_ArcData.Int('csh_tally_page') == PDA_StatusScreen.PM_INSTEAD;
 
-		double p = page.Reveal(PDA_Page.ROW_STEP);
-		y = Fig(f, lx, rx, y, lh, scl, "MONSTERS",
-				page.Ratio(br.skills, br.maxkills, p), Font.CR_WHITE, p);
+		double p;
 
-		p = page.Reveal(PDA_Page.ROW_STEP);
-		y = Fig(f, lx, rx, y, lh, scl, "ITEMS",
-				page.Ratio(br.sitems, br.maxitems, p), Font.CR_WHITE, p);
-
-		p = page.Reveal(PDA_Page.ROW_STEP);
-		y = Fig(f, lx, rx, y, lh, scl, "SECRETS",
-				page.Ratio(br.ssecret, br.maxsecret, p), Font.CR_WHITE, p);
-
-		int mine = Thinker.Tics2Seconds(br.stime);
-
-		p = page.Reveal(PDA_Page.ROW_STEP);
-		y = Fig(f, lx, rx, y, lh, scl, "TIME", page.ClockCount(mine, p),
-				Font.CR_WHITE, p);
-
-		// Omitted when the map declares no par.
-		if(br.partime > 0)
-		{
-			int par = br.partime / GameTicRate;
-
-			p = page.Reveal(PDA_Page.ROW_STEP);
-			y = Fig(f, lx, rx, y, lh, scl, "PAR TIME", page.ClockCount(par, p),
-					mine <= par ? Font.CR_GREEN : Font.CR_BRICK, p);
-		}
-
-		if(br.totaltime > 0)
+		if(tally)
 		{
 			p = page.Reveal(PDA_Page.ROW_STEP);
-			y = Fig(f, lx, rx, y, lh, scl, "TOTAL",
-					page.ClockCount(Thinker.Tics2Seconds(br.totaltime), p),
-					Font.CR_GRAY, p);
+			y = Fig(f, lx, rx, y, lh, scl, "MONSTERS",
+					page.Ratio(br.skills, br.maxkills, p), Font.CR_WHITE, p);
+
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			y = Fig(f, lx, rx, y, lh, scl, "ITEMS",
+					page.Ratio(br.sitems, br.maxitems, p), Font.CR_WHITE, p);
+
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			y = Fig(f, lx, rx, y, lh, scl, "SECRETS",
+					page.Ratio(br.ssecret, br.maxsecret, p), Font.CR_WHITE, p);
 		}
 
-		return y + lh * 0.45;
+		y = DrawKeyFigures(f, lx, rx, y, lh, scl, u);
+
+		if(tally)
+		{
+			int mine = Thinker.Tics2Seconds(br.stime);
+
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			y = Fig(f, lx, rx, y, lh, scl, "TIME", page.ClockCount(mine, p),
+					Font.CR_WHITE, p);
+
+			// Omitted when the map declares no par.
+			if(br.partime > 0)
+			{
+				int par = br.partime / GameTicRate;
+
+				p = page.Reveal(PDA_Page.ROW_STEP);
+				y = Fig(f, lx, rx, y, lh, scl, "PAR TIME", page.ClockCount(par, p),
+						mine <= par ? Font.CR_GREEN : Font.CR_BRICK, p);
+			}
+
+			if(br.totaltime > 0)
+			{
+				p = page.Reveal(PDA_Page.ROW_STEP);
+				y = Fig(f, lx, rx, y, lh, scl, "TOTAL",
+						page.ClockCount(Thinker.Tics2Seconds(br.totaltime), p),
+						Font.CR_GRAY, p);
+			}
+		}
+
+		return y > top ? y + lh * 0.45 : y;
+	}
+
+	// KEYS found of the map's, with every key's picture; KEY DOORS opened of the map's. Each row only when the
+	// map has one.
+	private double DrawKeyFigures(Font f, double lx, double rx, double y,
+								  double lh, double scl, double u)
+	{
+		double p;
+
+		if(keyTypes.Size() > 0)
+		{
+			int got = 0;
+
+			for(int i = 0; i < keyFound.Size(); i++)
+				if(keyFound[i]) got++;
+
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			Fig(f, lx, rx, y, lh, scl, "KEYS", page.Ratio(got, keyTypes.Size(), p), Font.CR_WHITE, p);
+
+			// Left of the settled figure, so the pictures hold still while it counts.
+			double gap = 16 * u;
+			String done = page.Ratio(got, keyTypes.Size(), 1.0);
+
+			DrawKeyArt(lx + page.PWidth(f, "KEYS", scl) + gap, rx - page.PWidth(f, done, scl) - gap,
+					   y, page.PHeight(f, scl), 6 * u, page.LabelAlpha(p));
+
+			y += lh;
+		}
+
+		if(keyDoors > 0)
+		{
+			p = page.Reveal(PDA_Page.ROW_STEP);
+			y = Fig(f, lx, rx, y, lh, scl, "KEY DOORS",
+					page.Ratio(doorsOpened, keyDoors, p), Font.CR_WHITE, p);
+		}
+
+		return y;
+	}
+
+	// The keys' pictures `h` tall, `gap` apart, ending at `rx`; shrunk together to start no left of `lx`.
+	private void DrawKeyArt(double lx, double rx, double y, double h, double gap, double a)
+	{
+		if(a <= 0 || rx <= lx) return;
+
+		double total = 0;
+
+		for(int i = 0; i < keyArt.Size(); i++)
+			total += ArtWidth(i, h) + gap;
+
+		if(total <= gap) return;
+
+		double k = min(1.0, (rx - lx) / (total - gap));
+		double x = rx - (total - gap) * k;
+		double ih = h * k;
+		double iy = y + (h - ih) / 2;
+
+		for(int i = 0; i < keyArt.Size(); i++)
+		{
+			double w = ArtWidth(i, ih);
+			if(w <= 0) continue;
+
+			// A sprite's own offsets would move it off the row.
+			Screen.DrawTexture(TexMan.CheckForTexture(keyArt[i], TexMan.Type_Any), false, x, iy,
+							   DTA_DestWidthF, w, DTA_DestHeightF, ih,
+							   DTA_LeftOffsetF, 0.0, DTA_TopOffsetF, 0.0,
+							   DTA_Alpha, keyFound[i] ? a : a * MISSED_ALPHA);
+
+			x += w + gap * k;
+		}
+	}
+
+	// Width of key `i`'s picture at height `h`, 0 for none.
+	private double ArtWidth(int i, double h) const
+	{
+		if(keyArt[i].Length() == 0) return 0;
+
+		TextureID t = TexMan.CheckForTexture(keyArt[i], TexMan.Type_Any);
+		if(!t.IsValid()) return 0;
+
+		vector2 sz = TexMan.GetScaledSize(t);
+		return sz.y > 0 ? h * sz.x / sz.y : 0;
 	}
 
 	// Mapset figures. Omitted when the mapset is unidentified (SUM_SET_KEY "-").
