@@ -14,14 +14,14 @@ for it: that proves the parse matches the engine's states before any frame of it
 
 In a game of LAYERED, a weapon whose overlay layers paint is replayed by the psprite simulator (psprites.py): every
 step when they paint in its idle, else each step where they paint (Painslayer's Painkiller AltFire, its Shotgun
-Fire); each frame is the composite of the layers that paint, written as the row's sixth field. A class with an IN
-HAND page takes its steps from the page and gets no simulated rows. A game of UNMODELED gets no rows at all. Its
+Fire); each frame is the composite of the layers that paint, written as the row's sixth field. A class whose IN HAND
+page holds another label takes its steps from the page and gets no simulated rows; a page that names or drops a
+button's label leaves that button's step out. A game of UNMODELED gets no rows at all. Its
 rows ship when every chain a painting layer ran from (the label it entered by name) walks in the PDA as it walks
 here: the PDA prints `CHAIN <class> <label> <lump>...` for each `chain` row of this file, so a new weapon's first run
 writes its chain rows and the next run's log proves them.
 """
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -240,11 +240,11 @@ def read_chains(log):
     return out
 
 
-def layered(G, art, fidx, cvars, consts, k, idle_label):
+def layered(G, art, fidx, cvars, consts, k, idle_label, skip=()):
     """(steps, chain labels, whole) of a weapon the psprite simulator replays: steps [(label, mode, [(composite,
-    tics)])] where a layer other than the weapon layer paints, every step when one paints in the held idle (whole);
-    chain labels, those the steps' painting layers entered by name. None when no step has such a layer, or the
-    simulator cannot run the weapon."""
+    tics)])] where a layer other than the weapon layer paints, every step when one paints in the held idle (whole),
+    less the button steps in `skip` (lower-case labels); chain labels, those the steps' painting layers entered by
+    name. None when no step has such a layer, or the simulator cannot run the weapon."""
     try:
         got = replay(G, art, functions_of(G, fidx, k), consts, lambda reload: Model(G, cvars, k, reload), k)
     except (Bail, RecursionError):
@@ -252,6 +252,8 @@ def layered(G, art, fidx, cvars, consts, k, idle_label):
     whole = bool(got) and overlaid(got[0][2])
     steps, painted = [], set()
     for label, mode, comps, labels in got:
+        if label and label.lower() in skip:
+            continue
         if whole or overlaid(comps):
             steps.append((label or idle_label, mode, merge(comps)))
             painted |= labels
@@ -275,8 +277,10 @@ def page_holds(game):
 
 
 def in_hand_pages(game):
-    """Lower-case classes with a page captioned IN HAND in pda_game_facts.txt, which replaces the default loop's labels."""
-    out = set()
+    """Lower-case class -> the labels its page captioned IN HAND in pda_game_facts.txt (GAME;WEAPON;CAPTION;GATE;HOLD;
+    FIRE;ALT;RELOAD;SUB) puts in the default loop's place: {'hold', 'fire', 'altfire', 'reload': label}, "" for the
+    default, "-" for a dropped step."""
+    out = {}
     if not FACTS.exists():
         return out
     section = ''
@@ -285,8 +289,8 @@ def in_hand_pages(game):
             section = line[1:]
             continue
         f = line.split(';')
-        if section == 'pages' and not line.startswith('#') and len(f) > 2 and f[0] == game and f[2] == 'IN HAND':
-            out.add(f[1].lower())
+        if section == 'pages' and not line.startswith('#') and len(f) > 7 and f[0] == game and f[2] == 'IN HAND':
+            out[f[1].lower()] = dict(zip(('hold', 'fire', 'altfire', 'reload'), f[4:8]))
     return out
 
 
@@ -326,10 +330,14 @@ def game_rows(game, log, before):
             continue
 
         simulated = set()
-        # The simulator names its steps by the button pressed; a class with an IN HAND page takes its steps from the
-        # page's state labels (tabarmory.txt BuildLoop), so it gets no simulated rows (Painslayer's PK_Chaingun).
-        if game in LAYERED and cls.lower() not in pages:
-            got = layered(G, art, fidx, cvars, consts, k, idle_of(G, k))
+        # The simulator holds the idle and names each step by the button pressed; BuildLoop asks for the labels an
+        # IN HAND page names instead (tabarmory.txt). A page that holds another label takes every step from the page
+        # (Painslayer's PK_Chaingun); a page that names or drops a button's label takes that step alone (Russian
+        # Overkill's mode-switch reloads, RELOAD=-).
+        page = pages.get(cls.lower(), {})
+        if game in LAYERED and not page.get('hold'):
+            skip = {b for b in ('fire', 'altfire', 'reload') if page.get(b)}
+            got = layered(G, art, fidx, cvars, consts, k, idle_of(G, k), skip)
             if got:
                 parts, chain_labels, whole = got
                 # Every chain a painting layer ran from must walk in the PDA as it walks here.
@@ -409,6 +417,9 @@ def main(argv):
             print('%s: no rows, %s' % (game, UNMODELED[game]))
             continue
         got, report = game_rows(game, log, before)
+        # Russian Overkill runs once per player class: a weapon two classes carry comes from each run alike.
+        have = {(r[0], r[1].lower(), r[2].lower(), r[3]) for r in rows}
+        got = [r for r in got if (r[0], r[1].lower(), r[2].lower(), r[3]) not in have]
         rows += got
         print('%s: %d steps replayed' % (game, len(got)))
         for r in report:
