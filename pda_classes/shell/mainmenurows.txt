@@ -1,0 +1,245 @@
+// PDA_MainMenuRows: the rows of the game's main menu (MainMenu, menudef.txt) the device has no destination of its
+// own for, sorted by what they open. SETTINGS lists each as a category (PDA_TabSettings.MainMenuDoors); a mod's
+// settings and the help pages each also get a destination (PDA_MenuDoorTab, PDA_HelpTab). The first row starts a
+// game in every game measured, and NEW GAME stands in for it.
+class PDA_MainMenuRows ui
+{
+	enum EKind
+	{
+		MM_SETTINGS,	// a mod's own settings beside the engine's Options: Project Brutality's "Project Brutality"
+		MM_OPTIONS,		// the game's own options on a main menu without the engine's Options: Ashes' CONFIG
+		MM_HELP,		// the engine's Read This pages
+		MM_SCREEN,		// any other screen
+	}
+
+	// One entry per row; a list the main menu opens (Ashes' CONFIG) gives one per row of its own, headed with the
+	// list's name in `heads`.
+	Array<String> acts, labels, heads;
+	Array<int> kinds;
+
+	ui static PDA_MainMenuRows Read()
+	{
+		let r = new("PDA_MainMenuRows");
+
+		let lm = ListMenuDescriptor(MenuDescriptor.GetDescriptor('MainMenu'));
+		if(!lm) return r;
+
+		bool options = false;
+
+		for(int i = 0; i < lm.mItems.Size(); i++)
+		{
+			let it = lm.mItems[i];
+			if(!it || !it.Selectable()) continue;
+
+			String act = it.GetAction();
+			if(act ~== "OptionsMenu") options = true;
+		}
+
+		bool started = false;
+
+		for(int i = 0; i < lm.mItems.Size(); i++)
+		{
+			let it = lm.mItems[i];
+			if(!it || !it.Selectable()) continue;
+
+			if(!started)
+			{
+				started = true;
+				continue;
+			}
+
+			String act = it.GetAction();
+			if(Skipped(act)) continue;
+
+			String lab = RowText(it, act);
+
+			let list = ListMenuDescriptor(MenuDescriptor.GetDescriptor(act));
+
+			if(!list)
+			{
+				r.Add(act, lab, "", KindOf(act, options));
+				continue;
+			}
+
+			for(int k = 0; k < list.mItems.Size(); k++)
+			{
+				let row = list.mItems[k];
+				if(!row || !row.Selectable()) continue;
+
+				String rowAct = row.GetAction();
+				if(!Skipped(rowAct)) r.Add(rowAct, RowText(row, rowAct), lab, KindOf(rowAct, options));
+			}
+		}
+
+		return r;
+	}
+
+	private void Add(String act, String lab, String head, int kind)
+	{
+		for(int i = 0; i < acts.Size(); i++)
+			if(acts[i] ~== act) return;
+
+		acts.Push(act);
+		labels.Push(lab);
+		heads.Push(head);
+		kinds.Push(kind);
+	}
+
+	// An option menu is a mod's settings when the main menu also offers the engine's Options, else the game's own.
+	private ui static int KindOf(String act, bool options)
+	{
+		if(act ~== "ReadThisMenu") return MM_HELP;
+
+		if(OptionMenuDescriptor(MenuDescriptor.GetDescriptor(act))) return options ? MM_SETTINGS : MM_OPTIONS;
+
+		return MM_SCREEN;
+	}
+
+	// The main menu's cursor picture, which marks its lit row (MENUDEF Selector, ListMenuDescriptor.mSelector: Doom's
+	// skull, Heretic's and Hexen's arrow). Invalid where the menu has none and the engine draws a text arrow
+	// (listmenuitems.zs DrawSelector), or where the picture is more than SHAPE times as wide as tall or as tall as
+	// wide, too far from square to stand in an icon's box.
+	ui static TextureID Selector()
+	{
+		TextureID none;
+
+		let lm = ListMenuDescriptor(MenuDescriptor.GetDescriptor('MainMenu'));
+		if(!lm || !lm.mSelector.IsValid() || lm.mSelector.IsNull()) return none;
+
+		Vector2 sz = TexMan.GetScaledSize(lm.mSelector);
+		if(sz.x <= 0 || sz.y <= 0 || sz.x > sz.y * SHAPE || sz.y > sz.x * SHAPE) return none;
+
+		return lm.mSelector;
+	}
+
+	const SHAPE = 2.0;
+
+	// Rows a destination of the device's own covers: SETTINGS, NEW GAME's menus, LOAD, SAVE, QUIT and the device's
+	// page; and the engine's yes/no prompts, which the device never opens (tools/audit_enginechrome.py, PROMPT_MENUS).
+	ui static bool Skipped(String act)
+	{
+		if(act.Length() == 0 || act ~== "None" || act ~== "OptionsMenu") return true;
+
+		if(act ~== "PlayerclassMenu" || act ~== "EpisodeMenu" || act ~== "SkillMenu"
+		   || act ~== "LoadGameMenu" || act ~== "SaveGameMenu" || act ~== "QuitMenu"
+		   || act ~== "EndGameMenu" || act ~== "StartGameConfirm")
+			return true;
+
+		Name n = act;
+		class<Menu> c = (class<Menu>)(n);
+
+		return c != null && (class<PDA_Page>)(c) != null;
+	}
+
+	// A main-menu row's words: its text; for a picture row, the engine's text-only main menu's row with the
+	// same action; "Info" for the engine's ReadThisMenu (menudef.txt, MainMenuTextOnly); the option menu's
+	// title; the text-only row with the same hotkey (Total Chaos's M_OP opens OptionsMenu2, which has no
+	// title); else the action's own words.
+	ui static String RowText(ListMenuItem it, String act)
+	{
+		String lab;
+
+		let ti = ListMenuItemTextItem(it);
+		if(ti) lab = StringTable.Localize(ti.mText);
+
+		lab.StripLeftRight();
+
+		if(lab.Length() == 0) lab = TextOnlyRow(act, 0);
+		if(lab.Length() == 0 && act ~== "ReadThisMenu") lab = StringTable.Localize("$MNU_INFO");
+
+		let om = OptionMenuDescriptor(MenuDescriptor.GetDescriptor(act));
+
+		if(lab.Length() == 0 && om)
+		{
+			lab = StringTable.Localize(om.mTitle);
+			lab.StripLeftRight();
+		}
+
+		let sel = ListMenuItemSelectable(it);
+		if(lab.Length() == 0 && !ti && sel && sel.mHotkey > 0) lab = TextOnlyRow("", sel.mHotkey);
+
+		return lab.Length() > 0 ? lab : Words(act);
+	}
+
+	// The text of the engine's text-only main menu row opening `act`, or with hotkey `key`; "" for none.
+	private ui static String TextOnlyRow(String act, int key)
+	{
+		let txt = ListMenuDescriptor(MenuDescriptor.GetDescriptor('MainMenuTextOnly'));
+		if(!txt) return "";
+
+		for(int i = 0; i < txt.mItems.Size(); i++)
+		{
+			let tw = ListMenuItemTextItem(txt.mItems[i]);
+			if(!tw) continue;
+
+			String twAct = tw.GetAction();
+			if(key > 0 ? tw.mHotkey != key : !(twAct ~== act)) continue;
+
+			String lab = StringTable.Localize(tw.mText);
+			lab.StripLeftRight();
+			return lab;
+		}
+
+		return "";
+	}
+
+	// "AfterglowOptionsMenu" as "Afterglow Options".
+	private clearscope static String Words(String act)
+	{
+		int len = act.Length();
+		if(len > 4 && (act.Mid(len - 4) ~== "Menu")) len -= 4;
+
+		String res = "";
+
+		for(int i = 0; i < len; i++)
+		{
+			int ch = act.ByteAt(i);
+			int was = i > 0 ? act.ByteAt(i - 1) : 0;
+
+			if(ch >= 65 && ch <= 90 && was >= 97 && was <= 122) res = res .. " ";
+
+			res = res .. String.Format("%c", ch);
+		}
+
+		return res;
+	}
+
+	// The game's name: the STARTUPTITLE of the first archive whose GAMEINFO gives one, so a conversion beats a
+	// gameplay mod loaded after it ("ASHES 2063: Enriched"; AshesSAMenu.pk3, which holds Ashes' menu, gives none).
+	// "" when no archive gives one.
+	clearscope static String GameTitle()
+	{
+		for(int l = Wads.FindLump("GAMEINFO"); l >= 0; l = Wads.FindLump("GAMEINFO", l + 1))
+		{
+			String t = StartupTitle(Wads.ReadLump(l));
+			if(t.Length() > 0) return t;
+		}
+
+		return "";
+	}
+
+	// The STARTUPTITLE in a GAMEINFO's text, or "". Lines behind // are notes.
+	private clearscope static String StartupTitle(String text)
+	{
+		Array<String> lines;
+		text.Split(lines, "\n");
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			String t = lines[i];
+			t.StripLeftRight();
+
+			if(t.Left(2) == "//" || t.MakeLower().IndexOf("startuptitle") != 0) continue;
+
+			int open = t.IndexOf("\"");
+			int close = open < 0 ? -1 : t.IndexOf("\"", open + 1);
+			if(close < 0) continue;
+
+			String s = t.Mid(open + 1, close - open - 1);
+			s.StripLeftRight();
+			if(s.Length() > 0) return s;
+		}
+
+		return "";
+	}
+}

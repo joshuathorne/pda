@@ -279,7 +279,9 @@ class PDA_TabArmory : PDA_GridTab
 	}
 
 	// The loop of weapon i for page row m (-1 the default): held, fired, alt-fired, reloaded. A row
-	// captioned IN HAND replaces the default's labels.
+	// captioned IN HAND replaces the default's labels. AltFire and Reload play when the weapon declares them, or
+	// when a layered row for them exists: an overlay weapon's layers answer those buttons past its weapon layer
+	// (tools/make_weapon_walks.py).
 	private void BuildLoop(PDA_WeaponView v, int i, int m)
 	{
 		v.Clear();
@@ -296,8 +298,10 @@ class PDA_TabArmory : PDA_GridTab
 
 		String hold = idle;
 		String fire = "Fire";
-		String alt = (btn & CSH_Armory.BTN_ALT) ? "AltFire" : "";
-		String reload = (btn & CSH_Armory.BTN_RELOAD) ? "Reload" : "";
+		String alt = (btn & CSH_Armory.BTN_ALT) != 0 || rack.LayersAt(i, "AltFire", "once").Length() > 0
+					 ? "AltFire" : "";
+		String reload = (btn & CSH_Armory.BTN_RELOAD) != 0 || rack.LayersAt(i, "Reload", "once").Length() > 0
+						? "Reload" : "";
 		String sub = "";
 
 		int row = m;
@@ -323,24 +327,39 @@ class PDA_TabArmory : PDA_GridTab
 
 		int gap = pda_armory_gap;
 
-		// A loaded gun's frames where they sit past a jump (tools/make_weapon_walks.py).
+		// A loaded gun's frames where they sit past a jump, and the layers of a step drawn on overlays
+		// (tools/make_weapon_walks.py).
 		String held = rack.WalkAt(i, hold, "loop");
+		String heldLayers = rack.LayersAt(i, hold, "loop");
 
-		v.AddStep(def, hold, pda_armory_hold, "", sub, 0, held);
-
-		if(v.AddStep(def, fire, 0, idle, sub, pda_armory_burst, rack.WalkAt(i, fire, "once")))
-			v.AddStep(def, hold, gap, "", sub, 0, held);
-
-		if(v.AddStep(def, alt, 0, idle, sub, 0, rack.WalkAt(i, alt, "once")))
+		// A weapon held on overlay layers plays only the steps its layers take, each a layered row: its weapon
+		// layer's own walk would show the gun without them.
+		if(heldLayers.Length() > 0)
 		{
-			// Aiming down sights ends by lowering them (PB's Zoomout).
-			if(alt ~== "AltFire" && CSH_Armory.OwnLabel(cls, "Zoomout"))
-				v.AddStep(def, "Zoomout", 0, idle, sub, 0, rack.WalkAt(i, "Zoomout", "once"));
-
-			v.AddStep(def, hold, gap, "", sub, 0, held);
+			if(rack.LayersAt(i, fire, "once").Length() == 0) fire = "";
+			if(rack.LayersAt(i, alt, "once").Length() == 0) alt = "";
+			if(rack.LayersAt(i, reload, "once").Length() == 0) reload = "";
 		}
 
-		v.AddStep(def, reload, 0, idle, sub, 0, rack.WalkAt(i, reload, "once"));
+		v.AddStep(def, hold, pda_armory_hold, "", sub, 0, held, 0, heldLayers);
+
+		if(v.AddStep(def, fire, 0, idle, sub, pda_armory_burst, rack.WalkAt(i, fire, "once"), 0,
+					 rack.LayersAt(i, fire, "once")))
+			v.AddStep(def, hold, gap, "", sub, 0, held, 0, heldLayers);
+
+		// Aiming down sights holds them raised, then lowers them (PB's Zoomout).
+		bool aims = alt ~== "AltFire" && CSH_Armory.OwnLabel(cls, "Zoomout");
+
+		if(v.AddStep(def, alt, 0, idle, sub, 0, rack.WalkAt(i, alt, "once"), aims ? pda_armory_hold : 0,
+					 rack.LayersAt(i, alt, "once")))
+		{
+			if(aims) v.AddStep(def, "Zoomout", 0, idle, sub, 0, rack.WalkAt(i, "Zoomout", "once"), 0,
+							   rack.LayersAt(i, "Zoomout", "once"));
+
+			v.AddStep(def, hold, gap, "", sub, 0, held, 0, heldLayers);
+		}
+
+		v.AddStep(def, reload, 0, idle, sub, 0, rack.WalkAt(i, reload, "once"), 0, rack.LayersAt(i, reload, "once"));
 
 		// A generated crop (make_weapon_crops.py) replaces the step's own frame bounds.
 		for(int k = 0; k < v.Steps(); k++)
@@ -352,13 +371,19 @@ class PDA_TabArmory : PDA_GridTab
 		v.Restart();
 	}
 
-	// pda_dev readout: each weapon's pages and steps, and the CROP lines tools/make_weapon_crops.py reads.
+	// pda_dev readout: each weapon's pages and steps, the CROP and LAYERS lines tools/make_weapon_crops.py reads,
+	// and a CHAIN line per label its overlay layers ran from, for tools/make_weapon_walks.py.
 	private void ReportLoops()
 	{
 		let v = PDA_WeaponView.Create();
 
 		for(int i = 0; i < rack.Size(); i++)
 		{
+			class<Weapon> wc = rack.TypeAt(i);
+
+			for(int n = 0; wc && n < rack.ChainCount(i); n++)
+				v.DumpChain(GetDefaultByType(wc), rack.ClassAt(i), rack.ChainAt(i, n));
+
 			for(int m = -1; m < rack.PageCount(i); m++)
 			{
 				String cap = m >= 0 ? rack.PageCaptionAt(i, m) : "IN HAND";

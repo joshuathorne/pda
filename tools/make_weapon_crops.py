@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Write pda_weapon_crops.txt: one ARMORY framing box per step of each weapon's in-hand loop, per game.
 Input is, per game, the engine log of a run with `pda_dev 1` that opens ARMORY: PDA_TabArmory.ReportLoops prints a
-`CROP <class> <step> <lump>...` line for every step of every page (PDA_WeaponView.Dump).
+`CROP <class> <step> <lump>...` line for every step of every page (PDA_WeaponView.Dump), and a step drawn from overlay
+layers adds `LAYERS <class> <step> <group>...`: each frame's layers, LAYER:LUMP:DX:DY[:OPTS] joined by "+"
+(tools/make_weapon_walks.py), whose union frames the step.
 Usage: python tools/make_weapon_crops.py GAME=LOG [GAME=LOG ...]   (games: the keys of GAMES; pb first)
 A row is keyed by class, step, the step's first frame with its size, and its last new frame; two games' weapons of
 one class name keep their own.
@@ -94,22 +96,45 @@ def measure(entry, pictures):
         return size, (bb[0] - ox, bb[1] - oy, bb[2] - ox, bb[3] - oy) if bb else None, (ox, oy)
 
     w, h, ox, oy, sx, sy, patches = entry
-    box = None
-    for name, px, py in patches:
-        read = pictures.get(name)
-        got = picture(read()) if read else None
-        if not got or not got[1]:
-            continue
-        b = got[1]
-        b = (px + b[0], py + b[1], px + b[2], py + b[3])
-        box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
+    box = composite_box(patches, pictures, 0)
     # Scaled pixels, as TexMan.GetScaledSize and GetScaledOffset give them (PDA_Viewport).
     bb = ((box[0] - ox) / sx, (box[1] - oy) / sy, (box[2] - ox) / sx, (box[3] - oy) / sy) if box else None
     return (round(w / sx), round(h / sy)), bb, (ox, oy)
 
 
+def composite_box(patches, pictures, depth):
+    """The painted pixels of a TEXTURES composite in its own pixels: each patch's alpha bounds at its place, mirrored
+    with FlipX. A patch is a picture or another composite (Russian Overkill's CBLGA0 is CBRGA0 flipped, itself a
+    composite)."""
+    box = None
+    for name, px, py, flip in patches:
+        got = patch_box(name, pictures, depth)
+        if not got:
+            continue
+        (pw, _ph), b = got
+        if flip:
+            b = (pw - b[2], b[1], pw - b[0], b[3])
+        b = (px + b[0], py + b[1], px + b[2], py + b[3])
+        box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
+    return box
+
+
+def patch_box(name, pictures, depth):
+    """(size, alpha bounds) of a patch in its own pixels, or None."""
+    read = pictures.get(name)
+    if callable(read):
+        got = picture(read())
+        return (got[0], got[1]) if got and got[1] else None
+    if read and depth < 8:
+        w, h, _ox, _oy, _sx, _sy, patches = read
+        box = composite_box(patches, pictures, depth + 1)
+        return ((w, h), box) if box else None
+    return None
+
+
 def textures_sprites(text):
-    """name -> (w, h, offset x, offset y, xscale, yscale, [(patch, x, y)]) for each `Sprite` block of a TEXTURES lump."""
+    """name -> (w, h, offset x, offset y, xscale, yscale, [(patch, x, y, flipx)]) for each `Sprite` block of a TEXTURES
+    lump."""
     out = {}
     # Commented definitions are none (Unseen Evil disables its SSG frames in a /* */ block, TEXTURES.weapons).
     text = re.sub(r'(?s)/\*.*?\*/', '', text)
@@ -120,12 +145,15 @@ def textures_sprites(text):
         while i < len(text) and depth:
             depth += {'{': 1, '}': -1}.get(text[i], 0)
             i += 1
-        body = re.sub(r'\{[^{}]*\}', '', text[m.end():i - 1])     # a patch's own block holds no placement
+        inner = text[m.end():i - 1]
+        body = re.sub(r'\{[^{}]*\}', '', inner)     # a patch's own block holds no placement
         off = re.search(r'(?i)\bOffset\s+(-?\d+)\s*,\s*(-?\d+)', body)
         xs = re.search(r'(?i)\bXScale\s+([\d.]+)', body)
         ys = re.search(r'(?i)\bYScale\s+([\d.]+)', body)
-        patches = [(os.path.splitext(os.path.basename(p))[0].upper(), int(x), int(y))
-                   for p, x, y in re.findall(r'(?i)\bPatch\s+"?([^",\s]+)"?\s*,\s*(-?\d+)\s*,\s*(-?\d+)', body)]
+        patches = [(os.path.splitext(os.path.basename(p))[0].upper(), int(x), int(y),
+                    bool(re.search(r'(?i)\bFlipX\b', blk)))
+                   for p, x, y, blk in re.findall(r'(?i)\bPatch\s+"?([^",\s]+)"?\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*(\{[^{}]*\})?',
+                                                  inner)]
         out[m.group(1).upper()] = (int(m.group(2)), int(m.group(3)),
                                    int(off.group(1)) if off else 0, int(off.group(2)) if off else 0,
                                    float(xs.group(1)) if xs else 1.0, float(ys.group(1)) if ys else 1.0, patches)
@@ -180,13 +208,19 @@ def index_sprites(archives, filters):
                 continue
             base = os.path.splitext(os.path.basename(path))[0].upper()
             read = (lambda z=z, n=n: z.read(n))
-            if base in ('TEXTURES',) and low.count('/') <= 2:
+            # A file's lump name is its name to the last dot, cut to eight characters (filesystem.cpp:168-172):
+            # Guncaster's Textures.Weapons.txt is a TEXTURES lump.
+            if base[:8] == 'TEXTURES' and low.count('/') <= 2:
                 composites.update(textures_sprites(z.read(n).decode('latin-1')))
             elif '/sprites/' in low:
                 idx[base] = read
             else:
                 pictures[base] = read
         idx.update(composites)
+    # A TEXTURES patch may name a sprite lump (Guncaster's SGRGA0 is CYGHE0 over STRGA0) or another composite; a
+    # picture of that name outside sprites/ comes first.
+    for name, read in idx.items():
+        pictures.setdefault(name, read)
     return idx, pictures
 
 
@@ -207,10 +241,65 @@ def read_dump(path):
     return out
 
 
+def read_layers(path):
+    """class -> {step: [group, ...]} from `LAYERS <class> <step> <group> ...` lines."""
+    out = {}
+    for line in Path(path).read_text(encoding='utf-8', errors='replace').splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[0] == 'LAYERS':
+            out.setdefault(parts[1], {})[parts[2]] = parts[3:]
+    return out
+
+
+# The screen in anchor space (psprites.SCREEN): a layer's pixels outside it never show.
+SCREEN = (-53.4, -32, 373.4, 168)
+
+
+def layer_frames(groups, idx, pictures):
+    """(size, alpha bounds, offset) per layer of a step's groups, its bounds placed as PDA_Viewport.LayerRect
+    places the layer: at DX, DY, scaled about that anchor, mirrored about x 160 with m, cut to SCREEN; None for an
+    unread lump."""
+    out = []
+    for grp in groups:
+        for tok in grp.split('+'):
+            p = tok.split(':')
+            if len(p) < 4:
+                continue
+            entry = idx.get(p[1].upper())
+            got = None
+            if entry:
+                try:
+                    got = measure(entry, pictures)
+                except Exception:
+                    got = None
+            if not got:
+                out.append(None)
+                continue
+            size, bb, off = got
+            opts = p[4] if len(p) > 4 else ''
+            sx = sy = 1.0
+            m = re.search(r's([\d.]+)(?:/([\d.]+))?', opts)
+            if m:
+                sx = float(m.group(1)) / 100
+                sy = float(m.group(2)) / 100 if m.group(2) else sx
+            dx, dy = float(p[2]), float(p[3])
+            if bb:
+                if 'm' in re.sub(r'[ts][\d./]+', '', opts):
+                    bb = (320 - dx - sx * bb[2], dy + sy * bb[1], 320 - dx - sx * bb[0], dy + sy * bb[3])
+                else:
+                    bb = (dx + sx * bb[0], dy + sy * bb[1], dx + sx * bb[2], dy + sy * bb[3])
+                bb = (max(bb[0], SCREEN[0]), max(bb[1], SCREEN[1]), min(bb[2], SCREEN[2]), min(bb[3], SCREEN[3]))
+                if bb[2] <= bb[0] or bb[3] <= bb[1]:
+                    bb = None
+            out.append((size, bb, off))
+    return out
+
+
 def game_rows(game, log):
     """Rows `CLASS|STEP|x|y|w|h` and the fill report for one game."""
     idx, pictures = index_sprites(GAMES[game], filters_of(game))
     weapons = read_dump(log)
+    layered = read_layers(log)
     print(f'  {game}: sprite lumps {len(idx)}, weapons in the dump {len(weapons)}')
 
     rows, canvases = [], {}
@@ -219,6 +308,7 @@ def game_rows(game, log):
     for cls in sorted(weapons):
         for phase in sorted(weapons[cls]):
             frames, first = [], None
+            groups = layered.get(cls, {}).get(phase)
             for lump in weapons[cls][phase]:
                 if lump.upper() in SKIP:
                     continue
@@ -233,9 +323,18 @@ def game_rows(game, log):
                     missing += 1
                     continue
                 measured += 1
-                frames.append(got)
+                if not groups:
+                    frames.append(got)
                 if first is None and lump.upper() == weapons[cls][phase][0].upper():
                     first = got[0]
+            # A layered step is framed by its layers; its key lumps still key the row.
+            if groups:
+                for got in layer_frames(groups, idx, pictures):
+                    if got:
+                        measured += 1
+                        frames.append(got)
+                    else:
+                        missing += 1
 
             if not frames:
                 continue

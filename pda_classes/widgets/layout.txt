@@ -8,6 +8,7 @@
 //   REG_HEADER    title bar inside the glass; zero height when off
 //   REG_CONTENT   destination drawing area
 //   REG_FOOTER    the "leave" panel
+//   REG_SPEAKER   the master volume's speaker in the footer's row (PDA_Volume); empty when absent
 //
 // Rearranging: override these fields. Replacing a component: override the matching
 // PDA_Page virtual (the rail: MakeRail() plus a PDA_Tabs subclass).
@@ -102,6 +103,7 @@ class PDA_Layout ui
 		REG_HEADER,
 		REG_CONTENT,
 		REG_FOOTER,
+		REG_SPEAKER,
 
 		REG_COUNT,
 	}
@@ -118,6 +120,7 @@ class PDA_Layout ui
 	const FOOT_INSET =  54.0;	// up from the bottom edge
 	const FOOT_H     =  46.0;
 	const FOOT_CLEAR =  24.0;	// gap from the button's top to the bottom chassis rule
+	const SPEAKER_GAP = 12.0;	// the speaker to the button
 
 	// Catalog layout (BESTIARY, ARMORY, EQUIPMENT, a module PANEL):
 	//     |<----- SUBJECT ----->|<-- FACTS -->|<------- SHELF ------->|
@@ -278,6 +281,39 @@ class PDA_Layout ui
 
 		r.w = w;
 		r.x = content.Right() - w;
+	}
+
+	// The speaker, `w` pixels wide and as tall as the footer's row, left of the button or at the content's right edge
+	// where the row has no button. Call after SetFooterWidth; 0 leaves it empty.
+	void SetSpeaker(double w)
+	{
+		let s = Region(REG_SPEAKER);
+		let f = Region(REG_FOOTER);
+		if (!s || !f) return;
+
+		if (w <= 0)
+		{
+			s.Set(0, 0, 0, 0);
+			return;
+		}
+
+		double right = f.w > 0 ? f.x - SPEAKER_GAP * unit : Region(REG_CONTENT).Right();
+		s.Set(right - w, f.y, w, f.h);
+	}
+
+	// The footer row's height, pixels.
+	double FootHeight() const { return footH * unit; }
+
+	// Where the footer's row starts: the speaker's left edge, else the button's, else the content's right edge.
+	double FootLeft() const
+	{
+		let s = Region(REG_SPEAKER);
+		if (s && !s.Empty()) return s.x;
+
+		let f = Region(REG_FOOTER);
+		if (f && f.w > 0) return f.x;
+
+		return Region(REG_CONTENT).Right();
 	}
 }
 

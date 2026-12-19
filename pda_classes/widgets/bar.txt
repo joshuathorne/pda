@@ -12,6 +12,7 @@ class PDA_Bar : PDA_Tabs
 	const AIR       =   5.0;	// between a strip's band and what stands beside it
 	const NAME_GAP  =   4.0;
 	const MENU_PX   =  20.0;	// a bar of names alone: their height
+	const NOTE_PX   =  11.0;	// a note under its name (PDA_Tabs.Note)
 	const CELL_GAP  =   3.0;
 	const CELL_PAD  =  24.0;	// a cell's room either side of its name, both together; on a tight row, the least
 	const PAD_LEAST =  12.0;
@@ -84,9 +85,15 @@ class PDA_Bar : PDA_Tabs
 		double t = (Ends(sk, true) + Ends(sk, false)) * unit;
 
 		if(showIcons) t += Socket(unit, sk);
-		if(showNames) t += PDA_Text.Tall(NamePx(sk), unit) + (showIcons ? NAME_GAP * unit : 0.0);
+		if(showNames) t += PDA_Text.Tall(NamePx(sk), unit) + (showIcons ? NAME_GAP * unit : 0.0) + NoteLine(unit);
 
 		return t;
+	}
+
+	// The line a note takes under its name, while any destination has one and the bar shows names.
+	private double NoteLine(double unit) const
+	{
+		return showNames && Noted() ? PDA_Text.Tall(NOTE_PX, unit) : 0.0;
 	}
 
 	override void Layout(double lx, double top, double unit, PDA_Skin sk)
@@ -367,8 +374,8 @@ class PDA_Bar : PDA_Tabs
 			double mid = cx + cw * 0.5;
 
 			// Icons over names; at the bottom the bar mirrors, its icons nearest the screen's edge.
-			double gap = NAME_GAP * u;
-			double iconTop = flip && named ? rowY + nameH + gap : rowY;
+			double gap = NAME_GAP * u, noteH = NoteLine(u);
+			double iconTop = flip && named ? rowY + nameH + noteH + gap : rowY;
 			double top = flip || !pics ? rowY : rowY + seat + gap;
 
 			if(pics)
@@ -392,7 +399,9 @@ class PDA_Bar : PDA_Tabs
 											sk.iconRingArt, (on ? 1.0 : hot ? 0.75 : 0.45) * alpha);
 				}
 
-				NavIcon(sk, PDA_Rect.Make(mid - ico * 0.5, iy, ico, ico), sk.ResolveIcon(icons[i]), on, (on ? 1.0 : 0.55) * alpha);
+				let ir = PDA_Rect.Make(mid - ico * 0.5, iy, ico, ico);
+				if(!DrawPicture(i, ir, on || hot, (on ? 1.0 : 0.55) * alpha))
+					NavIcon(sk, ir, sk.ResolveIcon(icons[i]), on, (on ? 1.0 : 0.55) * alpha);
 			}
 
 			if(!named) continue;
@@ -409,6 +418,17 @@ class PDA_Bar : PDA_Tabs
 			else
 				PDA_Text.Draw(nf, s, mid, top, on ? Font.CR_WHITE : sk.barText > 0 ? Font.CR_GRAY : Font.CR_DARKGRAY,
 							  scl, true, (on ? 1.0 : 0.7) * alpha);
+
+			String note = Note(i);
+			if(note.Length() == 0) continue;
+
+			// The note on its own line under the name, in the device's face, shrunk to the cell.
+			double ks = NoteScale(f, NOTE_PX, u);
+			double kw = f.StringWidth(note) * ks;
+			if(kw > room) ks *= room / kw;
+
+			DrawNote(f, note, mid - f.StringWidth(note) * ks * 0.5, PDA_Text.MidTop(f, ks, top + nameH, noteH), ks,
+					 (on ? 1.0 : 0.85) * alpha, sk);
 		}
 	}
 }

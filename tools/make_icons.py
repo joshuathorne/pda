@@ -61,6 +61,16 @@ RAIL = [
     ("pdaicon/pda_tab_newgame",   0xF144),   # circle-play
     ("pdaicon/pda_tab_replaceui", 0xF362),   # arrow-right-arrow-left
     ("pdaicon/pda_tab_layout",    0xF5CB),   # vector-square
+    ("pdaicon/pda_tab_modsettings", 0xF12E), # puzzle-piece
+    ("pdaicon/pda_tab_help",      0xF05A),   # circle-info
+]
+
+# (path under graphics/, codepoint): white glyphs with no outline, which a page draws in a skin's ink (DTA_FillColor);
+# an outline would fill the gaps between a glyph's strokes. The master volume's speaker by its level (PDA_Volume).
+STENCILS = [
+    ("pdaicon/pda_volume_high",   0xF028),   # volume-high
+    ("pdaicon/pda_volume_low",    0xF027),   # volume-low
+    ("pdaicon/pda_volume_off",    0xF6A9),   # volume-xmark
 ]
 
 # Results-grid scroll carets, at CARET_SIZE.
@@ -105,6 +115,13 @@ def finish(mask, fill, hot=False, size=SIZE):
     return img.resize((size, size), Image.LANCZOS)
 
 
+def stencil(mask, size=SIZE):
+    """Mask -> white RGBA glyph, alpha from the mask, downscaled."""
+    img = Image.new("RGBA", mask.size, (255, 255, 255, 0))
+    img.putalpha(mask)
+    return img.resize((size, size), Image.LANCZOS)
+
+
 def pair(name, cp, out):
     """Write out/NAME.png (full color) and out/NAME_r.png (the 1-bit rail icon set); return the lit retro cells."""
     import make_retro_icons
@@ -144,6 +161,10 @@ def main():
     for path, cp in RAIL:
         finish(glyph_mask(cp), FILL).save(os.path.join(GRAPHICS, path + ".png"))
         print("%-26s U+%04X" % (path, cp))
+
+    for path, cp in STENCILS:
+        stencil(glyph_mask(cp)).save(os.path.join(GRAPHICS, path + ".png"))
+        print("%-26s U+%04X  stencil" % (path, cp))
 
     for path, cp, fill in CARETS:
         finish(glyph_mask(cp, CARET_SIZE), fill, False, CARET_SIZE).save(

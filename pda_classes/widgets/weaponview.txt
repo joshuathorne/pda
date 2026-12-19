@@ -1,10 +1,15 @@
 // PDA_WeaponView: a weapon in the hand on a loop of steps (held, fired, alt-fired, reloaded), drawn through
-// a crop that eases from step to step. Each step's frames are walked once, when it is added.
+// a crop. Each step's frames are walked once, when it is added.
+//
+// The camera holds one view over a held step and the played-once steps after it, the union of their crops, and
+// eases to it at the held step's start, while the weapon rests. An action never plays under a moving camera: a
+// camera that eased into each step zoomed a reload's first 8 tics and pumped a 5-tic aim (user, 2026-12-19).
 //
 // The walk follows the weapon layer as the engine runs it: sprite and frame carry through 0-tic states and
 // through "####" and "#" (p_pspr.cpp:521-531), gotos are followed, A_Jump takes its fall-through, and frames
 // that paint nothing (TNT1, a frame drawn by an overlay) are skipped. A step whose loaded-gun animation sits past a
-// jump arrives as generated frames instead (AddStep's `frames`).
+// jump arrives as generated frames instead (AddStep's `frames`), and a step drawn on overlay layers with each
+// frame's layers (AddStep's `layers`: tools/psprites.py composites them as the engine draws them).
 class PDA_WeaponView ui
 {
 	// Sprite indices with no art: "----" keeps sprite and frame, "####" keeps the sprite (info.cpp:387-393).
@@ -16,18 +21,42 @@ class PDA_WeaponView ui
 	const ONCE_MAX   = 175;	// tics a played-once step runs at most
 	const EASE_TICS  = 8;	// crop travel between steps
 
-	// Frames of every step, flat: lump name and tics.
+	// A layer's bits: PSPF_MIRROR mirrors its rect about the screen's center line, x 160 (hw_weapon.cpp:519);
+	// PSPF_FLIP flips its texture (hw_weapon.cpp:542-555); additive layers draw with STYLE_Add.
+	const LAYER_MIRROR = 1;
+	const LAYER_FLIP   = 2;
+	const LAYER_ADD    = 4;
+	const MIRROR_X     = 320;	// x' = MIRROR_X - x
+
+	// The screen in anchor space, 16:9 (426.7 x 200, WEAPONTOP at 0): a layer's part outside it never shows, and
+	// FramesRect leaves it out (Guncaster's Brimstone swings its sword far past the top).
+	const SCREEN_X0 = -53.4;
+	const SCREEN_Y0 = -32;
+	const SCREEN_X1 = 373.4;
+	const SCREEN_Y1 = 168;
+
+	// Frames of every step, flat: lump name and tics. A layered frame's lump is its key lump (the weapon layer's,
+	// else its lowest layer's); fLayer and fLayers index its layers, fLayers 0 for the lump alone at rest. fGroup
+	// is the frame's layer group as its row gave it, for the readout.
 	private Array<String> fName;
 	private Array<int> fTics;
+	private Array<int> fLayer, fLayers;
+	private Array<String> fGroup;
+
+	// Layers of layered frames: lump, anchor offset from the resting weapon layer, scale, alpha, LAYER_* bits.
+	private Array<String> lName;
+	private Array<double> lX, lY, lSX, lSY, lAlpha;
+	private Array<int> lBits;
 
 	// Per step: first frame, frame count, hold tics (0 plays the frames once), the tics a short
-	// once-step repeats to, its crop key and crop.
-	private Array<int> sFirst, sCount, sHold, sMin;
+	// once-step repeats to, the tics a once-step keeps its last frame, its crop key, its crop and the camera's view.
+	private Array<int> sFirst, sCount, sHold, sMin, sLinger;
 	private Array<String> sKey;
-	private Array<PDA_Rect> sCrop;
+	private Array<PDA_Rect> sCrop, sView;
 
-	// Playback.
+	// Playback; `lingering` while a once-step keeps its last frame.
 	private int step, frame, left, stepTic;
+	private bool lingering;
 
 	// Camera: the crop eases from camFrom to the step's crop over EASE_TICS.
 	private PDA_Rect camFrom;
@@ -40,9 +69,11 @@ class PDA_WeaponView ui
 
 	void Clear()
 	{
-		fName.Clear(); fTics.Clear();
-		sFirst.Clear(); sCount.Clear(); sHold.Clear(); sMin.Clear(); sKey.Clear(); sCrop.Clear();
-		step = 0; frame = 0; left = 0; stepTic = 0;
+		fName.Clear(); fTics.Clear(); fLayer.Clear(); fLayers.Clear(); fGroup.Clear();
+		lName.Clear(); lX.Clear(); lY.Clear(); lSX.Clear(); lSY.Clear(); lAlpha.Clear(); lBits.Clear();
+		sFirst.Clear(); sCount.Clear(); sHold.Clear(); sMin.Clear(); sLinger.Clear(); sKey.Clear(); sCrop.Clear();
+		sView.Clear();
+		step = 0; frame = 0; left = 0; stepTic = 0; lingering = false;
 		camFrom = null; camTic = EASE_TICS;
 	}
 
@@ -64,76 +95,138 @@ class PDA_WeaponView ui
 		return uniq[uniq.Size() - 1];
 	}
 
-	void SetCrop(int i, PDA_Rect r) { if (i >= 0 && i < sCrop.Size()) sCrop[i] = r; }
+	void SetCrop(int i, PDA_Rect r)
+	{
+		if (i < 0 || i >= sCrop.Size()) return;
+
+		sCrop[i] = r;
+		PlanViews();
+	}
 
 	// Appends the chain from `label` as a step; false when it shows nothing.
 	// hold > 0 loops the frames for that many tics; otherwise they play once, repeating while shorter
-	// than minTics. `idle` ends a played-once chain where it reaches it. `sub` swaps sprite bases,
-	// "FROM>TO" pairs joined by "+", for art a weapon swaps in its action code. `frames`, "LUMP TICS" pairs,
-	// replaces the walk: the step as a loaded gun plays it past jumps (CSH_Armory.WalkAt).
+	// than minTics, then keep the last frame `linger` tics (a raised sight before it lowers). `idle` ends a
+	// played-once chain where it reaches it. `sub` swaps sprite bases, "FROM>TO" pairs joined by "+", for art a
+	// weapon swaps in its action code. `frames`, "LUMP TICS" pairs, replaces the walk: the step as a loaded gun
+	// plays it past jumps (CSH_Armory.WalkAt); `layers`, one group per pair, draws each frame from its layers
+	// (CSH_Armory.LayersAt). A step with frames needs no label of its own: an overlay weapon's buttons reach its
+	// layers past the weapon layer's labels (Guncaster's Longhorn aims on Reload and has no Reload state).
 	bool AddStep(readonly<Actor> def, String label, int hold, String idle = "", String sub = "",
-				 int minTics = 0, String frames = "")
+				 int minTics = 0, String frames = "", int linger = 0, String layers = "")
 	{
 		if (!def || label.Length() == 0) return false;
 
 		State s = def.FindStateByString(label, true);
-		if (!s) return false;
+		if (!s && frames.Length() == 0) return false;
 
 		State idleBase = (hold <= 0 && idle.Length() > 0) ? def.FindStateByString(idle, true) : null;
 
 		int first = fName.Size();
-		int n = frames.Length() > 0 ? Replay(frames, sub) : 0;
-		if (n <= 0) n = Walk(s, idleBase, sub);
+		int n = frames.Length() > 0 ? Replay(frames, sub, layers) : 0;
+		int cycle = 0;
+		if (n <= 0 && s) n = Walk(s, idleBase, sub, cycle);
 		if (n <= 0) return false;
+
+		// A held step keeps only its cycle: the frames before the chain loops back play once, when the weapon is
+		// raised, never while it is held (Trailblazer's Ready raises the gun, then loops ReadyMain: FMG.txt). Looped
+		// whole, the raise played five times in a hold (user, 2026-12-19). A layered row's idle is its cycle already.
+		if (hold > 0 && cycle > 0 && cycle < n)
+		{
+			fName.Delete(first, cycle);
+			fTics.Delete(first, cycle);
+			fLayer.Delete(first, cycle);
+			fLayers.Delete(first, cycle);
+			fGroup.Delete(first, cycle);
+			n -= cycle;
+		}
 
 		sFirst.Push(first);
 		sCount.Push(n);
 		sHold.Push(max(0, hold));
 		sMin.Push(max(0, minTics));
+		sLinger.Push(hold > 0 ? 0 : max(0, linger));
 		sKey.Push(sub.Length() > 0 ? label .. "~" .. sub : label);
 		sCrop.Push(FramesRect(first, n));
+		PlanViews();
 
 		if (sFirst.Size() == 1) Restart();
 
 		return true;
 	}
 
-	// The union of frames first..first+count in anchor space (PDA_Viewport.Draw): a crop that holds the weapon at
-	// one scale across the step. A generated crop replaces it (SetCrop); without one, each frame would be fitted
-	// alone and the weapon would jump in size from frame to frame (Heretic's staff, Brutal Doom Platinum's shotgun).
+	// The union of frames first..first+count in anchor space (PDA_Viewport.Draw), every layer of a layered frame
+	// at its offset and cut to the screen: a crop that holds the weapon at one scale across the step. A generated
+	// crop replaces it (SetCrop); without one, each frame would be fitted alone and the weapon would jump in size
+	// from frame to frame (Heretic's staff, Brutal Doom Platinum's shotgun).
 	private PDA_Rect FramesRect(int first, int count) const
 	{
 		double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
 
 		for (int k = first; k < first + count; k++)
 		{
-			TextureID tex = TexMan.CheckForTexture(fName[k], TexMan.Type_Sprite);
-			if (!tex.IsValid()) continue;
+			if (fLayers[k] == 0)
+			{
+				TextureID tex = TexMan.CheckForTexture(fName[k], TexMan.Type_Sprite);
+				if (!tex.IsValid()) continue;
 
-			vector2 sz = TexMan.GetScaledSize(tex);
-			vector2 off = TexMan.GetScaledOffset(tex);
+				vector2 sz = TexMan.GetScaledSize(tex);
+				vector2 off = TexMan.GetScaledOffset(tex);
 
-			x0 = min(x0, -off.x);
-			y0 = min(y0, -off.y);
-			x1 = max(x1, sz.x - off.x);
-			y1 = max(y1, sz.y - off.y);
+				x0 = min(x0, -off.x);
+				y0 = min(y0, -off.y);
+				x1 = max(x1, sz.x - off.x);
+				y1 = max(y1, sz.y - off.y);
+				continue;
+			}
+
+			for (int j = fLayer[k]; j < fLayer[k] + fLayers[k]; j++)
+			{
+				TextureID tex = TexMan.CheckForTexture(lName[j], TexMan.Type_Sprite);
+				if (!tex.IsValid()) continue;
+
+				double rx, ry, rw, rh;
+				[rx, ry, rw, rh] = PDA_Viewport.LayerRect(tex, lX[j], lY[j], lSX[j], lSY[j],
+														  (lBits[j] & LAYER_MIRROR) != 0);
+				x0 = min(x0, max(rx, SCREEN_X0));
+				y0 = min(y0, max(ry, SCREEN_Y0));
+				x1 = max(x1, min(rx + rw, SCREEN_X1));
+				y1 = max(y1, min(ry + rh, SCREEN_Y1));
+			}
 		}
 
 		return (x1 > x0 && y1 > y0) ? PDA_Rect.Make(x0, y0, x1 - x0, y1 - y0) : null;
 	}
 
-	// Walks from `s`, appending painted frames; returns how many.
-	private int Walk(State s, State idleBase, String sub)
+	private void PushFrame(String nm, int t, int layer, int layers, String grp)
+	{
+		fName.Push(nm);
+		fTics.Push(t);
+		fLayer.Push(layer);
+		fLayers.Push(layers);
+		fGroup.Push(grp);
+	}
+
+	// Walks from `s`, appending painted frames; returns how many. `cycle` is how many of them come before the state
+	// the chain loops back to, 0 when it does not loop.
+	private int Walk(State s, State idleBase, String sub, out int cycle)
 	{
 		Array<State> seen;
+		Array<int> before;
 		String base = "";
 		int frm = 0;
 		int added = 0, ran = 0;
+		cycle = 0;
 
 		for (int i = 0; i < WALK_MAX && s; i++)
 		{
-			if (seen.Find(s) != seen.Size()) break;
+			int again = seen.Find(s);
+			if (again != seen.Size())
+			{
+				cycle = before[again];
+				break;
+			}
 			seen.Push(s);
+			before.Push(added);
 
 			if (i > 0 && idleBase && s.InStateSequence(idleBase)) break;
 
@@ -151,8 +244,7 @@ class PDA_WeaponView ui
 				{
 					int t = s.Tics > 0 ? s.Tics : ONCE_MAX;
 
-					fName.Push(nm);
-					fTics.Push(t);
+					PushFrame(nm, t, 0, 0, "");
 					added++;
 					ran += t;
 				}
@@ -168,11 +260,14 @@ class PDA_WeaponView ui
 		return added;
 	}
 
-	// Appends generated frames, "LUMP TICS" pairs, after `sub`; returns how many paint.
-	private int Replay(String frames, String sub)
+	// Appends generated frames, "LUMP TICS" pairs, after `sub`; returns how many paint. `layers` holds a group per
+	// pair: LAYER:LUMP:DX:DY[:OPTS] joined by "+" in draw order, or "=" for the lump alone at rest
+	// (tools/make_weapon_walks.py).
+	private int Replay(String frames, String sub, String layers)
 	{
-		Array<String> f;
+		Array<String> f, g;
 		frames.Split(f, " ", TOK_SKIPEMPTY);
+		if (layers.Length() > 0) layers.Split(g, " ", TOK_SKIPEMPTY);
 
 		int added = 0;
 
@@ -182,15 +277,106 @@ class PDA_WeaponView ui
 
 			String nm = NameOf(f[k].Left(4), f[k].ByteAt(4) - 65, sub);
 			int t = f[k + 1].ToInt();
+			String grp = k / 2 < g.Size() ? g[k / 2] : "";
 
-			if (nm.Length() == 0 || t <= 0) continue;
+			if (t <= 0) continue;
 
-			fName.Push(nm);
-			fTics.Push(t);
+			if (grp.Length() > 0 && grp != "=")
+			{
+				int at = lName.Size();
+				int n = AddLayers(grp, sub);
+				if (n <= 0) continue;
+
+				PushFrame(nm.Length() > 0 ? nm : lName[at], t, at, n, grp);
+			}
+			else
+			{
+				if (nm.Length() == 0) continue;
+
+				PushFrame(nm, t, 0, 0, grp);
+			}
+
 			added++;
 		}
 
 		return added;
+	}
+
+	// Appends a group's layers that paint, after `sub`; returns how many.
+	private int AddLayers(String grp, String sub)
+	{
+		Array<String> parts;
+		grp.Split(parts, "+", TOK_SKIPEMPTY);
+
+		int n = 0;
+		Array<String> p;
+
+		for (int i = 0; i < parts.Size(); i++)
+		{
+			// Split appends and never clears (zstring.cpp:1265-1291).
+			p.Clear();
+			parts[i].Split(p, ":");
+			if (p.Size() < 4 || p[1].Length() < 5) continue;
+
+			String nm = NameOf(p[1].Left(4), p[1].ByteAt(4) - 65, sub);
+			if (nm.Length() == 0) continue;
+
+			int bits = 0;
+			double alpha = 1, sx = 1, sy = 1;
+			if (p.Size() > 4) [bits, alpha, sx, sy] = LayerOpts(p[4]);
+
+			lName.Push(nm);
+			lX.Push(p[2].ToDouble());
+			lY.Push(p[3].ToDouble());
+			lSX.Push(sx);
+			lSY.Push(sy);
+			lAlpha.Push(alpha);
+			lBits.Push(bits);
+			n++;
+		}
+
+		return n;
+	}
+
+	// A layer's OPTS: m mirror, f flip, a additive, tNN alpha percent, sXX or sXX/YY scale percent.
+	private clearscope static int, double, double, double LayerOpts(String o)
+	{
+		int bits = 0;
+		double alpha = 1, sx = 1, sy = 1;
+		int len = o.Length();
+
+		for (int i = 0; i < len; )
+		{
+			int c = o.ByteAt(i++);
+
+			if (c == 109) { bits |= LAYER_MIRROR; continue; }	// m
+			if (c == 102) { bits |= LAYER_FLIP; continue; }		// f
+			if (c == 97) { bits |= LAYER_ADD; continue; }		// a
+			if (c != 116 && c != 115) continue;				// t, s
+
+			int at = i;
+			while (i < len && IsNumberChar(o.ByteAt(i))) i++;
+			double v = o.Mid(at, i - at).ToDouble() / 100;
+
+			if (c == 116) { alpha = v; continue; }
+
+			sx = v;
+			sy = v;
+
+			if (i < len && o.ByteAt(i) == 47)	// /
+			{
+				at = ++i;
+				while (i < len && IsNumberChar(o.ByteAt(i))) i++;
+				sy = o.Mid(at, i - at).ToDouble() / 100;
+			}
+		}
+
+		return bits, alpha, sx, sy;
+	}
+
+	private clearscope static bool IsNumberChar(int c)
+	{
+		return (c >= 48 && c <= 57) || c == 46 || c == 45;
 	}
 
 	// The four-character sprite base a state names, or "" when its frame has no lump.
@@ -233,9 +419,41 @@ class PDA_WeaponView ui
 		step = 0;
 		frame = 0;
 		stepTic = 0;
+		lingering = false;
 		left = Live() ? fTics[sFirst[0]] : 0;
 		camFrom = null;
 		camTic = EASE_TICS;
+	}
+
+	// One view per run of a held step and the played-once steps after it: the union of their crops.
+	private void PlanViews()
+	{
+		int n = sFirst.Size();
+
+		sView.Clear();
+		for (int k = 0; k < n; k++) sView.Push(null);
+
+		for (int k = 0; k < n; )
+		{
+			int end = k + 1;
+			while (end < n && sHold[end] <= 0) end++;
+
+			PDA_Rect run = null;
+			for (int j = k; j < end; j++) run = Cover(run, sCrop[j]);
+			for (int j = k; j < end; j++) sView[j] = run;
+
+			k = end;
+		}
+	}
+
+	// The smallest rect holding both; null when neither is a rect.
+	private ui static PDA_Rect Cover(PDA_Rect a, PDA_Rect b)
+	{
+		if (!a || a.Empty()) return b;
+		if (!b || b.Empty()) return a;
+
+		double x0 = min(a.x, b.x), y0 = min(a.y, b.y);
+		return PDA_Rect.Make(x0, y0, max(a.x + a.w, b.x + b.w) - x0, max(a.y + a.h, b.y + b.h) - y0);
 	}
 
 	// From the owner's Menu.Ticker, which runs while a menu pauses the playsim (menu.cpp:801-806).
@@ -262,6 +480,14 @@ class PDA_WeaponView ui
 		{
 			if (hold <= 0 && stepTic >= sMin[step])
 			{
+				if (!lingering && sLinger[step] > 0)
+				{
+					lingering = true;
+					frame = sCount[step] - 1;
+					left = sLinger[step];
+					return;
+				}
+
 				NextStep();
 				return;
 			}
@@ -272,21 +498,29 @@ class PDA_WeaponView ui
 		left = fTics[sFirst[step] + frame];
 	}
 
+	// A new run's view eases in from what is on screen; within a run the camera keeps its course.
 	private void NextStep()
 	{
-		camFrom = Camera();
-		camTic = 0;
+		PDA_Rect seen = Camera();
+		PDA_Rect was = step < sView.Size() ? sView[step] : null;
 
 		step = (step + 1) % sFirst.Size();
 		frame = 0;
 		stepTic = 0;
+		lingering = false;
 		left = fTics[sFirst[step]];
+
+		if (step >= sView.Size() || sView[step] != was)
+		{
+			camFrom = seen;
+			camTic = 0;
+		}
 	}
 
-	// The crop on screen: the step's own, eased in from the last; null draws the whole frame.
+	// The crop on screen: the step's view, eased in from the last; null draws the whole frame.
 	private PDA_Rect Camera() const
 	{
-		PDA_Rect to = sCrop[step];
+		PDA_Rect to = step < sView.Size() ? sView[step] : null;
 
 		if (!to || !camFrom || camTic >= EASE_TICS) return to;
 
@@ -297,28 +531,67 @@ class PDA_WeaponView ui
 							 camFrom.w + (to.w - camFrom.w) * t, camFrom.h + (to.h - camFrom.h) * t);
 	}
 
-	// The frame on screen, cropped into `box`; `fill` draws it as a silhouette (PDA_Viewport.Draw).
-	// False when nothing drew.
+	// The frame on screen, cropped into `box`; `fill` draws it as a silhouette (PDA_Viewport.Draw), which leaves
+	// out additive layers (glows). A layered frame draws its layers in order. False when nothing drew.
 	bool Draw(PDA_Rect box, double alpha, int fill = -1)
 	{
 		if (!Live()) return false;
 
 		int at = sFirst[step] + frame;
-		TextureID tex = TexMan.CheckForTexture(fName[at], TexMan.Type_Sprite);
 
-		return PDA_Viewport.Draw(box, tex, Camera(), alpha, false, fill);
+		if (fLayers[at] == 0)
+		{
+			TextureID tex = TexMan.CheckForTexture(fName[at], TexMan.Type_Sprite);
+			return PDA_Viewport.Draw(box, tex, Camera(), alpha, false, fill);
+		}
+
+		PDA_Rect cam = Camera();
+		if (!cam || cam.Empty()) cam = FramesRect(at, 1);
+
+		bool drew = false;
+
+		for (int j = fLayer[at]; j < fLayer[at] + fLayers[at]; j++)
+		{
+			bool add = (lBits[j] & LAYER_ADD) != 0;
+			if (add && fill != -1) continue;
+
+			TextureID tex = TexMan.CheckForTexture(lName[j], TexMan.Type_Sprite);
+			if (PDA_Viewport.DrawLayer(box, tex, cam, alpha * lAlpha[j], lX[j], lY[j], lSX[j], lSY[j],
+									   (lBits[j] & LAYER_MIRROR) != 0, (lBits[j] & LAYER_FLIP) != 0, add, fill))
+				drew = true;
+		}
+
+		return drew;
 	}
 
-	// pda_dev readout and tools/make_weapon_crops.py input: `CROP <class> <key> <lump>...` per step.
+	// pda_dev readout and tools/make_weapon_crops.py input: `CROP <class> <key> <lump>...` per step, `CROP <class>
+	// NOCHAINS` for a weapon with none, and `LAYERS <class> <key> <group>...` per step drawn from layers, each
+	// distinct frame's layer group ("=" written out as the lump on layer 1 at rest).
 	void Dump(String cls) const
 	{
+		if (sFirst.Size() == 0) Console.Printf("CROP %s NOCHAINS", cls);
+
 		for (int i = 0; i < sFirst.Size(); i++)
 		{
-			Array<String> uniq;
+			Array<String> uniq, groups;
 			String line = String.Format("CROP %s %s", cls, sKey[i]);
+			String layered = String.Format("LAYERS %s %s", cls, sKey[i]);
+			bool anyLayer = false;
 
 			for (int k = sFirst[i]; k < sFirst[i] + sCount[i]; k++)
 			{
+				if (fGroup[k].Length() > 0)
+				{
+					anyLayer = true;
+
+					String grp = fGroup[k] == "=" ? "1:" .. fName[k] .. ":0:0" : fGroup[k];
+					if (groups.Find(grp) == groups.Size())
+					{
+						groups.Push(grp);
+						layered = layered .. " " .. grp;
+					}
+				}
+
 				if (uniq.Find(fName[k]) != uniq.Size()) continue;
 
 				uniq.Push(fName[k]);
@@ -326,6 +599,32 @@ class PDA_WeaponView ui
 			}
 
 			Console.Printf("%s", line);
+			if (anyLayer) Console.Printf("%s", layered);
 		}
+	}
+
+	// pda_dev readout: `CHAIN <class> <label> <lump>...`, the walk from a label an overlay layer ran from, which
+	// tools/make_weapon_walks.py compares with its own (its chain rows). Clears the view.
+	void DumpChain(readonly<Actor> def, String cls, String label)
+	{
+		Clear();
+
+		State s = def ? def.FindStateByString(label, true) : null;
+		int cycle;
+		if (s) Walk(s, null, "", cycle);
+
+		Array<String> uniq;
+		String line = String.Format("CHAIN %s %s", cls, label);
+
+		for (int k = 0; k < fName.Size(); k++)
+		{
+			if (uniq.Find(fName[k]) != uniq.Size()) continue;
+
+			uniq.Push(fName[k]);
+			line = line .. " " .. fName[k];
+		}
+
+		Console.Printf("%s", line);
+		Clear();
 	}
 }

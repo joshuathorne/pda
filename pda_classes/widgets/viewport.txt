@@ -74,6 +74,64 @@ class PDA_Viewport ui
 		return true;
 	}
 
+	// One layer of a frame drawn from several (PDA_WeaponView): x, y, w, h of `tex` in anchor space with its anchor
+	// at dx, dy, scaled sx, sy about that anchor; `mirror` reflects the rect about the screen's center line, x 160
+	// (PSPF_MIRROR, hw_weapon.cpp:519).
+	clearscope static double, double, double, double LayerRect(TextureID tex, double dx, double dy, double sx,
+															   double sy, bool mirror)
+	{
+		vector2 sz = TexMan.GetScaledSize(tex);
+		vector2 off = TexMan.GetScaledOffset(tex);
+
+		double x = mirror ? 320 - dx - (sz.x - off.x) * sx : dx - off.x * sx;
+		return x, dy - off.y * sy, sz.x * sx, sz.y * sy;
+	}
+
+	// Draws one layer of a frame into `box` through the frame's crop, as Draw fits a frame: its rect from LayerRect,
+	// the texture flipped with `flip` (PSPF_FLIP), additive with `add` (STYLE_Add, the overlay's render style).
+	ui static bool DrawLayer(PDA_Rect box, TextureID tex, PDA_Rect crop, double alpha, double dx, double dy,
+							 double sx, double sy, bool mirror, bool flip, bool add, int fill = -1)
+	{
+		if (!box || box.Empty() || alpha <= 0.01) return false;
+		if (!crop || crop.Empty() || !Drawable(tex)) return false;
+
+		double x, y, w, h;
+		[x, y, w, h] = LayerRect(tex, dx, dy, sx, sy, mirror);
+		if (w <= 0 || h <= 0) return false;
+
+		double fit = min(box.w / crop.w, box.h / crop.h);
+		double originX = box.MidX() + (x - crop.x - crop.w * 0.5) * fit;
+		double originY = box.MidY() + (y - crop.y - crop.h * 0.5) * fit;
+
+		int oldX, oldY, oldW, oldH;
+		[oldX, oldY, oldW, oldH] = PDA_Clip.Push(box.x, box.y, box.w, box.h);
+
+		if (add)
+		{
+			Screen.DrawTexture(tex, false, originX, originY,
+							   DTA_DestWidthF, w * fit,
+							   DTA_DestHeightF, h * fit,
+							   DTA_TopLeft, true,
+							   DTA_FlipX, flip,
+							   DTA_LegacyRenderStyle, STYLE_Add,
+							   DTA_Alpha, alpha);
+		}
+		else
+		{
+			Screen.DrawTexture(tex, false, originX, originY,
+							   DTA_DestWidthF, w * fit,
+							   DTA_DestHeightF, h * fit,
+							   DTA_TopLeft, true,
+							   DTA_FlipX, flip,
+							   DTA_FillColor, fill,
+							   DTA_Alpha, alpha);
+		}
+
+		PDA_Clip.Pop(oldX, oldY, oldW, oldH);
+
+		return true;
+	}
+
 	// DrawFitted / FitIn anchors; 0 centers on both axes.
 	const FIT_TOP    = 1;
 	const FIT_BOTTOM = 2;

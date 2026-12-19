@@ -47,6 +47,21 @@ OptionValue "PDA_RailNames"
 	2, "$PDA_RAIL_BOTH"
 }
 
+// Values are PDA_Backdrop.EBackdrop: pda_backdrop_opening, pda_backdrop_intermission.
+OptionValue "PDA_OpeningBackdrop"
+{
+	0, "$PDA_BACKDROP_NATIVE"
+	1, "$PDA_BACKDROP_CONVERSION"
+	2, "$PDA_BACKDROP_PDA"
+}
+
+OptionValue "PDA_InterBackdrop"
+{
+	0, "$PDA_BACKDROP_NATIVE"
+	1, "$PDA_BACKDROP_MOD"
+	2, "$PDA_BACKDROP_PDA"
+}
+
 // Values are PDA_Keycap.EKeyIcons.
 OptionValue "PDA_KeyIcons"
 {
@@ -93,6 +108,8 @@ OptionMenu "PDA_Options"
 	Option     "$PDA_PAD_STYLE",	"pda_pad_style",	"PDA_PadStyle"
 	StaticText " "
 	Option     "$PDA_MAINMENU",		"pda_mainmenu",		"OnOff"
+	Option     "$PDA_BACKDROP_OPENING",	"pda_backdrop_opening",	"PDA_OpeningBackdrop"
+	Option     "$PDA_BACKDROP_INTER",	"pda_backdrop_intermission",	"PDA_InterBackdrop"
 	Option     "$TT_AUTOSAVE",		"temporal_autosave",	"TT_Frequency"
 	StaticText " "
 	Option     "$PDA_MAP_OVERLAY",		"pda_map_overlay",	"OnOff"

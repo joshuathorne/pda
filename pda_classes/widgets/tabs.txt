@@ -15,6 +15,11 @@ class PDA_Tabs ui
 
 	protected Array<String> labels;
 	protected Array<String> icons;
+	protected Array<String> notes;		// a small line under the name, or "" (PDA_Tab.Note)
+	protected Array<TextureID> pictures;	// a game's picture in the icon's place, or invalid (PDA_Tab.Picture)
+
+	// A note's height over its name's.
+	const NOTE_K = 0.62;
 
 	// Set by Layout(), screen pixels.
 	protected double x, y, w, h, u;
@@ -38,11 +43,89 @@ class PDA_Tabs ui
 		return t;
 	}
 
-	// icon is a texture path, or "" for a label-only tab.
-	virtual void Push(String label, String icon)
+	// icon is a texture path, or "" for a label-only tab; note a small line under the name, or "".
+	virtual void Push(String label, String icon, String note = "")
 	{
 		labels.Push(label);
 		icons.Push(icon);
+		notes.Push(note);
+
+		TextureID none;
+		pictures.Push(none);
+	}
+
+	// Destination i's picture, drawn in place of its icon (PDA_Tab.Picture).
+	void SetPicture(int i, TextureID pic)
+	{
+		if(i >= 0 && i < pictures.Size()) pictures[i] = pic;
+	}
+
+	// Destination i's picture fitted in `r`, in its own colors, playing its ANIMDEFS frames while `lit`. False, drawing
+	// nothing, when it has none.
+	protected bool DrawPicture(int i, PDA_Rect r, bool lit, double alpha)
+	{
+		if(i < 0 || i >= pictures.Size() || !pictures[i].IsValid()) return false;
+
+		let fit = PDA_Viewport.FitIn(r, pictures[i]);
+		if(fit)
+			Screen.DrawTexture(pictures[i], lit, fit.x, fit.y, DTA_DestWidthF, fit.w, DTA_DestHeightF, fit.h,
+							   DTA_TopLeft, true, DTA_Alpha, alpha);
+
+		return true;
+	}
+
+	String Note(int i) const
+	{
+		return (i >= 0 && i < notes.Size()) ? notes[i] : "";
+	}
+
+	// Whether any destination carries a note.
+	bool Noted() const
+	{
+		for(int i = 0; i < notes.Size(); i++)
+			if(notes[i].Length() > 0) return true;
+
+		return false;
+	}
+
+	// The scale a name with a note takes: shrunk to `room` rather than cut. A face drawn in whole pixels stops at its
+	// least size, which can leave it wider (SplitName).
+	ui static double NotedScale(Font f, String name, double scl, double room)
+	{
+		double wide = f.StringWidth(name) * scl;
+		return wide > room ? PDA_Text.Snap(scl * room / wide, true) : scl;
+	}
+
+	// A name too wide for `room` at `scl` as two lines, broken at the space nearest its middle; else the name and "".
+	ui static String, String SplitName(Font f, String name, double scl, double room)
+	{
+		if(f.StringWidth(name) * scl <= room) return name, "";
+
+		int len = name.Length();
+		int mid = len / 2, best = -1;
+
+		for(int i = 1; i < len - 1; i++)
+			if(name.ByteAt(i) == 32 && (best < 0 || abs(i - mid) < abs(best - mid))) best = i;
+
+		if(best < 0) return name, "";
+
+		return name.Left(best), name.Mid(best + 1);
+	}
+
+	// A note's draw scale for `px` design units: PDA_Text.Scale's, except that a face drawn in whole pixels may go down
+	// to one screen pixel for each of its own, under the least its names take, so the note stays smaller than they.
+	ui static double NoteScale(Font f, double px, double u)
+	{
+		double raw = px * u * pda_text_gain / max(1, f.GetHeight());
+		if(pda_text_pixel <= 0) return PDA_Text.Scale(f, px, u);
+
+		return max(1, int(raw * pda_text_pixel + 0.5)) / double(pda_text_pixel);
+	}
+
+	// A destination's note, in the dim text tone.
+	ui static void DrawNote(Font f, String note, double x, double y, double scl, double alpha, PDA_Skin sk)
+	{
+		PDA_Text.Draw(f, note, x, y, PDA_Text.Tone(Font.CR_DARKGRAY), scl, false, alpha, 0, sk ? sk.ringScale : 1.0);
 	}
 
 	// Whether the page lays the skin's edgeGround under the rail's whole region.
@@ -187,25 +270,48 @@ class PDA_Tabs ui
 			// Icon at the outer edge before the label; centered when the rail is icon-only.
 			bool bare = iconsOnly;
 
-			if(icons[i].Length() > 0)
-			{
-				// Resolved through the skin's icon set. See PDA_Skin.iconSuffix.
-				TextureID ic = sk.ResolveIcon(icons[i]);
+			let ir = PDA_Rect.Make(bare ? rx + (rw - iconPx) * 0.5 : flip ? rx + rw - pad - iconPx : rx + pad,
+								   ty + (h - 3 * u - iconPx) * 0.5, iconPx, iconPx);
 
-				NavIcon(sk, PDA_Rect.Make(bare ? rx + (rw - iconPx) * 0.5 : flip ? rx + rw - pad - iconPx : rx + pad,
-										  ty + (h - 3 * u - iconPx) * 0.5, iconPx, iconPx),
-						ic, on, (on ? 1.0 : 0.55) * alpha);
-			}
+			// Resolved through the skin's icon set. See PDA_Skin.iconSuffix.
+			if(!DrawPicture(i, ir, on || hot, (on ? 1.0 : 0.55) * alpha) && icons[i].Length() > 0)
+				NavIcon(sk, ir, sk.ResolveIcon(icons[i]), on, (on ? 1.0 : 0.55) * alpha);
 
 			if(!bare)
 			{
 				double room = rw - pad - iconPx - 10 * u - mt;
-				String s = PDA_Text.Fit(f, labels[i], room, scl);
-				double lx = flip ? rx + rw - pad - iconPx - 10 * u - f.StringWidth(s) * scl : rx + pad + iconPx + 10 * u;
+				double inner = flip ? rx + rw - pad - iconPx - 10 * u : rx + pad + iconPx + 10 * u;
+				String note = Note(i);
+				int col = on ? Font.CR_WHITE : Font.CR_GRAY;
+				double a = (on ? 1.0 : 0.85) * alpha;
 
-				PDA_Text.Draw(f, s, lx, PDA_Text.MidTop(f, scl, ty, h - 3 * u),
-							  on ? Font.CR_WHITE : Font.CR_GRAY,
-							  scl, false, (on ? 1.0 : 0.85) * alpha, 0, sk.ringScale);
+				if(note.Length() == 0)
+				{
+					String s = PDA_Text.Fit(f, labels[i], room, scl);
+					PDA_Text.Draw(f, s, flip ? inner - f.StringWidth(s) * scl : inner, PDA_Text.MidTop(f, scl, ty, h - 3 * u),
+								  col, scl, false, a, 0, sk.ringScale);
+					continue;
+				}
+
+				// A name with a note: shrunk to the room, on two lines where its face stops short, the note under it.
+				double ns = NotedScale(f, labels[i], scl, room), ks = NoteScale(f, LABEL_PX * NameGain(sk) * NOTE_K, u);
+				String l1, l2;
+				[l1, l2] = SplitName(f, labels[i], ns, room);
+
+				double lineH = f.GetHeight() * ns;
+				double ny = ty + (h - 3 * u - lineH * (l2.Length() > 0 ? 2 : 1) - f.GetHeight() * ks) * 0.5;
+
+				for(int k = 0; k < 2; k++)
+				{
+					String s = PDA_Text.Fit(f, k == 0 ? l1 : l2, room, ns);
+					if(s.Length() == 0) continue;
+
+					PDA_Text.Draw(f, s, flip ? inner - f.StringWidth(s) * ns : inner, ny, col, ns, false, a, 0, sk.ringScale);
+					ny += lineH;
+				}
+
+				String n = PDA_Text.Fit(f, note, room, ks);
+				DrawNote(f, n, flip ? inner - f.StringWidth(n) * ks : inner, ny, ks, alpha, sk);
 			}
 		}
 	}

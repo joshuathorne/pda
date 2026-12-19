@@ -51,6 +51,15 @@ GAMES = {
     'zion': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/D4Z - Doom 4 - Zion/ZION_HD.pk3'],
     'd4v': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/D4V - Doom 4  - Vanilla/D4V2.wad',
             'Mods/D4V - Doom 4  - Vanilla/BTSX1D4V.wad', 'Mods/D4V - Doom 4  - Vanilla/BTSX2D4V.wad'],
+    # Weapon mods over Doom II, as roms/Doom - <name>.zdl load them; each pk3 is cut from Repos/ by
+    # E:/tmp/weaponmods/build_pk3.py and named by its commit.
+    'ro': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Russian Overkill/russian-overkill-c984fe7d.pk3'],
+    'guncaster': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Guncaster/the-guncaster-5f44fc75.pk3'],
+    'trailblazer': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Trailblazer/the-trailblazer-a7b7d68a.pk3'],
+    'painslayer': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Painslayer/painslayer-a6e338d4.pk3'],
+    'metadoom': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/MetaDoom/metadoom-dev-638444f1.pk3'],
+    'hd': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Hideous Destructor/hideousdestructor-2e4e6867.pk3'],
+    'bdoom': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Beautiful Doom/beautiful-doom-96fcd0ce.pk3'],
 }
 
 # A pk3's filter/<name>/ folders a game reads, least specific first; a later one overrides within its archive.

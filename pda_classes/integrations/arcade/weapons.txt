@@ -38,8 +38,12 @@ class CSH_Armory ui
 
 	// IN HAND steps a loaded gun plays past a jump, which ZScript cannot follow (it shows no state's action), from
 	// the running game's rows of pda_weapon_walks.txt (tools/make_weapon_walks.py): CLASS|LABEL|MODE upper-cased,
-	// and the step's "LUMP TICS" pairs.
-	private Array<String> walkKey, walkFrames;
+	// the step's "LUMP TICS" pairs, and for a step drawn on overlay layers each frame's layer group.
+	private Array<String> walkKey, walkFrames, walkLayers;
+
+	// The labels each weapon's overlay layers ran from (the lump's `chain` rows), walked by the pda_dev readout:
+	// the upper-cased class, the label.
+	private Array<String> chainCls, chainLabel;
 
 	// Pickup model angle sheets PB ships in GRAPHICS/voxel-sprite-renders, listed by tools/make_weapon_models.py;
 	// ZScript cannot render a model in a menu.
@@ -143,30 +147,87 @@ class CSH_Armory ui
 	// to the idle. "" when the step's own walk is right.
 	String WalkAt(int i, String label, String mode) const
 	{
-		if(i < 0 || i >= classes.Size() || label.Length() == 0) return "";
+		int k = WalkRow(i, label, mode);
+		return k >= 0 ? walkFrames[k] : "";
+	}
+
+	// Each frame's layer group of that step, one per WalkAt pair (PDA_WeaponView.AddStep's `layers`); "" when its
+	// frames draw from the weapon layer alone.
+	String LayersAt(int i, String label, String mode) const
+	{
+		int k = WalkRow(i, label, mode);
+		return k >= 0 ? walkLayers[k] : "";
+	}
+
+	private int WalkRow(int i, String label, String mode) const
+	{
+		if(i < 0 || i >= classes.Size() || label.Length() == 0) return -1;
 
 		String want = String.Format("%s|%s|%s", classes[i], label, mode);
 		want = want.MakeUpper();
 
 		for(int k = 0; k < walkKey.Size(); k++)
-			if(walkKey[k] == want) return walkFrames[k];
+			if(walkKey[k] == want) return k;
+
+		return -1;
+	}
+
+	// The labels weapon i's overlay layers ran from, for the pda_dev readout (PDA_WeaponView.DumpChain).
+	int ChainCount(int i) const
+	{
+		if(i < 0 || i >= classes.Size()) return 0;
+
+		String c = classes[i];
+		c = c.MakeUpper();
+
+		int n = 0;
+		for(int k = 0; k < chainCls.Size(); k++)
+			if(chainCls[k] == c) n++;
+
+		return n;
+	}
+
+	String ChainAt(int i, int n) const
+	{
+		if(i < 0 || i >= classes.Size()) return "";
+
+		String c = classes[i];
+		c = c.MakeUpper();
+
+		for(int k = 0; k < chainCls.Size(); k++)
+		{
+			if(chainCls[k] != c) continue;
+			if(n-- == 0) return chainLabel[k];
+		}
 
 		return "";
 	}
 
+	// Rows CLASS;LABEL;MODE;FRAMES[;LAYERS] once ForGame drops the game; MODE chain lists a label for the readout.
 	private void ReadWalks()
 	{
 		let walks = CSH_GenLump.ForGame("pda_weapon_walks.txt");
 
+		Array<String> f;
+
 		for(int i = 0; i < walks.Size(); i++)
 		{
-			Array<String> f;
+			// Split appends and never clears (zstring.cpp:1265-1291).
+			f.Clear();
 			walks.RowAt(i).Split(f, ";");
 			if(f.Size() < 4 || f[3].Length() == 0) continue;
+
+			if(f[2] ~== "chain")
+			{
+				chainCls.Push(f[0].MakeUpper());
+				chainLabel.Push(f[1]);
+				continue;
+			}
 
 			String key = String.Format("%s|%s|%s", f[0], f[1], f[2]);
 			walkKey.Push(key.MakeUpper());
 			walkFrames.Push(f[3]);
+			walkLayers.Push(f.Size() > 4 ? f[4] : "");
 		}
 	}
 

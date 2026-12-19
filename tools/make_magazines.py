@@ -25,7 +25,23 @@ MODS = os.path.join(ROOT, "..", "..", "..", "Mods")
 
 DEFAULT = ["Ashes/Ashes2063Enriched2_23.pk3", "Ashes/AshesAfterglow1_10.pk3",
            "Brutal Wolfenstein/Brutal Wolfenstein 7.0 - Final.pk3", "Doom 64 - Unseen Evil/D64UnseenEvil-v1.0.3.pk3",
-           "Siren/Siren - Episode One.pk3", "Total Chaos/totalchaos.pk3"]
+           "Siren/Siren - Episode One.pk3", "Total Chaos/totalchaos.pk3",
+           # The weapon mods over Doom, as tools/games.py names them.
+           "Russian Overkill/russian-overkill-c984fe7d.pk3", "Guncaster/the-guncaster-5f44fc75.pk3",
+           "Trailblazer/the-trailblazer-a7b7d68a.pk3", "Painslayer/painslayer-a6e338d4.pk3",
+           "MetaDoom/metadoom-dev-638444f1.pk3", "Hideous Destructor/hideousdestructor-2e4e6867.pk3",
+           "Beautiful Doom/beautiful-doom-96fcd0ce.pk3"]
+
+# Weapons whose second ammo the code gives and takes like a magazine, but which holds a charge or a count that no
+# reload fills (Russian Overkill, zscript/Weapons/...): a NEW GAME must not fill it, and ARMORY shows no magazine.
+METERS = {
+    "mutilator": "Set 2/Mutilator/Weapon.zsc:51, :181-221: MutilatorCounter, a charge Alt builds and the blast clears",
+    "powercube": "Set 3/Powercube/Weapon.zsc:57, :90-99: CubeAmmo refills by itself; Reload loads nothing into it",
+    "pushka": "Set 1/Pushka/Weapon.zsc:41, :172: PushkaBurst, a burst count Reload sets with no shell taken",
+    "stachanov": "Set 1/Stachanov/Weapon.zsc:52, :255-259: MinibeliskCharge, built 8 cells at a time while charging",
+    "steamroller": "Set 3/Steamroller/Weapon.zsc:58, :149-161: SteamrollMag, the alt fire's sticky bombs",
+    "violator": "Set 3/Violator/Weapon.zsc:67, :213-225, :293-295: ViolatorCharge, built and spent by the firestorm",
+}
 
 SCAN_EXT = (".zs", ".zsc", ".zc", ".txt", ".dec")
 DECORATE = re.compile(r"(?i)(^|/)(decorate|zscript)")
@@ -98,7 +114,9 @@ def rows(table):
         taken = {t.lower() for b in blocks for t in TAKE.findall(b)}
         ways = [(mag, res) for mag, res in ((a1, a2), (a2, a1)) if mag.lower() in given and res.lower() in taken]
         # Moving rounds both ways names no magazine.
-        if len(ways) == 1:
+        if ways and key in METERS:
+            print("skipped %s: %s" % (name, METERS[key]))
+        elif len(ways) == 1:
             mag, res = ways[0]
             found[name] = (mag, res, size(mag, blocks))
         elif ways:

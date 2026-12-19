@@ -16,9 +16,9 @@ THRESH = 132            # grid pixel is on at or above this coverage (0-255)
 
 INK = (222, 236, 240)
 
-# (path under graphics/, codepoint). Six glyphs differ from make_icons.py's, whose detail
+# (path under graphics/, codepoint). Seven glyphs differ from make_icons.py's, whose detail
 # blurs at 18x18: map->table-cells, khanda->crosshairs, hand-fist->star, gear->sliders,
-# compass->map, circle-play->play. Coverage reads best between 25% and 52%.
+# compass->map, circle-play->play, volume-xmark->volume-off. Coverage reads best between 25% and 52%.
 ICONS = [
     ("pdaicon/csh_tab_results",   0xF080),   # chart-bar
     ("pdaicon/csh_tab_bestiary",  0xF54C),   # skull
@@ -38,6 +38,13 @@ ICONS = [
     ("pdaicon/pda_tab_newgame",   0xF04B),   # play
     ("pdaicon/pda_tab_replaceui", 0xF362),   # arrow-right-arrow-left
     ("pdaicon/pda_tab_layout",    0xF5CB),   # vector-square
+    ("pdaicon/pda_tab_modsettings", 0xF12E), # puzzle-piece
+    ("pdaicon/pda_tab_help",      0xF05A),   # circle-info
+    # The master volume's speaker by its level (PDA_Volume). Silent is the bare speaker: volume-xmark's x blurs
+    # into a block at 18x18.
+    ("pdaicon/pda_volume_high",   0xF028),   # volume-high
+    ("pdaicon/pda_volume_low",    0xF027),   # volume-low
+    ("pdaicon/pda_volume_off",    0xF026),   # volume-off
 ]
 
 

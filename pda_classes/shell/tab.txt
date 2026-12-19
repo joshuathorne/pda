@@ -26,6 +26,13 @@ class PDA_Tab ui
 	// characters. "" draws a label-only tab.
 	virtual String Icon() { return ""; }
 
+	// A picture of the game's own that stands in for Icon(): every navigation draws it in its own colors and plays its
+	// ANIMDEFS frames while the destination is open or under the pointer. Invalid for none.
+	virtual TextureID Picture() { TextureID none; return none; }
+
+	// A small line under the name on the rail ("MOD SETTINGS", PDA_MenuDoorTab); "" for none.
+	virtual String Note() { return ""; }
+
 	// Rail order, ascending. Ties break on Label, then class name.
 	virtual int Order() { return 100; }
 

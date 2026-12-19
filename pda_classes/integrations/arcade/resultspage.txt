@@ -150,7 +150,7 @@ class CSH_ResultsPage : PDA_Page
 
 		double scl = (bar ? 0.26 : 0.22) * u;
 		double ty = PMidTop(f, scl, r.y, r.h);
-		double end = PDA_Chrome.Status(f, skin, live, r.x - (bar ? 16 : 12) * u, ty, u, PScale(f, scl), 1.0, r.h);
+		double end = PDA_Chrome.Status(f, skin, live, lay.FootLeft() - (bar ? 16 : 12) * u, ty, u, PScale(f, scl), 1.0, r.h);
 
 		if(bar)
 		{

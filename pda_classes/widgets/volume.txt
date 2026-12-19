@@ -1,0 +1,222 @@
+// PDA_Volume: the master volume (snd_mastervolume) as a speaker in the footer's row, beside the button. A click on the
+// speaker shows its slider in a panel above it: a press on the track sets the volume under the pointer and holds the
+// handle, the wheel over either steps it, and while it shows the arrows step it and Enter, Esc or a click elsewhere
+// put it away. The page places it each frame (PDA_Layout.REG_SPEAKER) and routes the input (PDA_Page).
+class PDA_Volume ui
+{
+	// Design units: the panel's least width and its height, its gap above the speaker and its padding; the track's width, the
+	// handle's size, the value's height, its gap to the track and the least room beside it; the default's tick.
+	const PANEL_W = 72.0;
+	const PANEL_H = 248.0;
+	const PANEL_GAP = 10.0;
+	const PANEL_PAD = 16.0;
+	const TRACK_W = 10.0;
+	const HANDLE_W = 30.0;
+	const HANDLE_H = 14.0;
+	const VALUE_PX = 20.0;
+	const VALUE_GAP = 12.0;
+	const VALUE_EDGE = 8.0;
+	const NOTCH_W = 7.0;
+
+	// The speaker's icon over the row's height.
+	const ICON_K = 0.6;
+
+	// One step of the wheel or an arrow, of the whole range.
+	const STEP = 0.05;
+
+	// The speaker, the panel, the value's top and the track as last placed, screen pixels; the track runs bottom
+	// (silent) to top.
+	private PDA_Rect button, panel;
+	private double valueY, valueScl, trackX, trackY, trackH, u;
+
+	bool open;
+	bool held;
+	bool hot;
+
+	ui static PDA_Volume Create()
+	{
+		let v = new("PDA_Volume");
+		v.button = PDA_Rect.Make(0, 0, 0, 0);
+		v.panel = PDA_Rect.Make(0, 0, 0, 0);
+		return v;
+	}
+
+	// The engine's master volume, 0 to 1 (i_sound.cpp, snd_mastervolume); null where the engine has none.
+	ui static CVar Master() { return CVar.FindCVar('snd_mastervolume'); }
+
+	// The speaker in `r`, the panel standing on it, as wide as "100%" in `f` needs, the value and the track inside the
+	// skin's panel art; an empty `r` takes it away.
+	void Place(PDA_Rect r, double unit, PDA_Skin sk, Font f)
+	{
+		u = unit;
+		button.Set(r.x, r.y, r.w, r.h);
+
+		if(r.Empty() || !Master() || !f)
+		{
+			button.Set(0, 0, 0, 0);
+			open = false;
+			held = false;
+		}
+
+		valueScl = f ? PDA_Text.Scale(f, VALUE_PX, u) : 0.0;
+		double valueW = f ? f.StringWidth("100%") * valueScl : 0.0, valueH = f ? f.GetHeight() * valueScl : 0.0;
+
+		double pw = max(PANEL_W * u, valueW + VALUE_EDGE * u * 2), ph = PANEL_H * u;
+		panel.Set(button.MidX() - pw * 0.5, button.y - PANEL_GAP * u - ph, pw, ph);
+
+		let art = sk ? sk.panelArt : null;
+		double padTop = max(PANEL_PAD, art ? art.top : 0.0) * u, padBot = max(PANEL_PAD, art ? art.bottom : 0.0) * u;
+
+		valueY = panel.y + padTop;
+		trackX = panel.MidX() - TRACK_W * u * 0.5;
+		trackY = valueY + valueH + VALUE_GAP * u;
+		trackH = max(1.0, panel.Bottom() - padBot - trackY);
+	}
+
+	// The speaker's width in a row `h` tall: square, or wide enough for the skin's button art to keep its ends whole
+	// round the icon (PDA_Chrome.Plate scales the art as here).
+	ui static double Width(PDA_Skin sk, double h, double u)
+	{
+		let art = sk ? sk.buttonArt : null;
+		if(!art) return h;
+
+		double s = u * clamp(h / (PDA_Chrome.BUTTON_H * u), 0.5, 1.0);
+		return max(h, (art.left + art.right) * s + h * ICON_K);
+	}
+
+	bool Shown() const { return !button.Empty(); }
+
+	bool OnButton(double mx, double my) const { return Shown() && button.Contains(mx, my); }
+
+	// The speaker, or the panel while it shows.
+	bool Over(double mx, double my) const
+	{
+		return OnButton(mx, my) || (open && Shown() && panel.Contains(mx, my));
+	}
+
+	// A click at mx, my: the speaker shows or puts away the panel; a press on the panel's track takes the handle.
+	void Press(double mx, double my)
+	{
+		if(OnButton(mx, my))
+		{
+			open = !open;
+			Menu.MenuSound(open ? "menu/choose" : "menu/backup");
+			return;
+		}
+
+		if(!open || !panel.Contains(mx, my)) return;
+
+		held = true;
+		Hold(my);
+	}
+
+	// The handle under the pointer, while the button stays down.
+	void Hold(double my)
+	{
+		if(held) Set(1.0 - (my - trackY) / trackH, "drag");
+	}
+
+	// The button came up: the handle lets go with a sound at the new volume.
+	void Release()
+	{
+		if(!held) return;
+
+		held = false;
+		Menu.MenuSound("menu/change");
+	}
+
+	// `steps` of STEP up (positive) or down, with a sound at the new volume; shows the panel.
+	void Nudge(int steps, String how)
+	{
+		let c = Master();
+		if(!c || steps == 0) return;
+
+		open = true;
+		Set(round(c.GetFloat() / STEP + steps) * STEP, how);
+		Menu.MenuSound("menu/change");
+	}
+
+	void Close()
+	{
+		open = false;
+		held = false;
+	}
+
+	// Writes the volume. Engine cvars change only from menu code: input events and, on UZDoom 5, the Drawer
+	// (PDA_Page.DrainInput and PerformClick run in both).
+	private void Set(double v, String how)
+	{
+		let c = Master();
+		if(!c) return;
+
+		v = clamp(v, 0.0, 1.0);
+		if(v ~== c.GetFloat()) return;
+
+		c.SetFloat(v);
+
+		if(PDA_Report.On()) PDA_Report.Note(String.Format("VOLUME snd_mastervolume %.2f (%s)", v, how));
+	}
+
+	// The speaker, its icon for the volume, and the panel while it shows. `mx`, `my` is the pointer, `live` whether
+	// there is one.
+	void Draw(Font f, PDA_Skin sk, double mx, double my, bool live)
+	{
+		let c = Master();
+		if(!f || !sk || !c || !Shown()) return;
+
+		double v = clamp(c.GetFloat(), 0.0, 1.0);
+		hot = live && OnButton(mx, my);
+
+		PDA_Chrome.Plate(f, sk, "", button.x, button.y, button.w, button.h, u, hot || open, 1.0);
+
+		String path = v <= 0.0 ? "graphics/pdaicon/pda_volume_off.png"
+					: v < 0.5 ? "graphics/pdaicon/pda_volume_low.png" : "graphics/pdaicon/pda_volume_high.png";
+
+		double side = button.h * ICON_K;
+		Stencil(sk.ResolveIcon(path), PDA_Rect.Make(button.MidX() - side * 0.5, button.MidY() - side * 0.5, side, side),
+				hot || open ? sk.ink : sk.inkDim);
+
+		if(open) DrawPanel(f, sk, c, v);
+	}
+
+	private void DrawPanel(Font f, PDA_Skin sk, CVar c, double v)
+	{
+		// Opaque under the skin's panel, which lets the page show through: the panel stands over a destination's rows.
+		PDA_Clip.Fill(sk.glass, 1.0, int(panel.x), int(panel.y), int(panel.w), int(panel.h));
+		PDA_Chrome.Panel(panel.x, panel.y, panel.w, panel.h, u, sk, 1.0);
+
+		PDA_Text.Draw(f, String.Format("%d%%", int(round(v * 100))), panel.MidX(), valueY, Font.CR_WHITE,
+					  valueScl, true, 1.0, 0, sk.ringScale);
+
+		// The track, filled from the bottom to the volume, as PDA_Chrome.Meter fills a row's.
+		double tw = TRACK_W * u, fillH = trackH * v;
+		PDA_Clip.Fill(sk.inkDim, 0.20, int(trackX), int(trackY), max(1, int(tw)), max(1, int(trackH)));
+		PDA_Clip.Fill(sk.accent, 0.80, int(trackX), int(trackY + trackH - fillH), max(1, int(tw)), max(1, int(fillH)));
+
+		// The default as a tick beside the track, where the engine reads one (UZDoom 5).
+		if(PDA_EngineCaps.Differs(c) >= 0)
+		{
+			double dy = trackY + trackH * (1.0 - clamp(PDA_EngineCaps.DefaultFloat(c), 0.0, 1.0));
+			PDA_Clip.Fill(sk.inkDim, 0.9, int(trackX + tw + 3 * u), int(dy - 1 * u), max(1, int(NOTCH_W * u)),
+						  max(1, int(2 * u)));
+		}
+
+		// The handle, haloed in the well as SETTINGS draws a slider's.
+		double hw = HANDLE_W * u, hh = HANDLE_H * u;
+		double hx = panel.MidX() - hw * 0.5, hy = trackY + trackH * (1.0 - v) - hh * 0.5;
+		Color knob = held ? sk.accent : sk.ink;
+
+		PDA_Chrome.Body(hx - 1 * u, hy - 1 * u, hw + 2 * u, hh + 2 * u, u, sk, sk.well, 1.0, sk.well, 0.0);
+		PDA_Chrome.Body(hx, hy, hw, hh, u, sk, knob, 1.0, knob, 1.0);
+	}
+
+	// `ic` fitted in `r` as a stencil in `ink`.
+	private ui static void Stencil(TextureID ic, PDA_Rect r, Color ink)
+	{
+		let fit = PDA_Viewport.FitIn(r, ic);
+		if(!fit) return;
+
+		Screen.DrawTexture(ic, false, fit.x, fit.y, DTA_DestWidthF, fit.w, DTA_DestHeightF, fit.h, DTA_TopLeft, true,
+						   DTA_FillColor, int(ink) & ~(255 << 24));
+	}
+}

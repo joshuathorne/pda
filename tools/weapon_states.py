@@ -24,7 +24,8 @@ INCLUDE = re.compile(r'(?im)^[ \t]*#include[ \t]+(?:"([^"]+)"|([^\s"]+))')
 def archive_files(p, filters):
     """full name -> bytes reader of one archive, as the engine names its lumps: a pk3 whose every file sits in one
     folder loses that folder (FResourceFile::FindCommonFolder, resourcefile.cpp:415), its filter/<name>/ folders
-    for this game override the root, least specific first; a WAD's lumps go by their eight-character names."""
+    for this game override the root by full name, least specific first; a WAD's lumps go by their eight-character
+    names. '#roots' lists every root-level lump in the engine's order, a filter's after the archive's own."""
     out = {}
     if p.suffix.lower() == '.wad':
         data = p.read_bytes()
@@ -52,12 +53,17 @@ def archive_files(p, filters):
                 continue
             path, rank = parts[2], 1 + filters.index(parts[1].lower())
         ranked.append((rank, path, n))
-    for _rank, path, n in sorted(ranked, key=lambda r: (r[0], r[1].lower())):
+    ranked.sort(key=lambda r: (r[0], r[1].lower()))
+    for _rank, path, n in ranked:
         out[path.lower()] = (lambda z=z, n=n: z.read(n))
-    # Root files are lumps by their short names: zscript.txt is ZSCRIPT.
-    for path in list(out):
-        if '/' not in path and not path.startswith('#'):
-            out.setdefault('#roots', []).append(('%s:%s' % (p.name, path), os.path.splitext(path)[0], out[path]))
+    # Root files are lumps by their short names: zscript.txt is ZSCRIPT. A filter's root file stays a lump of its own
+    # after the archive's (FResourceFile::FilterLumps renames it and moves it to the end, resourcefile.cpp:496-540),
+    # and every ZSCRIPT lump compiles (thingdef.cpp:424): Guncaster's filter/Game-Doom/Zscript.txt and Hideous
+    # Destructor's filter/doom.id/zscript.zs beside their root ones. An #include still finds the last (`out`).
+    for _rank, path, n in ranked:
+        if '/' not in path:
+            out.setdefault('#roots', []).append(('%s:%s' % (p.name, n[len(common):].lower()),
+                                                 os.path.splitext(path)[0].lower(), (lambda z=z, n=n: z.read(n))))
     return out
 
 
@@ -150,7 +156,7 @@ FLOW = {'goto', 'loop', 'stop', 'wait', 'fail'}
 
 
 class State:
-    __slots__ = ('sprite', 'frame', 'tics', 'action', 'args', 'block', 'flow', 'target', 'line', 'first')
+    __slots__ = ('sprite', 'frame', 'tics', 'action', 'args', 'block', 'flow', 'target', 'line', 'first', 'ox', 'oy')
 
     def __init__(self, sprite, frame, tics, action, args, block, line, first):
         self.sprite = sprite        # upper-case four characters; "####" keeps the sprite, "----" sprite and frame
@@ -163,6 +169,7 @@ class State:
         self.target = None          # goto text, or the loop's state index
         self.line = line
         self.first = first          # index of the first state of its line: a jump offset counts from it
+        self.ox = self.oy = 0       # Offset(x, y): misc1/misc2, set on the psprite when nonzero (p_pspr.cpp:537-547)
 
 
 class Klass:
@@ -371,6 +378,7 @@ def parse_states(k, text, base_line):
 
         # DECORATE reads flags and the action on the frame's own line, except a `{` block
         # (thingdef_states.cpp:263); ZScript ends the frame at `;` or the block.
+        ofs = (0, 0)
         while True:
             p = sc.peek()
             if not p or (p[1] and not k.zs):
@@ -380,7 +388,10 @@ def parse_states(k, text, base_line):
                 sc.next()
             elif pl in ('light', 'offset') and sc.peek(1) and sc.peek(1)[0] == '(':
                 sc.next()
-                sc.balanced('(', ')')
+                inner = sc.balanced('(', ')')
+                nums = re.findall(r'-?\d+(?:\.\d+)?', inner)
+                if pl == 'offset' and len(nums) >= 2:
+                    ofs = (float(nums[0]), float(nums[1]))
             else:
                 break
 
@@ -403,7 +414,9 @@ def parse_states(k, text, base_line):
 
         first = len(k.states)
         for ch in frames:
-            k.states.append(State(sprite, frame_index(ch), tics, action, args, block, line, first))
+            st = State(sprite, frame_index(ch), tics, action, args, block, line, first)
+            st.ox, st.oy = ofs
+            k.states.append(st)
         if len(k.states) > first:
             attach(first)
             before[0] = k.states[-1]
@@ -426,8 +439,10 @@ class Game:
         self.game = game
         self.classes = {}
         self.arcs = [archive_files(p, filters_of(game)) for p in archives(game, engine=True)]
+        # (name, text, zscript) of every compiled script; psprites.constants reads their enums and consts.
+        self.scripts = loaded_scripts(game)
         # The first definition of a name stands: ZScript refuses a second and DECORATE renames it.
-        for path, src, _zs in loaded_scripts(game):
+        for path, src, _zs in self.scripts:
             heads = list(HEAD.finditer(src))
             for i, h in enumerate(heads):
                 end = heads[i + 1].start() if i + 1 < len(heads) else len(src)

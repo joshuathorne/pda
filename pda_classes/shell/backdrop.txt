@@ -1,0 +1,161 @@
+// PDA_Backdrop: what shows behind the device where the game shows its own screens, in place of the theme's ground.
+// Opening (pda_backdrop_opening): the engine draws its title under the menu, a TITLEMAP when an archive holds one
+// (VkDoom d_main.cpp:1516-1520; Project Brutality's, and Ravik's sounds' after it), else the title page, credits and
+// demos. NATIVE draws the title picture over it, MOD lets that title show, PDA covers it with the theme's ground.
+// Intermission (pda_backdrop_intermission): NATIVE lets the intermission picture the status screen draws show, MOD runs
+// the game's own status screen class under the device instead (PDA_StatusScreen), PDA covers it. In a level the
+// theme's ground always shows.
+class PDA_Backdrop ui
+{
+	enum EBackdrop
+	{
+		BACK_NATIVE,
+		BACK_MOD,
+		BACK_PDA,
+	}
+
+	// The title picture, looked up once (Lookup).
+	private TextureID picture;
+	private bool looked;
+
+	ui static PDA_Backdrop Create() { return new("PDA_Backdrop"); }
+
+	// How much of the game's title shows through the ground, 0 to 1: pda_opening_art, or 0 for the theme's.
+	ui static double Opening()
+	{
+		return pda_backdrop_opening == BACK_PDA ? 0.0 : clamp(pda_opening_art, 0.0, 1.0);
+	}
+
+	// How much of the intermission shows through the ground, 0 to 1: pda_inter_art, or 0 for the theme's.
+	ui static double Intermission()
+	{
+		return pda_backdrop_intermission == BACK_PDA ? 0.0 : clamp(pda_inter_art, 0.0, 1.0);
+	}
+
+	// The status screen class the game gives for a single player's intermission when it is its own: the
+	// `statscreen_single` (gi.cpp:477) of the MAPINFO or ZMAPINFO loaded last among those naming a StatusScreen that is
+	// neither the device's nor the engine's (Project Brutality's PB_DoomStatusScreen); null when none does.
+	ui static class<StatusScreen> ModScreen()
+	{
+		Array<int> lumps;
+		Array<String> vals;
+		Givers("statscreen_single", lumps, vals);
+
+		class<StatusScreen> found;
+		int at = -1;
+
+		for(int i = 0; i < vals.Size(); i++)
+		{
+			if(lumps[i] < at || vals[i] ~== "DoomStatusScreen" || vals[i] ~== "RavenStatusScreen") continue;
+
+			Name n = vals[i];
+			class<StatusScreen> cls = (class<StatusScreen>)(n);
+			if(!cls || (class<PDA_StatusScreen>)(cls)) continue;
+
+			found = cls;
+			at = lumps[i];
+		}
+
+		return found;
+	}
+
+	// The title picture over the whole screen as the engine draws its title page (VkDoom d_main.cpp:1328-1338,
+	// D_PageDrawer), on the skin's ground; nothing unless pda_backdrop_opening is BACK_NATIVE.
+	void Draw(double W, double H, PDA_Skin sk)
+	{
+		if(pda_backdrop_opening != BACK_NATIVE || !sk) return;
+
+		if(!looked)
+		{
+			looked = true;
+			picture = Lookup();
+
+			if(PDA_Report.On())
+				PDA_Report.Note("BACKDROP title picture " .. (picture.IsValid() ? TexMan.GetName(picture) : "none"));
+		}
+
+		if(!picture.IsValid()) return;
+
+		Screen.Dim(sk.ground, 1.0, 0, 0, int(W), int(H));
+		Screen.DrawTexture(picture, true, 0, 0, DTA_Fullscreen, true, DTA_Masked, false);
+	}
+
+	// The title page: the `titlepage` of the MAPINFO or ZMAPINFO loaded last that gives one, else the game's
+	// (uzdoom.pk3 mapinfo/: TITLEPIC for Doom, Strife and Chex, TITLE for Heretic and Hexen); invalid when none is a
+	// picture.
+	private ui static TextureID Lookup()
+	{
+		Array<int> lumps;
+		Array<String> names;
+		Givers("titlepage", lumps, names);
+
+		String own = "";
+		int at = -1;
+
+		for(int i = 0; i < names.Size(); i++)
+		{
+			if(lumps[i] < at) continue;
+
+			own = names[i];
+			at = lumps[i];
+		}
+
+		names.Clear();
+		if(own.Length() > 0) names.Push(own);
+		names.Push("TITLEPIC");
+		names.Push("TITLE");
+
+		for(int i = 0; i < names.Size(); i++)
+		{
+			TextureID t = TexMan.CheckForTexture(names[i], TexMan.Type_MiscPatch);
+			if(t.IsValid()) return t;
+		}
+
+		TextureID none;
+		return none;
+	}
+
+	// Each MAPINFO and ZMAPINFO lump that gives `key`, and the value it gives.
+	private clearscope static void Givers(String key, out Array<int> lumps, out Array<String> vals)
+	{
+		lumps.Clear();
+		vals.Clear();
+
+		for(int pass = 0; pass < 2; pass++)
+		{
+			String lump = pass == 0 ? "MAPINFO" : "ZMAPINFO";
+
+			for(int l = Wads.FindLump(lump); l >= 0; l = Wads.FindLump(lump, l + 1))
+			{
+				String v = Value(Wads.ReadLump(l), key);
+				if(v.Length() == 0) continue;
+
+				lumps.Push(l);
+				vals.Push(v);
+			}
+		}
+	}
+
+	// The quoted value of the last line of `text` that starts with `key`, or "". Lines behind // are notes.
+	private clearscope static String Value(String text, String key)
+	{
+		String found = "";
+
+		Array<String> lines;
+		text.Split(lines, "\n");
+
+		for(int k = 0; k < lines.Size(); k++)
+		{
+			String t = lines[k];
+			t.StripLeftRight();
+
+			if(t.Left(2) == "//" || t.MakeLower().IndexOf(key) != 0) continue;
+
+			int open = t.IndexOf("\"");
+			int close = open < 0 ? -1 : t.IndexOf("\"", open + 1);
+			if(close > open + 1) found = t.Mid(open + 1, close - open - 1);
+		}
+
+		return found;
+	}
+}

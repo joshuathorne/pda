@@ -126,6 +126,17 @@ nosave bool pda_mainmenu = false;
 // Count-up animation when a page opens.
 nosave bool  pda_reveal       = true;
 
+// What shows behind the device where the game shows its own screens (PDA_Backdrop.EBackdrop): 0 the game's own picture,
+// 1 a mod's own screen, 2 the theme's ground. In a level the theme's ground shows.
+// Opening: 0 the title picture, 1 the title screen the engine runs (a mod's title map, else the title picture and
+// demos). Intermission: 0 the intermission picture, 1 the game's own status screen where it has one.
+nosave int   pda_backdrop_opening      = 1;
+nosave int   pda_backdrop_intermission = 0;
+
+// How much of the game's title or intermission shows behind the device, 0 to 1.
+nosave float pda_opening_art  = 0.6;
+nosave float pda_inter_art    = 0.6;
+
 // Opens every BESTIARY, ARMORY and EQUIPMENT entry for viewing; kill counts stay real.
 nosave bool  pda_unlock_all   = false;
 nosave noarchive float pda_reveal_speed = 1.0;
@@ -157,8 +168,8 @@ nosave int		pda_map_overlay_view	= 1;
 // Draws the device map over the engine automap.
 nosave bool		pda_map_overlay			= true;
 
-// ARMORY in-hand loop, tics: the weapon held before it fires, held between actions, and the least a fire
-// step runs (a shorter shot repeats into a burst).
+// ARMORY in-hand loop, tics: the weapon held before it fires and at its raised sights, held between actions, and
+// the least a fire step runs (a shorter shot repeats into a burst).
 nosave noarchive int	pda_armory_hold		= 35;
 nosave noarchive int	pda_armory_gap		= 10;
 nosave noarchive int	pda_armory_burst	= 14;

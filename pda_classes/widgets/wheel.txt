@@ -261,9 +261,10 @@ class PDA_Wheel : PDA_Tabs
 						  int(py - ico * 0.75), int(ico * 1.5), int(ico * 1.5));
 
 		TextureID ic = sk.ResolveIcon(icons[i]);
+		let ir = PDA_Rect.Make(px - ico * 0.5, py - ico * 0.5, ico, ico);
 
-		if(ic.IsValid())
-			NavIcon(sk, PDA_Rect.Make(px - ico * 0.5, py - ico * 0.5, ico, ico), ic, on, (on || hot ? 1.0 : 0.72) * alpha);
+		if(!DrawPicture(i, ir, on || hot, (on || hot ? 1.0 : 0.72) * alpha) && ic.IsValid())
+			NavIcon(sk, ir, ic, on, (on || hot ? 1.0 : 0.72) * alpha);
 
 		// Name, its outer end at LABEL_OUT. It reads left to right on either side.
 		// At most CROWD of the space between two spokes, half way along the names.
@@ -291,12 +292,43 @@ class PDA_Wheel : PDA_Tabs
 		// Past the spread a spoke is its icon alone.
 		alpha *= clamp(Shown(ang, step) * 2.0 - 1.0, 0.0, 1.0);
 
+		// A name with a note (PDA_Tabs.Note) gives up some of its size; the note runs under it, both ending at LABEL_OUT.
+		String note = Note(i);
+		double ks = 0, kw = 0;
+
+		if(note.Length() > 0)
+		{
+			scl *= NOTED_NAME;
+			wide *= NOTED_NAME;
+			ks = scl * NOTE_K;
+			kw = f.StringWidth(note) * ks;
+
+			if(kw > room)
+			{
+				ks *= room / kw;
+				kw = room;
+			}
+		}
+
+		// The pair centers on the spoke: the name above its line by half the note, the note below by half the name.
+		double lift = f.GetHeight() * ks * 0.5;
 		double from = LABEL_OUT * u - wide;
-		double nx = cx + c * from, ny = cy + s * from;
+		double nx = cx + c * from + s * lift, ny = cy + s * from - c * lift;
 
 		Along(f, said, nx, ny, ang, scl, col, alpha, true);
 		Along(f, said, nx, ny, ang, scl, col, alpha, false);
+
+		if(note.Length() == 0) return;
+
+		double drop = f.GetHeight() * scl * 0.5;
+		double kx = cx + c * (LABEL_OUT * u - kw) - s * drop, ky = cy + s * (LABEL_OUT * u - kw) + c * drop;
+
+		Along(f, note, kx, ky, ang, ks, PDA_Text.Tone(Font.CR_DARKGRAY), alpha, true);
+		Along(f, note, kx, ky, ang, ks, PDA_Text.Tone(Font.CR_DARKGRAY), alpha, false);
 	}
+
+	// A noted name's size over its own.
+	const NOTED_NAME = 0.8;
 
 	// Text from a point, `ang` degrees clockwise of level, or its shadow.
 	private void Along(Font f, String str, double nx, double ny, double ang, double scl, int col,

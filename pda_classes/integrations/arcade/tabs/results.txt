@@ -174,25 +174,13 @@ class CSH_TabResults : PDA_GridTab
 		// Foot strips.
 		DrawZones(f, left, floorY, u);
 
-		String set = MapsetContext();
-		double setScl = 0.26 * u;
-
 		if(Sk().header)
 		{
 			DrawElements(f, left, page.bottom + ELEMENTS_DROP * u, ELEMENTS_ICON * u, 0.28 * u, u);
-
-			if(set.Length() > 0)
-				page.PText(f, set, left, page.hintY, Font.CR_DARKGRAY, setScl, false, 1.0);
-
 			return;
 		}
 
-		double icon = HINT_ICON * u;
-		double x = DrawElements(f, left, page.hintY, icon, setScl, u);
-
-		if(set.Length() > 0)
-			page.PText(f, set, x, x > left ? page.hintY + (icon - page.PHeight(f, setScl)) / 2 : page.hintY,
-					   Font.CR_DARKGRAY, setScl, false, 1.0);
+		DrawElements(f, left, page.hintY, HINT_ICON * u, 0.26 * u, u);
 	}
 
 	// MONSTERS, ITEMS, SECRETS, KEYS, KEY DOORS, TIME, PAR TIME, TOTAL. The engine's rows (PDA_Bridge) draw only
@@ -472,15 +460,5 @@ class CSH_TabResults : PDA_GridTab
 		}
 
 		return -1;
-	}
-
-	// "32 MAPS IN THIS SET", or empty when no set is identified. The header names the set.
-	private clearscope static String MapsetContext()
-	{
-		int count = PDA_ArcData.SetMapCountNow();
-
-		if(PDA_ArcData.SetKeyNow().Length() == 0 || count <= 0) return "";
-
-		return String.Format("%d MAPS IN THIS SET", count);
 	}
 }

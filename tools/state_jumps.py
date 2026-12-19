@@ -10,6 +10,11 @@ rarer jump is a flourish (Siren's lever-action spin, 150).
 
 Action functions a game defines in ZScript are run from their source by a small interpreter; one that uses a
 construct it does not know (a loop, a switch) makes no jump.
+
+With a psprite simulator attached (`Interp.sim`, psprites.py) the interpreter also runs what the overlay layers need:
+the actions that make and move layers, void functions for their side effects, enum and const values, cvars by bare
+name, the step's buttons, invoker fields and the model's inventory as actions change them, `switch`, and loops whose
+body holds no `return` (skipped). Without one it reads as it did when the shipped single-layer rows were proven.
 """
 import re
 from pathlib import Path
@@ -148,12 +153,18 @@ def weapon_ammo(G):
 
 
 class Model:
+    # The model player's own fields, as a fresh pawn has them (PlayerPawn Health 100, player.zs); a weapon reads its
+    # owner's health bare in an action (Trailblazer's Macheterang `A_JumpIf(Health <= 75, 1)`).
+    PAWN = {'health': 100}
+    PAWN_PATHS = ('self.health', 'player.health', 'player.mo.health', 'invoker.owner.health', 'owner.health')
+
     def __init__(self, G, cvars, runner, reload):
         self.G = G
         self.cvars = cvars
         self.runner = runner
         self.reload = reload
         self.ammo = weapon_ammo(G) | refilled(G, runner)
+        self.inv = None         # lower-case class -> count as a simulator's actions set it; None reads the model alone
 
     def max_of(self, k):
         v = self.G.prop(k, 'inventory.maxamount')
@@ -170,6 +181,8 @@ class Model:
         k = self.G.get(low)
         if k is None:
             return 0
+        if self.inv is not None and low in self.inv:
+            return self.inv[low]
         if low == self.runner.name.lower():
             return 1
         if low in self.ammo:
@@ -202,11 +215,12 @@ JUMP_SURE = 240     # A_Jump chance (of 256) the walk takes
 
 
 class Interp:
-    def __init__(self, model, functions, depth=0, budget=None):
+    def __init__(self, model, functions, depth=0, budget=None, sim=None):
         self.m = model
         self.functions = functions
         self.depth = depth
         self.budget = budget if budget is not None else [BUDGET]
+        self.sim = sim          # a psprites.Sim: the calling layer's actions act on it
 
     # -- entry points
     def action(self, name, args_text):
@@ -223,10 +237,21 @@ class Interp:
         self.locals = {}
         try:
             while self.peek()[0] != 'eof':
-                self.statement()
+                self.progress(self.statement)
         except _Return as r:
             return r.value if isinstance(r.value, Target) else None
+        except _Break:
+            return None
         return None
+
+    def evaluate(self, text):
+        """The value of an expression's source text, with this interpreter's simulator and no locals."""
+        save = (getattr(self, 'toks', None), getattr(self, 'i', 0), getattr(self, 'locals', {}))
+        try:
+            self.toks, self.i, self.locals = tokenize(text), 0, {}
+            return self.expr()
+        finally:
+            self.toks, self.i, self.locals = save
 
     # -- token helpers
     def peek(self, k=0):
@@ -274,6 +299,14 @@ class Interp:
         return out
 
     # -- statements
+    def progress(self, stmt, *args):
+        """Runs one statement; a statement that reads nothing (one skipped up to a stray `)`) bails, where the loop
+        reading statements would spin forever (Russian Overkill's Violator)."""
+        at = self.i
+        stmt(*args)
+        if self.i == at:
+            raise Bail('statement at %r' % (self.peek(),))
+
     def statement(self, run=True):
         t = self.peek()
         if t == ('op', '{'):
@@ -281,7 +314,7 @@ class Interp:
             while self.peek() != ('op', '}'):
                 if self.peek()[0] == 'eof':
                     raise Bail('eof in block')
-                self.statement(run)
+                self.progress(self.statement, run)
             self.next()
             return
         if t == ('op', ';'):
@@ -310,6 +343,18 @@ class Interp:
                 if run:
                     raise _Return(val)
                 return
+            if self.sim is not None and w in ('for', 'while', 'foreach', 'do'):
+                self.skip_loop(w, run)
+                return
+            if self.sim is not None and w == 'switch':
+                self.switch(run)
+                return
+            if self.sim is not None and w in ('break', 'continue'):
+                self.next()
+                self.accept(';')
+                if run:
+                    raise _Break()
+                return
             if w in ('for', 'while', 'do', 'switch', 'foreach', 'break', 'continue', 'goto'):
                 if run:
                     raise Bail(w)
@@ -324,6 +369,87 @@ class Interp:
         else:
             self.skip_expr()
         self.accept(';')
+
+    def skip_loop(self, w, run):
+        """A loop under the simulator: skipped, its side effects lost; one whose body can return bails, since its
+        result would decide the jump."""
+        self.next()
+        if w != 'do':
+            self.expect('(')
+            self.skip_parens()
+        start = self.i
+        self.skip_statement()
+        if w == 'do' and self.accept('while'):
+            self.expect('(')
+            self.skip_parens()
+            self.accept(';')
+        if run and any(t[0] == 'id' and t[1].lower() == 'return' for t in self.toks[start:self.i]):
+            raise Bail(w)
+
+    def skip_parens(self):
+        """Past the `)` that closes an already-opened `(`."""
+        depth = 1
+        while depth:
+            t = self.next()
+            if t[0] == 'eof':
+                raise Bail('eof in parens')
+            if t == ('op', '('):
+                depth += 1
+            elif t == ('op', ')'):
+                depth -= 1
+
+    def switch(self, run):
+        """switch (value) { case X: ... } with fall-through and break; case values are evaluated in order."""
+        self.next()
+        self.expect('(')
+        val = self.expr() if run else self.skip_expr()
+        self.expect(')')
+        if not run:
+            self.skip_statement()
+            return
+        self.expect('{')
+        cases, depth, j = [], 0, self.i
+        while True:
+            t = self.toks[min(j, len(self.toks) - 1)]
+            if t[0] == 'eof':
+                raise Bail('eof in switch')
+            if t == ('op', '{'):
+                depth += 1
+            elif t == ('op', '}'):
+                if depth == 0:
+                    break
+                depth -= 1
+            elif depth == 0 and t[0] == 'id' and t[1].lower() == 'case':
+                self.i = j + 1
+                v = self.expr()
+                self.expect(':')
+                cases.append((v, self.i))
+                j = self.i
+                continue
+            elif depth == 0 and t[0] == 'id' and t[1].lower() == 'default' and self.toks[j + 1] == ('op', ':'):
+                cases.append((_DEFAULT, j + 2))
+            j += 1
+        end = j
+        at = next((pos for v, pos in cases if v is not _DEFAULT and arith('==', val, v)), None)
+        if at is None:
+            at = next((pos for v, pos in cases if v is _DEFAULT), None)
+        if at is not None:
+            self.i = at
+            try:
+                while self.i < end:
+                    t = self.peek()
+                    if t[0] == 'id' and t[1].lower() == 'case':
+                        self.next()
+                        self.skip_expr()
+                        self.expect(':')
+                        continue
+                    if t[0] == 'id' and t[1].lower() == 'default' and self.peek(1) == ('op', ':'):
+                        self.i += 2
+                        continue
+                    self.progress(self.statement)
+            except _Break:
+                pass
+        self.i = end + 1
 
     def declaration(self, run):
         # skip the type: words, <...>, [] until NAME followed by = ; ,
@@ -382,9 +508,13 @@ class Interp:
     def expr(self):
         return self.assign()
 
+    ASSIGN_OPS = ('=', '+=', '-=', '*=', '/=', '|=', '&=', '^=', '<<=', '>>=')
+
     def assign(self):
         start = self.i
         t = self.peek()
+        if self.sim is not None and self.writes_member():
+            return self.member_write()
         if t[0] == 'id' and self.peek(1)[0] == 'op' and self.peek(1)[1] in ('=', '+=', '-=', '*=', '/=', '|=', '&='):
             name = t[1].lower()
             op = self.peek(1)[1]
@@ -396,6 +526,83 @@ class Interp:
             return val
         self.i = start
         return self.ternary()
+
+    def tok(self, j):
+        return self.toks[min(j, len(self.toks) - 1)]
+
+    def writes_member(self):
+        """True when the tokens ahead are `a.b[c].d OP ...` or `a.b++`: a write to a member or an element."""
+        j = self.i
+        if self.tok(j) in (('op', '++'), ('op', '--')):
+            j += 1
+        if self.tok(j)[0] != 'id':
+            return False
+        j += 1
+        dotted = False
+        while True:
+            t = self.tok(j)
+            if t == ('op', '.') and self.tok(j + 1)[0] == 'id':
+                j += 2
+                dotted = True
+            elif t == ('op', '['):
+                depth = 0
+                while True:
+                    u = self.tok(j)
+                    if u[0] == 'eof':
+                        return False
+                    if u == ('op', '['):
+                        depth += 1
+                    elif u == ('op', ']'):
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    j += 1
+                j += 1
+                dotted = True
+            elif t == ('op', '('):
+                depth = 0
+                while True:
+                    u = self.tok(j)
+                    if u[0] == 'eof':
+                        return False
+                    if u == ('op', '('):
+                        depth += 1
+                    elif u == ('op', ')'):
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    j += 1
+                j += 1
+                if self.tok(j) != ('op', '.'):
+                    return False
+            else:
+                break
+        t = self.tok(j)
+        if self.tok(self.i) in (('op', '++'), ('op', '--')):
+            return dotted
+        return dotted and t[0] == 'op' and (t[1] in self.ASSIGN_OPS or t[1] in ('++', '--'))
+
+    def member_write(self):
+        """Applies `a.b.c OP value` under the simulator: psprite fields (psprites.PSpriteRef), invoker fields; any
+        other target is evaluated and dropped."""
+        pre = None
+        if self.peek() in (('op', '++'), ('op', '--')):
+            pre = self.next()[1]
+        lv = self.postfix(lvalue=True, last=pre is not None)
+        op = pre[0] + '=' if pre else self.next()[1]
+        if op in ('++', '--'):
+            op = op[0] + '='
+            val = 1
+        elif pre:
+            val = 1
+        else:
+            val = self.assign()
+        if isinstance(lv, _LValue):
+            cur = self.sim.read(lv.base, lv.path, lv.name)
+            new = val if op == '=' else arith(op[:-1], cur, val)
+            self.sim.write(lv.base, lv.path, lv.name, new)
+            return new
+        return val
 
     def ternary(self):
         c = self.binary(0)
@@ -415,6 +622,11 @@ class Interp:
         left = self.binary(level + 1)
         while True:
             t = self.peek()
+            if self.sim is not None and level == 6 and t[0] == 'id' and t[1].lower() == 'is':
+                self.next()
+                self.unary()
+                left = 0
+                continue
             if t[0] == 'op' and t[1] in self.LEVELS[level]:
                 self.next()
                 if t[1] == '||':
@@ -451,25 +663,34 @@ class Interp:
             return self.unary()
         return self.postfix()
 
-    def postfix(self):
+    def postfix(self, lvalue=False, last=False):
+        """A primary and its members, calls and elements. `lvalue` stops at the member an assignment writes (with
+        `last`, the chain's final member: a prefix ++) and returns it as an _LValue."""
         v, path = self.primary()
         while True:
             t = self.peek()
             if t == ('op', '.'):
                 self.next()
                 member = self.next()[1]
+                after = self.peek()
+                if lvalue and after[0] in ('op', 'eof') and (after[1] in self.ASSIGN_OPS or after[1] in ('++', '--')
+                                                            or (last and after[1] not in ('.', '(', '['))):
+                    return _LValue(v, path, str(member).lower())
                 path = (path + '.' + str(member).lower()) if path else None
-                v = self.member(path, v)
+                v = self.member(path, v, str(member).lower())
                 if self.peek() == ('op', '('):
                     self.next()
                     args = self.arglist()
                     self.expect(')')
-                    v = self.method(path, v, args)
+                    v = self.method(path, v, args, str(member).lower())
             elif t == ('op', '['):
                 self.next()
                 self.expr()
                 self.expect(']')
                 v = 0
+                if lvalue and self.peek()[0] == 'op' and (self.peek()[1] in self.ASSIGN_OPS
+                                                          or self.peek()[1] in ('++', '--')):
+                    return None
             elif t[0] == 'op' and t[1] in ('++', '--'):
                 self.next()
             else:
@@ -481,6 +702,13 @@ class Interp:
             return t[1], None
         if t == ('op', '('):
             v = self.expr()
+            if self.sim is not None and self.peek() == ('op', ','):
+                # A vector literal, (x, y) or (x, y, z).
+                parts = [v]
+                while self.accept(','):
+                    parts.append(self.expr())
+                self.expect(')')
+                return Vec(*parts[:3]), None
             self.expect(')')
             return v, None
         if t[0] == 'id':
@@ -494,6 +722,9 @@ class Interp:
                 self.next()
                 name = self.next()[1]
                 low = name.lower()
+            if self.sim is not None and self.peek() == ('op', '[') and self.peek(1)[0] == 'id' \
+                    and self.peek(2) == ('op', ']') and self.peek(3) == ('op', '('):
+                self.i += 3         # random[sfx](...): the named stream changes nothing here
             if self.peek() == ('op', '('):
                 self.next()
                 args = self.arglist()
@@ -501,12 +732,22 @@ class Interp:
                 return self.call(low, args), None
             if low in self.locals:
                 return self.locals[low], None
-            return 0, low
+            if self.sim is not None:
+                got = self.sim.name(low)
+                if got is not None:
+                    return got, low
+            return Model.PAWN.get(low, 0), low
         raise Bail('primary %r' % (t,))
 
-    def member(self, path, v):
+    def member(self, path, v, name=None):
         if isinstance(v, tuple) and v[0] == 'cvar':
             return v
+        if self.sim is not None:
+            got = self.sim.member(path, v, name)
+            if got is not None:
+                return got
+        if path in Model.PAWN_PATHS:
+            return Model.PAWN['health']
         if path in ('invoker.ammo1', 'self.ammo1'):
             return ('ammo', self.m.G.prop(self.m.runner, 'weapon.ammotype1'))
         if path in ('invoker.ammo2', 'self.ammo2'):
@@ -517,8 +758,12 @@ class Interp:
             return self.m.count(v[1])
         return 0
 
-    def method(self, path, v, args):
+    def method(self, path, v, args, name=None):
         p = path or ''
+        if self.sim is not None:
+            got = self.sim.method(self, p, v, args, name)
+            if got is not None:
+                return got
         if p.endswith('.getint') or p.endswith('.getfloat') or p.endswith('.getbool') or p.endswith('.getstring'):
             return v[1] if isinstance(v, tuple) and v[0] == 'cvar' else 0
         if p.endswith('.countinv'):
@@ -532,6 +777,10 @@ class Interp:
     # -- calls
     def call(self, low, args):
         m = self.m
+        if self.sim is not None:
+            got = self.sim.call(self, low, args)
+            if got is not None:
+                return got
         if low in ('resolvestate', 'state'):
             return target_of(argval(args, 0))
         if low == 'countinv':
@@ -564,17 +813,23 @@ class Interp:
         if low in BUILTIN_NONE:
             return None
         fn = self.functions(low)
-        # A void function returns no state and decides no condition; its side effects are the playsim's.
-        if fn is not None and fn[2] != 'void' and self.depth < 6:
+        # A void function returns no state and decides no condition; its side effects are the playsim's, which only
+        # a simulator keeps (the overlays a helper starts: Painslayer's DrawRifleOverlays).
+        if fn is not None and (fn[2] != 'void' or self.sim is not None) and self.depth < 6:
             params, body, _ret = fn
-            sub = Interp(m, self.functions, self.depth + 1, self.budget)
+            sub = Interp(m, self.functions, self.depth + 1, self.budget, self.sim)
             sub.toks, sub.i = tokenize(body), 0
-            sub.locals = bind(params, args)
+            sub.locals = bind(params, args, sub if self.sim is not None else None)
             try:
                 while sub.peek()[0] != 'eof':
-                    sub.statement()
+                    sub.progress(sub.statement)
             except _Return as r:
                 return r.value
+            except _Break:
+                return None
+            except Bail:
+                if fn[2] != 'void':
+                    raise
             return None
         return 0
 
@@ -582,6 +837,36 @@ class Interp:
 class _Return(Exception):
     def __init__(self, value):
         self.value = value
+
+
+class _Break(Exception):
+    pass
+
+
+_DEFAULT = object()     # a switch's default label
+
+
+class _LValue:
+    """The target of a member write: the object it belongs to, its dotted path and the member's name."""
+    __slots__ = ('base', 'path', 'name')
+
+    def __init__(self, base, path, name):
+        self.base = base
+        self.path = path
+        self.name = name
+
+
+class SimValue:
+    """A value only a simulator makes (an object reference, a vector): equal only to itself."""
+    __slots__ = ()
+
+
+class Vec(SimValue):
+    """A vector value under the simulator: (x, y[, z])."""
+    __slots__ = ('x', 'y', 'z')
+
+    def __init__(self, x=0, y=0, z=0):
+        self.x, self.y, self.z = x, y, z
 
 
 def target_of(v):
@@ -598,11 +883,18 @@ def target_of(v):
     return None
 
 
-def bind(params, args):
+def bind(params, args, evaluator=None):
+    """Locals of a call: defaults, then positional, then named arguments. With an `evaluator` (an Interp under a
+    simulator) a default is evaluated from its source text, so an enum default reads its value."""
     out = {}
     pos = 0
-    for name, default in params:
+    for name, default, raw in params:
         out[name] = default
+        if evaluator is not None and raw:
+            try:
+                out[name] = evaluator.evaluate(raw)
+            except (Bail, RecursionError, IndexError):
+                pass
     named = {n: v for n, v in args if n}
     for n, v in args:
         if n:
@@ -642,6 +934,9 @@ def truthy(v):
 
 
 def arith(op, a, b):
+    if op in ('==', '!=') and (isinstance(a, SimValue) or isinstance(b, SimValue)):
+        same = a is b
+        return 1 if (same if op == '==' else not same) else 0
     if op in ('==', '!='):
         same = (a == b) or (num(a) == num(b) and not isinstance(a, str) and not isinstance(b, str))
         return 1 if (same if op == '==' else not same) else 0
@@ -704,9 +999,11 @@ def function_index(G):
                 if not p:
                     continue
                 default = None
+                raw = ''
                 if '=' in p:
                     p, d = p.split('=', 1)
                     d = d.strip()
+                    raw = d
                     try:
                         default = tokenize(d)[0][1]
                     except Bail:
@@ -715,7 +1012,7 @@ def function_index(G):
                         default = None
                 words = p.split()
                 if words:
-                    params.append((words[-1].lower(), default))
+                    params.append((words[-1].lower(), default, raw))
             i = m.end() - 1
             depth, j = 0, i
             while j < len(k.body):

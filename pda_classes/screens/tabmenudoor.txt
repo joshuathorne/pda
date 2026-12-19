@@ -1,0 +1,191 @@
+// PDA_MenuDoorTab: a mod's own settings that the game's main menu offers beside the engine's Options
+// (PDA_MainMenuRows.MM_SETTINGS: Project Brutality's "Project Brutality", BlooM's "Bloom Options"), as a destination
+// after SETTINGS, named in the mod's words and noted MOD SETTINGS on the rail. Its page is SETTINGS' own with one
+// category, the mod's menu, its submenus listed under it in the column. SETTINGS lists the same menu too.
+class PDA_MenuDoorTab : PDA_TabSettings
+{
+	// The menu, and its name as the main menu gives it. Empty in the class walk's instance, which the walk then skips.
+	private String menuAct, menuLabel;
+
+	// One destination per row, after the class walk (PDA_Page.Discover).
+	ui static void Discover(PDA_Page page, out Array<PDA_Tab> into)
+	{
+		let mm = PDA_MainMenuRows.Read();
+
+		for(int i = 0; i < mm.acts.Size(); i++)
+		{
+			if(mm.kinds[i] != PDA_MainMenuRows.MM_SETTINGS || !IsOptionMenu(mm.acts[i])) continue;
+
+			let t = new("PDA_MenuDoorTab");
+			t.menuAct = mm.acts[i];
+			t.menuLabel = mm.labels[i];
+			t.page = page;
+			into.Push(t);
+		}
+	}
+
+	override String Label() { return menuLabel.MakeUpper(); }
+	// A name that already says so ("Mod Settings", Painslayer; "Mod Controls", Guncaster) takes no note.
+	override String Note() { return menuLabel.MakeUpper().Left(4) == "MOD " ? "" : "MOD SETTINGS"; }
+
+	// The cursor the game's main menu sets beside this row (Doom's skull); U+F12E puzzle-piece, tools/make_icons.py,
+	// where the menu has no cursor picture.
+	override TextureID Picture() { return PDA_MainMenuRows.Selector(); }
+	override String Icon() { return "graphics/pdaicon/pda_tab_modsettings.png"; }
+
+	// After SETTINGS 800.
+	override int Order() { return 801; }
+
+	override String RootMenu() { return menuAct; }
+	override String RootLabel() { return menuLabel.MakeUpper(); }
+	override String SearchMenu() { return ""; }
+	override bool Categorized() { return true; }
+
+	override Name PlaceName() { return String.Format("%s|%s", GetClassName(), menuAct); }
+
+	override void BuildCategories()
+	{
+		ClearCategories();
+
+		if(menuAct.Length() > 0) AddCat(CAT_MENU, menuAct, menuLabel);
+	}
+
+	// A menu the tab can show: an option menu (SETTINGS' CanHost asks the same of a door).
+	private ui static bool IsOptionMenu(String act)
+	{
+		return OptionMenuDescriptor(MenuDescriptor.GetDescriptor(act)) != null;
+	}
+}
+
+// PDA_HelpTab: the game's Read This pages (PDA_MainMenuRows.MM_HELP: Doom III's "Read This!", Heretic's "Info"), as a
+// destination named as the main menu names them. The pages are ReadThisMenu's: the map's F1 picture when its MAPINFO
+// gives one, else GAMEINFO's infoPage list (readthis.zs). Left and Right, the wheel, Enter and a click turn them.
+class PDA_HelpTab : PDA_SharedTab
+{
+	private String helpLabel;
+
+	private Array<TextureID> pages;
+	private int at;
+
+	// The picture as last drawn, screen pixels, for a click.
+	private PDA_Rect shown;
+	private bool shownHot;
+
+	const COUNT_SCL = 0.26;	// the page count under the picture
+	const COUNT_GAP = 12.0;	// the picture to the count, design units
+
+	// One destination for the first help row, after the class walk (PDA_Page.Discover).
+	ui static void Discover(PDA_Page page, out Array<PDA_Tab> into)
+	{
+		let mm = PDA_MainMenuRows.Read();
+
+		for(int i = 0; i < mm.acts.Size(); i++)
+		{
+			if(mm.kinds[i] != PDA_MainMenuRows.MM_HELP) continue;
+
+			let t = new("PDA_HelpTab");
+			t.helpLabel = mm.labels[i];
+			t.page = page;
+			into.Push(t);
+			return;
+		}
+	}
+
+	override String Label() { return helpLabel.MakeUpper(); }
+
+	// U+F05A circle-info, tools/make_icons.py.
+	override String Icon() { return "graphics/pdaicon/pda_tab_help.png"; }
+
+	// After SETTINGS 800 and the mods' settings 801.
+	override int Order() { return 805; }
+
+	override void OnEnter()
+	{
+		Gather();
+		at = clamp(at, 0, max(0, pages.Size() - 1));
+	}
+
+	// ReadThisMenu's pages, those with a picture.
+	private void Gather()
+	{
+		pages.Clear();
+
+		if(level.F1Pic.Length() > 0)
+		{
+			TextureID t = TexMan.CheckForTexture(level.F1Pic, TexMan.Type_MiscPatch);
+			if(t.IsValid())
+			{
+				pages.Push(t);
+				return;
+			}
+		}
+
+		for(int i = 0; i < gameinfo.infoPages.Size(); i++)
+		{
+			TextureID t = TexMan.CheckForTexture(gameinfo.infoPages[i], TexMan.Type_MiscPatch);
+			if(t.IsValid()) pages.Push(t);
+		}
+	}
+
+	private void Turn(int dir)
+	{
+		int to = clamp(at + dir, 0, max(0, pages.Size() - 1));
+		if(to == at) return;
+
+		at = to;
+		Menu.MenuSound("menu/choose");
+	}
+
+	override void Nav(int dx, int dy) { if(dx != 0) Turn(dx > 0 ? 1 : -1); }
+	override void Wheel(int step) { if(step != 0) Turn(step > 0 ? 1 : -1); }
+
+	override void Hover(double mx, double my, bool moved) { shownHot = shown && shown.Contains(mx, my); }
+
+	// Enter, or a click on the picture, turns to the next page.
+	override void Activate()
+	{
+		if(ByPointer() && !shownHot) return;
+
+		Turn(1);
+	}
+
+	override void Draw(Font f, double left, double right, double top, double u)
+	{
+		if(!page) return;
+
+		double bottom = page.bottom;
+		double countH = page.PHeight(f, COUNT_SCL * u);
+		double boxW = right - left, boxH = bottom - top - countH - COUNT_GAP * u;
+
+		shown = null;
+		if(pages.Size() == 0 || boxW <= 0 || boxH <= 0) return;
+
+		TextureID tex = pages[at];
+		Vector2 sz = TexMan.GetScaledSize(tex);
+
+		// A 200-line page is drawn at 4:3, as DTA_Fullscreen draws Read This (readthis.zs).
+		double aspect = sz.y == 200 || sz.y == 400 ? sz.x / (sz.y * 1.2) : sz.x / max(1.0, sz.y);
+		double w = boxW, h = w / max(0.01, aspect);
+
+		if(h > boxH)
+		{
+			h = boxH;
+			w = h * aspect;
+		}
+
+		double x = left + (boxW - w) * 0.5;
+		double alpha = page.LabelAlpha(page.Reveal(PDA_Page.ROW_STEP));
+
+		Screen.DrawTexture(tex, false, x, top, DTA_DestWidthF, w, DTA_DestHeightF, h, DTA_TopLeft, true, DTA_Alpha, alpha);
+		shown = PDA_Rect.Make(x, top, w, h);
+
+		if(pages.Size() > 1)
+			page.PText(f, String.Format("%d / %d", at + 1, pages.Size()), x + w * 0.5, top + h + COUNT_GAP * u,
+					   Font.CR_GRAY, COUNT_SCL * u, true, alpha);
+
+		Array<String> what, keys;
+		what.Push("Page");
+		keys.Push("<>");
+		page.DrawLegend(f, what, keys, left, alpha);
+	}
+}

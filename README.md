@@ -37,12 +37,21 @@ BESTIARY, ARMORY and EQUIPMENT list each game's own monsters, weapons and items.
 | Doom 4: Argent | 1.0.0 | |
 | Doom 4: Zion | V8 Alpha | |
 | Doom 4 Vanilla | 2 | |
+| Russian Overkill | git c984fe7 | |
+| Guncaster | git 5f44fc7 | |
+| Trailblazer | git a7b7d68 | |
+| Painslayer | git a6e338d | Cards follow its default fire-mode switches |
+| MetaDoom | git 638444f | |
+| Hideous Destructor | git 2e4e686 | AMMO names the magazine or round each gun loads |
+| Beautiful Doom | git 96fcd0c | Notes for one weapon set name it |
+| Gun Bonsai | 0.11 dev build | SKILLS pages, with PDA Themes loaded |
 
 ## Use
 
 - The main menu's PDA row opens the device. With PDA Replaces Main Menu on, Esc opens it.
 - Esc closes it. TAB and Shift+TAB move between tabs.
 - Del deletes a save, removes a key from a binding or resets a setting.
+- The speaker in the bottom right corner sets the master volume. Click it or scroll over it for the slider; then click, drag, scroll or use the arrow keys. Enter, Esc or a click elsewhere closes the slider.
 - On a controller, A selects, B goes back, X deletes, Y runs a screen's second action, LB and RB move between tabs, and LT and RT change pages.
 
 Automap keys, under THE PDA in Customize Controls. A default key applies while nothing else uses it.
@@ -72,9 +81,11 @@ Automap keys, under THE PDA in Customize Controls. A default key applies while n
 | EQUIPMENT | Items, ammo, armor, keys and powerups you have picked up |
 | SKILLS | Guide pages from the PDA and other mods |
 | CARDS | With Corruption Cards, the cards in play |
-| SETTINGS | Every option, searchable. Backspace undoes a change |
+| SETTINGS | Every option, searchable. Backspace undoes a change. A game that puts its own options on its main menu (Ashes 2063, Total Chaos) has them first, under its name |
+| Mod settings | A mod that puts its settings on the game's main menu gets a tab after SETTINGS, named as the mod names it and marked MOD SETTINGS: Project Brutality, BlooM. Its icon is the main menu's cursor, such as Doom's skull |
+| Help pages | The game's Read This pages, named as its main menu names them: READ THIS!, INFO |
 | SAVE, LOAD | Saves |
-| UI | Theme, navigation and controller buttons |
+| UI | Theme, navigation, backdrops and controller buttons |
 | QUIT | Leave the game |
 
 ## Saves
@@ -111,6 +122,8 @@ Options > PDA Settings. The same rows are in SETTINGS.
 | Key Prompts | Auto | Keyboard or Controller. Auto: the device you used last |
 | Controller Buttons | Xbox | Xbox, PlayStation or Nintendo labels |
 | PDA Replaces Main Menu | Off | On: Esc opens the PDA in place of the main menu |
+| Opening Backdrop | Conversion Mod | Behind the PDA on the title screen. Native: the game's title picture. Conversion Mod: the title screen a mod runs, such as Project Brutality's. PDA: the theme's backdrop. In a level the theme's backdrop shows |
+| Intermission Backdrop | Native | Behind the PDA between levels. Native: the game's intermission picture. Mod: a mod's own intermission screen, such as Project Brutality's, where the game has one. PDA: the theme's backdrop |
 | Autosave | Normal | Off, Rarely, Normal or Often |
 | PDA Map Replaces Automap | On | The PDA's map draws over the automap |
 | Automap Opens In | 3D | Flat, 3D or Last Used |

@@ -11,14 +11,22 @@ class PDA_List : PDA_Tabs
 	const BAR_LEAD =  18.0;
 	const HEADROOM =  34.0;
 
-	// Name height, design units, and a line's over it.
+	// Name height, design units, and a line's over it; a note's height under its name (PDA_Tabs.Note).
 	const NAME_PX = 34.0;
 	const LEADING = 1.06;
+	const NOTE_PX = 12.0;
 
 	// Milliseconds a frame of the cursor shows: 8 tics (VkDoom m_menu, MenuTime).
 	const BLINK_MS = 228;
 
 	private int firstRow, rows;		// the first destination shown, and how many are
+	private double roomH;				// the height the list stands in
+
+	// Each destination's height, and its name as drawn: a line, or two for a name with a note that its face cannot
+	// shrink into the room; the note's line under them (Measure).
+	private Array<double> rowH, lineScl;
+	private Array<String> line1, line2;
+	private double noteScl, noteLine;
 	private int wasActive;
 
 	ui static PDA_List MakeList()
@@ -40,8 +48,11 @@ class PDA_List : PDA_Tabs
 		double full = PDA_Text.Scale(nf, NAME_PX * RailText(sk), unit);
 		double widest = 0;
 
+		// A name with a note shrinks into the room the others leave (Draw).
 		for(int i = 0; i < labels.Size(); i++)
 		{
+			if(Note(i).Length() > 0) continue;
+
 			String s = sk && sk.smallCaps ? PDA_Text.Capitals(labels[i]) : labels[i];
 			widest = max(widest, nf.StringWidth(s) * full);
 		}
@@ -67,26 +78,103 @@ class PDA_List : PDA_Tabs
 		w = Width(unit, sk);
 
 		Font f = sk && sk.headFace ? sk.headFace : PDA_Page.DeviceFace(sk);
-		h = f.GetHeight() * NameScale(f, sk) * LEADING;
+		Font df = PDA_Page.DeviceFace(sk);
+		double full = NameScale(f, sk);
+		h = f.GetHeight() * full * LEADING;
+
+		noteScl = df ? NoteScale(df, NOTE_PX * RailText(sk), u) : 0.0;
+		noteLine = df ? df.GetHeight() * noteScl : 0.0;
+		Measure(f, sk, full);
 
 		double head = top + HEADROOM * u;
-		double room = Screen.GetHeight() - head
-					  - (sk && sk.barArt.IsValid() ? PDA_Layout.FOOT_BAND : HEADROOM) * u;
-
-		int n = labels.Size();
-		rows = clamp(int(room / h), 1, max(1, n));
+		roomH = Screen.GetHeight() - head
+				- (sk && sk.barArt.IsValid() ? PDA_Layout.FOOT_BAND : HEADROOM) * u;
 
 		// The open destination in view when it changes; Roll moves the list between changes.
 		if(active != wasActive)
 		{
 			wasActive = active;
 			if(active < firstRow) firstRow = active;
-			if(active >= firstRow + rows) firstRow = active - rows + 1;
+			while(firstRow < active && active >= firstRow + Fits(firstRow)) firstRow++;
 		}
 
-		firstRow = clamp(firstRow, 0, max(0, n - rows));
+		firstRow = clamp(firstRow, 0, MostFirst());
+		rows = Fits(firstRow);
 
-		y = head + (room - rows * h) * 0.5;
+		y = head + (roomH - Span(firstRow, rows)) * 0.5;
+	}
+
+	// Each destination's height and, for a name with a note, its lines: shrunk to the room, two where its face
+	// stops short (PDA_Tabs.SplitName), the note's line under them.
+	private void Measure(Font f, PDA_Skin sk, double full)
+	{
+		rowH.Clear();
+		line1.Clear();
+		line2.Clear();
+		lineScl.Clear();
+
+		double room = w - Lead(f, sk, full, u);
+
+		for(int i = 0; i < labels.Size(); i++)
+		{
+			String s = sk && sk.smallCaps ? PDA_Text.Capitals(labels[i]) : labels[i];
+			String l1 = s, l2 = "";
+			double scl = full;
+
+			if(Note(i).Length() > 0)
+			{
+				scl = NotedScale(f, s, full, room);
+				[l1, l2] = SplitName(f, s, scl, room);
+			}
+
+			line1.Push(l1);
+			line2.Push(l2);
+			lineScl.Push(scl);
+			rowH.Push(h * (l2.Length() > 0 ? 2 : 1) + (Note(i).Length() > 0 ? noteLine : 0.0));
+		}
+	}
+
+	// How many destinations from `first` stand in the list's room, at least one.
+	private int Fits(int first) const
+	{
+		double t = 0;
+		int k = 0;
+
+		for(int i = first; i < rowH.Size(); i++)
+		{
+			t += rowH[i];
+			if(t > roomH + 0.5 && k > 0) break;
+			k++;
+		}
+
+		return max(1, k);
+	}
+
+	// The first destination from which the list reaches the last one.
+	private int MostFirst() const
+	{
+		int n = rowH.Size();
+		double t = 0;
+		int first = n - 1;
+
+		for(int i = n - 1; i >= 0; i--)
+		{
+			t += rowH[i];
+			if(t > roomH + 0.5 && i < n - 1) break;
+			first = i;
+		}
+
+		return max(0, first);
+	}
+
+	// The height of `count` destinations from `first`.
+	private double Span(int first, int count) const
+	{
+		double t = 0;
+
+		for(int i = max(0, first); i < first + count && i < rowH.Size(); i++) t += rowH[i];
+
+		return t;
 	}
 
 	private double NameScale(Font f, PDA_Skin sk) const
@@ -94,21 +182,30 @@ class PDA_List : PDA_Tabs
 		return PDA_Text.Scale(f, NAME_PX * RailText(sk), u);
 	}
 
-	override double TabTop(int i) const { return y + (i - firstRow) * h; }
+	override double TabTop(int i) const { return y + Span(firstRow, i - firstRow); }
 
 	override int TabAt(double mx, double my) const
 	{
 		if(h <= 0 || mx < x || mx >= x + w || my < y) return -1;
 
-		int k = int((my - y) / h);
+		double t = y;
 
-		return k < rows && firstRow + k < labels.Size() ? firstRow + k : -1;
+		for(int k = 0; k < rows; k++)
+		{
+			int i = firstRow + k;
+			if(i >= rowH.Size()) return -1;
+
+			t += rowH[i];
+			if(my < t) return i;
+		}
+
+		return -1;
 	}
 
 	// The mouse wheel over the list moves it, round from the end to the start and back.
 	override bool Roll(int step)
 	{
-		int most = labels.Size() - rows;
+		int most = MostFirst();
 		if(most <= 0) return false;
 
 		firstRow = step > 0 && firstRow >= most ? 0 : step < 0 && firstRow <= 0 ? most : clamp(firstRow + step, 0, most);
@@ -117,7 +214,7 @@ class PDA_List : PDA_Tabs
 
 	override void Draw(Font f, PDA_Skin sk, double alpha)
 	{
-		if(!sk || labels.Size() == 0 || alpha <= 0.0) return;
+		if(!sk || labels.Size() == 0 || alpha <= 0.0 || rowH.Size() < labels.Size()) return;
 
 		Font nf = sk.headFace ? sk.headFace : f;
 		double full = NameScale(nf, sk);
@@ -131,12 +228,13 @@ class PDA_List : PDA_Tabs
 		// Laid out for the left edge and mirrored on the right (Mx): the art, the names toward the outer edge.
 		bool flip = edge == PDA_Layout.NAV_RIGHT;
 
+		double span = Span(firstRow, rows);
+
 		// The box the list stands in.
 		if(sk.navArt)
 		{
 			double pad = NAV_PAD * u;
-			sk.navArt.Draw(int(x - pad * 0.5), int(y - pad), int(w + pad), int(min(rows, labels.Size() - firstRow) * h + pad * 2), u, alpha,
-						   false, flip);
+			sk.navArt.Draw(int(x - pad * 0.5), int(y - pad), int(w + pad), int(span + pad * 2), u, alpha, false, flip);
 		}
 
 		for(int k = 0; k < rows; k++)
@@ -144,19 +242,35 @@ class PDA_List : PDA_Tabs
 			int i = firstRow + k;
 			if(i >= labels.Size()) break;
 
-			String s = sk.smallCaps ? PDA_Text.Capitals(labels[i]) : labels[i];
-			double wide = nf.StringWidth(s) * full;
-			double scl = wide > room ? PDA_Text.Snap(full * room / wide, true) : full;
-
 			bool on = i == active, hot = i == hover;
-			double mid = TabTop(i) + h * 0.5;
+			double top = TabTop(i);
+			double mid = top + h * 0.5;
 
-			if(on && sk.rowArt) sk.rowArt.Draw(int(x), int(TabTop(i)), int(w), int(h), u, alpha, false, flip);
+			if(on && sk.rowArt) sk.rowArt.Draw(int(x), int(top), int(w), int(rowH[i]), u, alpha, false, flip);
 
-			// The name centers on the bar as drawn, in whole pixels.
-			PDA_Text.Draw(nf, s, Mx(nx, nf.StringWidth(s) * scl), PDA_Text.MidTop(nf, scl, int(TabTop(i)), int(h)),
-						  sk.headFace ? (on || hot || sk.restText < 0 ? sk.HeadColor() : sk.restText) : on ? Font.CR_WHITE : Font.CR_GRAY,
-						  scl, false, (on ? 1.0 : hot ? 0.9 : sk.restText < 0 ? RESTING : 1.0) * alpha, 0, sk.ringScale);
+			int col = sk.headFace ? (on || hot || sk.restText < 0 ? sk.HeadColor() : sk.restText) : on ? Font.CR_WHITE : Font.CR_GRAY;
+			double a = (on ? 1.0 : hot ? 0.9 : sk.restText < 0 ? RESTING : 1.0) * alpha;
+
+			// Each line centers on its own line of the bar, in whole pixels; a note takes the line under them.
+			int lines = line2[i].Length() > 0 ? 2 : 1;
+
+			for(int l = 0; l < lines; l++)
+			{
+				String s = l == 0 ? line1[i] : line2[i];
+				double scl = lineScl[i];
+				double wide = nf.StringWidth(s) * scl;
+				if(Note(i).Length() == 0 && wide > room) scl = PDA_Text.Snap(scl * room / wide, true);
+
+				PDA_Text.Draw(nf, s, Mx(nx, nf.StringWidth(s) * scl), PDA_Text.MidTop(nf, scl, int(top + l * h), int(h)),
+							  col, scl, false, a, 0, sk.ringScale);
+			}
+
+			if(Note(i).Length() > 0)
+			{
+				String n = PDA_Text.Fit(f, Note(i), room, noteScl);
+				DrawNote(f, n, Mx(nx, f.StringWidth(n) * noteScl), PDA_Text.MidTop(f, noteScl, top + lines * h, noteLine), noteScl,
+						 (on ? 1.0 : 0.85) * alpha, sk);
+			}
 
 			if(sk.listIcons) DrawIcon(sk, i, Mx(x + EDGE_GAP * u, box), mid - box * 0.5, box, on, hot, alpha);
 			else if(on && Marked(sk)) DrawMark(sk, mid, full, alpha);
@@ -166,7 +280,7 @@ class PDA_List : PDA_Tabs
 		double cs = 13 * u, cx = Mx((x + EDGE_GAP * u + nx) * 0.5, cs * 0.5);
 
 		if(firstRow > 0) PDA_Chrome.Chevron(cx, y - cs, cs, sk.accent, 0.7 * alpha, u, true);
-		if(firstRow + rows < labels.Size()) PDA_Chrome.Chevron(cx, y + rows * h, cs, sk.accent, 0.7 * alpha, u, false, true);
+		if(firstRow + rows < labels.Size()) PDA_Chrome.Chevron(cx, y + span, cs, sk.accent, 0.7 * alpha, u, false, true);
 	}
 
 	// Where something laid out at `ex`, `ew` wide, for the left edge stands: there, or mirrored on the right.
@@ -199,14 +313,17 @@ class PDA_List : PDA_Tabs
 			PDA_Clip.Fill(edge, alpha, int(bx + box - t), int(by), int(t), int(box));
 		}
 
-		if(i < 0 || i >= icons.Size() || icons[i].Length() == 0) return;
+		if(i < 0 || i >= icons.Size()) return;
+
+		double inset = box * 0.2;
+		let well = PDA_Rect.Make(bx + inset, by + inset, box - inset * 2, box - inset * 2);
+
+		if(DrawPicture(i, well, on || hot, alpha) || icons[i].Length() == 0) return;
 
 		TextureID ic = sk.ResolveIcon(icons[i]);
 		if(!ic.IsValid()) return;
 
-		double inset = box * 0.2;
-		let r = PDA_Viewport.FitIn(PDA_Rect.Make(bx + inset, by + inset, box - inset * 2, box - inset * 2), ic,
-								   PDA_Viewport.FIT_BOTTOM);
+		let r = PDA_Viewport.FitIn(well, ic, PDA_Viewport.FIT_BOTTOM);
 		if(!r) return;
 
 		Color ink = on ? sk.cursor : hot ? sk.inkHover : sk.inkDim;

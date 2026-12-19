@@ -109,6 +109,12 @@ class PDA_Page : GenericMenu
 	// Pointer is over REG_FOOTER.
 	private bool footHot;
 
+	// The master volume's speaker beside the footer's button (REG_SPEAKER).
+	private PDA_Volume volume;
+
+	// The game's title picture behind the device at the title (pda_backdrop_opening).
+	private PDA_Backdrop backdrop;
+
 	// The value this page last wrote to pda_watching; see Ticker.
 	private bool watching;
 
@@ -177,10 +183,13 @@ class PDA_Page : GenericMenu
 
 		for(int i = 0; i < tabs.Size(); i++)
 		{
+			// The page's icon wins over the tab's icon and picture.
 			String ico = IconFor(tabs[i]);
-			if(ico.Length() == 0) ico = tabs[i].Icon();
+			bool own = ico.Length() == 0;
+			if(own) ico = tabs[i].Icon();
 
-			rail.Push(tabs[i].Label(), ico);
+			rail.Push(tabs[i].Label(), ico, tabs[i].Note());
+			if(own) rail.SetPicture(i, tabs[i].Picture());
 		}
 
 		rail.active = active;
@@ -338,8 +347,13 @@ class PDA_Page : GenericMenu
 		// this framework at compile time. Added before SortTabs so Order() applies.
 		PDA_ModuleTab.Discover(self, tabs);
 
+		// The game's main menu's own settings and help pages (PDA_MainMenuRows), a destination each.
+		PDA_MenuDoorTab.Discover(self, tabs);
+		PDA_HelpTab.Discover(self, tabs);
+
 		for(int i = int(tabs.Size()) - 1; i >= 0; i--)
-			if(tabs[i] is "PDA_ModuleTab" && !Admits(tabs[i])) tabs.Delete(i);
+			if((tabs[i] is "PDA_ModuleTab" || tabs[i] is "PDA_MenuDoorTab" || tabs[i] is "PDA_HelpTab") && !Admits(tabs[i]))
+				tabs.Delete(i);
 
 		SortTabs();
 
@@ -417,6 +431,8 @@ class PDA_Page : GenericMenu
 		viewFlareTic = -1;
 		active = 0;
 		footHot = false;
+		volume = PDA_Volume.Create();
+		backdrop = PDA_Backdrop.Create();
 
 		pageFull = !Reveals();
 
@@ -862,6 +878,8 @@ class PDA_Page : GenericMenu
 		let was = ActiveTab();
 		if(was) was.OnLeave();
 
+		if(volume) volume.Close();
+
 		washFrom = active;
 		active = i;
 		rail.active = i;
@@ -1273,6 +1291,14 @@ class PDA_Page : GenericMenu
 		let p = PDA_Input.Get();
 		if(!p) return Super.MenuEvent(mkey, fromcontroller);
 
+		// The volume's slider takes the arrows (DrainInput); Enter and Esc put it away.
+		if(volume && volume.open && (mkey == MKEY_Enter || mkey == MKEY_Back))
+		{
+			volume.Close();
+			Menu.MenuSound("menu/backup");
+			return true;
+		}
+
 		switch(mkey)
 		{
 			case MKEY_Up:    p.navY--; return true;
@@ -1369,6 +1395,7 @@ class PDA_Page : GenericMenu
 		CLK_FOOTER,
 		CLK_FULL,
 		CLK_TAB,
+		CLK_VOLUME,			// the speaker or its slider (PDA_Volume.Press)
 	}
 
 	// True only during a pointer-driven Activate(); see PDA_Tab.ByPointer.
@@ -1396,23 +1423,34 @@ class PDA_Page : GenericMenu
 
 		let t = ActiveTab();
 
+		// While the volume's slider shows, Up and Right raise it and Down and Left lower it.
 		int dx = p.navX, dy = p.navY;
 		p.navX = 0;
 		p.navY = 0;
-		if(t && (dx != 0 || dy != 0)) t.Nav(dx, dy);
+		if(volume.open && (dx != 0 || dy != 0)) volume.Nudge(dx - dy, "keys");
+		else if(t && (dx != 0 || dy != 0)) t.Nav(dx, dy);
 
+		// The wheel over the speaker or its slider steps the volume; a wheel notch up is negative.
+		bool onVolume = pageFull && p.live && volume.Over(p.curX, p.curY);
 		int wheel = p.wheelNet - seenWheel;
 		seenWheel = p.wheelNet;
-		if(wheel != 0 && !(RailAt(p) >= 0 && rail.Roll(wheel)) && t) t.Wheel(wheel);
+		if(wheel != 0 && onVolume) volume.Nudge(-wheel, "wheel");
+		else if(wheel != 0 && !(RailAt(p) >= 0 && rail.Roll(wheel)) && t) t.Wheel(wheel);
 
 		bool moved = (p.moveSeq != seenMove);
 		seenMove = p.moveSeq;
 
-		// A held scrollbar keeps the rows under the pointer from taking the cursor or the press.
-		if(t && p.live) t.Hover(p.curX, p.curY, moved && !heldGrip);
+		// A held scrollbar keeps the rows under the pointer from taking the cursor or the press, and the speaker and
+		// its slider keep the rows under them from lighting: the destination sees the pointer off the screen.
+		bool mine = heldGrip || volume.held;
+		if(t && p.live)
+		{
+			if(onVolume) t.Hover(-1, -1, moved);
+			else t.Hover(p.curX, p.curY, moved && !mine);
+		}
 
 		// After Hover, so the press lands on this frame's cell.
-		if(t) t.Press(mMouseCapture && p.live && !heldGrip);
+		if(t) t.Press(mMouseCapture && p.live && !mine && !onVolume);
 
 		// After Hover. mMouseCapture is set on MOUSE_Click and cleared on release
 		// (MouseWithoutBack) or when a child menu closes (OnReturn).
@@ -1428,12 +1466,14 @@ class PDA_Page : GenericMenu
 			dragY = p.curY;
 
 			if(heldGrip) heldGrip.Hold(p.curY);
+			else if(volume.held) volume.Hold(p.curY);
 			else if(t && (ddx != 0 || ddy != 0)) t.Drag(ddx, ddy);
 		}
 		else
 		{
 			dragging = false;
 			heldGrip = null;
+			volume.Release();
 		}
 
 		// Latched; DispatchClick acts on it after drawing.
@@ -1471,6 +1511,21 @@ class PDA_Page : GenericMenu
 
 		let p = PDA_Input.Get();
 		if(!p) return;
+
+		// The speaker and its slider take the press first; a press anywhere else while the slider shows puts it away
+		// and does nothing more.
+		if(pageFull && volume.Over(p.curX, p.curY))
+		{
+			clickAct = CLK_VOLUME;
+			return;
+		}
+
+		if(volume.open)
+		{
+			volume.Close();
+			Menu.MenuSound("menu/backup");
+			return;
+		}
 
 		// A scrollbar takes the press before the row under it.
 		for(int i = 0; i < p.grips.Size(); i++)
@@ -1579,6 +1634,13 @@ class PDA_Page : GenericMenu
 				MarkFull();
 				break;
 
+			case CLK_VOLUME:
+			{
+				let p = PDA_Input.Get();
+				if(p) volume.Press(p.curX, p.curY);
+				break;
+			}
+
 			case CLK_TAB:
 				if(clickTab >= 0 && clickTab < tabs.Size() && tabs[clickTab])
 					tabs[clickTab].Activate();
@@ -1643,16 +1705,24 @@ class PDA_Page : GenericMenu
 		hintY  = glass.Bottom() - PDA_Layout.FOOT_INSET * u;
 		cx     = glass.MidX();
 
+		double art = GameArt();
+
 		if(!bare)
 		{
-			Screen.Dim(skin.ground, clamp(skin.dim, 0.0, 1.0), 0, 0,
+			if(art > 0.0 && context == CTX_TITLE) backdrop.Draw(W, H, skin);
+
+			Screen.Dim(skin.ground, min(clamp(skin.dim, 0.0, 1.0), 1.0 - art), 0, 0,
 					   int(W), int(H));
 
-			PDA_Chrome.Ground(W, H, skin);
-			PDA_Chrome.Lighting(W, H, skin, washFrom, active, TurnAge());
+			// The theme's own backdrop (ground art, light, wire) draws where the game's picture is hidden.
+			if(art <= 0.0)
+			{
+				PDA_Chrome.Ground(W, H, skin);
+				PDA_Chrome.Lighting(W, H, skin, washFrom, active, TurnAge());
+			}
 
 			// The map destination draws the map itself.
-			if(skin.wireAlpha > 0.0 && Chrome() && !(ActiveTab() is "PDA_TabMap"))
+			if(art <= 0.0 && skin.wireAlpha > 0.0 && Chrome() && !(ActiveTab() is "PDA_TabMap"))
 			{
 				if(!wire) wire = new("PDA_Wire");
 				wire.Draw(glass, u, skin);
@@ -1693,6 +1763,9 @@ class PDA_Page : GenericMenu
 							 + FOOT_PAD * u
 						   : 0);
 
+		lay.SetSpeaker(bare ? 0 : PDA_Volume.Width(skin, lay.FootHeight(), u));
+		volume.Place(lay.Region(PDA_Layout.REG_SPEAKER), u, skin, f);
+
 		footHot = FootAt(p);
 
 		if(acts) DrainInput();
@@ -1726,7 +1799,11 @@ class PDA_Page : GenericMenu
 			PDA_Chrome.Corners(box.x, box.y, box.w, box.h, u, skin, revealA);
 		}
 
-		if(pageFull && !bare) DrawFooter(f);
+		if(pageFull && !bare)
+		{
+			DrawFooter(f);
+			volume.Draw(f, skin, p ? p.curX : -1, p ? p.curY : -1, p && p.live);
+		}
 
 		if(askOn) DrawAsk(f, u, H);
 
@@ -1735,6 +1812,17 @@ class PDA_Page : GenericMenu
 
 		// Reveal length depends on what the body drew.
 		pageSpan = revealAt;
+	}
+
+	// How much of the game's own screen shows through the ground, 0 to 1 (PDA_Backdrop): at an intermission what the
+	// status screen draws under this menu (D_Display draws the screen job, then the menu; statscreen.zs Drawer); at
+	// the title its title screen or title picture; in a level none, the theme's backdrop.
+	private double GameArt() const
+	{
+		if(context == CTX_INTERMISSION) return PDA_Backdrop.Intermission();
+		if(context == CTX_TITLE) return PDA_Backdrop.Opening();
+
+		return 0.0;
 	}
 
 	// What the navigation leaves: a rail's entries reach the screen's corners; the wheel leaves
@@ -1901,11 +1989,11 @@ class PDA_Page : GenericMenu
 		return PDA_Text.Scale(f, FOOT_PX, u);
 	}
 
-	// A destination's key legend (PDA_Legend) on the hint line, from x to the footer button.
+	// A destination's key legend (PDA_Legend) on the hint line, from x to the footer's row (the speaker and button).
 	void DrawLegend(Font f, in Array<String> what, in Array<String> keys, double x, double alpha = 1.0)
 	{
-		let r = lay.Region(PDA_Layout.REG_FOOTER);
-		double edge = (r && r.w > 0 && r.x > x) ? r.x - LEGEND_GAP * u : right;
+		double row = lay.FootLeft();
+		double edge = (row < right && row > x) ? row - LEGEND_GAP * u : right;
 		double y = hintY + (PHeight(f, HINT_SCL * u) - PDA_Legend.Height(u)) * 0.5;
 
 		PDA_Legend.Draw(f, skin, what, keys, x, y, edge, u, alpha);

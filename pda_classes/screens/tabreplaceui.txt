@@ -1,5 +1,6 @@
 // UI tab: whether Escape opens the device or the system menu (pda_mainmenu), from the next Escape; the device's
-// theme, navigation and controller buttons, at once; and, with Arcade Doom loaded, the arcade's theme beside them.
+// theme, navigation, backdrops and controller buttons, at once; and, with Arcade Doom loaded, the arcade's
+// theme beside them.
 class PDA_TabReplaceUI : PDA_SharedTab
 {
 	override String Label() { return "UI"; }
@@ -25,16 +26,18 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 	// Chip rows, the rows of PDA Settings with their values from MENUDEF: under NAVIGATION, Navigation, then what
 	// that navigation takes (a menu its Position, a rail its Position and Rail Shows, a wheel nothing); under
-	// CONTROLLER, Controller Buttons. Rows holds the ones shown.
+	// BACKDROP, Opening and Intermission; under CONTROLLER, Controller Buttons. Rows holds the ones shown.
 	enum ERow
 	{
 		RK_NAV,
 		RK_EDGE,
 		RK_NAMES,
+		RK_OPENING,
+		RK_INTER,
 		RK_PAD,
 	}
 
-	const MAX_ROWS = 4;
+	const MAX_ROWS = 6;
 
 	// Controller Buttons' sample: these keys in the style chosen.
 	const SAMPLE = "Pad_A,Pad_B,Pad_X,Pad_Y,LShoulder,RShoulder,LTrigger,RTrigger";
@@ -42,6 +45,9 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	private int cursor, hot, hotChip;
 
 	private Array<String> themes;
+
+	// The game has its own status screen, so the intermission's backdrop offers Mod.
+	private bool modScreen;
 	// ArcadeThemes: the arcade's name for following first, then its themes; `arcade` without the first.
 	private Array<String> arcadeThemes, arcade;
 
@@ -57,9 +63,11 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	private double chipH;
 	private double fy, fh;
 
-	// The body under the switch while the navigation stands under the lists; Draw sets `scrolls` then.
+	// The body under the switch while it scrolls; Draw sets `scrolls` then. The navigation column's height beside the
+	// lists, as last drawn.
 	private PDA_Scroll body;
 	private bool scrolls;
+	private double navTall;
 
 	// PText raw scales per u.
 	const PLATE_SCL   = 0.30;
@@ -99,6 +107,7 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 		PDA_SkinService.Titles(themes);
 		PDA_ArcData.ArcadeThemes(arcadeThemes);
+		modScreen = PDA_Backdrop.ModScreen() != null;
 
 		arcade.Clear();
 		for(int i = 1; i < arcadeThemes.Size(); i++) arcade.Push(arcadeThemes[i]);
@@ -157,14 +166,19 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	private int RowCount() const
 	{
 		int form = NavForm();
-		return form == PDA_Page.NAV_RAIL ? 4 : form == PDA_Page.NAV_MENU ? 3 : 2;
+		return form == PDA_Page.NAV_RAIL ? 6 : form == PDA_Page.NAV_MENU ? 5 : 4;
 	}
 
-	// The kind of shown row r: Navigation first and Controller Buttons last, the navigation's own rows between.
+	// The kind of shown row r: Navigation first, the navigation's own rows, the two backdrops, and Controller Buttons
+	// last.
 	private int RowKind(int r) const
 	{
+		int n = RowCount();
+
 		if(r == 0) return RK_NAV;
-		if(r == RowCount() - 1) return RK_PAD;
+		if(r == n - 1) return RK_PAD;
+		if(r == n - 2) return RK_INTER;
+		if(r == n - 3) return RK_OPENING;
 
 		return r == 1 ? RK_EDGE : RK_NAMES;
 	}
@@ -172,18 +186,23 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	private Name NavCvar(int r) const
 	{
 		int k = RowKind(r);
-		return k == RK_NAV ? 'pda_nav' : k == RK_EDGE ? 'pda_nav_edge' : k == RK_NAMES ? 'pda_rail_names' : 'pda_pad_style';
+		return k == RK_NAV ? 'pda_nav' : k == RK_EDGE ? 'pda_nav_edge' : k == RK_NAMES ? 'pda_rail_names'
+			 : k == RK_OPENING ? 'pda_backdrop_opening' : k == RK_INTER ? 'pda_backdrop_intermission' : 'pda_pad_style';
 	}
 
 	private Name NavValues(int r) const
 	{
 		int k = RowKind(r);
-		return k == RK_NAV ? 'PDA_Nav' : k == RK_EDGE ? 'PDA_NavEdge' : k == RK_NAMES ? 'PDA_RailNames' : 'PDA_PadStyle';
+		return k == RK_NAV ? 'PDA_Nav' : k == RK_EDGE ? 'PDA_NavEdge' : k == RK_NAMES ? 'PDA_RailNames'
+			 : k == RK_OPENING ? 'PDA_OpeningBackdrop' : k == RK_INTER ? 'PDA_InterBackdrop' : 'PDA_PadStyle';
 	}
 
 	private String NavLabel(int r) const
 	{
 		int k = RowKind(r);
+		if(k == RK_OPENING) return "Opening";
+		if(k == RK_INTER) return "Intermission";
+
 		return StringTable.Localize(k == RK_NAV ? "$PDA_NAV" : k == RK_EDGE ? "$PDA_NAV_EDGE" : k == RK_NAMES ? "$PDA_RAIL_NAMES"
 									: "$PDA_PAD_STYLE");
 	}
@@ -191,10 +210,12 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	private int NavNow(int r) const
 	{
 		int k = RowKind(r);
-		return k == RK_NAV ? pda_nav : k == RK_EDGE ? pda_nav_edge : k == RK_NAMES ? pda_rail_names : pda_pad_style;
+		return k == RK_NAV ? pda_nav : k == RK_EDGE ? pda_nav_edge : k == RK_NAMES ? pda_rail_names
+			 : k == RK_OPENING ? pda_backdrop_opening : k == RK_INTER ? pda_backdrop_intermission : pda_pad_style;
 	}
 
-	// Row r's values and their words from its OptionValues; Wheel only for a theme that dresses one.
+	// Row r's values and their words from its OptionValues; Wheel only for a theme that dresses one, an intermission's
+	// Mod only where the game has its own status screen (PDA_Backdrop.ModScreen).
 	private void Choices(int r, out Array<int> vals, out Array<String> words) const
 	{
 		vals.Clear();
@@ -208,6 +229,7 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		{
 			int v = int(OptionValues.GetValue(list, i));
 			if(RowKind(r) == RK_NAV && v == PDA_Page.NAV_WHEEL && !wheel) continue;
+			if(RowKind(r) == RK_INTER && v == PDA_Backdrop.BACK_MOD && !modScreen) continue;
 
 			vals.Push(v);
 			words.Push(StringTable.Localize(OptionValues.GetText(list, i)));
@@ -393,10 +415,10 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		String help = both ? PDA_ArcData.ArcadeThemeHelp() : "";
 		double low = page.bottom - (help.Length() > 0 ? page.PHeight(f, CAPTION_SCL * u) + 16 * u : 0);
 
-		// With the navigation under the lists, the body under the switch scrolls to keep the cursor's row in view,
-		// and every list draws whole.
+		// With the navigation under the lists, or a navigation column taller than the room (its height as last drawn),
+		// the body under the switch scrolls to keep the cursor's row in view, and every list draws whole.
 		if(!body) body = PDA_Scroll.Create();
-		scrolls = !apart;
+		scrolls = !apart || navTall > low - y;
 
 		double limit = low;
 		if(scrolls)
@@ -406,7 +428,12 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		}
 
 		double foot = DrawList(f, 0, "THEME", themes, PDA_SkinService.Theme(), y, limit, u, a);
-		if(apart) foot = max(foot, y + DrawNav(f, y, u, a));
+
+		if(apart)
+		{
+			navTall = DrawNav(f, y, u, a);
+			foot = max(foot, y + navTall);
+		}
 
 		rows[1] = 0;
 		if(both)
@@ -422,8 +449,11 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 		if(scrolls)
 		{
-			foot += BLOCK_GAP * u;
-			foot += DrawNav(f, foot, u, a);
+			if(!apart)
+			{
+				foot += BLOCK_GAP * u;
+				foot += DrawNav(f, foot, u, a);
+			}
 
 			body.End(foot - y);
 			body.Draw(f, Sk(), u, a);
@@ -555,7 +585,7 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		{
 			int r = cursor - NavItem(0);
 			bool pad = RowKind(r) == RK_PAD;
-			double head = r == 0 || pad ? page.PHeight(f, PDA_Page.TITLE_SCL * u) + 18 * u : 0;
+			double head = r == 0 || pad || RowKind(r) == RK_OPENING ? page.PHeight(f, PDA_Page.TITLE_SCL * u) + 18 * u : 0;
 
 			at = navY[r] - head;
 			h = head + navH[r] + (pad ? (NAV_GAP + PDA_Keycap.CAP_H) * u : 0);
@@ -611,11 +641,14 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 		for(int r = 0; r < RowCount(); r++)
 		{
-			if(RowKind(r) == RK_PAD)
+			int kind = RowKind(r);
+
+			if(kind == RK_OPENING || kind == RK_PAD)
 			{
 				y += BLOCK_GAP * u;
 
-				page.PText(f, "CONTROLLER", x + nw * 0.5, y, Font.CR_GRAY, PDA_Page.TITLE_SCL * u, true, a);
+				page.PText(f, kind == RK_PAD ? "CONTROLLER" : "BACKDROP", x + nw * 0.5, y, Font.CR_GRAY,
+						   PDA_Page.TITLE_SCL * u, true, a);
 
 				y += page.PHeight(f, PDA_Page.TITLE_SCL * u) + 18 * u;
 			}

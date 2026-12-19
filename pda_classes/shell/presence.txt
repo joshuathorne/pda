@@ -72,6 +72,20 @@ class PDA_Presence
 		if(StringTable.Localize("$GOTPLASMA") ~== "You got the incinerator!") return "rust";
 		if(HasClass('MeleeAttackSlide'))     return "bdp4";
 
+		// Weapon mods over Doom, by their player classes: ROPlayer (Russian Overkill zscript/BasePlayer.zsc:35),
+		// Guncaster (zscript/Player/Guncaster.txt:97), Trailblazer (zscript/Blazer.txt:1), PK_PainkillerPlayer
+		// (Painslayer ZPainkiller/pk_player.zs:1), MetaDoomPlayer (actors/player/metadoomplayer.zsc:30), HDPlayerPawn
+		// (Hideous Destructor zscript/player.zs:14). Beautiful Doom plays as DoomPlayer; its weapon pickup token marks
+		// it (Z_BDoom/bd_weapon.zc:1). Their rows describe them over Doom II, so over Heretic or Hexen (Russian
+		// Overkill, Guncaster) the game's own word stands above.
+		if(HasClass('ROPlayer'))             return "ro";
+		if(HasClass('Guncaster'))            return "guncaster";
+		if(HasClass('Trailblazer'))          return "trailblazer";
+		if(HasClass('PK_PainkillerPlayer'))  return "painslayer";
+		if(HasClass('MetaDoomPlayer'))       return "metadoom";
+		if(HasClass('HDPlayerPawn'))         return "hd";
+		if(HasClass('BD_WeaponPickupControl')) return "bdoom";
+
 		return "";
 	}
 
