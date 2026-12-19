@@ -37,14 +37,13 @@ BESTIARY, ARMORY and EQUIPMENT list each game's own monsters, weapons and items.
 | Doom 4: Argent | 1.0.0 | |
 | Doom 4: Zion | V8 Alpha | |
 | Doom 4 Vanilla | 2 | |
-| Russian Overkill | git c984fe7 | |
-| Guncaster | git 5f44fc7 | |
+| Russian Overkill | git c984fe7 | Needs GZDoom 4.13.1 or later, or UZDoom; fails on VKDoom |
+| Guncaster | git 5f44fc7 | Needs GZDoom 4.14.0 or later, or UZDoom; fails on VKDoom |
 | Trailblazer | git a7b7d68 | |
 | Painslayer | git a6e338d | ARMORY shows each weapon's Fire and Alt-fire as Mod Settings sets them by default |
 | MetaDoom | git 638444f | |
-| Hideous Destructor | git 2e4e686 | AMMO names the magazine or round each gun loads |
+| Hideous Destructor | git 2e4e686 | UZDoom 5 only. AMMO names the magazine or round each gun loads |
 | Beautiful Doom | git 96fcd0c | A note for the Enhanced or Modern weapon set names the set |
-| Gun Bonsai | 0.11 dev build | SKILLS pages, with PDA Themes loaded |
 
 ## Use
 
@@ -144,6 +143,10 @@ Options > PDA Settings. The same rows are in SETTINGS.
 - Josh's Arcade Doom: THIS MAP, PROGRESS, kill counts.
 - Project Brutality: weapon modes, upgrades, equipment cards.
 - Corruption Cards: CARDS tab.
+- Meteor Smash: its notes on the fists' ARMORY card.
+- Thermal Vision: its scope and palette keys on the heavy DMR's ARMORY card.
+- Mods with SKILLS pages (Parry, Meteor Smash, Cook Grenades, Slide Dash, Thermal Vision, Satan's Recall and more): their pages under SKILLS.
+- Gun Bonsai 0.11 dev build: SKILLS pages, with PDA Themes loaded.
 - PDA Themes: more themes; Heretic and Hexen tabs.
 - Ultimate Classic Minimap, GloryKills: hidden on the title screen.
 
