@@ -2,8 +2,8 @@
 // a crop. Each step's frames are walked once, when it is added.
 //
 // The camera holds one view over a held step and the played-once steps after it, the union of their crops, and
-// eases to it at the held step's start, while the weapon rests. An action never plays under a moving camera: a
-// camera that eased into each step zoomed a reload's first 8 tics and pumped a 5-tic aim (user, 2026-12-19).
+// eases to it within the held step, while the weapon rests, so every action plays under a still camera (user,
+// 2026-12-19: aim and reload stuttered under a moving camera).
 //
 // The walk follows the weapon layer as the engine runs it: sprite and frame carry through 0-tic states and
 // through "####" and "#" (p_pspr.cpp:521-531), gotos are followed, A_Jump takes its fall-through, and frames
@@ -58,9 +58,9 @@ class PDA_WeaponView ui
 	private int step, frame, left, stepTic;
 	private bool lingering;
 
-	// Camera: the crop eases from camFrom to the step's crop over EASE_TICS.
+	// Camera: the crop eases from camFrom to the step's view over camLen tics.
 	private PDA_Rect camFrom;
-	private int camTic;
+	private int camTic, camLen;
 
 	ui static PDA_WeaponView Create()
 	{
@@ -74,7 +74,7 @@ class PDA_WeaponView ui
 		sFirst.Clear(); sCount.Clear(); sHold.Clear(); sMin.Clear(); sLinger.Clear(); sKey.Clear(); sCrop.Clear();
 		sView.Clear();
 		step = 0; frame = 0; left = 0; stepTic = 0; lingering = false;
-		camFrom = null; camTic = EASE_TICS;
+		camFrom = null; camLen = EASE_TICS; camTic = camLen;
 	}
 
 	int Steps() const { return sFirst.Size(); }
@@ -127,9 +127,9 @@ class PDA_WeaponView ui
 		if (n <= 0 && s) n = Walk(s, idleBase, sub, cycle);
 		if (n <= 0) return false;
 
-		// A held step keeps only its cycle: the frames before the chain loops back play once, when the weapon is
-		// raised, never while it is held (Trailblazer's Ready raises the gun, then loops ReadyMain: FMG.txt). Looped
-		// whole, the raise played five times in a hold (user, 2026-12-19). A layered row's idle is its cycle already.
+		// A held step keeps only its cycle, the frames from the state its chain loops back to: the frames before it
+		// play when the weapon is raised (Trailblazer's Ready raises the gun, then loops ReadyMain: FMG.txt; user,
+		// 2026-12-19: "the gun is lifted 5 times"). A layered row's idle is its cycle already.
 		if (hold > 0 && cycle > 0 && cycle < n)
 		{
 			fName.Delete(first, cycle);
@@ -390,26 +390,29 @@ class PDA_WeaponView ui
 		return TexMan.GetName(tex).Left(4);
 	}
 
+	// A sprite base after `sub`, "FROM>TO" pairs joined by "+".
+	private clearscope static String SwapBase(String base, String sub)
+	{
+		Array<String> pairs;
+		sub.Split(pairs, "+", TOK_SKIPEMPTY);
+
+		for (int i = 0; i < pairs.Size(); i++)
+		{
+			Array<String> ft;
+			pairs[i].Split(ft, ">");
+
+			if (ft.Size() == 2 && ft[0] ~== base) return ft[1];
+		}
+
+		return base;
+	}
+
 	// Rotation-0 lump of a sprite base and frame, after `sub`; "" when it paints nothing.
 	private clearscope static String NameOf(String base, int frm, String sub)
 	{
 		if (base.Length() != 4) return "";
 
-		if (sub.Length() > 0)
-		{
-			Array<String> pairs;
-			sub.Split(pairs, "+", TOK_SKIPEMPTY);
-
-			for (int i = 0; i < pairs.Size(); i++)
-			{
-				Array<String> ft;
-				pairs[i].Split(ft, ">");
-
-				if (ft.Size() == 2 && ft[0] ~== base) { base = ft[1]; break; }
-			}
-		}
-
-		String nm = String.Format("%s%c0", base, 65 + frm);
+		String nm = String.Format("%s%c0", SwapBase(base, sub), 65 + frm);
 
 		return PDA_SpriteFrame.Paints(TexMan.CheckForTexture(nm, TexMan.Type_Sprite)) ? nm : "";
 	}
@@ -422,7 +425,8 @@ class PDA_WeaponView ui
 		lingering = false;
 		left = Live() ? fTics[sFirst[0]] : 0;
 		camFrom = null;
-		camTic = EASE_TICS;
+		camLen = EASE_TICS;
+		camTic = camLen;
 	}
 
 	// One view per run of a held step and the played-once steps after it: the union of their crops.
@@ -462,11 +466,12 @@ class PDA_WeaponView ui
 		if (!Live()) return;
 
 		stepTic++;
-		if (camTic < EASE_TICS) camTic++;
+		if (camTic < camLen) camTic++;
 
 		int hold = sHold[step];
 
-		if ((hold > 0 && stepTic >= hold) || (hold <= 0 && stepTic >= ONCE_MAX))
+		// The cap ends a played-once chain, never the last frame it keeps (`linger`).
+		if ((hold > 0 && stepTic >= hold) || (hold <= 0 && stepTic >= ONCE_MAX && !lingering))
 		{
 			NextStep();
 			return;
@@ -510,10 +515,12 @@ class PDA_WeaponView ui
 		lingering = false;
 		left = fTics[sFirst[step]];
 
+		// The ease lands within a held step, however short `pda_armory_gap` makes it.
 		if (step >= sView.Size() || sView[step] != was)
 		{
 			camFrom = seen;
 			camTic = 0;
+			camLen = sHold[step] > 0 ? clamp(sHold[step], 1, EASE_TICS) : EASE_TICS;
 		}
 	}
 
@@ -522,9 +529,9 @@ class PDA_WeaponView ui
 	{
 		PDA_Rect to = step < sView.Size() ? sView[step] : null;
 
-		if (!to || !camFrom || camTic >= EASE_TICS) return to;
+		if (!to || !camFrom || camTic >= camLen) return to;
 
-		double t = double(camTic) / EASE_TICS;
+		double t = double(camTic) / camLen;
 		t = t * t * (3 - 2 * t);
 
 		return PDA_Rect.Make(camFrom.x + (to.x - camFrom.x) * t, camFrom.y + (to.y - camFrom.y) * t,
@@ -576,6 +583,8 @@ class PDA_WeaponView ui
 			Array<String> uniq, groups;
 			String line = String.Format("CROP %s %s", cls, sKey[i]);
 			String layered = String.Format("LAYERS %s %s", cls, sKey[i]);
+			int tilde = sKey[i].IndexOf("~");
+			String sub = tilde >= 0 ? sKey[i].Mid(tilde + 1) : "";
 			bool anyLayer = false;
 
 			for (int k = sFirst[i]; k < sFirst[i] + sCount[i]; k++)
@@ -584,7 +593,7 @@ class PDA_WeaponView ui
 				{
 					anyLayer = true;
 
-					String grp = fGroup[k] == "=" ? "1:" .. fName[k] .. ":0:0" : fGroup[k];
+					String grp = fGroup[k] == "=" ? "1:" .. fName[k] .. ":0:0" : SwapGroup(fGroup[k], sub);
 					if (groups.Find(grp) == groups.Size())
 					{
 						groups.Push(grp);
@@ -601,6 +610,29 @@ class PDA_WeaponView ui
 			Console.Printf("%s", line);
 			if (anyLayer) Console.Printf("%s", layered);
 		}
+	}
+
+	// A layer group with each layer's sprite base after `sub`, as AddLayers draws it.
+	private clearscope static String SwapGroup(String grp, String sub)
+	{
+		if (sub.Length() == 0) return grp;
+
+		Array<String> parts;
+		grp.Split(parts, "+", TOK_SKIPEMPTY);
+
+		String joined = "";
+		for (int i = 0; i < parts.Size(); i++)
+		{
+			Array<String> p;
+			parts[i].Split(p, ":");
+			if (p.Size() > 1 && p[1].Length() >= 4) p[1] = SwapBase(p[1].Left(4), sub) .. p[1].Mid(4);
+
+			String part = "";
+			for (int j = 0; j < p.Size(); j++) part = part .. (j > 0 ? ":" : "") .. p[j];
+			joined = joined .. (i > 0 ? "+" : "") .. part;
+		}
+
+		return joined;
 	}
 
 	// pda_dev readout: `CHAIN <class> <label> <lump>...`, the walk from a label an overlay layer ran from, which

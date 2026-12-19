@@ -40,10 +40,10 @@ BESTIARY, ARMORY and EQUIPMENT list each game's own monsters, weapons and items.
 | Russian Overkill | git c984fe7 | |
 | Guncaster | git 5f44fc7 | |
 | Trailblazer | git a7b7d68 | |
-| Painslayer | git a6e338d | Cards follow its default fire-mode switches |
+| Painslayer | git a6e338d | ARMORY shows each weapon's Fire and Alt-fire as Mod Settings sets them by default |
 | MetaDoom | git 638444f | |
 | Hideous Destructor | git 2e4e686 | AMMO names the magazine or round each gun loads |
-| Beautiful Doom | git 96fcd0c | Notes for one weapon set name it |
+| Beautiful Doom | git 96fcd0c | A note for the Enhanced or Modern weapon set names the set |
 | Gun Bonsai | 0.11 dev build | SKILLS pages, with PDA Themes loaded |
 
 ## Use
@@ -82,7 +82,7 @@ Automap keys, under THE PDA in Customize Controls. A default key applies while n
 | SKILLS | Guide pages from the PDA and other mods |
 | CARDS | With Corruption Cards, the cards in play |
 | SETTINGS | Every option, searchable. Backspace undoes a change. A game that puts its own options on its main menu (Ashes 2063, Total Chaos) has them first, under its name |
-| Mod settings | A mod that puts its settings on the game's main menu gets a tab after SETTINGS, named as the mod names it and marked MOD SETTINGS: Project Brutality, BlooM. Its icon is the main menu's cursor, such as Doom's skull |
+| Mod settings | A mod that puts its settings on the game's main menu gets a tab after SETTINGS, named as the mod names it and marked MOD SETTINGS unless its name says so: Project Brutality, BlooM. Its icon is the main menu's cursor, such as Doom's skull |
 | Help pages | The game's Read This pages, named as its main menu names them: READ THIS!, INFO |
 | SAVE, LOAD | Saves |
 | UI | Theme, navigation, backdrops and controller buttons |
@@ -123,7 +123,7 @@ Options > PDA Settings. The same rows are in SETTINGS.
 | Controller Buttons | Xbox | Xbox, PlayStation or Nintendo labels |
 | PDA Replaces Main Menu | Off | On: Esc opens the PDA in place of the main menu |
 | Opening Backdrop | Conversion Mod | Behind the PDA on the title screen. Native: the game's title picture. Conversion Mod: the title screen a mod runs, such as Project Brutality's. PDA: the theme's backdrop. In a level the theme's backdrop shows |
-| Intermission Backdrop | Native | Behind the PDA between levels. Native: the game's intermission picture. Mod: a mod's own intermission screen, such as Project Brutality's, where the game has one. PDA: the theme's backdrop |
+| Intermission Backdrop | Native | Behind the PDA between levels. Native: the game's intermission screen, a mod's own where it has one, such as Project Brutality's. PDA: the theme's backdrop |
 | Autosave | Normal | Off, Rarely, Normal or Often |
 | PDA Map Replaces Automap | On | The PDA's map draws over the automap |
 | Automap Opens In | 3D | Flat, 3D or Last Used |

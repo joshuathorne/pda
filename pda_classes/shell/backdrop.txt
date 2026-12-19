@@ -2,11 +2,12 @@
 // Opening (pda_backdrop_opening): the engine draws its title under the menu, a TITLEMAP when an archive holds one
 // (VkDoom d_main.cpp:1516-1520; Project Brutality's, and Ravik's sounds' after it), else the title page, credits and
 // demos. NATIVE draws the title picture over it, MOD lets that title show, PDA covers it with the theme's ground.
-// Intermission (pda_backdrop_intermission): NATIVE lets the intermission picture the status screen draws show, MOD runs
-// the game's own status screen class under the device instead (PDA_StatusScreen), PDA covers it. In a level the
-// theme's ground always shows.
+// Intermission (pda_backdrop_intermission): NATIVE shows the game's intermission, a mod's own status screen class run
+// under the device where the game has one (PDA_StatusScreen), else the picture this status screen draws; PDA covers
+// it. In a level the theme's ground always shows.
 class PDA_Backdrop ui
 {
+	// The intermission offers NATIVE and PDA: a mod's own screen there is the game's.
 	enum EBackdrop
 	{
 		BACK_NATIVE,

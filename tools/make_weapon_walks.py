@@ -12,8 +12,10 @@ LOG is the engine log of a `pda_dev 1` run that opened ARMORY (the same logs mak
 written only when this tool's fall-through walk, or its own earlier output, reproduces the frames the PDA dumped
 for it: that proves the parse matches the engine's states before any frame of it ships.
 
-In a game of LAYERED, a weapon whose overlay layers paint in its idle is replayed by the psprite simulator
-(psprites.py) instead: each frame is the composite of the layers that paint, written as the row's sixth field. Its
+In a game of LAYERED, a weapon whose overlay layers paint is replayed by the psprite simulator (psprites.py): every
+step when they paint in its idle, else each step where they paint (Painslayer's Painkiller AltFire, its Shotgun
+Fire); each frame is the composite of the layers that paint, written as the row's sixth field. A class with an IN
+HAND page takes its steps from the page and gets no simulated rows. A game of UNMODELED gets no rows at all. Its
 rows ship when every chain a painting layer ran from (the label it entered by name) walks in the PDA as it walks
 here: the PDA prints `CHAIN <class> <label> <lump>...` for each `chain` row of this file, so a new weapon's first run
 writes its chain rows and the next run's log proves them.
@@ -28,17 +30,12 @@ sys.path.insert(0, HERE)
 
 from games import GAMES, filters_of  # noqa: E402
 from make_weapon_crops import index_sprites, measure, picture, read_dump  # noqa: E402
-from psprites import constants, group, key_lump, merge, overlaid, replay  # noqa: E402
+from psprites import FRAMES_MAX, ONCE_MAX, WALK_MAX, constants, group, key_lump, merge, overlaid, replay  # noqa: E402
 from state_jumps import Bail, Interp, Model, cvar_defaults, function_index  # noqa: E402
 from weapon_states import Game  # noqa: E402
 
 OUT = Path(HERE).parent / 'pda_weapon_walks.txt'
 FACTS = Path(HERE).parent / 'pda_game_facts.txt'
-
-# PDA_WeaponView's limits (weaponview.txt:13-15).
-WALK_MAX = 400
-FRAMES_MAX = 150
-ONCE_MAX = 175
 
 # Games whose weapons' overlay layers IN HAND draws. Brutal Doom Platinum, Siren and Golden Souls start overlays too
 # (A_Overlay in 36, 7 and 7 classes); their rows stay single-layer until their layered rows are reviewed.
@@ -46,7 +43,7 @@ LAYERED = {'ro', 'guncaster', 'trailblazer', 'painslayer'}
 
 # Games whose loaded gun the model cannot play. A run for one writes none of its rows and drops those it had.
 UNMODELED = {
-    # Each gun keeps its loaded rounds in its weaponstatus[] array (Hideous Destructor zscript/weapon.zs:49-51), which
+    # Each gun keeps its loaded rounds in its weaponstatus[] array (Hideous Destructor zscript/weapon.zs:54), which
     # the model reads as empty: A_RoundReady hides the revolver's rounds and Lumberjack's reload walks to one frame.
     'hd': "its guns keep their rounds in weaponstatus[], which the model reads as empty",
 }
@@ -277,6 +274,22 @@ def page_holds(game):
     return out
 
 
+def in_hand_pages(game):
+    """Lower-case classes with a page captioned IN HAND in pda_game_facts.txt, which replaces the default loop's labels."""
+    out = set()
+    if not FACTS.exists():
+        return out
+    section = ''
+    for line in FACTS.read_text(encoding='utf-8').splitlines():
+        if line.startswith('@'):
+            section = line[1:]
+            continue
+        f = line.split(';')
+        if section == 'pages' and not line.startswith('#') and len(f) > 2 and f[0] == game and f[2] == 'IN HAND':
+            out.add(f[1].lower())
+    return out
+
+
 def game_rows(game, log, before):
     """(rows, report) for one game: a row for each step a loaded gun plays differently."""
     G = Game(game)
@@ -287,6 +300,7 @@ def game_rows(game, log, before):
     cvars = cvar_defaults(game, G.arcs)
     consts = constants(G) if game in LAYERED else {}
     holds = page_holds(game)
+    pages = in_hand_pages(game)
     rows, report = [], []
     for cls, steps in dump.items():
         k = G.get(cls)
@@ -312,7 +326,9 @@ def game_rows(game, log, before):
             continue
 
         simulated = set()
-        if game in LAYERED:
+        # The simulator names its steps by the button pressed; a class with an IN HAND page takes its steps from the
+        # page's state labels (tabarmory.txt BuildLoop), so it gets no simulated rows (Painslayer's PK_Chaingun).
+        if game in LAYERED and cls.lower() not in pages:
             got = layered(G, art, fidx, cvars, consts, k, idle_of(G, k))
             if got:
                 parts, chain_labels, whole = got

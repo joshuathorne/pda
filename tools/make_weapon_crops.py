@@ -39,6 +39,7 @@ OUT = ROOT / 'pda_weapon_crops.txt'
 
 sys.path.insert(0, str(ROOT / 'tools'))
 from games import GAMES, TREE, filters_of, pk3_entries  # noqa: E402
+from psprites import SCREEN, painted_x  # noqa: E402
 
 # Invisible placeholder frame; excluded from the missing count.
 SKIP = {'TNT1A0'}
@@ -99,7 +100,7 @@ def measure(entry, pictures):
     box = composite_box(patches, pictures, 0)
     # Scaled pixels, as TexMan.GetScaledSize and GetScaledOffset give them (PDA_Viewport).
     bb = ((box[0] - ox) / sx, (box[1] - oy) / sy, (box[2] - ox) / sx, (box[3] - oy) / sy) if box else None
-    return (round(w / sx), round(h / sy)), bb, (ox, oy)
+    return (round(w / sx), round(h / sy)), bb, (ox / sx, oy / sy)
 
 
 def composite_box(patches, pictures, depth):
@@ -117,6 +118,15 @@ def composite_box(patches, pictures, depth):
         b = (px + b[0], py + b[1], px + b[2], py + b[3])
         box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
     return box
+
+
+def keep_shadowed(idx, pictures, composites):
+    """A TEXTURES sprite named after a sprite lump replaces it as the frame, while its patch of that name is still the
+    lump (the rescale idiom: Guncaster's `Sprite "JEFSA0" { Patch "JEFSA0" }`, Textures.Weapons.txt). Keep each
+    shadowed lump's reader as the picture of its name."""
+    for name in composites:
+        if callable(idx.get(name)):
+            pictures.setdefault(name, idx[name])
 
 
 def patch_box(name, pictures, depth):
@@ -198,6 +208,7 @@ def index_sprites(archives, filters):
             sprites, lumps, composites = wad_sprites(p)
             idx.update(sprites)
             pictures.update(lumps)
+            keep_shadowed(idx, pictures, composites)
             idx.update(composites)
             continue
         z = zipfile.ZipFile(p)
@@ -216,6 +227,7 @@ def index_sprites(archives, filters):
                 idx[base] = read
             else:
                 pictures[base] = read
+        keep_shadowed(idx, pictures, composites)
         idx.update(composites)
     # A TEXTURES patch may name a sprite lump (Guncaster's SGRGA0 is CYGHE0 over STRGA0) or another composite; a
     # picture of that name outside sprites/ comes first.
@@ -251,8 +263,6 @@ def read_layers(path):
     return out
 
 
-# The screen in anchor space (psprites.SCREEN): a layer's pixels outside it never show.
-SCREEN = (-53.4, -32, 373.4, 168)
 
 
 def layer_frames(groups, idx, pictures):
@@ -284,10 +294,9 @@ def layer_frames(groups, idx, pictures):
                 sy = float(m.group(2)) / 100 if m.group(2) else sx
             dx, dy = float(p[2]), float(p[3])
             if bb:
-                if 'm' in re.sub(r'[ts][\d./]+', '', opts):
-                    bb = (320 - dx - sx * bb[2], dy + sy * bb[1], 320 - dx - sx * bb[0], dy + sy * bb[3])
-                else:
-                    bb = (dx + sx * bb[0], dy + sy * bb[1], dx + sx * bb[2], dy + sy * bb[3])
+                flags = re.sub(r'[ts][\d./]+', '', opts)
+                x0, x1 = painted_x(bb, size[0], off[0], dx, sx, 'm' in flags, 'f' in flags)
+                bb = (x0, dy + sy * bb[1], x1, dy + sy * bb[3])
                 bb = (max(bb[0], SCREEN[0]), max(bb[1], SCREEN[1]), min(bb[2], SCREEN[2]), min(bb[3], SCREEN[3]))
                 if bb[2] <= bb[0] or bb[3] <= bb[1]:
                     bb = None

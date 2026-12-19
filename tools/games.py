@@ -52,7 +52,7 @@ GAMES = {
     'd4v': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/D4V - Doom 4  - Vanilla/D4V2.wad',
             'Mods/D4V - Doom 4  - Vanilla/BTSX1D4V.wad', 'Mods/D4V - Doom 4  - Vanilla/BTSX2D4V.wad'],
     # Weapon mods over Doom II, as roms/Doom - <name>.zdl load them; each pk3 is cut from Repos/ by
-    # E:/tmp/weaponmods/build_pk3.py and named by its commit.
+    # zipping the repo's tree at the named commit, less .git and its build scripts.
     'ro': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Russian Overkill/russian-overkill-c984fe7d.pk3'],
     'guncaster': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Guncaster/the-guncaster-5f44fc75.pk3'],
     'trailblazer': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Trailblazer/the-trailblazer-a7b7d68a.pk3'],

@@ -14,7 +14,7 @@ construct it does not know (a loop, a switch) makes no jump.
 With a psprite simulator attached (`Interp.sim`, psprites.py) the interpreter also runs what the overlay layers need:
 the actions that make and move layers, void functions for their side effects, enum and const values, cvars by bare
 name, the step's buttons, invoker fields and the model's inventory as actions change them, `switch`, and loops whose
-body holds no `return` (skipped). Without one it reads as it did when the shipped single-layer rows were proven.
+body holds no `return` (skipped). Without one it reads exactly the single-layer rows' actions.
 """
 import re
 from pathlib import Path

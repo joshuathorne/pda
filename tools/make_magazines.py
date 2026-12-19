@@ -9,7 +9,10 @@ RESERVE ammo, A_GiveInventory("MAGAZINE") and A_TakeInventory("RESERVE"), as Ash
 SIZE is where the reload stops (size(); Ashes' Revolver.txt: revolverLoaded 6). Variants share their magazine
 class, whose MaxAmount is the largest variant's, so the class cannot give it. Empty when the code shows none.
 
-Run: python tools/make_magazines.py [archive ...]   (default: the conversions under E:/M.Doom/Mods)
+A weapon in METERS is skipped: its second ammo holds a charge or a count its reload does not fill.
+
+Run: python tools/make_magazines.py [archive ...]   (default: the conversions and the weapon mods under
+E:/M.Doom/Mods, DEFAULT)
 """
 
 import glob
@@ -32,14 +35,14 @@ DEFAULT = ["Ashes/Ashes2063Enriched2_23.pk3", "Ashes/AshesAfterglow1_10.pk3",
            "MetaDoom/metadoom-dev-638444f1.pk3", "Hideous Destructor/hideousdestructor-2e4e6867.pk3",
            "Beautiful Doom/beautiful-doom-96fcd0ce.pk3"]
 
-# Weapons whose second ammo the code gives and takes like a magazine, but which holds a charge or a count that no
-# reload fills (Russian Overkill, zscript/Weapons/...): a NEW GAME must not fill it, and ARMORY shows no magazine.
+# Weapons whose second ammo the code gives and takes like a magazine and which holds a charge or a count the
+# weapon builds itself (Russian Overkill, zscript/Weapons/...): NEW GAME leaves it as the weapon's code sets it.
+# ARMORY's MAGAZINE for them is the `MAGAZINE;-` line in tools/armory_games.txt.
 METERS = {
     "mutilator": "Set 2/Mutilator/Weapon.zsc:51, :181-221: MutilatorCounter, a charge Alt builds and the blast clears",
     "powercube": "Set 3/Powercube/Weapon.zsc:57, :90-99: CubeAmmo refills by itself; Reload loads nothing into it",
     "pushka": "Set 1/Pushka/Weapon.zsc:41, :172: PushkaBurst, a burst count Reload sets with no shell taken",
     "stachanov": "Set 1/Stachanov/Weapon.zsc:52, :255-259: MinibeliskCharge, built 8 cells at a time while charging",
-    "steamroller": "Set 3/Steamroller/Weapon.zsc:58, :149-161: SteamrollMag, the alt fire's sticky bombs",
     "violator": "Set 3/Violator/Weapon.zsc:67, :213-225, :293-295: ViolatorCharge, built and spent by the firestorm",
 }
 
@@ -113,13 +116,13 @@ def rows(table):
         given = {g.lower() for b in blocks for g in GIVE.findall(b)}
         taken = {t.lower() for b in blocks for t in TAKE.findall(b)}
         ways = [(mag, res) for mag, res in ((a1, a2), (a2, a1)) if mag.lower() in given and res.lower() in taken]
-        # Moving rounds both ways names no magazine.
         if ways and key in METERS:
             print("skipped %s: %s" % (name, METERS[key]))
         elif len(ways) == 1:
             mag, res = ways[0]
             found[name] = (mag, res, size(mag, blocks))
         elif ways:
+            # Moving rounds both ways names no magazine.
             print("skipped %s: its code moves %s and %s both ways" % (name, a1, a2))
     return found
 

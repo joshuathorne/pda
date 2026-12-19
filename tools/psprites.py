@@ -88,14 +88,27 @@ ADDITIVE = {STYLES.index(s) for s in ('add', 'addstencil', 'addshaded', 'colorad
 # The step buttons IN HAND plays, by the label BuildLoop gives the step.
 STEP_BUTTONS = {'fire': BT_ATTACK, 'altfire': BT_ALTATTACK, 'reload': BT_RELOAD}
 
-# The screen in anchor space: 320x200 with WEAPONTOP at 0, widened by a 16:9 view's margins (426.7 wide).
+# The screen in anchor space: 320x200 with WEAPONTOP at 0, widened by a 16:9 view's margins (426.7 wide); weaponview.txt
+# SCREEN_X0..Y1 is the PDA's copy.
 SCREEN = (-53.4, -WEAPONTOP, 373.4, 200 - WEAPONTOP)
 
 IDLE_MAX = 1050     # tics from Select within which the layers must repeat (30 s)
 HOLD_MAX = 35       # tics a button is held before the step counts as one the weapon does not take
 CHAIN_MAX = 2000    # states one SetState may pass; more is a 0-tic loop the engine would hang in
-ONCE_MAX = 175      # PDA_WeaponView's limits (weaponview.txt:18-20)
+WALK_MAX = 400      # PDA_WeaponView's limits (weaponview.txt:19-21)
+ONCE_MAX = 175
 FRAMES_MAX = 150
+
+
+def painted_x(bb, w, ox, dx, sx, mirror, flip):
+    """(x0, x1) of a layer's painted pixels: alpha bounds `bb` in anchor space, width `w` and offset `ox` in scaled
+    pixels, its anchor at `dx`, scale `sx`. PSPF_MIRROR reflects the layer's rect about x 160 and PSPF_FLIP flips the
+    texture inside it (HUDSprite::GetWeaponRect, hw_weapon.cpp:519, :542-555)."""
+    left, right = bb[0] + ox, bb[2] + ox
+    if flip:
+        left, right = w - right, w - left
+    edge = 320 - dx - sx * (w - ox) if mirror else dx - sx * ox
+    return edge + sx * left, edge + sx * right
 
 
 # ---------------------------------------------------------------------------------------------------- constants
@@ -480,7 +493,7 @@ class Sim:
             mirror, flip = bool(L.flags & PSPF_MIRROR), bool(L.flags & PSPF_FLIP)
             if L.sx != 1 or L.sy != 1:
                 dx, dy = self.scaled_anchor(L, lump, dx, dy, mirror, flip)
-            if not self.on_screen(lump, dx, dy, L.sx, L.sy, mirror):
+            if not self.on_screen(lump, dx, dy, L.sx, L.sy, mirror, flip):
                 continue
             opts = ('m' if mirror else '') + ('f' if flip else '') + ('a' if style in ADDITIVE else '')
             if alpha < 0.995:
@@ -492,13 +505,13 @@ class Sim:
                 self.painted.add(L.entry)
         return tuple(out)
 
-    def on_screen(self, lump, dx, dy, sx, sy, mirror):
+    def on_screen(self, lump, dx, dy, sx, sy, mirror, flip):
         """False when the lump's painted pixels fall wholly outside SCREEN (Guncaster parks its kick's feet at
         y 200)."""
-        b = self.art.bounds(lump)
-        if not b:
+        b, g = self.art.bounds(lump), self.art.geometry(lump)
+        if not b or not g:
             return True
-        x0, x1 = (320 - dx - sx * b[2], 320 - dx - sx * b[0]) if mirror else (dx + sx * b[0], dx + sx * b[2])
+        x0, x1 = painted_x(b, g[0], g[2], dx, sx, mirror, flip)
         y0, y1 = dy + sy * b[1], dy + sy * b[3]
         return x1 > SCREEN[0] and x0 < SCREEN[2] and y1 > SCREEN[1] and y0 < SCREEN[3]
 

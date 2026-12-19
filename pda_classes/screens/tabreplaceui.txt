@@ -45,9 +45,6 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	private int cursor, hot, hotChip;
 
 	private Array<String> themes;
-
-	// The game has its own status screen, so the intermission's backdrop offers Mod.
-	private bool modScreen;
 	// ArcadeThemes: the arcade's name for following first, then its themes; `arcade` without the first.
 	private Array<String> arcadeThemes, arcade;
 
@@ -107,7 +104,6 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 		PDA_SkinService.Titles(themes);
 		PDA_ArcData.ArcadeThemes(arcadeThemes);
-		modScreen = PDA_Backdrop.ModScreen() != null;
 
 		arcade.Clear();
 		for(int i = 1; i < arcadeThemes.Size(); i++) arcade.Push(arcadeThemes[i]);
@@ -214,8 +210,7 @@ class PDA_TabReplaceUI : PDA_SharedTab
 			 : k == RK_OPENING ? pda_backdrop_opening : k == RK_INTER ? pda_backdrop_intermission : pda_pad_style;
 	}
 
-	// Row r's values and their words from its OptionValues; Wheel only for a theme that dresses one, an intermission's
-	// Mod only where the game has its own status screen (PDA_Backdrop.ModScreen).
+	// Row r's values and their words from its OptionValues; Wheel only for a theme that dresses one.
 	private void Choices(int r, out Array<int> vals, out Array<String> words) const
 	{
 		vals.Clear();
@@ -229,7 +224,6 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		{
 			int v = int(OptionValues.GetValue(list, i));
 			if(RowKind(r) == RK_NAV && v == PDA_Page.NAV_WHEEL && !wheel) continue;
-			if(RowKind(r) == RK_INTER && v == PDA_Backdrop.BACK_MOD && !modScreen) continue;
 
 			vals.Push(v);
 			words.Push(StringTable.Localize(OptionValues.GetText(list, i)));

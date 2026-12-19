@@ -40,8 +40,8 @@ class PDA_StatusScreen : DoomStatusScreen
 	protected GenericMenu page;
 
 	// The game's own status screen (PDA_Backdrop.ModScreen), run under the page while it is up and the intermission's
-	// backdrop is Mod (pda_backdrop_intermission): its count, sounds and music go on as without the device. Its class
-	// is looked up once.
+	// backdrop is the game's (pda_backdrop_intermission): its count, sounds and music go on as without the device. Its
+	// class is looked up once.
 	protected StatusScreen modScreen;
 	private class<StatusScreen> modClass;
 	private bool modLooked;
@@ -186,8 +186,8 @@ class PDA_StatusScreen : DoomStatusScreen
 
 		Super.Ticker();
 
-		// The game's own screen runs while the page is up and the backdrop is Mod, following the setting live.
-		if(pdaPage == PAGE_OPEN && menuUp && pda_backdrop_intermission == PDA_Backdrop.BACK_MOD) HostMod();
+		// The game's own screen runs while the page is up and the backdrop is the game's, following the setting live.
+		if(pdaPage == PAGE_OPEN && menuUp && pda_backdrop_intermission != PDA_Backdrop.BACK_PDA) HostMod();
 		else DropMod();
 
 		if(modScreen) modScreen.OnTick();
