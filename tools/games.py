@@ -62,6 +62,9 @@ GAMES = {
     'metadoom': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/MetaDoom/metadoom-dev-638444f1.pk3'],
     'hd': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Hideous Destructor/hideousdestructor-2e4e6867.pk3'],
     'bdoom': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Beautiful Doom/beautiful-doom-96fcd0ce.pk3'],
+    # Project MSX with its two Enemies-only packs and Project Malice, the user's own load order.
+    'msx': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Project MSX + Project Malice/projectmsx_v0.2a.pk3', 'Mods/Project MSX + Project Malice/projectMSXEnemiesonly_edit_v2.pk3',
+            'Mods/Project MSX + Project Malice/projectMSXEnemiesonly_extramonsterscompatibility_v1.pk3', 'Mods/Project MSX + Project Malice/Project-Malice-Update-5.pk3'],
 }
 
 # A pk3's filter/<name>/ folders a game reads, least specific first; a later one overrides within its archive.

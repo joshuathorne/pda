@@ -23,6 +23,7 @@ BESTIARY, ARMORY and EQUIPMENT list each game's own monsters, weapons and items.
 | Project Brutality | Staging 11-1-26 | Weapon modes, upgrades and equipment cards |
 | Brutal Doom Platinum | 4.0 alpha | Its modifiers in NEW GAME |
 | Brutal Doom | v21.14.0 | The slug guns and the Shotvolver have cards of their own |
+| Brutal Doom Black Edition | 3.37 | |
 | Ashes 2063, Ashes: Afterglow | Enriched 2.23, Afterglow 1.10 | |
 | BlooM | | |
 | Total Chaos | | No EQUIPMENT tab |

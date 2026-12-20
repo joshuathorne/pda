@@ -1111,6 +1111,191 @@ bd21;RadSuit2;item;ROW;-;
 # source: Artifact.txt:253 `A_GiveInventory("Radsuit3", 1)` the effect RadSuits hands over on pickup (auto-activating PowerupGiver, :277-285)
 bd21;RadSuit3;item;ROW;-;
 
+# ================================================================ Brutal Doom Black Edition 3.37
+# Archive: Mods/Brutal Doom/Brutal Doom Black 3.37/Brutal Doom Black Edition - v3.37.pk3 (paths below are inside it).
+# Research: E:/tmp/weaponmods/facts/bdbe.txt and E:/tmp/weaponmods/arcade/bdbe.md (2026-12-19).
+# ARMORY and EQUIPMENT facts for Brutal Doom Black Edition v3.37 (bdbe).
+# Format: tools/armory_games.txt (GAME;CLASS;KIND;KEY;VALUE;LABELS). Paths are entries of
+# Mods/Brutal Doom/Brutal Doom Black 3.37/Brutal Doom Black Edition - v3.37.pk3 (unpacked at E:/tmp/bdbe/src, same paths and lines).
+# The weapons are ZScript (Zscript.zsc #includes bezscripts/Weapons/*.zsc, all : BEWeapon, BaseClass.zsc:70); their ammo,
+# projectiles, items and monsters are DECORATE (the root DECORATE lump #includes the root .txt files, plus the DECORATE.* lumps).
+# ACS sources: SCRIPTS/ACS_SRC/*.acs, compiled to ACS/*.o (the strings in ACS/COMMANDS.o match COMMANDS.acs).
+# Engine strings quoted below are UZDoom 5.0.3 uzdoom.pk3 language.csv (the archive's own language.enu does not define them).
+#
+# The audit ran as BEDoomer, the only player class (MAPINFO:17, run_bdbe_s1.log "pawn BEDoomer"). No GAME key exists yet:
+# PDA_Presence.Game() needs a "bdbe" detection (BEWeapon, declared only by Black Edition 3.37 and 3.38; see the arcade file).
+#
+# Nearly every gun sets AmmoUse 0 and takes rounds by hand from a magazine item (its AmmoType2); each round loaded costs 1
+# reserve unit. Black Edition's "Burst Fire" is the User 1 key (language.enu:308 `CNTRLMNU_USER1 = "Burst Fire";`).
+
+# ============================================================================================ ARMORY
+
+# ---- Weapons the game never gives
+
+# source: bezscripts/Weapons/MP40.zsc:7 `Class MP40 : BEWeapon` with +WEAPON.CHEATNOTWEAPON (:25), so give weapons skips it. Its only mention outside its own file is the slot table (bezscripts/zPlayer.zsc:110): no Player.StartItem, no spawner, no A_SpawnItem/A_GiveInventory/DropItem and no ACS GiveInventory names it (grep of every text lump and of the strings in every ACS/*.o; every other "MP40" is a sound, MP40.txt:1 MP40Ammo, CASING.txt EmptyBrassMP40/EmptyClipMP40). Nazis drop nothing (NAZIS.txt:30 `DropItem "None"`)
+bdbe;MP40;figure;CARD;-;
+
+# ---- Names the game gives in place of the class name (no Tag)
+
+# source: bezscripts/Weapons/SSG.zsc:24 `Inventory.PickupMessage "$GOTSHOTGUN2";` (uzdoom.pk3 language.csv GOTSHOTGUN2 "You got the super shotgun!"), no Tag; file header :3 `// Super Shotgun`
+bdbe;SSG;figure;NAME;Super Shotgun;
+# source: bezscripts/Weapons/Rifle.zsc:23 `Inventory.Pickupmessage "You got the Assault Rifle!";` no Tag, obituary "%k's assault rifle" (:20)
+bdbe;Rifle;figure;NAME;Assault Rifle;
+# source: bezscripts/Weapons/Chaingun.zsc:22 `Inventory.PickupMessage "You got the Chaingun!";` and obituary "%k's Chaingun" (:23), no Tag. It replaces Doom's Chaingun (:7)
+bdbe;MiniGun;figure;NAME;Chaingun;
+# source: bezscripts/Weapons/HitlersBuzzsaw.zsc:15 `Inventory.PickupMessage "You got the Super Secret Weapon: Hitler's Buzzsaw";` no Tag
+bdbe;HitlersBuzzsaw;figure;NAME;Hitler's Buzzsaw;
+# source: bezscripts/Weapons/HellishMissileLauncher.zsc:18 `Inventory.PickupMessage "You got the Revenant's Hellish Missile Launcher (Slot 8)";` no Tag
+bdbe;HellishMissileLauncher;figure;NAME;Hellish Missile Launcher;
+# source: bezscripts/Weapons/FlameCannon.zsc:18 `Inventory.PickupMessage "You got the Mancubus Flame Cannon (Slot 9)";` no Tag
+bdbe;FlameCannon;figure;NAME;Mancubus Flame Cannon;
+
+# ---- AMMO: the Soul Cube has no AmmoType and spends Soul Essence
+
+# source: SOULCUBE.txt:8 `ACTOR SoulAmmo : Ammo`, :10 `Inventory.PickupMessage "Picked up some Soul Essence"`. bezscripts/Weapons/SoulCube.zsc:71 Fire needs 25 SoulAmmo
+bdbe;SoulCube;figure;AMMO;Soul Essence;Fire
+# source: SOULCUBE.txt:14 `Inventory.Icon "SOLAA0"` (Spawn SOLA ABCB, :24)
+bdbe;SoulCube;figure;AMMOART;SOLAA0;Fire
+
+# ---- PER SHOT: hand-coded takes (AmmoUse 0 on each)
+
+# source: bezscripts/Weapons/Pistol.zsc:171 `A_Takeinventory("PistolAmmo",1)` one round per shot, InsertBullets takes 1 PistolBullets per round (:388-390)
+bdbe;BDPistol;figure;PER SHOT;1;Fire
+# source: bezscripts/Weapons/Shotgun.zsc:304 `A_Takeinventory("ShotgunAmmo",1)` one shell per shot, the reload moves Shell2 into the tube 1 or 2 at a time (:627-636)
+bdbe;Shot_Gun;figure;PER SHOT;1;Fire
+# source: bezscripts/Weapons/SSG.zsc:130 `A_TakeInventory("SSGAmmo", 2)` both barrels per shot, the reload takes 2 SSGShell (:262)
+bdbe;SSG;figure;PER SHOT;2;Fire
+# source: bezscripts/Weapons/Rifle.zsc:250 `A_Takeinventory("RifleAmmo",1)` one round per shot, 1 RifleClip per round loaded (:446)
+bdbe;Rifle;figure;PER SHOT;1;Fire
+# source: bezscripts/Weapons/RocketLauncher.zsc:164 `A_Takeinventory("RocketRounds",1)` one rocket per shot (FireCont), 1 RocketAmmo2 per rocket loaded (:332)
+bdbe;Rocket_Launcher;figure;PER SHOT;1;Fire FireCont
+# source: bezscripts/Weapons/PlasmaRifle.zsc:170 `A_Takeinventory("PlasmaAmmo",1)` one round per shot, 1 Cell2 per round loaded (:400)
+bdbe;Plasma_Gun;figure;PER SHOT;1;Fire
+# source: bezscripts/Weapons/BFG9000.zsc:109 needs 40, :123 `A_TakeInventory("BFGPlasma",40)` per SuperBFGBall (:120), AmmoUse 0 (:13)
+bdbe;BIG_FUCKING_GUN;figure;PER SHOT;40;Fire
+# source: bezscripts/Weapons/FlameCannon.zsc:87 needs 4, :97 `A_TakeInventory("Gas", 4)` per flame (FlamethrowerMissile :95), AmmoUse 0 (:13)
+bdbe;FlameCannon;figure;PER SHOT;4;Fire Flamethrower
+# source: bezscripts/Weapons/SoulCube.zsc:71 Fire needs 25 SoulAmmo (fewer with an upgraded cube, :75-93), the thrown SoulCubeProj takes 25 when it lands (SOULCUBE.txt:288; the per-level jumps are commented out, :284-287)
+bdbe;SoulCube;figure;PER SHOT;25;Fire Fire2
+
+# ---- FLAGS: radius damage
+
+# source: bezscripts/Weapons/RocketLauncher.zsc:163 fires Rocket2, whose Death spawns RocketExplosion (EXPLOSIVES.txt:77), `A_Explode(120,150)` (EXPLOSIVES.txt:256)
+bdbe;Rocket_Launcher;figure;FLAGS;+EXPLOSIVE;Fire FireCont AltFire
+# source: bezscripts/Weapons/HandGrenades.zsc:91 HandGrenade spawns FragGrenadeExplosion (bezscripts/HandGrenade.zsc:111), which spawns FragGranadeExplosionz (DECORATE.Grenades:217), `A_Explode(135,210)` (EXPLOSIVES.txt:343)
+bdbe;HandGrenades;figure;FLAGS;+EXPLOSIVE;Fire Hold AltFire AltHold
+# source: bezscripts/Weapons/BFG9000.zsc:120 fires SuperBFGBall, whose death runs `A_Explode(100,400,0)` (BFG.txt:395) before its BFG spray (:397)
+bdbe;BIG_FUCKING_GUN;figure;FLAGS;+EXPLOSIVE;Fire
+
+# ---- KEYS: Burst Fire (User 1) and the quick melee key
+
+# source: bezscripts/Weapons/Pistol.zsc:225 User1 fires BurstFireSingleShot until burst_fire_count passes 5 (:245 `//Burst fire is made of 5 shots`), 1 round each (:260)
+bdbe;BDPistol;note;KEYS;Burst Fire shoots a 5-round burst;User1 BurstFireSingleShot
+# source: bezscripts/Weapons/Shotgun.zsc:106 User1 needs 2 shells (:121), takes 2 (:140) and fires 20 pellets at once (:142)
+bdbe;Shot_Gun;note;KEYS;Burst Fire fires 2 shells at once;User1 ZoomedSpecialFire
+# source: bezscripts/Weapons/Rifle.zsc:156 User1 steps FiringMode and prints "Burst mode", "Single mode" or "Automatic mode" (:180-192); Fire reads FiringMode (:229-241)
+bdbe;Rifle;note;KEYS;Burst Fire switches between automatic, single shot and burst;User1
+# source: bezscripts/Weapons/RocketLauncher.zsc:102 User1 moves a loaded rocket into RocketAmount (:131-132, max 6 ROCKETLAUNCHER.txt:73); Fire and AltFire then go to FireAlt/AltFireAlt and fire one per rocket held (:142, :176-201, :205, :238-265)
+bdbe;Rocket_Launcher;note;KEYS;Burst Fire queues rockets, up to 6. The next shot fires them all;User1 BurstFireCont FireAlt
+# source: bezscripts/Weapons/PlasmaRifle.zsc:87 User1 needs 10 (:104), fires one BigPlasma_Ball (:115, :119) and takes 10 PlasmaAmmo (:125)
+bdbe;Plasma_Gun;note;KEYS;Burst Fire shoots one big plasma ball for 10 cells;User1
+# source: KEYCONF:9-11 `alias qmelee "puke 17830"`, "Quick Punch" on V. SCRIPTS/ACS_SRC/COMMANDS.acs:4-31 gives QuickPunching; the fists jump to QuickPistolFire on it (bezscripts/Weapons/LoveFistFury.zsc:79), which fires the pistol and takes 1 PistolAmmo (:173-193)
+bdbe;Melee_Attacks;note;KEYS;Quick Punch draws the pistol and fires it;QuickPistolFire QuickPistolFireCont
+
+# ---- FIRE
+
+# source: bezscripts/Weapons/HellishMissileLauncher.zsc:64 Fire goes to OpenFire only through A_JumpIfTargetInLOS, else it idles (:65-66)
+bdbe;HellishMissileLauncher;note;FIRE;Fires only with a foe in your sights;Fire OpenFire
+# source: bezscripts/Weapons/HandGrenades.zsc:85-88 Hold counts FragGrenadeTime one per tic while held, the throw comes on release (:89-91); 156 tics jump to BoomHand (:86), which takes every grenade and fires FragGrenadeExplosionSelf at you (:117-123), A_Explode(1800,195) (EXPLOSIVES.txt:356)
+bdbe;HandGrenades;note;FIRE;Hold to cook. Held 4 seconds it blows up in your hand;Hold BoomHand
+# source: bezscripts/Weapons/SoulCube.zsc:97 Fire2 throws SoulCubeProj and takes the cube (:103); the projectile seeks (SOULCUBE.txt:229-230) and gives the cube back where it lands (:283)
+bdbe;SoulCube;note;FIRE;The cube seeks a foe and comes back to you;Fire2
+
+# ---- ALT
+
+# source: bezscripts/Weapons/Pistol.zsc:206 AltFire toggles Zoomed, Fire then goes to Fire2 (:160), spread 1 against Fire's 3 (:186, :163)
+bdbe;BDPistol;note;ALT;Aims down the sights for a tighter spread;AltFire Fire2
+# source: bezscripts/Weapons/Rifle.zsc:344 AltFire zooms 2x (:350) and Fire goes to Fire2 (:218)
+bdbe;Rifle;note;ALT;Aims down the sights at 2x zoom;AltFire Fire2
+# source: bezscripts/Weapons/SSG.zsc:276 AltFire takes 1 SSGAmmo (:284) for one barrel, AltFire2 takes 1 for the other (:306)
+bdbe;SSG;note;ALT;Fires one barrel at a time, 1 shell each;AltFire AltFire2
+# source: bezscripts/Weapons/Chaingun.zsc:357 AltFire gives Spin (:360) and Fire jumps straight to Hold while it is held (:151); a second AltFire goes to StopAlt (:359, :371-373)
+bdbe;MiniGun;note;ALT;Spins the barrels up so Fire shoots at once. Press again to stop;AltFire StopAlt
+# source: bezscripts/Weapons/RocketLauncher.zsc:204 AltFire fires a GrenadeMissile (:227) for 1 rocket (:228), which bounces (EXPLOSIVES.txt:433 +DOOMBOUNCE) and blows on a timer (:457-463)
+bdbe;Rocket_Launcher;note;ALT;Lobs a bouncing grenade for 1 rocket;AltFire
+# source: bezscripts/Weapons/PlasmaRifle.zsc:189 AltFire needs 10, AltFireCont takes 1 PlasmaAmmo a step (:220) while held, at 10 LetsFlyAltFire fires 13 PlasmaBall75 (:255); letting go early gives the charge back (EndAltFire :226-237)
+bdbe;Plasma_Gun;note;ALT;Hold to charge 10 cells into a spread of 13 plasma balls. Letting go early refunds the charge;AltFire AltFireCont LetsFlyAltFire EndAltFire
+# source: bezscripts/Weapons/BFG9000.zsc:241 AltFire needs 15, AltFireCont fires A_RailAttack(223 ... "GaussExplosion") (:257) and takes 15 BFGPlasma (:259)
+bdbe;BIG_FUCKING_GUN;note;ALT;Fires a piercing rail for 15 BFG cells;AltFire AltFireCont
+# source: bezscripts/Weapons/HellishMissileLauncher.zsc:100 AltFire fires two RevenantBalls66 with no target check (:108, :119), 1 MiniHellRocketAmmo each (:110, :121)
+bdbe;HellishMissileLauncher;note;ALT;Fires two missiles with no lock needed, 1 rocket each;AltFire
+# source: bezscripts/Weapons/FlameCannon.zsc:64 AltFire needs 15 Gas, Fireball fires BigFireBallWithGravity (:73) and takes 15 (:77)
+bdbe;FlameCannon;note;ALT;Lobs an exploding fireball for 15 gasoline;AltFire Fireball
+# source: bezscripts/Weapons/Chainsaw.zsc:332 AltFire needs 40 ChainSawGas (:334) and takes 40 (:336) for one swing of the blade
+bdbe;Chain_saw;note;ALT;A heavy swing of the blade for 40 gasoline;AltFire
+# source: bezscripts/Weapons/HandGrenades.zsc:98 AltFire cooks the same way (AltHold :104-105), then fires HandGrenadeFloor pitched down (:110)
+bdbe;HandGrenades;note;ALT;A low toss aimed at the floor;AltFire AltHold
+# source: bezscripts/Weapons/SoulCube.zsc:105 AltFire needs an upgraded cube (SoulCubeLvl2 or higher, :107-110), RealAltFire holds a SoulReaperBeam on foes in sight while held (:114-126), spending souls through ACS ConsumeSoulsAltFire (:124)
+bdbe;SoulCube;note;ALT;With an upgraded cube, hold to drain souls from foes in sight;AltFire RealAltFire AltHold
+
+# ---- RELOAD
+
+# source: bezscripts/Weapons/LoveFistFury.zsc:27 Reload under PowerStrength goes to SelectFatalityModes (:34), FatalityOn prints "RIP AND TEAR! Mode" (:39), FatalityOff "SMASH Mode" (:47); ARTIFACT.txt:747 the berserk pack prints "Press Reload (R) to alternate execution modes"
+bdbe;Melee_Attacks;note;RELOAD;With berserk, Reload switches punches between fatalities and smashes;Reload SelectFatalityModes FatalityOn FatalityOff
+
+# ---- IN HAND: Reload states that reload nothing
+
+# source: bezscripts/Weapons/LoveFistFury.zsc:26-32 Reload cracks the knuckles (`PUNS E 7 A_StartSound("Knuckled");` :29) and moves no ammo
+bdbe;Melee_Attacks;page;IN HAND;RELOAD=-;Reload
+
+# ========================================================================================= EQUIPMENT
+# ---- Names
+
+# source: bezscripts/RadSuit.zsc:21 `Inventory.PickupMessage "$GOTSUIT"; // "Radiation Shielding Suit"`, BENewRadSuit replaces RadSuit (:14), no Tag
+bdbe;BENewRadSuit;item;NAME;Radiation Shielding Suit;
+# source: ARTIFACT.txt:42 `inventory.pickupmessage "Regeneration"`, D4Regeneration replaces SoulSphere (:40), no Tag
+bdbe;D4Regeneration;item;NAME;Regeneration;
+# source: ARTIFACT.txt:221 `inventory.pickupmessage "Quad Damage!"`, no Tag. BerserkSpawner places it 5 times in 15 at Berserk spots (:713-717)
+bdbe;D4QuadDamage;item;NAME;Quad Damage;
+# source: ARTIFACT.txt:358 `inventory.pickupmessage "Haste!!"`, no Tag. BlurSphereSpawner places it half the time at partial invisibility spots (:794-798)
+bdbe;D4Haste;item;NAME;Haste;
+# source: ARTIFACT.txt:546 `Inventory.PickupMessage "Salvation"`, no Tag. InvulBudhhaSpawner places it 5 times in 15 at invulnerability spots (:504-508)
+bdbe;BuddhaSphere;item;NAME;Salvation;
+# source: ARTIFACT.txt:566 `Inventory.PickupMessage "Soulsphere"`, no Tag. D4Regeneration spawns it in its place half the time (:61, :65)
+bdbe;LifeSphere;item;NAME;Soulsphere;
+# source: ARTIFACT.txt:615 `Inventory.PickupMessage "Megasphere"`, EnergySphere replaces Megasphere (:611), no Tag
+bdbe;EnergySphere;item;NAME;Megasphere;
+# source: ARTIFACT.txt:647 `Inventory.PickupMessage "You got the Infrared Vision Googles."`, NightVision replaces InfraRed (:641), no Tag
+bdbe;NightVision;item;NAME;Infrared Vision Goggles;
+# source: ARTIFACT.txt:726 `Inventory.PickupMessage "$GOTBERSERK"` (uzdoom.pk3 language.csv GOTBERSERK "Berserk!"), no Tag. BerserkSpawner places it 10 times in 15 at Berserk spots (:713-717)
+bdbe;Berserl1;item;NAME;Berserk;
+# source: ARTIFACT.txt:808 `Inventory.PickupMessage "$GOTINVIS" // "Partial Invisibility"`, no Tag. BlurSphereSpawner places it half the time (:794-798)
+bdbe;SuperBlurSphere;item;NAME;Partial Invisibility;
+# source: AMMO.txt:198 `Inventory.PickupMessage "$GOTBACKPACK"` (uzdoom.pk3 language.csv "Picked up a backpack full of ammo!"), no Tag. BackPackMachateSupplyBox replaces Backpack (:26) and drops it (:164)
+bdbe;AmmoSuply;item;NAME;Backpack;
+
+# ---- Untagged items the game places
+
+# source: AMMO.txt:1 MacheteItemSpawn gives IhaveAMachete (:17, DECORATE:57 `Actor IhaveAMachete : Inventory`); BackPackMachateSupplyBox, which replaces Backpack (:26), drops it half the time (:176). Held, the quick melee key swings a machete from any gun (bezscripts/Weapons/BaseClass.zsc:259 MacheteSwing, KnifeSwing :1099)
+bdbe;IhaveAMachete;item;NAME;Machete;
+# source: AMMO.txt:1-18 the machete pickup, kept like a tool (see the line above)
+bdbe;IhaveAMachete;item;CAT;EQUIPMENT;
+# source: SOULCUBE.txt:8 `ACTOR SoulAmmo : Ammo`, :10 "Picked up some Soul Essence", no Tag; slain monsters drop it (:55 `A_SpawnItemEx("SoulAmmo", ...)`)
+bdbe;SoulAmmo;item;NAME;Soul Essence;
+
+# ---- Rows the game never places
+
+# source: ROCKETLAUNCHER.txt:102 `Actor TimeFreezer2 : PowerupGiver`. Its only giver is ACS script 323 "ZED TIME" (SCRIPTS/ACS_SRC/COMMANDS.acs:130-140), which no KEYCONF alias pukes and no ACS_Execute names (grep of every text lump)
+bdbe;TimeFreezer2;item;ROW;-;
+# source: ARTIFACT.txt:668 `A_GiveInventory("NightVisionGiver", 1)` the effect the Infrared Vision Goggles hand over (PowerupGiver of BEPowerTorch, :678-690)
+bdbe;NightVisionGiver;item;ROW;-;
+# source: bezscripts/kill.zsc:58 `player.GiveInventory("BerserlAlways",1);` its only giver, at player start in the berserker game mode (beberserkergameplaymode); no spawner places it (ARTIFACT.txt:713-717 BerserkSpawner drops Berserl1 and D4QuadDamage)
+bdbe;BerserlAlways;item;ROW;-;
+# source: DECORATE.CapturedMarine:547 `ACTOR BlurSphere2: BlurSphere //Replaces BlurSphere` (the replacement is commented out), and nothing spawns it: Doom's BlurSphere goes to BlurSphereSpawner (ARTIFACT.txt:794)
+bdbe;BlurSphere2;item;ROW;-;
+# source: DECORATE.DEMONMORPH:773 `TNT1 A 0 A_SetInvulnerable//A_GiveInventory("InvulnerabilitySphereDemon",1)` the only giver is commented out; :732 its replacement of InvulnerabilitySphere is commented out too
+bdbe;InvulnerabilitySphereDemon;item;ROW;-;
+
 # ================================================================ Doom 64 Retribution (D64RTR[v1.5].WAD)
 # Doom 64 Retribution v1.5 ARMORY and EQUIPMENT facts, GAME d64rtr. Format: Addons/CUSTOM/pda/tools/armory_games.txt.
 # Archive is Mods/Doom 64 - Retribution/D64RTR[v1.5].WAD. Paths are its lump names: DECORATE (lump 5), LANGUAGE

@@ -84,6 +84,8 @@ class PDA_Presence
 		if(HasClass('MetaDoomPlayer'))       return "metadoom";
 		if(HasClass('HDPlayerPawn'))         return "hd";
 		if(HasClass('BD_WeaponPickupControl')) return "bdoom";
+		// Project MSX by its player class (actordefs/player.txt:4), which only MSX and its Enemies-only packs declare.
+		if(HasClass('msx_player'))           return "msx";
 
 		return "";
 	}
