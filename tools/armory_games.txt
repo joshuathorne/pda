@@ -4277,3 +4277,215 @@ bdoom;BD_BFG9000;note;FIRE;Modern weapons: hold to charge, 10 cells a level up t
 # (only their pickup sounds change, Z_BDoom/bd_events.zc:150-155). BD_Berserk (Z_BDoom/w_fist.zc:1279) replaces
 # Berserk (Z_BDoom/bd_events.zc:165-166) and reads BERSERK. Doom II's maps place all of them, and the Modern magazines
 # (BD_PistolClip and the rest) are untagged held items the PDA already leaves out.
+
+# ================================================================ Project MSX + Project Malice (projectmsx_v0.2a.pk3 and kin)
+# ARMORY and EQUIPMENT facts for Project MSX v0.2a with its enemy packs and Project Malice (msx).
+# Format: tools/armory_games.txt (GAME;CLASS;KIND;KEY;VALUE;LABELS).
+# The setup loads, in order, projectmsx_v0.2a.pk3, projectMSXEnemiesonly_edit_v2.pk3,
+# projectMSXEnemiesonly_extramonsterscompatibility_v1.pk3 and Project-Malice-Update-5.pk3 (Mods/Project MSX + Project Malice/,
+# unpacked at E:/tmp/msx/src/<archive>/). Every weapon, item and player fact below comes from the actordefs/ files.
+# projectmsx_v0.2a.pk3's decorate.txt #includes them (decorate.txt:3-28), and an #include resolves to the LAST loaded archive
+# with that path, so the copies actually parsed are projectMSXEnemiesonly_edit_v2.pk3's (proof: gp_un_msx.log
+# "projectMSXEnemiesonly_edit_v2.pk3:actordefs/weapons/sniperg.txt line 181", a file only msx's decorate.txt includes).
+# For actordefs/weapons/*.txt, inventory.txt, sfx.txt and acs/ the two copies are byte-identical (diff -rq), so each path:line
+# below holds in either archive. keyconf.txt and language.txt exist only in projectmsx_v0.2a.pk3.
+#
+# The audit ran as msx_player (run_msx_s1.log "pawn msx_player"). PDA_Presence.Game() returns "msx" on msx_player
+# (actordefs/player.txt:4), which only these two MSX archives declare.
+#
+# Every gun keeps its MAGAZINE in AmmoType1 and its RESERVE in AmmoType2, and reloads one round per reserve unit
+# (e.g. actordefs/weapons/pistol.txt:11-12, Reload_FillClip :239-243). The card reads it backwards: AMMO shows the magazine
+# class (GOLAMCLIP) and MAGAZINE shows the reserve's MaxAmount (90). The AMMO, AMMOART and MAGAZINE rows below correct that.
+# The same shape as Ashes: projectmsx_v0.2a.pk3 in tools/make_magazines.py's DEFAULT would also fix it (its reload loops
+# A_TakeInventory(RESERVE)/A_GiveInventory(MAGAZINE) match the tool's rule) and drop the magazine rows from EQUIPMENT.
+# Reload is MSX's own key, not the engine's: keyconf.txt:16-19 `+msx_reload` "use Action_Reload" gives ReloadingWeapon
+# (actordefs/weapons/weapaux.txt:11-20) and each Ready loop jumps to Reload on it (pistol.txt:44, autoshot.txt:33).
+
+# ============================================================================================ ARMORY
+
+# ---- Names the game gives in place of the class name (no Tag; two inherit a Doom Tag)
+
+# source: actordefs/weapons/fists.txt:2 header `//	Fists`, `actor RegularFists : weapon replaces Fist` (:5), no Tag and no pickup (the fists are a start item, actordefs/player.txt:19)
+msx;RegularFists;figure;NAME;Fists;
+# source: actordefs/weapons/pistol.txt:8 `inventory.pickupmessage "Golam GW35B Assault Pistol"`, no Tag
+msx;golampistol;figure;NAME;Golam GW35B Assault Pistol;
+# source: actordefs/weapons/autoshot.txt:8 `inventory.pickupmessage "Hydra HM9 Automatic Shotgun"`, no Tag of its own: `hydrashotgun : Shotgun` (:4) inherits the engine's "Shotgun" (run_msx_s1.log "tag'SHOTGUN'")
+msx;hydrashotgun;figure;NAME;Hydra HM9 Automatic Shotgun;
+# source: actordefs/weapons/arifle.txt:8 `inventory.pickupmessage "Barracuda BA27-SC Assault Rifle"`, no Tag
+msx;barracudarifle;figure;NAME;Barracuda BA27-SC Assault Rifle;
+# source: actordefs/weapons/nailshot.txt:8 `inventory.pickupmessage "Raptor I4PA-ECS NailShotgun"`, no Tag of its own: `raptorshotgun : SuperShotgun` (:4) inherits "Super Shotgun"
+msx;raptorshotgun;figure;NAME;Raptor I4PA-ECS NailShotgun;
+# source: actordefs/weapons/cannon.txt:7 `inventory.pickupmessage "Taurus SA22M5 Personal AutoCannon"`, no Tag
+msx;tauruscannon;figure;NAME;Taurus SA22M5 Personal AutoCannon;
+# source: actordefs/weapons/conrifle.txt:7 `inventory.pickupmessage "Chimaera DM-REW9 Concussion Pulse Rifle"`, no Tag
+msx;chimerarifle;figure;NAME;Chimaera DM-REW9 Concussion Pulse Rifle;
+# source: actordefs/weapons/sniperg.txt:5 `Inventory.PickupMessage "Orion EMSR-Mark5 Sniper Gauss Cannon"`, no Tag
+msx;orionSniper;figure;NAME;Orion EMSR-Mark5 Sniper Gauss Cannon;
+
+# ---- AMMO: the reserve (AmmoType2) the reload draws from, named by its pickup message
+
+# source: actordefs/weapons/pistol.txt:12 AmmoType2 pistol_ammo, Reload_FillClip takes 1 pistol_ammo per round (:240-241); actordefs/weapons/ammo.txt:10 "Pack of .50 AE ammo for Assault Pistol"
+msx;golampistol;figure;AMMO;.50 AE Ammo;Reload Reload_FillClip
+# source: actordefs/weapons/autoshot.txt:11 AmmoType2 autoshot_ammo, taken 1 per shell loaded (Reload_FillClipA :183, Reload_FillClipB :196); actordefs/weapons/ammo.txt:61 "Pack of 12 Gauge shells for Auto-Shotgun"
+msx;hydrashotgun;figure;AMMO;12 Gauge Shells;Reload Reload_FillClipA Reload_FillClipB
+# source: actordefs/weapons/arifle.txt:327 and :344 take 1 arifle_ammobox per round; actordefs/weapons/ammo.txt:28 "Box of 7.62x32mm Ammo for Assault Rifle" and its smaller pack arifle_ammo : arifle_ammobox (:42) "Pack of 7.62x39mm Ammo for Assault Rifle" (:46)
+msx;barracudarifle;figure;AMMO;7.62mm Rifle Ammo;Reload Reload_FillClipA Reload_FillClipB
+# source: actordefs/weapons/nailshot.txt:11 AmmoType2 nailshot_ammo, InsertF and Insert take 1 per shell (:198, :225); actordefs/weapons/ammo.txt:94 "Box of 4 Gauge SCMITR3 shells for NailShotgun"
+msx;raptorshotgun;figure;AMMO;4 Gauge SCMITR3 Shells;Reload_Check Reload_Full InsertF Reload_Quick Insert
+# source: actordefs/weapons/cannon.txt:10 AmmoType2 cannon_ammo, taken 1 per slug loaded (:220, :251); actordefs/weapons/ammo.txt:114 "Pack of 30mm Slugs for Auto-Cannon"
+msx;tauruscannon;figure;AMMO;30mm Slugs;Reload Reload_FillClipA Reload_FillClipB
+# source: actordefs/weapons/conrifle.txt:11 AmmoType2 crifle_ammo, taken 1 per cell loaded (Reload_FillClip :352-353); actordefs/weapons/ammo.txt:145 "Power Cell for Concussion Pulse Rifle"
+msx;chimerarifle;figure;AMMO;Power Cells;Reload Reload_FillClip
+# source: actordefs/weapons/sniperg.txt:8 AmmoType2 sgauss_ammo, taken 1 per slug loaded (Reload_FillClipA :372-373); actordefs/weapons/ammo.txt:180 "Pack of .60 Cal Slugs for Sniper Gauss Cannon"
+msx;orionSniper;figure;AMMO;.60 Cal Slugs;Reload Reload_FillClipA Reload_FillClipB
+
+# ---- AMMOART: the reserve's pickup frame (the magazine classes have no Spawn state, two carry the blank icon NULLA0)
+
+# source: actordefs/weapons/ammo.txt:19 pistol_ammo Spawn `GBUL A -1` (sprites/weapons/pistol/GBULA0)
+msx;golampistol;figure;AMMOART;GBULA0;Reload Reload_FillClip
+# source: actordefs/weapons/ammo.txt:70 autoshot_ammo Spawn `BUKD A -1` (sprites/weapons/autoshot/BUKDA0)
+msx;hydrashotgun;figure;AMMOART;BUKDA0;Reload Reload_FillClipA Reload_FillClipB
+# source: actordefs/weapons/ammo.txt:37 arifle_ammobox Spawn `BBUL A -1` (sprites/weapons/arifle/BBULA0)
+msx;barracudarifle;figure;AMMOART;BBULA0;Reload Reload_FillClipA Reload_FillClipB
+# source: actordefs/weapons/ammo.txt:103 nailshot_ammo Spawn `SMTR A -1` (sprites/weapons/nailshot/SMTRA0)
+msx;raptorshotgun;figure;AMMOART;SMTRA0;Reload_Check Reload_Full InsertF Reload_Quick Insert
+# source: actordefs/weapons/ammo.txt:122 cannon_ammo Spawn `CSLS A -1` (sprites/weapons/cannon/CSLSA0.png)
+msx;tauruscannon;figure;AMMOART;CSLSA0;Reload Reload_FillClipA Reload_FillClipB
+# source: actordefs/weapons/ammo.txt:155 crifle_ammo Spawn `SCEL ABCDEFG 2` (sprites/weapons/conrifle/SCELA0.png)
+msx;chimerarifle;figure;AMMOART;SCELA0;Reload Reload_FillClip
+# source: actordefs/weapons/ammo.txt:190 sgauss_ammo Spawn `GSLU AABCDEFGHIJKLM 2` (sprites/weapons/sgauss/GSLUA0.png)
+msx;orionSniper;figure;AMMOART;GSLUA0;Reload Reload_FillClipA Reload_FillClipB
+
+# ---- MAGAZINE: AmmoType1's MaxAmount, where each reload loop stops (the card shows the reserve's MaxAmount)
+
+# source: actordefs/weapons/pistol.txt:282 golamclip `Inventory.MaxAmount 9`, Reload_FillClip stops at 9 (:242)
+msx;golampistol;figure;MAGAZINE;9;Reload Reload_FillClip
+# source: actordefs/weapons/autoshot.txt:227 hydraclip `Inventory.MaxAmount 16`, the fill loops stop at 16 (:185, :198)
+msx;hydrashotgun;figure;MAGAZINE;16;Reload Reload_FillClipA Reload_FillClipB
+# source: actordefs/weapons/arifle.txt:401 barraclip `Inventory.MaxAmount 36`, the fill loop stops at 36 (:329)
+msx;barracudarifle;figure;MAGAZINE;36;Reload Reload_FillClipA Reload_FillClipB
+# source: actordefs/weapons/nailshot.txt:269 raptorchamber `Inventory.MaxAmount 4`, the insert loops stop at 4 (:209, :237). The card shows 0: the gun has no Reload label, Ready jumps to Reload_Check (:35)
+msx;raptorshotgun;figure;MAGAZINE;4;Reload_Check Reload_Full InsertF Reload_Quick Insert
+# source: actordefs/weapons/cannon.txt:288 cannonmag `Inventory.MaxAmount 30`, the fill loops stop at 30 (:222, :253)
+msx;tauruscannon;figure;MAGAZINE;30;Reload Reload_FillClipA Reload_FillClipB
+# source: actordefs/weapons/conrifle.txt:394 criflecell `inventory.maxamount 80`, Reload_FillClip stops at 80 (:354)
+msx;chimerarifle;figure;MAGAZINE;80;Reload Reload_FillClip
+# source: actordefs/weapons/sniperg.txt:452 sgaussmag `inventory.maxamount 5`, the fill loops stop at 5 (:374)
+msx;orionSniper;figure;MAGAZINE;5;Reload Reload_FillClipA Reload_FillClipB
+
+# ---- FLAGS: radius damage
+
+# source: actordefs/weapons/cannon.txt:135 Fire fires cslugshot, whose Death runs `A_Explode (95 ,128)` (:380) after its 315-345 impact (:362)
+msx;tauruscannon;figure;FLAGS;+EXPLOSIVE;fire doublefire
+# source: actordefs/weapons/conrifle.txt:163 normfire fires shock_normbolt, whose Death runs A_Explode(13,48) then ten A_Explode(7,102) (:801-802); the Shock mode bolt shock_powbolt A_Explode(320,174) (:469)
+msx;chimerarifle;figure;FLAGS;+EXPLOSIVE;Fire normfire powerfire
+
+# ---- FIRE notes
+
+# source: actordefs/weapons/fists.txt:399-425 fire goes to punch_right, which hands over to punch_left through punch_leftright (:402, :410) and back (:422), A_ReFire keeping the combo going (:411, :423)
+msx;RegularFists;note;FIRE;Hold for alternating left and right jabs;fire punch_right punch_left
+# source: actordefs/weapons/cannon.txt:144 `A_ReFire("doublefire")`, doublefire fires a second cslugshot (:177) for 1 more slug
+msx;tauruscannon;note;FIRE;Keep holding Fire for a second slug;doublefire
+# source: actordefs/weapons/nailshot.txt:149-150 one raptornail with ammo use plus 14 without, 80-104 damage each (:285)
+msx;raptorshotgun;note;FIRE;Fires 15 nails per shell;Fire
+# source: actordefs/weapons/conrifle.txt:165 each pulse adds 8 crifleheat, at 200 ovheat_pulsefire (:167, :282) locks the gun in ovheat_fireloop for 100 tics (:292-297)
+msx;chimerarifle;note;FIRE;Overheats under sustained fire and vents before it fires again;normfire ovheat_pulsefire
+
+# ---- ALT notes
+
+# source: actordefs/weapons/fists.txt:85-87 altfire holds into megapunchstart (:111); charge stages chrg_l1 to chrg_max each take 20 PlayerStamina (:142), chrg_max 40 (:219) and runs ACS set_powf-bonusdamage (:221), which turns your armor into bonus damage and takes it all (acs/scripts.txt:571-579). PowPunch_MAX makes you invulnerable and reflective for the blow (:346-347). A tap is quickpowpunch, a plain punch (:90-108)
+msx;RegularFists;note;ALT;Hold to charge a power punch in four stages. Each stage costs stamina and the top stage turns your whole shield into damage;altfire megapunchstart chrg_max PowPunch_MAX
+# source: actordefs/weapons/pistol.txt:271 AltFire `A_CustomPunch ((164+random(1,32)), 1 , 0 , "meleepuff",88)`
+msx;golampistol;note;ALT;Bashes with the gun;AltFire
+# source: actordefs/weapons/autoshot.txt:220 AltFire A_CustomPunch(164-196 ... "meleepuff")
+msx;hydrashotgun;note;ALT;Bashes with the gun;AltFire
+# source: actordefs/weapons/arifle.txt:392 AltFire A_CustomPunch(164-196 ... "meleepuff")
+msx;barracudarifle;note;ALT;Bashes with the gun;AltFire
+# source: actordefs/weapons/nailshot.txt:262 AltFire A_CustomPunch(164-196 ... "meleepuff")
+msx;raptorshotgun;note;ALT;Bashes with the gun;AltFire
+# source: actordefs/weapons/cannon.txt:279 AltFire A_CustomPunch(188-220 ... "meleepuff")
+msx;tauruscannon;note;ALT;Bashes with the gun;AltFire
+# source: actordefs/weapons/conrifle.txt:384 AltFire A_CustomPunch(164-196 ... "meleepuff")
+msx;chimerarifle;note;ALT;Bashes with the gun;AltFire
+# source: actordefs/weapons/sniperg.txt:425-438 AltFire drops the zoom (:430-433), then A_CustomPunch(180-212 ... "meleepuff") (:438)
+msx;orionSniper;note;ALT;Bashes with the gun;AltFire
+
+# ---- KEYS notes: MSX's own keys (keyconf.txt addkeysection "Project MSX")
+
+# source: keyconf.txt:16-19 "Reload weapon" `+msx_reload`, default R, gives ReloadingWeapon (actordefs/weapons/weapaux.txt:17); pistol Ready jumps to Reload on it, and A_WeaponReady takes no WRF_ALLOWRELOAD, so the engine's Reload does nothing (actordefs/weapons/pistol.txt:40-46, Reload jump :44)
+msx;golampistol;note;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by default;Reload
+# source: keyconf.txt:16-19, autoshot.txt:30-33 Ready jumps to Reload on ReloadingWeapon
+msx;hydrashotgun;note;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by default;Reload
+# source: keyconf.txt:16-19, arifle.txt:33 Ready jumps to Reload on ReloadingWeapon
+msx;barracudarifle;note;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by default;Reload
+# source: keyconf.txt:16-19, nailshot.txt:35 Ready jumps to Reload_Check on ReloadingWeapon, and holding the key keeps loading shells (RF_Continue :208-213, R_Continue :236-241)
+msx;raptorshotgun;note;KEYS;Loads shells while Reload Weapon is held, R by default;Reload_Check RF_Continue R_Continue
+# source: keyconf.txt:16-19, cannon.txt:28 Ready jumps to Reload on ReloadingWeapon
+msx;tauruscannon;note;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by default;Reload
+# source: keyconf.txt:16-19, conrifle.txt:37 Ready jumps to Reload on ReloadingWeapon
+msx;chimerarifle;note;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by default;Reload
+# source: keyconf.txt:16-19, sniperg.txt:28 Ready jumps to Reload on ReloadingWeapon
+msx;orionSniper;note;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by default;Reload
+# source: keyconf.txt:21-24 "Alternate Weapon Function" `+msx_altfunc`, default Q, gives AltFuncSwitch; ZoomWeapon sets A_ZoomFactor(2.0) (actordefs/weapons/arifle.txt:274-281) and zoomedfire shoots with no spread (:247 `A_FireBullets (0,0,1, 28 ...`)
+msx;barracudarifle;note;KEYS;Alternate Weapon Function zooms 2x for a pinpoint shot, Q by default;ZoomWeapon zoomedfire
+# source: keyconf.txt:21-24 Q; ZoomWeaponStart zooms 4x (actordefs/weapons/sniperg.txt:312-319), a second press SwitchZoom 16x (:320-330), a third back to 4x (SwitchZoomB :331-336)
+msx;orionSniper;note;KEYS;Alternate Weapon Function zooms 4x then 16x, Q by default;ZoomWeaponStart SwitchZoom SwitchZoomB
+# source: keyconf.txt:21-24 Q; SwitchMode toggles crifle_mode, "- SHOCK MODE -" / "- PULSE MODE -" (actordefs/weapons/conrifle.txt:310-327). In Shock mode Fire goes to powerfire_start (:153), needs 40 cells (:187), charges while held (charge :196-203) and fires shock_powbolt (:271) taking 40 criflecell (:273)
+msx;chimerarifle;note;KEYS;Alternate Weapon Function toggles Pulse and Shock mode, Q by default. Shock mode holds Fire to charge a blast for 40 cells;SwitchMode powerfire_start powerfire
+
+# ============================================================================================ EQUIPMENT
+
+# ---- Rows the game never places: the guns' magazines
+
+# source: actordefs/weapons/autoshot.txt:226-229 hydraclip has no Spawn state, no DoomEdNum and no pickup message. Only the reload loops (:184, :197) and Player.StartItem (actordefs/player.txt:36) give it; no DropItem, spawner or script names it (grep of all four archives; acs/scripts.txt:945, :1548 only read it for the HUD)
+msx;hydraclip;item;ROW;-;
+# source: actordefs/weapons/arifle.txt:400-403 barraclip, no Spawn state or DoomEdNum. Given only by the reload loops (:328, :345) and Player.StartItem (actordefs/player.txt:38)
+msx;barraclip;item;ROW;-;
+# source: actordefs/weapons/cannon.txt:287-290 cannonmag, no Spawn state or DoomEdNum. Given only by the reload loops (:221, :252) and Player.StartItem (actordefs/player.txt:39)
+msx;cannonmag;item;ROW;-;
+
+# ---- Names: the reserve ammo the player collects (no Tags; the pickup messages name them)
+
+# source: actordefs/weapons/ammo.txt:94 "Box of 4 Gauge SCMITR3 shells for NailShotgun", DoomEdNum 26106 (:90); shotgun_pickup_spawner places it at ShellBox spots (:212-216)
+msx;nailshot_ammo;item;NAME;4 Gauge SCMITR3 Shells;
+# source: actordefs/weapons/ammo.txt:10 "Pack of .50 AE ammo for Assault Pistol", pistol_ammo replaces Clip (:6)
+msx;pistol_ammo;item;NAME;.50 AE Ammo;
+# source: actordefs/weapons/ammo.txt:61 "Pack of 12 Gauge shells for Auto-Shotgun", placed by ashotammo_spawner at Shell spots (:218-220) and as autoshot_ammobox (:75) at ShellBox spots (:212-216)
+msx;autoshot_ammo;item;NAME;12 Gauge Shells;
+# source: actordefs/weapons/ammo.txt:28 "Box of 7.62x32mm Ammo for Assault Rifle", arifle_ammobox replaces ClipBox (:24); its pack arifle_ammo "7.62x39mm" (:46) fills the same pool
+msx;arifle_ammobox;item;NAME;7.62mm Rifle Ammo;
+# source: actordefs/weapons/ammo.txt:114 "Pack of 30mm Slugs for Auto-Cannon", placed by small_cannon_gren_spawner at RocketAmmo spots (:222-226)
+msx;cannon_ammo;item;NAME;30mm Slugs;
+# source: actordefs/weapons/ammo.txt:145 "Power Cell for Concussion Pulse Rifle", crifle_ammo replaces Cell (:141)
+msx;crifle_ammo;item;NAME;Power Cells;
+# source: actordefs/weapons/ammo.txt:180 "Pack of .60 Cal Slugs for Sniper Gauss Cannon", placed by crifle_gauss_spawner at CellPack spots (:234-238)
+msx;sgauss_ammo;item;NAME;.60 Cal Slugs;
+# source: actordefs/weapons/fraggren.txt:1364 "Single Frag Grenade", grenade_box "Box of Frag Grenades" (:1382); placed by arammo_gren_spawner at Stimpack spots (actordefs/weapons/ammo.txt:205-210) and the RocketAmmo/RocketBox spawners (:222-232). Thrown with Toss Grenade, F (keyconf.txt:26-29)
+msx;grenades;item;NAME;Frag Grenades;
+
+# ---- Names and categories of MSX's own items
+
+# source: actordefs/inventory.txt:91 `Inventory.PickupMessage "Health Pack"`, healthpack replaces Berserk (:89)
+msx;healthpack;item;NAME;Health Pack;
+# source: actordefs/inventory.txt:99-102 picking it up gives 2 healthstim, the item Use Health Stim spends (keyconf.txt:31-33); it holds no power
+msx;healthpack;item;CAT;EQUIPMENT;
+# source: actordefs/inventory.txt:65 "Health Stim", healthstim replaces GreenArmor (:61) and fills Medikit spots (healtstims_spawner :81-83); max 15 (:63); Use Health Stim, X (keyconf.txt:31-33, acs/scripts.txt:1810-1830) heals 80 (lifeup :113-118)
+msx;healthstim;item;NAME;Health Stim;
+# source: actordefs/inventory.txt:67 -INVENTORY.INVBAR, carried and spent on its own key (keyconf.txt:31-33)
+msx;healthstim;item;CAT;EQUIPMENT;
+# source: actordefs/inventory.txt:30 "Shield Booster Unit", shieldbooster replaces BlueArmor (:26) and fills 1 in 5 RadSuit spots (sbooster_spawner :48-51); max 10 (:29); Use Shield Booster, Z (keyconf.txt:35-37, acs/scripts.txt:1832-1860) refills the shield for 6 seconds at 5% damage taken
+msx;shieldbooster;item;NAME;Shield Booster Unit;
+# source: actordefs/inventory.txt:32 -INVENTORY.INVBAR, carried and spent on its own key (keyconf.txt:35-37)
+msx;shieldbooster;item;CAT;EQUIPMENT;
+# source: actordefs/inventory.txt:127 `inventory.pickupmessage "OverShield Sphere!"`, replaces SoulSphere (:122)
+msx;overshieldsphere;item;NAME;OverShield Sphere;
+# source: actordefs/inventory.txt:148 `inventory.pickupmessage "Defense Sphere!"`, replaces BlurSphere (:140)
+msx;defensesphere;item;NAME;Defense Sphere;
+# source: actordefs/inventory.txt:180 `inventory.pickupmessage "Inmunity Sphere!"` (sic), replaces InvulnerabilitySphere (:173), gives Invulnerable (:192-197)
+msx;inmunesphere;item;NAME;Immunity Sphere;
+# source: actordefs/inventory.txt:206 `Inventory.PickupMessage "Ultra Sphere!!"`, replaces Megasphere (:201)
+msx;ultrasphere;item;NAME;Ultra Sphere;
+# source: actordefs/inventory.txt:232 `Inventory.PickupMessage "Area Map PDA"`, replaces Allmap (:228)
+msx;pdafullmap;item;NAME;Area Map PDA;
+# source: actordefs/inventory.txt:246 `Inventory.PickupMessage "Ammunition Backpack"`, replaces Backpack (:244); msxBackpack2 takes the Chainsaw's spot (:255)
+msx;msxBackpack;item;NAME;Ammunition Backpack;

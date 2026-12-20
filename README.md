@@ -46,6 +46,7 @@ BESTIARY, ARMORY and EQUIPMENT list each game's own monsters, weapons and items.
 | MetaDoom | git 638444f | |
 | Hideous Destructor | git 2e4e686 | UZDoom 5 only. AMMO names the magazine or round each gun loads |
 | Beautiful Doom | git 96fcd0c | A note for the Enhanced or Modern weapon set names the set |
+| Project MSX, with Project Malice | 0.2a, Update 5 | AMMO names the reserve and MAGAZINE the magazine; KEYS name MSX's Reload and Alternate Function keys |
 
 ## Use
 
