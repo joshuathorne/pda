@@ -65,6 +65,9 @@ GAMES = {
     # Project MSX with its two Enemies-only packs and Project Malice, the user's own load order.
     'msx': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Project MSX + Project Malice/projectmsx_v0.2a.pk3', 'Mods/Project MSX + Project Malice/projectMSXEnemiesonly_edit_v2.pk3',
             'Mods/Project MSX + Project Malice/projectMSXEnemiesonly_extramonsterscompatibility_v1.pk3', 'Mods/Project MSX + Project Malice/Project-Malice-Update-5.pk3'],
+    # Pandemonia with its Anarchy, Insurrection and Renovation add-ons, as roms/Doom - Pandemonia.zdl loads them (GZDoom 4.12.2).
+    'pand': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Pandemonia/Pandemonia-v2.5.4.2.pk3', 'Mods/Pandemonia/Pand-Anarchy-Weapons-v1.3.3.pk3',
+             'Mods/Pandemonia/Pand-Anarchy-Monsters-v1.3.3.pk3', 'Mods/Pandemonia/Pand-Insurrection-v1.4.0.3.pk3', 'Mods/Pandemonia/Pand-Renovation-v0.1.pk3'],
 }
 
 # A pk3's filter/<name>/ folders a game reads, least specific first; a later one overrides within its archive.

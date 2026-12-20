@@ -4,6 +4,7 @@
 
 @figures
 # GAME;WEAPON;FIGURE;VALUE
+bloom;PitchFork;NAME;Pitchfork
 bloom;ProximityDynamite;AMMO;Proximity TNT
 bloom;RemoteDynamite;AMMO;Remote TNT
 bloom;Dynamite;AMMO;TNT Bundle
@@ -552,6 +553,73 @@ msx;chimerarifle;MAGAZINE;80
 msx;orionSniper;MAGAZINE;5
 msx;tauruscannon;FLAGS;+EXPLOSIVE
 msx;chimerarifle;FLAGS;+EXPLOSIVE
+pand;Pand_Pistol;AMMO;Bullets
+pand;Pand_CompactSMG;AMMO;Bullets
+pand;Pand_AssaultRifle;AMMO;Bullets
+pand;Pand_BurstRifle;AMMO;Bullets
+pand;Pand_Nailgun;AMMO;Bullets
+pand;Pand_AtomBlaster;AMMO;Bullets
+pand;Pand_DMR;AMMO;Bullets
+pand;Pand_Firestorm;AMMO;Bullets
+pand;Pand_LMG;AMMO;Bullets
+pand;Pand_Perforator;AMMO;Bullets
+pand;Pand_ChaosBlaster;AMMO;Chaos Essence
+pand;DustSacrosanctAeonstave;AMMO;Chaos Essence
+pand;Pand_PlasmaHandgun;AMMO;Charge
+pand;Pand_CompactSMG;MAGAZINE;25
+pand;Pand_CompactSMG;PER SHOT;1
+pand;Pand_Firecracker;MAGAZINE;14
+pand;Pand_Sheller;MAGAZINE;5
+pand;Pand_Sheller;PER SHOT;1
+pand;Pand_AutoShotgun;MAGAZINE;8
+pand;Pand_AutoShotgun;PER SHOT;1
+pand;Pand_RiotShotgun;MAGAZINE;12
+pand;Pand_RiotShotgun;PER SHOT;1
+pand;Pand_SuperShotgun;MAGAZINE;2
+pand;Pand_SuperShotgun;PER SHOT;2
+pand;Pand_QuadShotgun;MAGAZINE;4
+pand;Pand_QuadShotgun;PER SHOT;4
+pand;Pand_RaidenElectronShotgun;MAGAZINE;10
+pand;Pand_RaidenElectronShotgun;PER SHOT;1
+pand;Pand_DMR;MAGAZINE;15
+pand;Pand_DMR;PER SHOT;2
+pand;Pand_LMG;MAGAZINE;50
+pand;Pand_LMG;PER SHOT;1
+pand;Pand_Flamethrower;MAGAZINE;90
+pand;Pand_Incinerator;MAGAZINE;100
+pand;Pand_HERocketLauncher;MAGAZINE;1
+pand;Pand_HERocketLauncher;PER SHOT;8
+pand;Pand_Pulverizer;MAGAZINE;4
+pand;Pand_ScourgeRifle;MAGAZINE;50
+pand;Pand_ScourgeRifle;PER SHOT;2
+pand;Pand_Spinfusor;MAGAZINE;4
+pand;Pand_Spinfusor;PER SHOT;10
+pand;DustFist;CARD;-
+pand;DustChainsaw;CARD;-
+pand;DustPistol;CARD;-
+pand;DustLaserRifle;CARD;-
+pand;DustShotgun;CARD;-
+pand;DustSuperShotgun;CARD;-
+pand;DustAutoShotgun;CARD;-
+pand;DustStreetsweeper;CARD;-
+pand;DustQuadShotgun;CARD;-
+pand;DustAssaultRifle;CARD;-
+pand;DustNailgun;CARD;-
+pand;DustFirestorm;CARD;-
+pand;DustRocketLauncher;CARD;-
+pand;DustGrenadeLauncher;CARD;-
+pand;DustDarkBlaster;CARD;-
+pand;DustMeteorite;CARD;-
+pand;DustDualMissileLauncher;CARD;-
+pand;DustPlasmaRifle;CARD;-
+pand;DustRailgun;CARD;-
+pand;DustPlasmaRepeater;CARD;-
+pand;DustScourgeRifle;CARD;-
+pand;DustEnlightener;CARD;-
+pand;DustBFG9000;CARD;-
+pand;DustBFG10000;CARD;-
+pand;DustHeliacalArkh;CARD;-
+pand;DustHakkeroMagicannon;CARD;-
 
 @notes
 # GAME;WEAPON;AXIS;TEXT;WHEN
@@ -1166,6 +1234,13 @@ msx;orionSniper;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by 
 msx;barracudarifle;KEYS;Alternate Weapon Function zooms 2x for a pinpoint shot, Q by default;
 msx;orionSniper;KEYS;Alternate Weapon Function zooms 4x then 16x, Q by default;
 msx;chimerarifle;KEYS;Alternate Weapon Function toggles Pulse and Shock mode, Q by default. Shock mode holds Fire to charge a blast for 40 cells;
+pand;Pand_PlasmaHandgun;FIRE;Its charge refills on its own while you hold fire;
+pand;Pand_Firecracker;RELOAD;Each rocket loads 7 shots;
+pand;Pand_SuperShotgun;ALT;Fires one barrel at a time;
+pand;Pand_QuadShotgun;ALT;Fires one pair of barrels at a time;
+pand;Pand_Flamethrower;RELOAD;Each rocket loads 15 fuel;
+pand;Pand_Incinerator;RELOAD;Each rocket loads 20 fuel, two shots;
+pand;Pand_Pulverizer;FIRE;Each rocket loads 4 shots;
 
 @pages
 # GAME;WEAPON;CAPTION;GATE;HOLD;FIRE;ALT;RELOAD;SUB
@@ -1569,3 +1644,32 @@ msx;inmunesphere;NAME;Immunity Sphere
 msx;ultrasphere;NAME;Ultra Sphere
 msx;pdafullmap;NAME;Area Map PDA
 msx;msxBackpack;NAME;Ammunition Backpack
+pand;NewClip;NAME;Bullets
+pand;ChaoticEssenceAmmo;NAME;Chaos Essence
+pand;FieldKit;NAME;Field Kit
+pand;ArmorBoost;NAME;Armor Boost
+pand;ArmorReconstructionKit;NAME;Armor Reconstruction Kit
+pand;ArmorSalvager;NAME;Armor Salvager
+pand;DistortionMark;NAME;Distortion Mark
+pand;InfernalWard;NAME;Infernal Ward
+pand;FixedWeaponSupplyKit;NAME;Weapon Supply Kit
+pand;ProvisionalVessel;NAME;Provisional Vessel
+pand;EnduringVessel;NAME;Enduring Vessel
+pand;GammaVisionGoggles;NAME;Gamma-Vision Goggles
+pand;BulwarkRune;NAME;Bulwark Rune
+pand;DrainRune;NAME;Drain Rune
+pand;InsPersistanceRune;NAME;Persistance Rune
+pand;RageRune;NAME;Rage Rune
+pand;ResistanceRune;NAME;Resistance Rune
+pand;StrengthRune;NAME;Strength Rune
+pand;Pand_AnarchicSigil;NAME;Anarchic Sigil
+pand;Pand_MalignantEssence;NAME;Malignant Essence
+pand;Pand_PrincesSeal;NAME;Prince's Seal
+pand;InsAmuletOfPower;NAME;Amulet of Power
+pand;CompletionistReward;NAME;Completionist Reward
+pand;BulwarkRunePower;NAME;Bulwark Rune
+pand;DrainRunePower;NAME;Drain Rune
+pand;PersistanceRunePower;NAME;Persistance Rune
+pand;RageRunePower;NAME;Rage Rune
+pand;ResistanceRunePower;NAME;Resistance Rune
+pand;StrengthRunePower;NAME;Strength Rune

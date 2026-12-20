@@ -25,6 +25,10 @@
 
 # ---------------------------------------------------------------- ARMORY: AMMO names
 
+# source: Actors/Blood_Weapons.txt:55 `ACTOR Pitchfork`, untagged; the engine spells the class PitchFork, the casing of the
+# damage type Actors/Blood_Monsters.txt:238 registered first (Names keep their first spelling), which the PDA's camel-case
+# split of untagged names would read as two words
+bloom;PitchFork;figure;NAME;Pitchfork;
 # source: Actors/Blood_Ammo.txt:304 DTNTBox Tag "Proximity TNT" gives DTNTAmmo 3 (:326), LANGUAGE.enu:83 TNTPB "Picked up proximity TNT!"
 bloom;ProximityDynamite;figure;AMMO;Proximity TNT;
 # source: Actors/Blood_Ammo.txt:259 RTNTBox Tag "Remote TNT" gives RTNTAmmo 3 (:281)
@@ -4489,3 +4493,259 @@ msx;ultrasphere;item;NAME;Ultra Sphere;
 msx;pdafullmap;item;NAME;Area Map PDA;
 # source: actordefs/inventory.txt:246 `Inventory.PickupMessage "Ammunition Backpack"`, replaces Backpack (:244); msxBackpack2 takes the Chainsaw's spot (:255)
 msx;msxBackpack;item;NAME;Ammunition Backpack;
+
+# ================================================================ Pandemonia (Pandemonia-v2.5.4.2.pk3 and its add-ons)
+# ARMORY and EQUIPMENT facts for Pandemonia 2.5.4.2 with Anarchy Weapons 1.3.3, Anarchy Monsters 1.3.3, Insurrection 1.4.0.3
+# and Renovation 0.1 (pand). Format: tools/armory_games.txt (GAME;CLASS;KIND;KEY;VALUE;LABELS).
+# The launcher profile roms/Doom - Pandemonia.zdl loads, in order, Pandemonia-v2.5.4.2.pk3 (pand), Pand-Anarchy-Weapons-v1.3.3.pk3
+# (aw), Pand-Anarchy-Monsters-v1.3.3.pk3 (am), Pand-Insurrection-v1.4.0.3.pk3 (ins), Pand-Renovation-v0.1.pk3 (ren), all in
+# Mods/Pandemonia/, on GZDoom 4.12.2. Unpacked at E:/tmp/pand/src/ (pand) and E:/tmp/pand/src_<short>/. Paths below are inside
+# the archive named by the section; where a row cites two archives the short name prefixes the path.
+#
+# Every row below comes from source (the audit run E:/tmp/conv_audit/run_pand_s1.log came after). PDA_Presence.Game()
+# returns "pand" on Insurrection's PandInsWeapon (ins PandIZS/BaseActors.txt:33), the weapons the player holds here.
+#
+# The player's weapons are Insurrection's. Its GameInfo makes PandInsPlayer the only class (ins ZMAPINFO:1-5), whose start item is
+# Pand_Fist (ins PandIZS/Player.txt:7; Pand_Pistol is commented out, :6); a class menu at map start gives one of eight slot-2
+# guns (ins PandIZS/Events.txt:142-191, :223-233). Its handler PandIns_Handler runs after Pandemonia's Pand_ReplacerHandler (both
+# gameinfo AddEventHandlers, registered in load order) and sends Doom's weapon spots to its own spawners (ins PandIZS/Events.txt:
+# 11-17, Actors/WeaponSpawners.txt:1-81); each Pand_* weapon `replaces` the Pandemonia or Anarchy weapon it supersedes, so a
+# DustShotgun or DustQuadShotgun dropped by a monster becomes Pand_Shotgun or Pand_QuadShotgun.
+#
+# Magazines: Insurrection keeps a magazine in the weapon's own magCount field (PandInsWeapon.MagazineSize, ins
+# PandIZS/BaseActors.txt:38-40), not in an AmmoType2, so the card's MAGAZINE rule finds nothing; these guns set AmmoUse 0 and
+# spend the magazine by hand (Pand_TakeAmmo, BaseActors.txt:484-494). Pand_Reload moves reserve ammo 1:1 into the magazine
+# (:432-450); Pand_Reload2(n) spends n reserve per round loaded (:452-465); Pand_Reload3(n) loads n rounds per reserve unit
+# (:467-482). PER SHOT below is in the AMMO's own units.
+
+# ============================================================================================ ARMORY
+
+# ---- AMMO: Pandemonia's bullets are tagged "Magazine"; the pickups count them as bullets
+
+# source: pand PandZS/Items/Ammo/Clip.txt:13 NewClip Tag "Magazine", pickup "Magazine (+10 Bullets)" (:6); NewClipBox "Box of Bullets (+50 Bullets)" (:28-30). Pand_Pistol AmmoType NewClip (ins PandIZS/Weapons/Slot2/Pistol.txt:8)
+pand;Pand_Pistol;figure;AMMO;Bullets;Fire
+# source: ins PandIZS/Weapons/Slot2/CompactSMG.txt:1 Pand_CompactSMG : Pand_Pistol inherits AmmoType NewClip (Pistol.txt:8), Reload takes it (:110); NewClip Tag "Magazine" (pand Clip.txt:13), pickup "+10 Bullets" (:6)
+pand;Pand_CompactSMG;figure;AMMO;Bullets;Fire Reload
+# source: ins PandIZS/Weapons/Slot4/AssaultRifle.txt:8 AmmoType NewClip; pand Clip.txt:13 Tag "Magazine", pickup "+10 Bullets" (:6)
+pand;Pand_AssaultRifle;figure;AMMO;Bullets;Fire
+# source: ins PandIZS/Weapons/Slot4/BurstRifle.txt:1 Pand_BurstRifle : Pand_AssaultRifle, AmmoType NewClip inherited (AssaultRifle.txt:8); pand Clip.txt:13
+pand;Pand_BurstRifle;figure;AMMO;Bullets;Fire
+# source: ins PandIZS/Weapons/Slot4/Nailgun.txt:1 Pand_Nailgun : Pand_AssaultRifle, AmmoType NewClip inherited (AssaultRifle.txt:8); pand Clip.txt:13
+pand;Pand_Nailgun;figure;AMMO;Bullets;Fire
+# source: ins PandIZS/Weapons/Slot4/AtomBlaster.txt:1 Pand_AtomBlaster : Pand_Nailgun, AmmoType NewClip inherited (AssaultRifle.txt:8); pand Clip.txt:13
+pand;Pand_AtomBlaster;figure;AMMO;Bullets;Fire
+# source: ins PandIZS/Weapons/Slot4/DMR.txt:1 Pand_DMR : Pand_AssaultRifle, AmmoType NewClip inherited (AssaultRifle.txt:8); pand Clip.txt:13
+pand;Pand_DMR;figure;AMMO;Bullets;Fire Reload
+# source: ins PandIZS/Weapons/Slot4/Firestorm.txt:1 Pand_Firestorm : Pand_AssaultRifle, AmmoType NewClip inherited (AssaultRifle.txt:8); pand Clip.txt:13
+pand;Pand_Firestorm;figure;AMMO;Bullets;Fire
+# source: ins PandIZS/Weapons/Slot4/LightMachinegun.txt:1 Pand_LMG : Pand_AssaultRifle, AmmoType NewClip inherited (AssaultRifle.txt:8); pand Clip.txt:13
+pand;Pand_LMG;figure;AMMO;Bullets;Fire Reload
+# source: ins PandIZS/Weapons/Slot7/Perforator.txt:6 AmmoType NewClip, Fire takes 25 (:43); pand Clip.txt:13
+pand;Pand_Perforator;figure;AMMO;Bullets;Fire
+
+# ---- AMMO: untagged ammo classes
+
+# source: pand PandZS/Items/Ammo/ChaosEssence.txt:1-10 ChaoticEssenceAmmo has no Tag and no pickup; the pickup ChaoticEssence gives 5 (:43), "Chaotic Soul Essence (+5 Chaos Essence)" (:18). Pand_ChaosBlaster AmmoType ChaoticEssenceAmmo (ins PandIZS/Weapons/Slot2/ChaosBlaster.txt:5)
+pand;Pand_ChaosBlaster;figure;AMMO;Chaos Essence;Fire
+# source: pand PandZS/Weapons/Slot8/SacrosanctAeonstave.txt:8 AmmoType ChaoticEssenceAmmo; ChaosEssence.txt:18 "(+5 Chaos Essence)". The weapon drops from the Chaos Ecclesiarch (pand PandZS/Monsters/Cyber/ChaosEcclesiarch.txt:466); Insurrection leaves it unreplaced (its own copy is commented out, ins zscript.txt:98)
+pand;DustSacrosanctAeonstave;figure;AMMO;Chaos Essence;Fire
+# source: ins PandIZS/Weapons/Slot2/PlasmaHandgun.txt:5 AmmoType InsPlasmaHandgunCharge, an untagged Ammo (:96, MaxAmount 100); DoEffect gives 1 every 2 tics while the gun is not firing (:86-92)
+pand;Pand_PlasmaHandgun;figure;AMMO;Charge;Fire
+# source: ins PandIZS/Weapons/Slot2/PlasmaHandgun.txt:86-92 charge refills 1 per 2 tics whenever the gun is not firing; AmmoUse 4 (:6)
+pand;Pand_PlasmaHandgun;note;FIRE;Its charge refills on its own while you hold fire;Fire
+
+# ---- MAGAZINE (PandInsWeapon.MagazineSize) and PER SHOT for the magazine guns
+
+# source: ins PandIZS/Weapons/Slot2/CompactSMG.txt:10 MagazineSize 25, Reload's Pand_Reload() fills it 1:1 (:110)
+pand;Pand_CompactSMG;figure;MAGAZINE;25;Reload
+# source: ins PandIZS/Weapons/Slot2/CompactSMG.txt:5 AmmoUse 0, Fire takes 1 round (:52)
+pand;Pand_CompactSMG;figure;PER SHOT;1;Fire
+# source: ins PandIZS/Weapons/Slot2/Firecracker.txt:12 MagazineSize 14, Reload's Pand_Reload3(7) loads 7 per rocket (:113)
+pand;Pand_Firecracker;figure;MAGAZINE;14;Reload
+# source: ins PandIZS/Weapons/Slot2/Firecracker.txt:113 Pand_Reload3(7): one rocket loads 7 firecrackers; Fire takes 1 (:67)
+pand;Pand_Firecracker;note;RELOAD;Each rocket loads 7 shots;Reload
+# source: ins PandIZS/Weapons/Slot2/Sheller.txt:11 MagazineSize 5, ReloadLoop loads one shell at a time (Pand_Reload(1), :117)
+pand;Pand_Sheller;figure;MAGAZINE;5;Reload ReloadLoop
+# source: ins PandIZS/Weapons/Slot2/Sheller.txt:6 AmmoUse 0, Fire takes 1 (:62)
+pand;Pand_Sheller;figure;PER SHOT;1;Fire
+# source: ins PandIZS/Weapons/Slot3/AutoShotgun.txt:14 MagazineSize 8, Pand_Reload() (:100)
+pand;Pand_AutoShotgun;figure;MAGAZINE;8;Reload
+# source: ins PandIZS/Weapons/Slot3/AutoShotgun.txt:7 AmmoUse 0, Fire takes 1 (:70)
+pand;Pand_AutoShotgun;figure;PER SHOT;1;Fire
+# source: ins PandIZS/Weapons/Slot3/RiotShotgun.txt:10 MagazineSize 12, Pand_Reload() (:104)
+pand;Pand_RiotShotgun;figure;MAGAZINE;12;Reload
+# source: ins PandIZS/Weapons/Slot3/RiotShotgun.txt:56 Fire takes 1; AmmoUse 0 inherited (AutoShotgun.txt:7)
+pand;Pand_RiotShotgun;figure;PER SHOT;1;Fire
+# source: ins PandIZS/Weapons/Slot3/SuperShotgun.txt:21 MagazineSize 2, ReloadBoth and ReloadRight load 1 each (:162, :168, :183)
+pand;Pand_SuperShotgun;figure;MAGAZINE;2;Reload ReloadBoth ReloadRight
+# source: ins PandIZS/Weapons/Slot3/SuperShotgun.txt:9 AmmoUse 0, Fire takes 2 (:62)
+pand;Pand_SuperShotgun;figure;PER SHOT;2;Fire
+# source: ins PandIZS/Weapons/Slot3/SuperShotgun.txt:111 AltFire takes 1 (Pand_TakeAmmo()), FireRight the other (:128)
+pand;Pand_SuperShotgun;note;ALT;Fires one barrel at a time;AltFire FireRight
+# source: ins PandIZS/Weapons/Slot3/QuadShotgun.txt:11 MagazineSize 4, ReloadBoth and ReloadRight load 2 each (:149, :159)
+pand;Pand_QuadShotgun;figure;MAGAZINE;4;Reload ReloadBoth ReloadRight
+# source: ins PandIZS/Weapons/Slot3/QuadShotgun.txt:50 Fire takes 4; AmmoUse 0 inherited (SuperShotgun.txt:9)
+pand;Pand_QuadShotgun;figure;PER SHOT;4;Fire
+# source: ins PandIZS/Weapons/Slot3/QuadShotgun.txt:108 AltFire takes 2, FireRight the other 2 (:123)
+pand;Pand_QuadShotgun;note;ALT;Fires one pair of barrels at a time;AltFire FireRight
+# source: ins PandIZS/Weapons/Slot3/RaidenElectronShotgun.txt:18 MagazineSize 10, Pand_Reload() (:230)
+pand;Pand_RaidenElectronShotgun;figure;MAGAZINE;10;Reload
+# source: ins PandIZS/Weapons/Slot3/RaidenElectronShotgun.txt:6 AmmoUse 0, Fire takes 1 (:81)
+pand;Pand_RaidenElectronShotgun;figure;PER SHOT;1;Fire
+# source: ins PandIZS/Weapons/Slot4/DMR.txt:9 MagazineSize 15, Reload loads a round for 2 bullets (ammoper 2, Pand_Reload2, :82-88)
+pand;Pand_DMR;figure;MAGAZINE;15;Reload
+# source: ins PandIZS/Weapons/Slot4/DMR.txt:38 Fire takes 1 round, each loaded for 2 bullets (:82-88)
+pand;Pand_DMR;figure;PER SHOT;2;Fire Reload
+# source: ins PandIZS/Weapons/Slot4/LightMachinegun.txt:10 MagazineSize 50, Pand_Reload() (:166)
+pand;Pand_LMG;figure;MAGAZINE;50;Reload
+# source: ins PandIZS/Weapons/Slot4/LightMachinegun.txt:7 AmmoUse 0, Fire and FireLoop take 1 a shot (:54, :80)
+pand;Pand_LMG;figure;PER SHOT;1;Fire FireLoop
+# source: ins PandIZS/Weapons/Slot5/Flamethrower.txt:9 MagazineSize 90, ReloadLoop's Pand_Reload3(15) loads 15 fuel per rocket (:177)
+pand;Pand_Flamethrower;figure;MAGAZINE;90;Reload ReloadLoop
+# source: ins PandIZS/Weapons/Slot5/Flamethrower.txt:177 Pand_Reload3(15), FireLoop burns 1 a tic (:91)
+pand;Pand_Flamethrower;note;RELOAD;Each rocket loads 15 fuel;Reload ReloadLoop
+# source: ins PandIZS/Weapons/Slot5/Incinerator.txt:8 MagazineSize 100, ReloadLoop's Pand_Reload3(20) loads 20 per rocket (:111)
+pand;Pand_Incinerator;figure;MAGAZINE;100;Reload ReloadLoop
+# source: ins PandIZS/Weapons/Slot5/Incinerator.txt:66 Fire takes 10 fuel, :111 a rocket loads 20
+pand;Pand_Incinerator;note;RELOAD;Each rocket loads 20 fuel, two shots;Reload ReloadLoop
+# source: ins PandIZS/Weapons/Slot5/HighExplosiveRocketLauncher.txt:11 MagazineSize 1, ReloadLoop's Pand_Reload2(8) (:71)
+pand;Pand_HERocketLauncher;figure;MAGAZINE;1;Reload ReloadLoop
+# source: ins PandIZS/Weapons/Slot5/HighExplosiveRocketLauncher.txt:71 one HE rocket loads for 8 rockets; Fire takes it (:51)
+pand;Pand_HERocketLauncher;figure;PER SHOT;8;Fire ReloadLoop
+# source: ins PandIZS/Weapons/Slot5/Pulverizer.txt:8 MagazineSize 4, Fire refills it from 1 rocket when empty (:67-78); no Reload state
+pand;Pand_Pulverizer;figure;MAGAZINE;4;Fire
+# source: ins PandIZS/Weapons/Slot5/Pulverizer.txt:69-76 an empty magazine takes 1 rocket and refills to 4; each shot takes 1 (:72)
+pand;Pand_Pulverizer;note;FIRE;Each rocket loads 4 shots;Fire
+# source: ins PandIZS/Weapons/Slot6/ScourgeRifle.txt:20 MagazineSize 50, Reload's Pand_Reload(2) loads 1:1 (:159, :166)
+pand;Pand_ScourgeRifle;figure;MAGAZINE;50;Reload
+# source: ins PandIZS/Weapons/Slot6/ScourgeRifle.txt:9 AmmoUse 0, Fire takes 2 (:86)
+pand;Pand_ScourgeRifle;figure;PER SHOT;2;Fire
+# source: ins PandIZS/Weapons/Slot6/Spinfusor.txt:12 MagazineSize 4, Reload's Pand_Reload2(10) spends 10 cells a disc (:94)
+pand;Pand_Spinfusor;figure;MAGAZINE;4;Reload
+# source: ins PandIZS/Weapons/Slot6/Spinfusor.txt:57 Fire takes 1 disc, loaded for 10 cells (:94)
+pand;Pand_Spinfusor;figure;PER SHOT;10;Fire Reload
+
+# ---- Weapons the setup never gives: Insurrection replaces each of these
+
+# source: ins PandIZS/Weapons/Slot1/Fist.txt:1 Pand_Fist replaces DustFist; PandInsPlayer starts with Pand_Fist (ins PandIZS/Player.txt:7)
+pand;DustFist;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot1/Chainsaw.txt:1 Pand_Chainsaw replaces DustChainsaw
+pand;DustChainsaw;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot2/Pistol.txt:1 Pand_Pistol replaces DustPistol; PandInsPlayer's start items drop DustPistol (ins PandIZS/Player.txt:5-7)
+pand;DustPistol;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot2/LaserRifle.txt:1 Pand_LaserRifle replaces DustLaserRifle
+pand;DustLaserRifle;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot3/Shotgun.txt:1 Pand_Shotgun replaces DustShotgun
+pand;DustShotgun;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot3/SuperShotgun.txt:1 Pand_SuperShotgun replaces DustSuperShotgun
+pand;DustSuperShotgun;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot3/AutoShotgun.txt:1 Pand_AutoShotgun replaces DustAutoShotgun
+pand;DustAutoShotgun;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot3/Streetsweeper.txt:1 Pand_Streetsweeper replaces DustStreetsweeper
+pand;DustStreetsweeper;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot3/QuadShotgun.txt:1 Pand_QuadShotgun replaces DustQuadShotgun (Anarchy Weapons, aw PandAWZS/Weapons/Slot3/QuadShotgun.txt:1)
+pand;DustQuadShotgun;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot4/AssaultRifle.txt:1 Pand_AssaultRifle replaces DustAssaultRifle
+pand;DustAssaultRifle;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot4/Nailgun.txt:1 Pand_Nailgun replaces DustNailgun
+pand;DustNailgun;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot4/Firestorm.txt:1 Pand_Firestorm replaces DustFirestorm
+pand;DustFirestorm;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot5/RocketLauncher.txt:1 Pand_RocketLauncher replaces DustRocketLauncher
+pand;DustRocketLauncher;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot5/GrenadeLauncher.txt:1 Pand_GrenadeLauncher replaces DustGrenadeLauncher
+pand;DustGrenadeLauncher;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot5/DarkBlaster.txt:1 Pand_DarkBlaster replaces DustDarkBlaster
+pand;DustDarkBlaster;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot5/Meteorite.txt:1 Pand_Meteorite replaces DustMeteorite
+pand;DustMeteorite;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot5/DualMissileLauncher.txt:1 Pand_DualMissileLauncher replaces DustDualMissileLauncher (aw PandAWZS/Weapons/Slot5/DualMissileLauncher.txt:1)
+pand;DustDualMissileLauncher;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot6/PlasmaRifle.txt:1 Pand_PlasmaRifle replaces DustPlasmaRifle
+pand;DustPlasmaRifle;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot6/Railgun.txt:1 Pand_Railgun replaces DustRailgun
+pand;DustRailgun;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot6/PlasmaRepeater.txt:1 Pand_PlasmaRepeater replaces DustPlasmaRepeater
+pand;DustPlasmaRepeater;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot6/ScourgeRifle.txt:1 Pand_ScourgeRifle replaces DustScourgeRifle
+pand;DustScourgeRifle;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot6/Enlightener.txt:1 Pand_Enlightener replaces DustEnlightener
+pand;DustEnlightener;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot7/BFG9000.txt:1 Pand_BFG9000 replaces DustBFG9000
+pand;DustBFG9000;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot7/BFG10000.txt:1 Pand_BFG10000 replaces DustBFG10000
+pand;DustBFG10000;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot7/HeliacalArkh.txt:1 Pand_HeliacalArkh replaces DustHeliacalArkh
+pand;DustHeliacalArkh;figure;CARD;-;
+# source: ins PandIZS/Weapons/Slot7/HakkeroMagicannon.txt:1 Pand_HakkeroMagicannon replaces DustHakkeroMagicannon (aw PandAWZS/Weapons/Slot7/HakkeroMagicannon.txt:1)
+pand;DustHakkeroMagicannon;figure;CARD;-;
+
+# ============================================================================================ EQUIPMENT
+
+# ---- Ammo names
+
+# source: pand PandZS/Items/Ammo/Clip.txt:13 NewClip Tag "Magazine"; its pickups count bullets: "Magazine (+10 Bullets)" (:6), "Box of Bullets (+50 Bullets)" (:28)
+pand;NewClip;item;NAME;Bullets;
+# source: pand PandZS/Items/Ammo/ChaosEssence.txt:1-10 ChaoticEssenceAmmo has no Tag; its pickup reads "Chaotic Soul Essence (+5 Chaos Essence)" (:18)
+pand;ChaoticEssenceAmmo;item;NAME;Chaos Essence;
+
+# ---- Inventory-bar items: PandInventory and PandCustomInventory blank their Tag at spawn (SetTag(" "), keeping the name in
+# ---- newtag: pand PandZS/BaseActors.txt:524-526 and :577-579), so these rows restore each one's declared name
+
+# source: pand PandZS/Items/Inventory/FieldKit.txt:15 Tag "Field Kit"; blanked at BeginPlay (pand PandZS/BaseActors.txt:524-526)
+pand;FieldKit;item;NAME;Field Kit;
+# source: pand PandZS/Items/Inventory/ArmorBoost.txt:15 Tag "Armor Boost"; blanked (BaseActors.txt:524-526)
+pand;ArmorBoost;item;NAME;Armor Boost;
+# source: pand PandZS/Items/Inventory/ArmorReconstruct.txt:17 Tag "Armor Reconstruction Kit"; blanked (BaseActors.txt:524-526)
+pand;ArmorReconstructionKit;item;NAME;Armor Reconstruction Kit;
+# source: pand PandZS/Items/Inventory/ArmorReconstruct.txt:122 Tag "Armor Salvager"; blanked (BaseActors.txt:524-526)
+pand;ArmorSalvager;item;NAME;Armor Salvager;
+# source: pand PandZS/Items/Inventory/DistortionMark.txt:15 Tag "Distortion Mark" (PandCustomInventory, :1); blanked (BaseActors.txt:577-579)
+pand;DistortionMark;item;NAME;Distortion Mark;
+# source: pand PandZS/Items/Inventory/InfernalWard.txt:15 Tag "Infernal Ward"; blanked (BaseActors.txt:524-526)
+pand;InfernalWard;item;NAME;Infernal Ward;
+# source: ins PandIZS/Items/FixedDurabilityStuff.txt:1 FixedWeaponSupplyKit replaces WeaponSupplyKit and inherits its Tag "Weapon Supply Kit" (pand PandZS/Items/Inventory/RepairKit.txt:15); blanked (BaseActors.txt:524-526)
+pand;FixedWeaponSupplyKit;item;NAME;Weapon Supply Kit;
+# source: pand PandZS/Items/Inventory/Vessel.txt:15 Tag "Provisional Vessel"; blanked (BaseActors.txt:524-526)
+pand;ProvisionalVessel;item;NAME;Provisional Vessel;
+# source: pand PandZS/Items/Inventory/Vessel.txt:217 Tag "Enduring Vessel"; blanked (BaseActors.txt:524-526)
+pand;EnduringVessel;item;NAME;Enduring Vessel;
+# source: pand PandZS/Items/Powerup/Goggles.txt:54 Tag "Gamma-Vision Goggles"; blanked (BaseActors.txt:524-526)
+pand;GammaVisionGoggles;item;NAME;Gamma-Vision Goggles;
+# source: pand PandZS/Items/Inventory/Runes/RuneBulwark.txt:10 Tag "Bulwark Rune"; blanked (BaseActors.txt:524-526)
+pand;BulwarkRune;item;NAME;Bulwark Rune;
+# source: pand PandZS/Items/Inventory/Runes/RuneDrain.txt:10 Tag "Drain Rune"; blanked (BaseActors.txt:524-526)
+pand;DrainRune;item;NAME;Drain Rune;
+# source: ins PandIZS/Items/FixedDurabilityStuff.txt:46 InsPersistanceRune replaces PersistanceRune and inherits Tag "Persistance Rune" (pand PandZS/Items/Inventory/Runes/RunePersistance.txt:10, the game's spelling); blanked (BaseActors.txt:524-526)
+pand;InsPersistanceRune;item;NAME;Persistance Rune;
+# source: pand PandZS/Items/Inventory/Runes/RuneRage.txt:10 Tag "Rage Rune"; blanked (BaseActors.txt:524-526)
+pand;RageRune;item;NAME;Rage Rune;
+# source: pand PandZS/Items/Inventory/Runes/RuneResistance.txt:10 Tag "Resistance Rune"; blanked (BaseActors.txt:524-526)
+pand;ResistanceRune;item;NAME;Resistance Rune;
+# source: pand PandZS/Items/Inventory/Runes/RuneStrength.txt:10 Tag "Strength Rune"; blanked (BaseActors.txt:524-526)
+pand;StrengthRune;item;NAME;Strength Rune;
+# source: am PandAZS/AnarchicSigil.txt:45 Tag "Anarchic Sigil", given to every player on entry (am PandAZS/Events.txt:37-43); blanked (pand BaseActors.txt:524-526)
+pand;Pand_AnarchicSigil;item;NAME;Anarchic Sigil;
+# source: am PandAZS/Item/MalignantEssence.txt:17 Tag "Malignant Essence"; blanked (pand BaseActors.txt:524-526)
+pand;Pand_MalignantEssence;item;NAME;Malignant Essence;
+# source: am PandAZS/Item/PrincesSeal.txt:19 Tag "Prince's Seal"; blanked (pand BaseActors.txt:524-526)
+pand;Pand_PrincesSeal;item;NAME;Prince's Seal;
+# source: ins PandIZS/Items/AmuletOfPower.txt:16 Tag "Amulet of Power"; blanked (pand BaseActors.txt:524-526)
+pand;InsAmuletOfPower;item;NAME;Amulet of Power;
+# source: pand Actors/Items/Inventory/CompletionistReward.txt:12 Tag "Completionist Reward" (PandCustomInventory, :1); blanked (BaseActors.txt:577-579)
+pand;CompletionistReward;item;NAME;Completionist Reward;
+
+# ---- Rune powers: every rune's power carries the same Tag "RunePower"
+
+# source: pand PandZS/Items/Inventory/Runes/RuneBulwark.txt:44 BulwarkRunePower Tag "RunePower"; its rune is the Bulwark Rune (:10)
+pand;BulwarkRunePower;item;NAME;Bulwark Rune;
+# source: pand PandZS/Items/Inventory/Runes/RuneDrain.txt:43 DrainRunePower Tag "RunePower"; Drain Rune (:10)
+pand;DrainRunePower;item;NAME;Drain Rune;
+# source: pand PandZS/Items/Inventory/Runes/RunePersistance.txt:49 PersistanceRunePower Tag "RunePower"; Persistance Rune (:10)
+pand;PersistanceRunePower;item;NAME;Persistance Rune;
+# source: pand PandZS/Items/Inventory/Runes/RuneRage.txt:42 RageRunePower Tag "RunePower"; Rage Rune (:10)
+pand;RageRunePower;item;NAME;Rage Rune;
+# source: pand PandZS/Items/Inventory/Runes/RuneResistance.txt:43 ResistanceRunePower Tag "RunePower"; Resistance Rune (:10)
+pand;ResistanceRunePower;item;NAME;Resistance Rune;
+# source: pand PandZS/Items/Inventory/Runes/RuneStrength.txt:43 StrengthRunePower Tag "RunePower"; Strength Rune (:10)
+pand;StrengthRunePower;item;NAME;Strength Rune;

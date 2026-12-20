@@ -891,11 +891,21 @@ class CSH_Armory ui
 		// share their word, and are one weapon too. A weapon the game never gives has no card.
 		for(int i = 0; i < classes.Size(); i++)
 			if(classes[i] == cn) return;
+
+		// A class two archives declare: the engine names the second NAME@archive@lump (the PB D-TECH pack and the
+		// Demon-Tech Atomizer both declare TechBlaster), and the plain class is the one the name resolves to.
+		int at = cn.IndexOf("@");
+		if(at > 0)
+		{
+			class<Weapon> plain = cn.Left(at);
+			if(plain) return;
+		}
 		if(own.Length() > 0 && names.Find(own) != names.Size()) return;
 		if(FigureOf(cn, "CARD") == "-") return;
 
 		slots.Push(slot);
-		names.Push(own.Length() > 0 ? own : PDA_GridTab.NameOf(w));
+		// An untagged add-on gun reads as words of its class name (PDA_Monsters.NameOf), not the raw name.
+		names.Push(own.Length() > 0 ? own : PDA_Monsters.NameOf(w));
 
 		String art;
 		bool onFloor;
@@ -1590,16 +1600,20 @@ class CSH_GenLump
 		let all = Read(lumpName, "#");
 		let g = new("CSH_GenLump");
 
+		// Rows under the game's word, and rows under "*", which hold in every game: an add-on's weapons, generated from
+		// the profile that loads it (tools/make_addon_rows.py), whatever game it runs over.
 		String game = PDA_Presence.Game();
-		if(game.Length() == 0) return g;
-
-		String head = game .. ";";
+		String head = game.Length() > 0 ? game .. ";" : "";
 
 		for(int i = 0; i < all.rows.Size(); i++)
 		{
-			if(!(all.rows[i].Left(head.Length()) ~== head)) continue;
+			String r = all.rows[i];
+			int cut;
+			if(head.Length() > 0 && r.Left(head.Length()) ~== head) cut = head.Length();
+			else if(r.Left(2) == "*;") cut = 2;
+			else continue;
 
-			g.rows.Push(all.rows[i].Mid(head.Length()));
+			g.rows.Push(r.Mid(cut));
 			g.sections.Push(all.sections[i]);
 		}
 

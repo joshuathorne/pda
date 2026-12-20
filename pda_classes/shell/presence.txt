@@ -86,6 +86,8 @@ class PDA_Presence
 		if(HasClass('BD_WeaponPickupControl')) return "bdoom";
 		// Project MSX by its player class (actordefs/player.txt:4), which only MSX and its Enemies-only packs declare.
 		if(HasClass('msx_player'))           return "msx";
+		// Pandemonia with Insurrection, whose weapons the player holds there (PandIZS/BaseActors.txt:33), only its archive's.
+		if(HasClass('PandInsWeapon'))        return "pand";
 
 		return "";
 	}
