@@ -49,6 +49,8 @@ BESTIARY, ARMORY and EQUIPMENT list each game's own monsters, weapons and items.
 | Pandemonia, with Anarchy, Insurrection and Renovation | 2.5.4.2 | Pandemonia fails to load on UZDoom 5; run it on GZDoom 4.12.2. MAGAZINE and PER SHOT come from Insurrection's own magazines |
 | Project MSX, with Project Malice | 0.2a, Update 5 | AMMO names the reserve and MAGAZINE the magazine; KEYS name MSX's Reload and Alternate Function keys |
 
+Weapons from other mods get cards too: named by their Tag, else by their class name in words, one card for a gun two mods both declare. IN HAND plays each gun's own animations; these Project Brutality weapon add-ons also show their loaded Fire and Reload: AutoCANNON, PB 3.0 Cryo Shotgun, D-TECH Weapons Pack 3, Demon-Tech Atomizer.
+
 ## Use
 
 - The main menu's PDA row opens the device. With PDA Replaces Main Menu on, Esc opens it.
