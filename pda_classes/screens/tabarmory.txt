@@ -12,13 +12,15 @@ class PDA_TabArmory : PDA_GridTab
 	// Armory index the panel describes; follows the grid cursor.
 	private int shown;
 
-	// Panel pages: the floor pickup, the weapon in hand, one page per mode PB draws differently, the upgrade.
+	// Panel pages: the floor pickup, the weapon in hand, one page per mode PB draws differently, another mod's
+	// clip of the weapon in use (armory.pages), the upgrade.
 	const PG_PICKUP  = 0;
 	const PG_HAND    = 1;
 	const PG_UPGRADE = 2;
+	const PG_CLIP    = 3;
 
 	private Array<int> pgKind;
-	// For a PG_HAND page: its CSH_Armory page row, -1 for the default loop.
+	// For a PG_HAND or PG_CLIP page: its CSH_Armory page row, -1 for the default loop.
 	private Array<int> pgRow;
 	private Array<String> pgName;
 
@@ -228,7 +230,8 @@ class PDA_TabArmory : PDA_GridTab
 		if(gun && PageKind() == PG_HAND && p < pgRow.Size()) BuildLoop(gun, shown, pgRow[p]);
 	}
 
-	// Pages: the pickup when the weapon lies on a floor, the default loop, a page per mode, the upgrade.
+	// Pages: the pickup when the weapon lies on a floor, the default loop, a page per mode, other mods' clips,
+	// the upgrade.
 	private void BuildViews(int i)
 	{
 		pgKind.Clear();
@@ -246,13 +249,16 @@ class PDA_TabArmory : PDA_GridTab
 			{
 				String cap = rack.PageCaptionAt(i, m);
 
-				if(!(cap ~== "IN HAND")) AddPage(PG_HAND, m, cap.MakeUpper());
+				if(!ClipPage(i, m) && !(cap ~== "IN HAND")) AddPage(PG_HAND, m, cap.MakeUpper());
 			}
 		}
 
 		// A weapon with no floor sprite and no sprite frames in hand shows the game's own picture of it: Total
 		// Chaos's inventory icons (tools/armory_games.txt), drawn by the pickup page's path.
 		if(pgKind.Size() == 0 && rack.FloorArtAt(i)) AddPage(PG_PICKUP, -1, "ICON");
+
+		for(int m = 0; m < rack.PageCount(i); m++)
+			if(ClipPage(i, m)) AddPage(PG_CLIP, m, rack.PageCaptionAt(i, m).MakeUpper());
 
 		if(rack.HasUpgradeAt(i)) AddPage(PG_UPGRADE, -1, "UPGRADE");
 
@@ -270,6 +276,9 @@ class PDA_TabArmory : PDA_GridTab
 		pgRow.Push(row);
 		pgName.Push(name);
 	}
+
+	// True when page row m of weapon i plays a clip rather than the weapon.
+	private bool ClipPage(int i, int m) const { return rack.PageClipAt(i, m).Length() > 0; }
 
 	// A page row's label, else the default; "-" drops the step.
 	private clearscope static String Pick(String given, String fallback)
@@ -310,7 +319,7 @@ class PDA_TabArmory : PDA_GridTab
 		{
 			for(int k = 0; k < rack.PageCount(i); k++)
 			{
-				if(rack.PageCaptionAt(i, k) ~== "IN HAND") { row = k; break; }
+				if(!ClipPage(i, k) && rack.PageCaptionAt(i, k) ~== "IN HAND") { row = k; break; }
 			}
 		}
 
@@ -387,7 +396,7 @@ class PDA_TabArmory : PDA_GridTab
 			for(int m = -1; m < rack.PageCount(i); m++)
 			{
 				String cap = m >= 0 ? rack.PageCaptionAt(i, m) : "IN HAND";
-				if(m >= 0 && cap ~== "IN HAND") continue;
+				if(m >= 0 && (cap ~== "IN HAND" || ClipPage(i, m))) continue;
 
 				BuildLoop(v, i, m);
 
@@ -1092,6 +1101,33 @@ class PDA_TabArmory : PDA_GridTab
 			}
 
 			break;
+		}
+
+		case PG_CLIP:
+		{
+			// Letterboxed and framed as a SKILLS page frames its clip (PDA_Guide.Movie).
+			int p = views ? views.page : 0;
+			String path = rack.PageClipAt(shown, p < pgRow.Size() ? pgRow[p] : -1);
+
+			let shelf = PDA_ClipShelf.Get();
+			TextureID tex;
+			if(shelf) tex = shelf.Show(path);
+
+			if(tex.IsValid())
+			{
+				vector2 d = PDA_Viewport.DrawFitted(inner, tex, a, false);
+
+				if(d.x > 0)
+				{
+					PDA_Chrome.Edges(inner.MidX() - d.x * 0.5, inner.MidY() - d.y * 0.5, d.x, d.y, max(1.0, 2 * u),
+									 Sk().accent, 0.8 * a, 0.8 * a);
+					return;
+				}
+			}
+
+			page.PText(f, shelf ? shelf.Fault(path) : PDA_ClipShelf.Missing(path), inner.MidX(), inner.MidY(),
+					   Font.CR_BRICK, 0.24 * u, true, a);
+			return;
 		}
 		}
 

@@ -23,6 +23,8 @@ GAMES = {
     'heretic': ['Source Ports/HERETIC.WAD', WIDE],
     'hexen': ['Source Ports/HEXEN.WAD', WIDE],
     'bdp4': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Brutal Doom/Brutal Doom - Platinum 4/BrutalDoomPlatinum 4.0 - alpha.pk3'],
+    'bd21': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Brutal Doom/Brutal Doom 21.14.0/Brutal Doom v21.14.0.pk3'],
+    'bdbe': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Brutal Doom/Brutal Doom Black 3.37/Brutal Doom Black Edition - v3.37.pk3'],
     'ashes1': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Ashes/freedoom2.wad', 'Mods/Ashes/Ashes2063Enriched2_23.pk3',
                'Mods/Ashes/Ashes2063EnrichedFDPatch.pk3'],
     'ashes2': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Ashes/freedoom2.wad', 'Mods/Ashes/AshesAfterglow1_10.pk3'],

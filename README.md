@@ -22,6 +22,7 @@ BESTIARY, ARMORY and EQUIPMENT list each game's own monsters, weapons and items.
 | Doom, Doom II, Heretic, Hexen | | |
 | Project Brutality | Staging 11-1-26 | Weapon modes, upgrades and equipment cards |
 | Brutal Doom Platinum | 4.0 alpha | Its modifiers in NEW GAME |
+| Brutal Doom | v21.14.0 | The slug guns and the Shotvolver have cards of their own |
 | Ashes 2063, Ashes: Afterglow | Enriched 2.23, Afterglow 1.10 | |
 | BlooM | | |
 | Total Chaos | | No EQUIPMENT tab |
@@ -143,7 +144,7 @@ Options > PDA Settings. The same rows are in SETTINGS.
 - Josh's Arcade Doom: THIS MAP, PROGRESS, kill counts.
 - Project Brutality: weapon modes, upgrades, equipment cards.
 - Corruption Cards: CARDS tab.
-- Meteor Smash: its notes on the fists' ARMORY card.
+- Meteor Smash: the smash and its elements as alt-fire modes on the fists' ARMORY card, with a clip; found elements as fist upgrades in LOADOUT.
 - Thermal Vision: its scope and palette keys on the heavy DMR's ARMORY card.
 - Mods with SKILLS pages (Parry, Meteor Smash, Cook Grenades, Slide Dash, Thermal Vision, Satan's Recall and more): their pages under SKILLS.
 - Gun Bonsai 0.11 dev build: SKILLS pages, with PDA Themes loaded.

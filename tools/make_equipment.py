@@ -62,7 +62,7 @@ KEY_SECTION = "@keys"
 KEY_HEADER = "WEAPON;ACTION;COMMAND;WHEN"
 
 # Mod words CSH_Armory.WhenHolds accepts after `mod:` (PDA_Presence.Named).
-MOD_WORDS = ("brutality", "arcade", "cards", "thermal", "meteor")
+MOD_WORDS = ("brutality", "arcade", "cards", "thermal")
 CUSTOM = os.path.join(ROOT, "..")
 PAGE_SECTION = "@pages"
 PAGE_HEADER = "WEAPON;CAPTION;GATE;HOLD;FIRE;ALT;RELOAD;SUB"

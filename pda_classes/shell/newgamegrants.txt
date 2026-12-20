@@ -852,7 +852,8 @@ class PDA_NewGameGrants : StaticEventHandler
 	}
 
 	// Every PB upgrade and the gun it belongs to ("" when the tree has no row): the tree's replacing
-	// weapons, and the PB_UpgradeItems that do more than hand over a gun.
+	// weapons, the PB_UpgradeItems that do more than hand over a gun, and other mods' upgrades
+	// (loadout.upgrades: Meteor Smash's elements on the fists).
 	private clearscope static void Upgrades(out Array<String> guns, out Array<String> ups)
 	{
 		guns.Clear();
@@ -878,6 +879,13 @@ class PDA_NewGameGrants : StaticEventHandler
 			guns.Push(at >= 0 ? base[at] : "");
 			ups.Push(items[i]);
 		}
+
+		Array<String> svcBase, svcCls, svcTag, svcIcon;
+		Array<bool> svcOpen;
+		PDA_LoadoutRoster.ServiceUpgrades(svcBase, svcCls, svcTag, svcIcon, svcOpen);
+
+		guns.Append(svcBase);
+		ups.Append(svcCls);
 	}
 
 	// A cast from a Name variable resolves at run time and is null for an unknown or

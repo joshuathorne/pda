@@ -178,10 +178,17 @@ class PDA_WeaponFinds
 	private Array<String> base, child, kind;
 	private Array<Name> start;
 
+	// Other mods' upgrades and whether each is open (loadout.upgrades): their mod keeps the find.
+	private Array<String> svcCls;
+	private Array<bool> svcOpen;
+
 	clearscope static PDA_WeaponFinds Create()
 	{
 		let g = new('PDA_WeaponFinds');
 		PDA_LoadoutRoster.ReadTree(g.base, g.child, g.kind);
+
+		Array<String> sb, st, si;
+		PDA_LoadoutRoster.ServiceUpgrades(sb, g.svcCls, st, si, g.svcOpen);
 
 		let who = PDA_LoadoutRoster.PlayerType();
 		if(who)
@@ -200,6 +207,9 @@ class PDA_WeaponFinds
 		class<Actor> c = cls;
 		if(!c) return false;
 		if(c is 'Weapon') return Found(c) || start.Find(c.GetClassName()) != start.Size();
+
+		int svc = PDA_LoadoutRoster.IndexOf(svcCls, cls);
+		if(svc >= 0) return svcOpen[svc];
 
 		String gun = PDA_LoadoutRoster.TreeBase(base, child, cls);
 		if(gun.Length() == 0) return true;

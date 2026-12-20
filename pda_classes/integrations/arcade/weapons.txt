@@ -55,7 +55,8 @@ class CSH_Armory ui
 	// cycles, then the running game's mods and upgrades (pda_game_upgrades.txt). GATE is an inventory class the
 	// mode requires, checked live in ModeHeldAt, with :N for a tier the count must reach; AXIS is the card group
 	// (FIRE, ALT, AKIMBO, PART, OTHER); GROUP is the game's own name for a toggle ("Ammo Type"); NEEDS is the line
-	// a locked one shows, "-" for none, empty for its upgrade pickup's.
+	// a locked one shows, "-" for none, empty for its upgrade pickup's. Then other mods' modes (armory.modes,
+	// LoadServices); an empty name is a mode its mod keeps back, drawn ??? and never open.
 	private Array<String> modeWeap, modeName, modeIcon, modeGate, modeAxis, modeGroup, modeNeeds;
 
 	// Card lines from @notes: WEAPON;AXIS;TEXT;WHEN, shown under the group AXIS while WHEN holds.
@@ -68,8 +69,9 @@ class CSH_Armory ui
 	private Array<String> figWeap, figName, figValue;
 
 	// In-hand pages, from @pages: WEAPON;CAPTION;GATE;HOLD;FIRE;ALT;RELOAD;SUB. Caption IN HAND overrides
-	// the default page's labels; "-" drops a step.
-	private Array<String> pgWeap, pgCaption, pgGate, pgHold, pgFire, pgAlt, pgReload, pgSub;
+	// the default page's labels; "-" drops a step. Then other mods' clip pages (armory.pages), whose CLIP is the
+	// movie the page plays; "" for every in-hand page.
+	private Array<String> pgWeap, pgCaption, pgGate, pgHold, pgFire, pgAlt, pgReload, pgSub, pgClip;
 
 	// Inputs the weapon's own states answer (BTN_*), beyond Fire.
 	private Array<int> buttons;
@@ -481,6 +483,9 @@ class CSH_Armory ui
 
 	String PageCaptionAt(int i, int m) const { int r = PageRow(i, m); return r < 0 ? "" : pgCaption[r]; }
 
+	// The movie a clip page plays (armory.pages), or "" for an in-hand page.
+	String PageClipAt(int i, int m) const { int r = PageRow(i, m); return r < 0 ? "" : pgClip[r]; }
+
 	// True when the page's gate is held, or the page has none.
 	bool PageOpenAt(int i, int m) const
 	{
@@ -550,8 +555,13 @@ class CSH_Armory ui
 	String ModeNameAt(int i, int m) const
 	{
 		int r = ModeRow(i, m);
-		return r < 0 ? "" : PDA_GridTab.TextOr(modeName[r], String.Format("MODE %d", m + 1));
+		if(r < 0) return "";
+
+		return Kept(r) ? "???" : PDA_GridTab.TextOr(modeName[r], String.Format("MODE %d", m + 1));
 	}
+
+	// A mode another mod keeps back: it gave no name (armory.modes).
+	private bool Kept(int r) const { return modeName[r].Length() == 0; }
 
 	String ModeAxisAt(int i, int m) const { int r = ModeRow(i, m); return r < 0 ? "" : modeAxis[r]; }
 	String ModeGroupAt(int i, int m) const { int r = ModeRow(i, m); return r < 0 ? "" : modeGroup[r]; }
@@ -582,11 +592,12 @@ class CSH_Armory ui
 	}
 
 	// Ungated modes are always available; a gated one needs its gate item in the pawn's inventory, a tier as
-	// many as its number (D4D's tiered upgrades count up, ZD4D/Upgrades.txt).
+	// many as its number (D4D's tiered upgrades count up, ZD4D/Upgrades.txt). A kept-back mode stays shut, every
+	// entry unlocked or not: its mod names it once found.
 	bool ModeHeldAt(int i, int m) const
 	{
 		int r = ModeRow(i, m);
-		if(r < 0) return false;
+		if(r < 0 || Kept(r)) return false;
 
 		if(modeGate[r].Length() == 0) return true;
 		if(PDA_Finds.AllUnlocked()) return true;
@@ -853,6 +864,7 @@ class CSH_Armory ui
 		LoadFigures(facts);
 		LoadPages(facts);
 		LoadModes(CSH_GenLump.ForGame("pda_game_upgrades.txt"));
+		LoadServices();
 		shopName = PDA_Shop.Label();
 		ReadWalks();
 
@@ -1277,7 +1289,118 @@ class CSH_Armory ui
 			pgAlt.Push(f[5]);
 			pgReload.Push(f[6]);
 			pgSub.Push(f[7]);
+			pgClip.Push("");
 		}
+	}
+
+	// Other mods' rows (pda_themes docs/armory.md), after the lumps': modes, card lines and clip pages, asked
+	// each time ARMORY opens. A line's MODE anchors it under that mode's row (WHEN mode:NAME).
+	private void LoadServices()
+	{
+		Array<String> recs;
+		Array<Service> from;
+
+		PDA_Ask.Records("armory.modes", recs, from);
+		int adopted = 0;
+
+		for(int k = 0; k < recs.Size(); k++)
+		{
+			Array<String> f;
+			recs[k].Split(f, ";");
+
+			if(f.Size() < 5 || f[0].Length() == 0)
+			{
+				PDA_Report.Bad(from[k], "armory.modes", recs[k], "needs WEAPON;NAME;ICON;GATE;AXIS");
+				continue;
+			}
+
+			if(!CardGroup(f[4], false))
+			{
+				PDA_Report.Bad(from[k], "armory.modes", recs[k], "AXIS is FIRE, ALT, AKIMBO, PART, RELOAD or OTHER");
+				continue;
+			}
+
+			modeWeap.Push(f[0].MakeUpper());
+			modeName.Push(f[1]);
+			modeIcon.Push(f[2]);
+			modeGate.Push(f[3]);
+			modeAxis.Push(f[4]);
+			modeGroup.Push("");
+			modeNeeds.Push(f.Size() > 5 && f[5].Length() > 0 ? f[5] : "-");
+			adopted++;
+		}
+
+		PDA_Report.Found("weapon modes (armory.modes)", adopted, recs.Size());
+
+		PDA_Ask.Records("armory.notes", recs, from);
+		adopted = 0;
+
+		for(int k = 0; k < recs.Size(); k++)
+		{
+			Array<String> f;
+			recs[k].Split(f, ";");
+
+			if(f.Size() < 3 || f[0].Length() == 0 || f[2].Length() == 0)
+			{
+				PDA_Report.Bad(from[k], "armory.notes", recs[k], "needs WEAPON;AXIS;TEXT");
+				continue;
+			}
+
+			if(!CardGroup(f[1], true))
+			{
+				PDA_Report.Bad(from[k], "armory.notes", recs[k], "AXIS is KEYS, FIRE, ALT, AKIMBO, PART, RELOAD or OTHER");
+				continue;
+			}
+
+			noteWeap.Push(f[0]);
+			noteAxis.Push(f[1]);
+			noteText.Push(f[2]);
+			noteWhen.Push(f.Size() > 3 && f[3].Length() > 0 ? "mode:" .. f[3] : "");
+			adopted++;
+		}
+
+		PDA_Report.Found("card lines (armory.notes)", adopted, recs.Size());
+
+		PDA_Ask.Records("armory.pages", recs, from);
+		adopted = 0;
+
+		for(int k = 0; k < recs.Size(); k++)
+		{
+			Array<String> f;
+			recs[k].Split(f, ";");
+
+			if(f.Size() < 3 || f[0].Length() == 0 || f[1].Length() == 0 || f[2].Length() == 0)
+			{
+				PDA_Report.Bad(from[k], "armory.pages", recs[k], "needs WEAPON;CAPTION;CLIP");
+				continue;
+			}
+
+			if(Wads.CheckNumForFullName(f[2]) < 0)
+			{
+				PDA_Report.Bad(from[k], "armory.pages", recs[k], "no lump at CLIP");
+				continue;
+			}
+
+			pgWeap.Push(f[0]);
+			pgCaption.Push(f[1]);
+			pgGate.Push("");
+			pgHold.Push("");
+			pgFire.Push("");
+			pgAlt.Push("");
+			pgReload.Push("");
+			pgSub.Push("");
+			pgClip.Push(f[2]);
+			adopted++;
+		}
+
+		PDA_Report.Found("clip pages (armory.pages)", adopted, recs.Size());
+	}
+
+	// A card group a mode or a line may name; KEYS, the line under the controls, takes no mode.
+	private clearscope static bool CardGroup(String g, bool keys)
+	{
+		return (keys && g == "KEYS") || g == "FIRE" || g == "ALT" || g == "AKIMBO" || g == "PART" || g == "RELOAD"
+			|| g == "OTHER";
 	}
 
 	// The @upgrades section: WEAPON;UPGRADE;TOKEN;TAG;SPRITE.

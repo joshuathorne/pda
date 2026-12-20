@@ -8,4 +8,34 @@ class PDA_Ask ui
 		String got = s.GetStringUI(request, arg);
 		return got == request ? "" : got;
 	}
+
+	// The same through GetStringData, which is clearscope: requests the PDA also asks in play (armory.*,
+	// loadout.*; pda_themes docs/armory.md).
+	clearscope static String Data(Service s, String request, String arg = "")
+	{
+		String got = s.GetStringData(request, arg);
+		return got == request ? "" : got;
+	}
+
+	// Every record of every Service's Data answer to `request`, split on "|", with the Service that gave each.
+	clearscope static void Records(String request, out Array<String> recs, out Array<Service> from)
+	{
+		recs.Clear();
+		from.Clear();
+
+		let it = ServiceIterator.Find("");
+		Service s;
+
+		while(s = it.Next())
+		{
+			Array<String> got;
+			Data(s, request).Split(got, "|", TOK_SKIPEMPTY);
+
+			for(int k = 0; k < got.Size(); k++)
+			{
+				recs.Push(got[k]);
+				from.Push(s);
+			}
+		}
+	}
 }

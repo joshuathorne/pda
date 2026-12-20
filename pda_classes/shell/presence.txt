@@ -28,12 +28,6 @@ class PDA_Presence
 		return PDA_Declared.Has('thv_scope');
 	}
 
-	// Meteor Smash. meteor_punch is its right-punch trigger, which the fists' ARMORY card describes.
-	clearscope static bool Meteor()
-	{
-		return PDA_Declared.Has('meteor_punch');
-	}
-
 	// The game running, as tools/games.py and pda_game_facts.txt name it; "" for Doom and Project Brutality.
 	// A conversion is found by a class only it declares, as Arcade Doom's CSH_Game.Id finds it: BlooMClass
 	// (Actors/Players.txt:24), Ashesmap (E1 POWER.txt:14, E2 :36) with Afterglow's AshesBlueCard (E2
@@ -71,6 +65,11 @@ class PDA_Presence
 		// engine's; its pickup line for the plasma rifle marks the patch (legacy_of_rust.wad DEHACKED:3791).
 		if(StringTable.Localize("$GOTPLASMA") ~== "You got the incinerator!") return "rust";
 		if(HasClass('MeleeAttackSlide'))     return "bdp4";
+		// Brutal Doom v21 by its slug shotgun (Brutal Doom v21.14.0.pk3 Shotgun2.txt:1), which no other archive
+		// declares; v22, the Call of Doom builds and Schism share its BrutalWeapon base.
+		if(HasClass('Shot_Gun2'))            return "bd21";
+		// Brutal Doom Black Edition by its player class (bezscripts/zPlayer.zsc:15), which only its 3.37 and 3.38 declare.
+		if(HasClass('BEDoomer'))             return "bdbe";
 
 		// Weapon mods over Doom, by their player classes: ROPlayer (Russian Overkill zscript/BasePlayer.zsc:35),
 		// Guncaster (zscript/Player/Guncaster.txt:97), Trailblazer (zscript/Blazer.txt:1), PK_PainkillerPlayer
@@ -106,7 +105,6 @@ class PDA_Presence
 		if(word ~== "arcade")    return Arcade();
 		if(word ~== "cards")     return Cards();
 		if(word ~== "thermal")   return Thermal();
-		if(word ~== "meteor")    return Meteor();
 
 		return false;
 	}

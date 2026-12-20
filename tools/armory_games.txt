@@ -861,6 +861,256 @@ bdp4;RiotShieldSpawner;item;CAT;EQUIPMENT;
 # source: BrutalDoomPlatinum-main/DECORATE/ITEMS/WeaponSpawners.txt:480 `A_GiveInventory("AxeCounter",1)` one per axe picked up; Axe.txt:6 MaxAmount 2, Axe.txt:619 a throw spends one
 bdp4;AxeCounter;item;NAME;Axes;
 
+# ================================================================ Brutal Doom v21.14.0
+# Archive: Mods/Brutal Doom/Brutal Doom 21.14.0/Brutal Doom v21.14.0.pk3 (paths below are inside it).
+# Research: E:/tmp/weaponmods/facts/bd21.txt and E:/tmp/weaponmods/arcade/bd21.md (2026-12-19).
+# Mods/Brutal Doom/Brutal Doom 21.14.0/Brutal Doom v21.14.0.pk3 (unpacked at E:/tmp/bd21/src, same paths and lines).
+# The root DECORATE.txt #includes the root .txt actor files; ACS sources sit at the root (COMMANDS.txt, BDControls.txt).
+#
+# Detection: PDA_Presence.Game() returns "bd21" on HasClass('Shot_Gun2') (pda_classes/shell/presence.txt:68-70).
+# The audit ran as Doomer3 "Shotgun Start" (run_bd21_s1.log "pawn Doomer3"; FootSteps.txt:77-81).
+#
+# The slug guns and the shell revolver are swapped in by an ammo change. Special Action (the dual alias,
+# KEYCONF.txt:75-77, COMMANDS.txt:126-130 gives StartDualWield) on the Shotgun, Super Shotgun, Assault Shotgun or
+# Revolver unloads the gun, gives the twin class and selects it, and each twin's Select takes the other class away
+# (Shotgun.txt:48, Shotgun2.txt:48, SSG.txt:154, SSG2.txt:154, AssaultShotgun.txt:136, AssaultShotgun2.txt:137,
+# Revolver.txt:88, Revolver2.txt:89). No pickup gives a twin: the spawners give Shot_Gun, SSG, AssaultShotgun and
+# Revolver, and only ammo while the twin is held (WeaponSpawners.txt:206-208, :280-282, :395-396, :467-468). The
+# player never holds both, so each twin keeps its card under a name of its own: the card is the gun in hand while
+# that load is in, with its own attack (one 120-damage slug per shot, Shotgun2.txt:127). The dual weapons swap the
+# same way (Pistol.txt:141, DualPistol.txt:145) and already carry Tags of their own.
+
+# ============================================================================================ ARMORY
+
+# ---- Names: the twins share their shell twin's Tag
+
+# source: Shotgun2.txt:9 `Weapon.AmmoType1 "AmmoSlug"` with Tag "Shotgun" (:21), the same as Shot_Gun (Shotgun.txt:21). Shotgun.txt:503-507 ChangeAmmo gives and selects Shot_Gun2, whose Select takes Shot_Gun (Shotgun2.txt:48)
+bd21;Shot_Gun2;figure;NAME;Slug Shotgun;
+# source: SSG2.txt:8 `Weapon.AmmoType1 "AmmoSlug"` with Tag "Super Shotgun" (:21), the same as SSG (SSG.txt:21). SSG.txt:476-480 ChangeAmmo gives and selects SSG2, whose Select takes SSG (SSG2.txt:154)
+bd21;SSG2;figure;NAME;Slug Super Shotgun;
+# source: AssaultShotgun2.txt:8 `Weapon.AmmoType1 "AmmoSlug"` with Tag "Assault Shotgun" (:20), the same as AssaultShotgun (AssaultShotgun.txt:19). AssaultShotgun.txt:399-403 ChangeAmmo gives and selects AssaultShotgun2, whose Select takes AssaultShotgun (AssaultShotgun2.txt:137)
+bd21;AssaultShotgun2;figure;NAME;Slug Assault Shotgun;
+# source: language.enu:57 `GOTREVOLVER = "You picked up the Shotvolver! Say farewell to your wrists. (Slot 2)"` the game's name for the revolver that fires shells. Revolver2.txt:8 `Weapon.AmmoType1 "AmmoShell"` with Tag "Revolver" (:19), the same as Revolver (Revolver.txt:18). Revolver.txt:412-416 ChangeAmmo gives and selects Revolver2, whose Select takes Revolver (Revolver2.txt:89)
+bd21;Revolver2;figure;NAME;Shotvolver;
+# source: BFG10k.txt:10 `Inventory.Pickupmessage "$GOTBFG10K"` and no Tag (the card shows the class name), language.enu:70 `GOTBFG10K = "You picked up the BFG 10K! Holy Shit! (Slot 7)"`
+bd21;BFG10k;figure;NAME;BFG 10K;
+
+# ---- KEYS: Special Action swaps the load
+
+# source: Shotgun.txt:71 Ready jumps to ChangeShell on StartDualWield, :431-440 needs a slug, Unload (:465) puts the shells back (:488), ChangeAmmo (:503-507) gives and selects Shot_Gun2
+bd21;Shot_Gun;note;KEYS;Special Action unloads the shells and loads slugs;ChangeShell Unload FInishUnload ChangeAmmo
+# source: Shotgun2.txt:428-437 ChangeShell needs a shell, Unload (:462) puts the slugs back (:485), ChangeAmmo (:500-504) gives and selects Shot_Gun
+bd21;Shot_Gun2;note;KEYS;Special Action unloads the slugs and loads shells;ChangeShell Unload FInishUnload ChangeAmmo
+# source: SSG.txt:36 Ready jumps to ChangeShell on StartDualWield, :42-47 needs a slug, ChangeAmmo (:476-480) gives and selects SSG2
+bd21;SSG;note;KEYS;Special Action unloads the shells and loads slugs;ChangeShell Unload FInishUnload ChangeAmmo
+# source: SSG2.txt:42-47 ChangeShell needs a shell, ChangeAmmo (:474-478) gives and selects SSG
+bd21;SSG2;note;KEYS;Special Action unloads the slugs and loads shells;ChangeShell Unload FInishUnload ChangeAmmo
+# source: AssaultShotgun.txt:48 Ready jumps to ChangeShell on StartDualWield, :85-93 needs a slug, ChangeAmmo (:399-403) gives and selects AssaultShotgun2
+bd21;AssaultShotgun;note;KEYS;Special Action unloads the shells and loads slugs;ChangeShell Unload FInishUnload ChangeAmmo
+# source: AssaultShotgun2.txt:86-94 ChangeShell needs a shell, ChangeAmmo (:400-404) gives and selects AssaultShotgun
+bd21;AssaultShotgun2;note;KEYS;Special Action unloads the slugs and loads shells;ChangeShell Unload FInishUnload ChangeAmmo
+# source: Revolver.txt:38 Ready jumps to DualWield on StartDualWield, :357-362 needs a shotgun shell, Unload (:370) puts the magnum rounds back (:395-396), ChangeAmmo (:412-416) gives and selects Revolver2
+bd21;Revolver;note;KEYS;Special Action unloads the magnum rounds and loads shotgun shells;DualWield Unload FInishUnload ChangeAmmo
+# source: Revolver2.txt:366-371 DualWield needs a magnum round, ChangeAmmo (:421-425) gives and selects Revolver
+bd21;Revolver2;note;KEYS;Special Action unloads the shells and loads magnum rounds;DualWield Unload FInishUnload ChangeAmmo
+
+# ---- KEYS: dual wield
+
+# source: Pistol.txt:449-455 DualWield needs HasDualPistol, which a pistol pickup gives while you hold one (WeaponSpawners.txt:112, :123), GetDual gives and selects DualPistols (:468, :470)
+bd21;BrutalPistol;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+# source: SubMachinegun.txt:432-436 DualWield needs HasDualSMG (WeaponSpawners.txt:587), GetDual gives and selects DualSMG (:450, :453)
+bd21;BrutalSMG;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+# source: Mp40.txt:371-375 DualWield needs HasDualMP40 (WeaponSpawners.txt:168), GetDual gives and selects DualMP40 (:390-392)
+bd21;MP40;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+# source: Rifle.txt:591-595 DualWield needs HasDualRifle (WeaponSpawners.txt:56), GetDual gives and selects DualRifles (:614, :617)
+bd21;Rifle;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+# source: Rifle.txt:345 while aiming (HoldAim) StartDualWield jumps to RaiseScope (:367)
+bd21;Rifle;note;KEYS;While aiming, Special Action raises the scope;HoldAim RaiseScope
+# source: Plasma.txt:471-475 DualWield needs HasDualPlasma (WeaponSpawners.txt:968), GetDual gives and selects DualPlasmaRifles (:490, :492)
+bd21;Plasma_Gun;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+# source: DualPistol.txt:40-44 DualWield gives and selects BrutalPistol
+bd21;DualPistols;note;KEYS;Special Action goes back to one gun;DualWield
+# source: DualSMG.txt:38-41 DualWield gives and selects BrutalSMG
+bd21;DualSMG;note;KEYS;Special Action goes back to one gun;DualWield
+# source: DualMP40.txt:37-40 DualWield gives and selects MP40
+bd21;DualMP40;note;KEYS;Special Action goes back to one gun;DualWield
+# source: DualRifle.txt:145-148 DualWield gives and selects Rifle
+bd21;DualRifles;note;KEYS;Special Action goes back to one gun;DualWield
+# source: DualPlasma.txt:35-38 DualWield gives and selects Plasma_Gun
+bd21;DualPlasmaRifles;note;KEYS;Special Action goes back to one gun;DualWield
+
+# ---- KEYS: melee and throws
+
+# source: Melee.txt:141 StartDualWield jumps to CheckGrab, which needs PowerStrength (:55), GrabAttack fires BerserkGrabAttack (:68) and holds what it caught (:70-86), Fire throws a held foe or barrel (:247-254)
+bd21;Melee_Attacks;note;KEYS;With berserk, Special Action grabs a foe or barrel. Fire throws it;CheckGrab GrabAttack
+# source: Axe.txt:19-29 DualWield throws ThrowedAxe (:25) and takes the axe (:28), ThrowedAxe drops a BrutalAxe where it lands (:994)
+bd21;BrutalAxe;note;KEYS;Special Action throws the axe. Pick it up where it lands;DualWield StrongThrow
+# source: KEYCONF.txt:39-41 `alias grenadetoss "pukename \"BDGrenade\""` on G, COMMANDS.txt:76-81 gives TossGrenade, DEFAULTWEAPON.txt:508-534 every BrutalWeapon throws a HandGrenade for 1 GrenadeAmmo
+bd21;HandGrenades;note;KEYS;Toss Grenade throws one from any weapon;
+
+# ---- PER SHOT: the guns set AmmoUse 0 and take a round from the magazine by hand. Each round loaded costs 1 reserve unit.
+
+# source: Pistol.txt:170 `A_Takeinventory("BDPistolAmmo",1)` one round per shot, InsertBullets takes 1 Clip1 per round (:320)
+bd21;BrutalPistol;figure;PER SHOT;1;Fire
+# source: DualPistol.txt:174 and :189 one round from each gun per press, InsertBullets takes 1 Clip1 per round (:462)
+bd21;DualPistols;figure;PER SHOT;2;Fire
+# source: SubMachinegun.txt:244 `A_Takeinventory("BDSMGAmmo",1)` one round per shot, 1 Clip1 per round loaded (:342)
+bd21;BrutalSMG;figure;PER SHOT;1;Fire
+# source: DualSMG.txt:169 and :183 one round from each gun per press, 1 Clip1 per round loaded (:286)
+bd21;DualSMG;figure;PER SHOT;2;Fire
+# source: Mp40.txt:210 `A_Takeinventory("MP40Ammo",1)` one round per shot, 1 Mauser9mm per round loaded (:323)
+bd21;MP40;figure;PER SHOT;1;Fire
+# source: DualMP40.txt:160 and :174 one round from each gun per press, 1 Mauser9mm per round loaded (:273)
+bd21;DualMP40;figure;PER SHOT;2;Fire
+# source: Revolver.txt:117 `A_Takeinventory("RevolverAmmo",1)` one round per shot, 1 AmmoMagnum per round loaded (:325)
+bd21;Revolver;figure;PER SHOT;1;Fire
+# source: Revolver2.txt:120 `A_Takeinventory("RevolverAmmo",1)` one shell per shot, 1 AmmoShell per shell loaded (:334)
+bd21;Revolver2;figure;PER SHOT;1;Fire
+# source: Shotgun.txt:124 `A_Takeinventory("ShotgunAmmo",1)` one shell per shot, 1 AmmoShell per shell loaded (:401)
+bd21;Shot_Gun;figure;PER SHOT;1;Fire
+# source: Shotgun2.txt:125 `A_Takeinventory("ShotgunAmmo",1)` one slug per shot, 1 AmmoSlug per slug loaded (:398)
+bd21;Shot_Gun2;figure;PER SHOT;1;Fire
+# source: SSG.txt:231 `A_TakeInventory("SSGAmmo", 2)` both barrels per shot, 2 AmmoShell reload both (:311)
+bd21;SSG;figure;PER SHOT;2;Fire
+# source: SSG2.txt:231 `A_TakeInventory("SSGAmmo", 2)` both barrels per shot, 2 AmmoSlug reload both (:310)
+bd21;SSG2;figure;PER SHOT;2;Fire
+# source: AssaultShotgun.txt:165 `A_Takeinventory("AssaultShotgunAmmo",1)` one shell per shot, 1 AmmoShell per shell loaded (:329)
+bd21;AssaultShotgun;figure;PER SHOT;1;Fire
+# source: AssaultShotgun2.txt:166 `A_Takeinventory("AssaultShotgunAmmo",1)` one slug per shot, 1 AmmoSlug per slug loaded (:330)
+bd21;AssaultShotgun2;figure;PER SHOT;1;Fire
+# source: Rifle.txt:261 `A_Takeinventory("RifleAmmo",1)` one round per shot, 1 Clip2 per round loaded (:520)
+bd21;Rifle;figure;PER SHOT;1;Fire
+# source: DualRifle.txt:213-214 and :227 one round from each gun per press, 1 Clip2 per round loaded (:328)
+bd21;DualRifles;figure;PER SHOT;2;Fire
+# source: GrenadeLaunch.txt:73 `A_TakeInventory("GLAmmo", 1)` one grenade per shot, a reload takes 1 AmmoRocket (:138)
+bd21;GrenadeLauncher;figure;PER SHOT;1;Fire
+# source: RocketLauncher.txt:336 `A_Takeinventory("RocketRounds",1)` in RecoilAnimation, which Fire falls into (:318-335), 1 AmmoRocket per rocket loaded (:420)
+bd21;Rocket_Launcher;figure;PER SHOT;1;Fire RecoilAnimation
+# source: Plasma.txt:198 `A_Takeinventory("PlasmaAmmo",1)` one round per shot, 1 AmmoCell per round loaded (:431)
+bd21;Plasma_Gun;figure;PER SHOT;1;Fire
+# source: DualPlasma.txt:165 and :177 one round from each gun per press, 1 AmmoCell per round loaded (:249)
+bd21;DualPlasmaRifles;figure;PER SHOT;2;Fire
+# source: Railgun.txt:172 needs 10, :176 `A_Takeinventory("RailgunAmmo",10)` per shot, 1 AmmoCell per round loaded (:316)
+bd21;RailGun;figure;PER SHOT;10;Fire
+# source: BFG.txt:153 `A_JumpIfInventory("AmmoCell",50,2)` needs 50, :156 `A_TakeInventory("AmmoCell", 50)` per shot (AmmoUse 0, :7)
+bd21;BIG_FUCKING_GUN;figure;PER SHOT;50;Fire
+# source: HellishMissile.txt:144 `A_TakeInventory("MiniHellRocketAmmo", 1)` one missile per shot (AmmoUse1 0, :5)
+bd21;HellishMissileLauncher;figure;PER SHOT;1;Fire
+# source: FlameCannon.txt:145 needs 16, Fireball takes 16 Gas (:164) for one PlayerFireBall (AmmoUse 0, :5)
+bd21;FlameCannon;figure;PER SHOT;16;Fire Fireball
+# source: Flamethrower.txt:149 needs 5, the first flame takes 5 Gas (:158), the eight flames of a cycle take 5 4 6 5 5 6 4 5 (:158-219) (AmmoUse 0, :5)
+bd21;Flamethrower2;figure;PER SHOT;5;Fire Flamethrower
+
+# ---- AMMO and MAGAZINE
+
+# source: Ammo.txt:180 `Inventory.PickupMessage "Picked up a Mauser 9mm Magazine for the MP40."` Mauser9mm has no Tag (:177-186), the card shows the class name. MP40's AmmoType1 (Mp40.txt:7)
+bd21;MP40;figure;AMMO;Mauser 9mm Magazine;
+# source: Ammo.txt:180 Mauser9mm's pickup message, DualMP40's AmmoType1 (DualMP40.txt:7)
+bd21;DualMP40;figure;AMMO;Mauser 9mm Magazine;
+# source: HellishMissile.txt:308 `Inventory.PickupMessage "Picked up a Hellish Missile Launcher rocket."` MiniHellRocketAmmo has no Tag (:300-312), the card shows the class name
+bd21;HellishMissileLauncher;figure;AMMO;Hellish Missile Launcher Rocket;
+# source: Machinegun.txt:7 `Weapon.AmmoType2 "AmmoRocket"` feeds the underbarrel launcher (AmmoUse2 1, :9, ShortGrenade with useammo at :304). Bullets come straight from Clip2 (AmmoUse1 1 :6, FBF_USEAMMO at :264), so there is no magazine
+bd21;Machinegun;figure;MAGAZINE;-;Fire AltFire
+
+# ---- FIRE
+
+# source: Saw.txt:223 `A_Saw("", "", 10, "SSawPuff", SF_NORANDOM | SF_NOUSEAMMOMISS, 48, 3, 0)` with AmmoUse1 1 (:6), four bites a swing (:223-239)
+bd21;Chain_saw;note;FIRE;Burns gasoline only when the blade bites;Fire
+# source: Unmaker.txt:173-189 Hold fires four A_RailAttack with useammo 1 (:177 :181 :185 :189), one a tic, AmmoUse1 1 (:5), A_Refire repeats while held
+bd21;Unmaker;note;FIRE;A steady beam that drains 35 souls a second;Fire Hold
+# source: Grenades.txt:98-100 Hold loops on A_Refire while the button is down, the throw comes on release (:103). Deselect with the pin out (FiredGrenade) goes to DropGrenade (:53), which fires HandGrenadeDroped at your feet (:60-63)
+bd21;HandGrenades;note;FIRE;Hold to keep the pin out. Switching weapons then drops it live;Fire Hold Deselect DropGrenade
+
+# ---- ALT
+
+# source: Pistol.txt:358-369 AltFire gives or takes PistolBurstFire ("Burst fire" / "Single shot"), Fire jumps to Fire2 (:163), which fires 3 rounds (:184-238)
+bd21;BrutalPistol;note;ALT;Switches between single shots and 3-round bursts;AltFire StopAlt Fire2
+# source: DualPistol.txt:373-385 the same toggle, Fire2 (:219) fires 3 rounds from each gun
+bd21;DualPistols;note;ALT;Switches between single shots and 3-round bursts;AltFire StopAlt Fire2
+# source: Revolver.txt:165-181 AltFire toggles "Fan The Hammer", Fire2 (:139-163) cycles in about half Fire's tics (:105-138) with a wider spread (1.9 against 1.4, :148 :119)
+bd21;Revolver;note;ALT;Toggles fanning the hammer for twice the rate of fire and a wider spread;AltFire StopAlt Fire2
+# source: Revolver2.txt:174-190 the same toggle, Fire2 at :144
+bd21;Revolver2;note;ALT;Toggles fanning the hammer for twice the rate of fire and a wider spread;AltFire StopAlt Fire2
+# source: SSG.txt:324-352 AltFire takes 1 SSGAmmo (:331) for one barrel, AltFire2 takes 1 for the other (:354)
+bd21;SSG;note;ALT;Fires one barrel at a time, 1 shell each;AltFire AltFire2
+# source: SSG2.txt:323-351 AltFire takes 1 SSGAmmo (:330) for one slug, AltFire2 takes 1 for the other (:353)
+bd21;SSG2;note;ALT;Fires one barrel at a time, 1 slug each;AltFire AltFire2
+# source: Plasma.txt:214 needs 10, the charge takes 1 PlasmaAmmo ten times (:220-256), AltHold holds it (:264-283), the release fires 10 PlasmaBall75 (:292-301)
+bd21;Plasma_Gun;note;ALT;Hold to charge, release a spread of 10 plasma balls for 10 cells;AltFire AltHold
+# source: Machinegun.txt:294-315 AltFire fires a ShortGrenade with useammo (:304) at AmmoUse2 1 AmmoRocket (:9), then the next AltFire or Reload reloads it first (:298, :317-345)
+bd21;Machinegun;note;ALT;Fires an underbarrel grenade for 1 rocket. It reloads before the next one;AltFire Reload ReloadGrenade
+# source: GrenadeLaunch.txt:92-109 AltFire fires GrenadeMissile (:103), which bounces (Explosives.txt:269-271) and blows when STGrenadeTimer reaches 6, one step each 12 tics (:290-298)
+bd21;GrenadeLauncher;note;ALT;Lobs a bouncing grenade that blows after about 2 seconds;AltFire
+# source: RocketLauncher.txt:473-490 AltFire zooms 3x (:477) and gives PowerLightAmp (:478) until NoAim (:503-509)
+bd21;Rocket_Launcher;note;ALT;Aims through a 3x scope with night vision;AltFire HoldAim
+# source: Railgun.txt:229-247 AltFire zooms 5x (:232) and gives PowerLightAmp (:233)
+bd21;RailGun;note;ALT;Aims through a 5x scope with night vision;AltFire HoldAim
+# source: HellishMissile.txt:169-185 AltFire takes 1 MiniHellRocketAmmo (:173) for a revenantseekermissiles3 (:179), speed 50 with -SEEKERMISSILE (:220-224), where Fire's revenantseekermissiles2 (:150) homes (+SCREENSEEKER, :200-206)
+bd21;HellishMissileLauncher;note;ALT;Faster missiles that fly straight, 1 rocket each;AltFire AltOpenFire2
+# source: FlameCannon.txt:149-152 AltFire needs 28, Flamethrower fires four flames at 7 Gas each (:173-196)
+bd21;FlameCannon;note;ALT;A burst of 4 flames for 28 gasoline;AltFire Flamethrower
+# source: Grenades.txt:109-128 AltFire takes 1 GrenadeAmmo (:113) and fires HandGrenadeAlt (:124), Speed 8 (:352-355) against HandGrenade's 30 (:284)
+bd21;HandGrenades;note;ALT;A short underhand lob;AltFire AltHold
+
+# ---- RELOAD
+
+# source: Melee.txt:23 Reload under PowerStrength goes to SelectFatalityModes (:30-32), FatalityOn prints "RIP AND TEAR! Mode Selected: Jabs perform fatalities." (:35), FatalityOff "SMASH Mode Selected: Jabs crush enemies." (:43). Artifact.txt:175 the berserk pack prints "Press Reload to change execution modes"
+bd21;Melee_Attacks;note;RELOAD;With berserk, Reload switches punches between fatalities and smashes;Reload SelectFatalityModes FatalityOn FatalityOff
+
+# ---- IN HAND: Reload states that reload nothing
+
+# source: Melee.txt:22-28 Reload cracks the knuckles (`PUNS E 7 A_PlaySound("Knuckled")` :25) and moves no ammo
+bd21;Melee_Attacks;page;IN HAND;RELOAD=-;Reload
+# source: BFG.txt:23-25 `Ready3: Ready: Reload:` share the idle loop
+bd21;BIG_FUCKING_GUN;page;IN HAND;RELOAD=-;Reload
+# source: FlameCannon.txt:17-19 `Ready: Ready3: Reload:` share the idle loop
+bd21;FlameCannon;page;IN HAND;RELOAD=-;Reload
+# source: Flamethrower.txt:19-21 `Ready: Ready3: Reload:` share the idle loop
+bd21;Flamethrower2;page;IN HAND;RELOAD=-;Reload
+# source: HellishMissile.txt:20-22 `Ready: Ready3: Reload:` share the idle loop
+bd21;HellishMissileLauncher;page;IN HAND;RELOAD=-;Reload
+
+# ========================================================================================= EQUIPMENT
+# ---- Names
+
+# source: Ammo.txt:180 `Inventory.PickupMessage "Picked up a Mauser 9mm Magazine for the MP40."` no Tag (:177-186)
+bd21;Mauser9mm;item;NAME;Mauser 9mm Magazine;
+# source: HellishMissile.txt:308 `Inventory.PickupMessage "Picked up a Hellish Missile Launcher rocket."` no Tag (:300-312)
+bd21;MiniHellRocketAmmo;item;NAME;Hellish Missile Launcher Rocket;
+# source: Artifact.txt:89 `Inventory.PickupMessage "You got the Infrared Googles."` NightVision replaces InfraRed (:82), no Tag
+bd21;NightVision;item;NAME;Infrared Goggles;
+# source: Artifact.txt:189 `Inventory.PickupMessage "$GOTINVIS"`, language.enu:35 `GOTINVIS = "Partial Invisibility";` no Tag. Spectres drop it (Spectre.txt:5, :162), CapturedMarine leaves it when friendly marines are off (CapturedMarine.txt:13, :97-102)
+bd21;SuperBlurSphere;item;NAME;Partial Invisibility;
+# source: Artifact.txt:216 `Inventory.PickupMessage "You got the Demon Strength Rune. RIP AND TEAR!"` DemonStrengthRune inherits BerserkPack's Tag "Berserk Pack" (:208, :162)
+bd21;DemonStrengthRune;item;NAME;Demon Strength Rune;
+# source: Artifact.txt:245 `Inventory.PickupMessage "$GOTSUIT"` RadSuits replaces Radsuit (:237), no Tag, language.enu:36 `GOTSUIT = "Radiation Shielding Suit";`
+bd21;RadSuits;item;NAME;Radiation Shielding Suit;
+# source: Ammo.txt:22 `Inventory.PickupMessage "$GOTBACKPACK"` AmmoSupply replaces Backpack (:17), no Tag, language.enu:50 `GOTBACKPACK = "Picked up a backpack full of ammo!";`
+bd21;AmmoSupply;item;NAME;Backpack;
+# source: Artifact.txt:453 `//Orange Artifact (First Upgrade)` no Tag, pickup message is flavor text (language.enu:72). Bosses drop the three through 64UnmakerUpgradeSpawner (Artifact.txt:444-449, Baron.txt:1208, Cyberdemon.txt:40)
+bd21;64UnmakerUpgrade1;item;NAME;Orange Artifact;
+# source: Artifact.txt:500 `// Purple Artifact (Second Upgrade)` no Tag
+bd21;64UnmakerUpgrade2;item;NAME;Purple Artifact;
+# source: Artifact.txt:547 `// Cyan Artifact (Third Upgrade)` no Tag
+bd21;64UnmakerUpgrade3;item;NAME;Cyan Artifact;
+# source: DemonMorph.txt:74 RevenantMorph gives DemonRuneRevenant, the morph the Revenant Rune starts (Artifact.txt:387 `Inventory.PickupMessage "You got the Revenant Rune"`, :406). Revenants drop the rune (Revenant.txt:33). DemonRuneRevenant's own pickup message is "Demon Rune!" (DemonRuneRevenant.txt:3), no Tag
+bd21;DemonRuneRevenant;item;NAME;Revenant Rune;
+# source: DemonMorph.txt:20 BaronMorph gives DemonRuneBaron, the morph the Baron Rune starts (Artifact.txt:349 `Inventory.PickupMessage "You got the Baron Rune"`, :368). Barons drop the rune (Baron.txt:43)
+bd21;DemonRuneBaron;item;NAME;Baron Rune;
+
+# ---- Rows the player never holds as an item of their own
+
+# source: Revolver.txt:443-450 RevolverAmmo has no pickup message and no Tag. Its only givers are the start items (FootSteps.txt:18 and each class) and the reload loading the cylinder (Revolver.txt:324 :349, Revolver2.txt:333 :358). It is the revolver's cylinder, the MAGAZINE line of its card (AmmoType2, Revolver.txt:9)
+bd21;RevolverAmmo;item;ROW;-;
+# source: Artifact.txt:101 `A_GiveInventory("NightVisionGiver", 1)` the effect the Infrared Goggles hand over (auto-activating PowerupGiver, :108-117)
+bd21;NightVisionGiver;item;ROW;-;
+# source: Artifact.txt:129-137 an auto-activating PowerupGiver of PowerLightAmp given only on boarding a vehicle (Tank.txt:1570, ArtilleryTank.txt:907, Helicopter.txt:1265, Mech.txt:766)
+bd21;VehicleInfraredGiver;item;ROW;-;
+# source: Artifact.txt:254 `A_GiveInventory("Radsuit2", 1)` the effect RadSuits hands over on pickup (auto-activating PowerupGiver, :259-267)
+bd21;RadSuit2;item;ROW;-;
+# source: Artifact.txt:253 `A_GiveInventory("Radsuit3", 1)` the effect RadSuits hands over on pickup (auto-activating PowerupGiver, :277-285)
+bd21;RadSuit3;item;ROW;-;
+
 # ================================================================ Doom 64 Retribution (D64RTR[v1.5].WAD)
 # Doom 64 Retribution v1.5 ARMORY and EQUIPMENT facts, GAME d64rtr. Format: Addons/CUSTOM/pda/tools/armory_games.txt.
 # Archive is Mods/Doom 64 - Retribution/D64RTR[v1.5].WAD. Paths are its lump names: DECORATE (lump 5), LANGUAGE
