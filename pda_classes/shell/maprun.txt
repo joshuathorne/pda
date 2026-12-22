@@ -1,0 +1,221 @@
+// PDA_MapRun: the run of the map in play, for THIS MAP with or without Arcade Doom (user, 2026-12-21: the PDA owns
+// the screen and the arcade fills in its own figures). Monster deaths split three ways, as the arcade splits them
+// (joshs_arcade_doom score.txt, SlayerOf): the player's kills, infighting, and the map's (crushers, slime, a death
+// no killer is known for). The player's kills are kept by monster name with a picture and the spawn health.
+// WorldUnloaded publishes pda_last_run and pda_last_tally and counts a finish in pda_map_finishes; a new map's
+// WorldLoaded empties them. A level handler, so a save carries the counts.
+class PDA_MapRun : EventHandler
+{
+	// pda_last_run fields, joined by "|".
+	enum ERun
+	{
+		RUN_MAP,
+		RUN_KILLS,
+		RUN_INFIGHTS,
+		RUN_ENVIRONMENT,
+		RUN_FINISHED,
+		RUN_COUNT,
+	}
+
+	// pda_map_finishes: one row per map, KEY its PDA_MapKeys.RecordKey.
+	const FINISH_COLUMNS = "KEY;FINISHED";
+
+	// The player's kills by monster name, index-aligned.
+	private Array<String> names, sprites, classes;
+	private Array<int> counts, health;
+
+	private int kills, infights, others;
+
+	// The death WorldThingDamaged reports, just before WorldThingDied (p_interaction.cpp, DamageMobj).
+	private Actor victim, killer;
+
+	override void WorldLoaded(WorldEvent e)
+	{
+		// A load restores this map's counts; a hub return keeps them with the map.
+		if(!e.IsSaveGame && !e.IsReopen)
+		{
+			names.Clear();
+			sprites.Clear();
+			classes.Clear();
+			counts.Clear();
+			health.Clear();
+			kills = infights = others = 0;
+		}
+
+		Publish('pda_last_run', "");
+		Publish('pda_last_tally', "");
+	}
+
+	override void WorldThingDamaged(WorldEvent e)
+	{
+		let mo = e.Thing;
+		if(!mo || mo.health > 0 || !Counted(mo)) return;
+
+		victim = mo;
+		killer = e.DamageSource;
+
+		// A monster that ends itself (A_Die), as in PB's finishers, falls to the one it fights (PDA_FindWatch).
+		if(!killer && !e.Inflictor && (e.DamageFlags & DMG_FORCED) && e.DamageType != 'Crush') killer = mo.target;
+	}
+
+	override void WorldThingDied(WorldEvent e)
+	{
+		let mo = e.Thing;
+		if(!mo || !Counted(mo)) return;
+
+		let by = mo == victim ? killer : OwnerOf(e.Inflictor);
+		victim = null;
+
+		if(by && by.player)
+		{
+			kills++;
+			Tally(mo.GetClass());
+		}
+		else if(by && by != mo && (by.bIsMonster || by.bCountkill)) infights++;
+		else others++;
+	}
+
+	override void WorldUnloaded(WorldEvent e)
+	{
+		int finished = PDA_Finds.Counts() && !SameHub(e) ? CountFinish() : Finishes(level.MapName);
+
+		Publish('pda_last_run', String.Format("%s|%d|%d|%d|%d", level.MapName, kills, infights, others, finished));
+		Publish('pda_last_tally', Rows());
+	}
+
+	// The figures of the map that ended, or an empty list where none was published (PDA_MapRun.ERun fields).
+	clearscope static void Last(out Array<String> run)
+	{
+		run.Clear();
+
+		let c = CVar.FindCVar('pda_last_run');
+		if(c) c.GetString().Split(run, "|");
+
+		if(run.Size() < RUN_COUNT) run.Clear();
+	}
+
+	// The killed roster of the map that ended, in PDA_GridTab's row format.
+	clearscope static String LastTally()
+	{
+		let c = CVar.FindCVar('pda_last_tally');
+		return c ? c.GetString() : "";
+	}
+
+	// The times `map` was finished, from pda_map_finishes.
+	clearscope static int Finishes(String map)
+	{
+		let t = PDA_Table.Open('pda_map_finishes', FINISH_COLUMNS);
+		int r = t.Find(t.ColOf("KEY"), PDA_MapKeys.RecordKey(map));
+
+		return r < 0 ? 0 : t.GetInt(r, t.ColOf("FINISHED"));
+	}
+
+	// A monster the engine's tally counts, as the MONSTERS row does.
+	private clearscope static bool Counted(Actor mo)
+	{
+		return mo.bCountkill && !mo.bFriendly;
+	}
+
+	// Who dealt the blow: an attacker, or the one behind a missile or puff.
+	private clearscope static Actor OwnerOf(Actor inflictor)
+	{
+		if(!inflictor || inflictor.player || inflictor.bIsMonster || inflictor.bCountkill) return inflictor;
+
+		return inflictor.target;
+	}
+
+	// The exit stays inside this hub (g_level.cpp:701-702): no finish.
+	private clearscope static bool SameHub(WorldEvent e)
+	{
+		let next = LevelInfo.FindLevelInfo(e.NextMap);
+		return next && next.cluster == level.cluster && (level.clusterflags & LevelLocals.CLUSTER_HUB);
+	}
+
+	private void Tally(class<Actor> c)
+	{
+		String n = PDA_Monsters.NameOf(c);
+		n.Replace(";", " ");
+		n.Replace("|", " ");
+
+		int i = names.Find(n);
+
+		if(i < names.Size())
+		{
+			counts[i]++;
+			if(sprites[i].Length() == 0) sprites[i] = PDA_SpriteFrame.FromClass(c);
+			return;
+		}
+
+		let def = GetDefaultByType(c);
+
+		names.Push(n);
+		sprites.Push(PDA_SpriteFrame.FromClass(c));
+		classes.Push(c.GetClassName());
+		counts.Push(1);
+		health.Push(def ? def.health : 0);
+	}
+
+	// SPRITE;NAME;COUNT;HP;TOOK;RESISTS;CLASS rows, most killed first, at most pda_tally_rows. TOOK and RESISTS are
+	// the arcade's.
+	private String Rows() const
+	{
+		Array<int> order;
+
+		for(int i = 0; i < names.Size(); i++)
+		{
+			int at = 0;
+			while(at < order.Size() && counts[order[at]] >= counts[i]) at++;
+			order.Insert(at, i);
+		}
+
+		String packed = "";
+		int shown = min(order.Size(), max(0, pda_tally_rows));
+
+		for(int k = 0; k < shown; k++)
+		{
+			int i = order[k];
+			if(k > 0) packed = packed .. "|";
+			packed = packed .. String.Format("%s;%s;%d;%d;;;%s", sprites[i], names[i], counts[i], health[i], classes[i]);
+		}
+
+		return packed;
+	}
+
+	// One more finish on this map's row; returns the count.
+	private int CountFinish()
+	{
+		let store = CVar.FindCVar('pda_map_finishes');
+		if(!store) return 0;
+
+		let t = PDA_Table.Parse(store.GetString(), FINISH_COLUMNS, "pda_map_finishes");
+		String key = PDA_MapKeys.RecordKey(level.MapName);
+		int r = t.Find(t.ColOf("KEY"), key);
+		int n = (r < 0 ? 0 : t.GetInt(r, t.ColOf("FINISHED"))) + 1;
+
+		// Stored column order wins (PDA_Table).
+		Array<String> cols;
+		t.HeaderLine().Split(cols, ";");
+
+		String row = "";
+
+		for(int c = 0; c < cols.Size(); c++)
+		{
+			String v = cols[c] == "KEY" ? key : cols[c] == "FINISHED" ? String.Format("%d", n) : "";
+			row = row .. (c > 0 ? ";" : "") .. v;
+		}
+
+		String packed = String.Format("%d|%s", PDA_Table.FORMAT, t.HeaderLine());
+
+		for(int i = 0; i < t.Rows(); i++)
+			if(i != r) packed = packed .. "|" .. t.PackRow(i);
+
+		store.SetString(packed .. "|" .. row);
+		return n;
+	}
+
+	private clearscope static void Publish(Name cv, String v)
+	{
+		let c = CVar.FindCVar(cv);
+		if(c) c.SetString(v);
+	}
+}

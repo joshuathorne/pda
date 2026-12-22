@@ -34,6 +34,15 @@ nosave string pda_powerups_found = "";
 // Each map's best keys found and key doors opened. Format: PDA_MapKeys.COLUMNS in PDA_Table rows.
 nosave string pda_map_keys = "";
 
+// Each map's finishes. Format: PDA_MapRun.FINISH_COLUMNS in PDA_Table rows.
+nosave string pda_map_finishes = "";
+
+// The map that ended, for THIS MAP (PDA_MapRun): its figures (ERun), and the player's kills by monster as grid rows,
+// at most pda_tally_rows of them, the cap Arcade Doom's roster keeps (score.txt TALLY_ROWS).
+nosave noarchive string pda_last_run   = "";
+nosave noarchive string pda_last_tally = "";
+nosave noarchive int    pda_tally_rows = 200;
+
 // A weapon is found only when it arrives within pda_find_grace tics of a pickup leaving the world within
 // pda_find_reach map units of the player, or is a start item at a new game (PDA_FindWatch.Track).
 nosave noarchive int pda_find_reach = 96;
@@ -127,15 +136,16 @@ nosave bool pda_mainmenu = false;
 nosave bool  pda_reveal       = true;
 
 // What shows behind the device where the game shows its own screens (PDA_Backdrop.EBackdrop): 0 the game's own picture,
-// 1 a mod's own screen, 2 the theme's ground. In a level the theme's ground shows.
+// 1 the title the engine runs, 2 the theme's ground. In a level the theme's ground shows.
 // Opening: 0 the title picture, 1 the title screen the engine runs (a mod's title map, else the title picture and
-// demos). Intermission: 0 the game's intermission screen, a mod's own status screen where it has one; 2 the theme's.
-nosave int   pda_backdrop_opening      = 1;
-nosave int   pda_backdrop_intermission = 0;
+// demos). Intermission: 0 the game's intermission picture; 2 the theme's.
+nosave int   pda_backdrop_opening      = 2;
+nosave int   pda_backdrop_intermission = 2;
 
-// How much of the game's title or intermission shows behind the device, 0 to 1.
-nosave float pda_opening_art  = 0.6;
-nosave float pda_inter_art    = 0.6;
+// How much the backdrop covers the game's own screen, 0 to 1 (user, 2026-12-21): the title's under the theme's ground
+// (Native, Conversion Mod), the intermission's under DEFAULT's black (Native).
+nosave noarchive float pda_opening_cover = 0.6;
+nosave noarchive float pda_inter_cover   = 0.7;
 
 // Opens every BESTIARY, ARMORY and EQUIPMENT entry for viewing; kill counts stay real.
 nosave bool  pda_unlock_all   = false;

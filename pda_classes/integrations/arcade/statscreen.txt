@@ -1,22 +1,17 @@
-// CSH_StatusScreen - arcade policy for PDA_StatusScreen (mechanism in the pda mod).
-// csh_tally_page holds a PDA_StatusScreen.EPageMode.
-// The cvar is archived, so a new default reaches no existing config.
+// CSH_StatusScreen - the PDA's page at every intermission (mechanism in PDA_StatusScreen), scored or not, with or
+// without the arcade (user, 2026-12-20: "the intermission screen shouldn't be tied to kills or arcade").
 class CSH_StatusScreen : PDA_StatusScreen
 {
 	override Name PageClassName() { return 'CSH_ResultsPage'; }
 
-	override int PageMode() { return PDA_ArcData.Int('csh_tally_page'); }
+	override int PageMode() { return Mode(); }
 
 	override bool Animate() { return pda_reveal; }
 
-	// Stock intermission unless the arcade banked a score for the map that ended (wbs.current, g_level.cpp:1164).
-	override bool HasContent()
+	// A PDA_StatusScreen.EPageMode: the arcade's Results Screen Mode (csh_tally_page) where it is loaded, else the
+	// page in place of the engine's tally.
+	clearscope static int Mode()
 	{
-		Array<String> sum;
-		PDA_ArcData.Str('csh_last_summary').Split(sum, "|");
-
-		return sum.Size() >= PDA_ArcData.SUM_COUNT
-			&& sum[PDA_ArcData.SUM_SCORE].ToInt() > 0
-			&& sum[PDA_ArcData.SUM_MAP] ~== wbs.current;
+		return PDA_Presence.Arcade() ? PDA_ArcData.Int('csh_tally_page') : PM_INSTEAD;
 	}
 }

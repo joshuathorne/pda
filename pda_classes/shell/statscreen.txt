@@ -39,13 +39,6 @@ class PDA_StatusScreen : DoomStatusScreen
 	// The page OpenPage opened; reads null once it is destroyed.
 	protected GenericMenu page;
 
-	// The game's own status screen (PDA_Backdrop.ModScreen), run under the page while it is up and the intermission's
-	// backdrop is the game's (pda_backdrop_intermission): its count, sounds and music go on as without the device. Its
-	// class is looked up once.
-	protected StatusScreen modScreen;
-	private class<StatusScreen> modClass;
-	private bool modLooked;
-
 	// Must be a GenericMenu: Menu.Init is non-virtual (menu.zs:156, 381-386), so a plain
 	// Menu skips the page's Init and aborts with "address zero" (measured).
 	virtual Name PageClassName() { return 'None'; }
@@ -109,52 +102,6 @@ class PDA_StatusScreen : DoomStatusScreen
 		return true;
 	}
 
-	// Starts the game's own status screen as the engine starts one: a new instance, then Start (wi_stuff.cpp:1183-1191).
-	private void HostMod()
-	{
-		if(modScreen) return;
-
-		if(!modLooked)
-		{
-			modLooked = true;
-			modClass = PDA_Backdrop.ModScreen();
-		}
-
-		if(!modClass) return;
-
-		modScreen = StatusScreen(new(modClass));
-		if(modScreen) modScreen.Start(wbs);
-
-		if(PDA_Report.On()) PDA_Report.Note("BACKDROP intermission runs " .. modClass.GetClassName());
-	}
-
-	// The page is gone: the game's own screen stops, and this screen's own drawing returns (the "Entering" screen).
-	private void DropMod()
-	{
-		if(!modScreen) return;
-
-		modScreen.Destroy();
-		modScreen = null;
-	}
-
-	// Under the page, the game's own screen in this one's place.
-	override void Draw(double smoothratio)
-	{
-		if(modScreen && pdaPage == PAGE_OPEN)
-		{
-			modScreen.Draw(smoothratio);
-			return;
-		}
-
-		Super.Draw(smoothratio);
-	}
-
-	override void OnDestroy()
-	{
-		DropMod();
-		Super.OnDestroy();
-	}
-
 	// Closes the page when the screen leaves on its own (wi_autoadvance), with any
 	// child menu on it (Menu.SetMenu, ActivateMenu): Close pops only the top (menu.cpp:351-352).
 	protected void ClosePage()
@@ -185,12 +132,6 @@ class PDA_StatusScreen : DoomStatusScreen
 		if(br) br.Beat();
 
 		Super.Ticker();
-
-		// The game's own screen runs while the page is up and the backdrop is the game's, following the setting live.
-		if(pdaPage == PAGE_OPEN && menuUp && pda_backdrop_intermission != PDA_Backdrop.BACK_PDA) HostMod();
-		else DropMod();
-
-		if(modScreen) modScreen.OnTick();
 	}
 
 	override void updateStats()

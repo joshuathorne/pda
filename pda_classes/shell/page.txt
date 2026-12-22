@@ -115,6 +115,9 @@ class PDA_Page : GenericMenu
 	// The game's title picture behind the device at the title (pda_backdrop_opening).
 	private PDA_Backdrop backdrop;
 
+	// The DEFAULT theme's skin, whose ground covers the intermission picture (DarkGlass).
+	private PDA_Skin defaultSkin;
+
 	// The value this page last wrote to pda_watching; see Ticker.
 	private bool watching;
 
@@ -1496,7 +1499,7 @@ class PDA_Page : GenericMenu
 	// True when the pointer is on the footer. A bare tab has none.
 	private bool FootAt(PDA_Input p)
 	{
-		return pageFull && p && p.live && !IsBare() && FooterLabel().Length() > 0
+		return pageFull && p && p.live && !IsBare() && FootText().Length() > 0
 			&& lay.Region(PDA_Layout.REG_FOOTER).Contains(p.curX, p.curY);
 	}
 
@@ -1627,8 +1630,12 @@ class PDA_Page : GenericMenu
 				break;
 
 			case CLK_FOOTER:
-				if(!FooterAct()) Leave();
+			{
+				let t = ActiveTab();
+				if(t && t.FootButton().Length() > 0) t.FootPress();
+				else if(!FooterAct()) Leave();
 				break;
+			}
 
 			case CLK_FULL:
 				MarkFull();
@@ -1711,8 +1718,16 @@ class PDA_Page : GenericMenu
 		{
 			if(art > 0.0 && context == CTX_TITLE) backdrop.Draw(W, H, skin);
 
-			Screen.Dim(skin.ground, min(clamp(skin.dim, 0.0, 1.0), 1.0 - art), 0, 0,
-					   int(W), int(H));
+			// The intermission picture shows under the DEFAULT theme's ground (black) at pda_inter_cover
+			// (user, 2026-12-21), whatever theme is worn; the title through the theme's ground. Where the
+			// backdrop is PDA the ground covers the game's own screen whole: a see-through theme (DEFAULT) let
+			// the intermission picture show brighter under PDA than under Native (user, 2026-12-21).
+			bool covers = art <= 0.0 && (context == CTX_INTERMISSION || context == CTX_TITLE);
+
+			if(art > 0.0 && context == CTX_INTERMISSION)
+				Screen.Dim(DarkGlass().ground, clamp(pda_inter_cover, 0.0, 1.0), 0, 0, int(W), int(H));
+			else
+				Screen.Dim(skin.ground, covers ? 1.0 : min(clamp(skin.dim, 0.0, 1.0), 1.0 - art), 0, 0, int(W), int(H));
 
 			// The theme's own backdrop (ground art, light, wire) draws where the game's picture is hidden.
 			if(art <= 0.0)
@@ -1756,7 +1771,7 @@ class PDA_Page : GenericMenu
 
 		// The layout cannot measure the footer string, so pass its width. An empty
 		// label gives a zero-width footer: not drawn, not clickable.
-		String foot = bare ? "" : FooterLabel();
+		String foot = bare ? "" : FootText();
 
 		lay.SetFooterWidth(foot.Length() > 0
 						   ? f.StringWidth(foot) * FootScale(f)
@@ -1814,12 +1829,19 @@ class PDA_Page : GenericMenu
 		pageSpan = revealAt;
 	}
 
+	// The DEFAULT theme's skin, built once.
+	private PDA_Skin DarkGlass()
+	{
+		if(!defaultSkin) defaultSkin = PDA_SkinService.DefaultTheme();
+		return defaultSkin;
+	}
+
 	// How much of the game's own screen shows through the ground, 0 to 1 (PDA_Backdrop): at an intermission what the
-	// status screen draws under this menu (D_Display draws the screen job, then the menu; statscreen.zs Drawer); at
-	// the title its title screen or title picture; in a level none, the theme's backdrop.
+	// status screen draws under this menu (D_Display draws the screen job, then the menu; statscreen.zs Drawer), all
+	// of it under DarkGlass; at the title its title screen or title picture; in a level none, the theme's backdrop.
 	private double GameArt() const
 	{
-		if(context == CTX_INTERMISSION) return PDA_Backdrop.Intermission();
+		if(context == CTX_INTERMISSION) return PDA_Backdrop.Intermission() ? 1.0 : 0.0;
 		if(context == CTX_TITLE) return PDA_Backdrop.Opening();
 
 		return 0.0;
@@ -1970,6 +1992,15 @@ class PDA_Page : GenericMenu
 		return (x >= 0 && x != active) ? tabs[x].Label() : "";
 	}
 
+	// The footer button's label: the open destination's own (PDA_Tab.FootButton), else FooterLabel.
+	String FootText()
+	{
+		let t = ActiveTab();
+		String own = t ? t.FootButton() : "";
+
+		return own.Length() > 0 ? own : FooterLabel();
+	}
+
 	// Footer action. True = handled; false falls through to Leave(). Default:
 	// at the title, focus the title exit; elsewhere, leave.
 	protected virtual bool FooterAct()
@@ -2004,7 +2035,7 @@ class PDA_Page : GenericMenu
 		let r = lay.Region(PDA_Layout.REG_FOOTER);
 		if(!r || r.Empty()) return;
 
-		String msg = FooterLabel();
+		String msg = FootText();
 		double scl = FootScale(f);
 
 		if(skin.buttonArt)

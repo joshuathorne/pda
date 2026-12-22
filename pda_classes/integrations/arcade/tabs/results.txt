@@ -1,8 +1,10 @@
 // CSH_TabResults: THIS MAP tab, the run that just ended. Score, grade,
 // figures column, kill roster, and foot strips (hit zones, elements).
 //
-// Arcade figures come from `csh_last_summary`, banked by score.txt at map end;
-// PDA_ArcData.ESummary names its fields.
+// The PDA's own figures come from PDA_MapRun: KILLS, INFIGHTING, ENVIRONMENT, TIMES FINISHED and the kill roster.
+// Arcade figures come from `csh_last_summary`, banked by score.txt at map end (PDA_ArcData.ESummary names its
+// fields): with a banked run the arcade's summary and roster replace the PDA's and add the score, grade, chains,
+// set figures, hit zones and elements.
 //
 // Engine figures (MONSTERS, ITEMS, SECRETS, TIME, PAR TIME) come through
 // PDA_Bridge, published by the status screen; ui scope cannot read wbs/Plrs.
@@ -20,12 +22,13 @@ class CSH_TabResults : PDA_GridTab
 
 	override int Contexts() { return PDA_Page.CTX_INTERMISSION; }
 
-	// Hidden without the arcade (see PDA_ArcData).
-	override bool Listed() { return PDA_Presence.Arcade(); }
-
 	// Read once per visit: score.txt SaveProgress banks csh_last_* at WorldUnloaded, before the device opens.
 	private Array<String> sum, zones, elements;
 	private String tallyRows;	// shared row format; csh_bestiary's columns
+
+	// PDA_MapRun's figures (ERun) and roster for the map that ended.
+	private Array<String> own;
+	private String ownRows;
 
 	// The map's keys, each one's picture and whether it was found; its key doors and how many opened.
 	private Array<class<Key> > keyTypes;
@@ -37,6 +40,9 @@ class CSH_TabResults : PDA_GridTab
 	const MISSED_ALPHA = 0.3;
 
 	private String Summary(int field) const { return sum[field]; }
+
+	// Whether the arcade banked a run for this map.
+	private bool HasRun() const { return sum.Size() >= PDA_ArcData.SUM_COUNT; }
 
 	// Foot strips, design units from page.bottom. The zones strip rises above it. With a header bar the
 	// elements strip drops below the bottom chassis rule into the footer band left of the footer button
@@ -68,6 +74,9 @@ class CSH_TabResults : PDA_GridTab
 
 		tallyRows = PDA_Table.Open('csh_last_tally',
 								   "SPRITE;NAME;KILLS;HP;TOOK;RESIST;CLASS").PackRows();
+
+		PDA_MapRun.Last(own);
+		ownRows = PDA_MapRun.LastTally();
 
 		ReadKeys();
 	}
@@ -101,13 +110,20 @@ class CSH_TabResults : PDA_GridTab
 		doorsOpened = mk.DoorsOpened();
 	}
 
+	// Every row counts its kills, the PDA's (PDA_MapRun) or the arcade's.
+	override bool CellCounts() { return true; }
+
 	override String HeadFigure(double p)
 	{
+		if(!HasRun()) return "";
+
 		return page.Count(Summary(PDA_ArcData.SUM_SCORE).ToInt(), p);
 	}
 
 	override String HeadSub(double p)
 	{
+		if(!HasRun()) return "";
+
 		return "GRADE " .. Summary(PDA_ArcData.SUM_GRADE) .. "   PAR SCORE " .. Summary(PDA_ArcData.SUM_PAR);
 	}
 
@@ -115,20 +131,17 @@ class CSH_TabResults : PDA_GridTab
 	{
 		if(!page) return;
 
-		// CSH_StatusScreen.HasContent normally prevents this case.
-		if(sum.Size() < PDA_ArcData.SUM_COUNT)
-		{
-			DrawEmpty(f, left, right, top + 40 * u, u,
-					  "NO RUN RECORDED FOR THIS MAP");
-			return;
-		}
+		bool run = HasRun();
 
 		double cx = page.cx;
 		double y = top;
 
-		// Heading: map name, score, grade line.
-		double p;
-		[y, p] = DrawHeading(f, y, u, Summary(PDA_ArcData.SUM_MAP));
+		// Heading: map name, then with a run its score and grade line.
+		double p = 1.0;
+
+		if(run) [y, p] = DrawHeading(f, y, u, Summary(PDA_ArcData.SUM_MAP));
+		else y = DrawTitle(f, y, u, own.Size() > 0 ? own[PDA_MapRun.RUN_MAP] : level.MapName);
+
 		y += 24 * u;
 
 		Screen.Dim(Sk().divider, 0.5,
@@ -149,12 +162,15 @@ class CSH_TabResults : PDA_GridTab
 
 		ly = DrawMapFigures(f, left, colSplit, ly, lh, rowScl, u);
 
-		// An older arcade writes no finishes.
-		int finished = sum.Size() > PDA_ArcData.SUM_FINISHED ? sum[PDA_ArcData.SUM_FINISHED].ToInt() : 0;
+		if(run)
+		{
+			// An older arcade writes no finishes.
+			int finished = sum.Size() > PDA_ArcData.SUM_FINISHED ? sum[PDA_ArcData.SUM_FINISHED].ToInt() : 0;
 
-		ly = SummaryFigures(f, left, colSplit, ly, lh, rowScl, sum, finished);
-
-		ly = DrawSetFigures(f, left, colSplit, ly, lh, rowScl);
+			ly = SummaryFigures(f, left, colSplit, ly, lh, rowScl, sum, finished);
+			ly = DrawSetFigures(f, left, colSplit, ly, lh, rowScl);
+		}
+		else ly = OwnFigures(f, left, colSplit, ly, lh, rowScl);
 
 		// The measured height is at the current leftFit, so the correction
 		// multiplies; it never grows, so late reveal rows cannot re-expand it.
@@ -166,8 +182,10 @@ class CSH_TabResults : PDA_GridTab
 		int colEnd = page.revealAt;
 		page.revealAt = colStart;
 
-		DrawRoster(f, cx + 40 * u, right, y, u,
-				   "KILLED  " .. page.Count(Summary(PDA_ArcData.SUM_KILLS).ToInt(), p), tallyRows);
+		int killed = run ? Summary(PDA_ArcData.SUM_KILLS).ToInt()
+				   : own.Size() > 0 ? own[PDA_MapRun.RUN_KILLS].ToInt() : 0;
+
+		DrawRoster(f, cx + 40 * u, right, y, u, "KILLED  " .. page.Count(killed, p), run ? tallyRows : ownRows);
 
 		page.revealAt = max(page.revealAt, colEnd);
 
@@ -183,6 +201,21 @@ class CSH_TabResults : PDA_GridTab
 		DrawElements(f, left, page.hintY, HINT_ICON * u, 0.26 * u, u);
 	}
 
+	// KILLS, INFIGHTING, ENVIRONMENT and TIMES FINISHED from PDA_MapRun, as the arcade's summary shows them
+	// (PDA_GridTab.SummaryFigures).
+	private double OwnFigures(Font f, double lx, double rx, double y, double lh, double scl)
+	{
+		if(own.Size() < PDA_MapRun.RUN_COUNT) return y;
+
+		y = SumFig(f, lx, rx, y, lh, scl, "KILLS", own[PDA_MapRun.RUN_KILLS], Font.CR_WHITE, true);
+		y = SumFig(f, lx, rx, y, lh, scl, "INFIGHTING", own[PDA_MapRun.RUN_INFIGHTS], Font.CR_GREEN);
+		y = SumFig(f, lx, rx, y, lh, scl, "ENVIRONMENT", own[PDA_MapRun.RUN_ENVIRONMENT], Font.CR_DARKGRAY);
+
+		if(own[PDA_MapRun.RUN_FINISHED].ToInt() <= 0) return y;
+
+		return SumFig(f, lx, rx, y + lh * 0.3, lh, scl, "TIMES FINISHED", own[PDA_MapRun.RUN_FINISHED], Font.CR_WHITE);
+	}
+
 	// MONSTERS, ITEMS, SECRETS, KEYS, KEY DOORS, TIME, PAR TIME, TOTAL. The engine's rows (PDA_Bridge) draw only
 	// when the page replaces the engine's tally, which shows them in the other modes; KEYS and KEY DOORS always.
 	private double DrawMapFigures(Font f, double lx, double rx, double y,
@@ -191,7 +224,7 @@ class CSH_TabResults : PDA_GridTab
 		double top = y;
 
 		let br = PDA_Bridge.Get();
-		bool tally = br && br.valid && PDA_ArcData.Int('csh_tally_page') == PDA_StatusScreen.PM_INSTEAD;
+		bool tally = br && br.valid && CSH_StatusScreen.Mode() == PDA_StatusScreen.PM_INSTEAD;
 
 		double p;
 

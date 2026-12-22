@@ -122,6 +122,13 @@ class PDA_SkinService ui
 		return sk;
 	}
 
+	// DEFAULT_THEME's skin as its Service describes it, without pda_skin_roles.
+	ui static PDA_Skin DefaultTheme()
+	{
+		Service own = new("PDA_Doom93");
+		return Build(own);
+	}
+
 	// The device's skin: the theme pda_skin names, else `palette`, else DEFAULT_THEME; pda_skin_roles applies
 	// last. The device, the picker and the automap overlay resolve through here.
 	ui static PDA_Skin Resolve(PDA_Skin palette = null)
@@ -134,8 +141,7 @@ class PDA_SkinService ui
 
 		if(!sk)
 		{
-			Service own = new("PDA_Doom93");
-			sk = Build(own);
+			sk = DefaultTheme();
 			worn = DEFAULT_THEME;
 		}
 

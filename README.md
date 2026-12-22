@@ -127,8 +127,8 @@ Options > PDA Settings. The same rows are in SETTINGS.
 | Key Prompts | Auto | Keyboard or Controller. Auto: the device you used last |
 | Controller Buttons | Xbox | Xbox, PlayStation or Nintendo labels |
 | PDA Replaces Main Menu | Off | On: Esc opens the PDA in place of the main menu |
-| Opening Backdrop | Conversion Mod | Behind the PDA on the title screen. Native: the game's title picture. Conversion Mod: the title screen a mod runs, such as Project Brutality's. PDA: the theme's backdrop. In a level the theme's backdrop shows |
-| Intermission Backdrop | Native | Behind the PDA between levels. Native: the game's intermission screen, a mod's own where it has one, such as Project Brutality's. PDA: the theme's backdrop |
+| Opening Backdrop | PDA | Behind the PDA on the title screen. Native: the game's title picture. Conversion Mod: the title screen a mod runs, such as Project Brutality's. PDA: the theme's backdrop. In a level the theme's backdrop shows |
+| Intermission Backdrop | PDA | Behind the PDA between levels. Native: the game's intermission picture. PDA: the theme's backdrop |
 | Autosave | Normal | Off, Rarely, Normal or Often |
 | PDA Map Replaces Automap | On | The PDA's map draws over the automap |
 | Automap Opens In | 3D | Flat, 3D or Last Used |
@@ -142,7 +142,7 @@ Options > PDA Settings. The same rows are in SETTINGS.
 
 ## Changes to Project Brutality
 
-- The end of a level shows the game's stock tally, or Josh's Arcade Doom's results card, in place of Project Brutality's.
+- The end of a level opens the PDA on THIS MAP in place of Project Brutality's tally: the map's figures, and Josh's Arcade Doom's results when it scored the map.
 
 ## Integrations
 

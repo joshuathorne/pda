@@ -54,6 +54,11 @@ class PDA_Tab ui
 	// (PDA_Page.FooterLabel, FooterAct).
 	virtual bool IsTitleExit() { return false; }
 
+	// A footer button in place of the page's while this tab is open, and its press (PDA_Page.FootText); "" keeps
+	// the page's.
+	virtual String FootButton() { return ""; }
+	virtual void FootPress() {}
+
 	// Lifecycle
 
 	// Once, when the page adopts this tab. Build widgets here.

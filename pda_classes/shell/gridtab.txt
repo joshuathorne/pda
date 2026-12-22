@@ -219,6 +219,10 @@ class PDA_GridTab : PDA_Tab
 		return cellFields[cell * ROW_FIELDS + k];
 	}
 
+	// Whether a cell shows its row's count under the name: by default the arcade's counts, which BESTIARY's rows
+	// carry only with it.
+	protected virtual bool CellCounts() { return PDA_Presence.Arcade(); }
+
 	// The heading's figure and sub-line; `p` is that line's reveal progress.
 	protected virtual String HeadFigure(double p) { return ""; }
 	protected virtual String HeadSub(double p) { return ""; }
@@ -313,7 +317,7 @@ class PDA_GridTab : PDA_Tab
 	}
 
 	// One counted summary row; `always` false skips a value of zero or less.
-	private double SumFig(Font f, double lx, double rx, double y, double lh, double scl,
+	protected double SumFig(Font f, double lx, double rx, double y, double lh, double scl,
 						  String label, String value, int col, bool always = false,
 						  String prefix = "")
 	{
@@ -469,7 +473,7 @@ class PDA_GridTab : PDA_Tab
 
 		int card = (grid.cursor >= 0 && grid.cursor < cells) ? grid.cursor : -1;
 		bool open = PDA_Finds.AllUnlocked();
-		bool counted = PDA_Presence.Arcade();
+		bool counted = CellCounts();
 		rosterRow = card >= 0 ? cellRows[card] : "";
 
 		// A cell from the foot up: the count line where counts show, the name, then the art in what is left, at most
@@ -767,7 +771,9 @@ class PDA_GridTab : PDA_Tab
 		page.PText(f, stats, lx + pad, y, Font.CR_GRAY, lineScl, false, 1.0);
 		y += page.PHeight(f, lineScl) + 4 * u;
 
-		DrawResists(f, lx + pad, y, rx - lx - pad * 2, lineScl, CellField(cell, F_RESISTS));
+		// RESISTS is the arcade's measure; a row without it (PDA_MapRun) shows HP alone.
+		String resists = CellField(cell, F_RESISTS);
+		if(resists.Length() > 0) DrawResists(f, lx + pad, y, rx - lx - pad * 2, lineScl, resists);
 	}
 
 	// A RESISTS field on one line: ELEMENTS, then each element's weakness in red, then each resistance in blue

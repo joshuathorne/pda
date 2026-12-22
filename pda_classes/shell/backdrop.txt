@@ -2,12 +2,12 @@
 // Opening (pda_backdrop_opening): the engine draws its title under the menu, a TITLEMAP when an archive holds one
 // (VkDoom d_main.cpp:1516-1520; Project Brutality's, and Ravik's sounds' after it), else the title page, credits and
 // demos. NATIVE draws the title picture over it, MOD lets that title show, PDA covers it with the theme's ground.
-// Intermission (pda_backdrop_intermission): NATIVE shows the game's intermission, a mod's own status screen class run
-// under the device where the game has one (PDA_StatusScreen), else the picture this status screen draws; PDA covers
-// it. In a level the theme's ground always shows.
+// Intermission (pda_backdrop_intermission): NATIVE shows the intermission picture the status screen draws under the
+// page (exitpic, enterpic or INTERPIC, a conversion's own included) under the DEFAULT theme's dark glass, whatever
+// theme is worn; PDA covers it. In a level the theme's ground always shows.
 class PDA_Backdrop ui
 {
-	// The intermission offers NATIVE and PDA: a mod's own screen there is the game's.
+	// The intermission offers NATIVE and PDA: a conversion's own intermission picture is the game's.
 	enum EBackdrop
 	{
 		BACK_NATIVE,
@@ -21,43 +21,16 @@ class PDA_Backdrop ui
 
 	ui static PDA_Backdrop Create() { return new("PDA_Backdrop"); }
 
-	// How much of the game's title shows through the ground, 0 to 1: pda_opening_art, or 0 for the theme's.
+	// How much of the game's title shows through the ground, 0 to 1: what pda_opening_cover leaves, or 0 for the theme's.
 	ui static double Opening()
 	{
-		return pda_backdrop_opening == BACK_PDA ? 0.0 : clamp(pda_opening_art, 0.0, 1.0);
+		return pda_backdrop_opening == BACK_PDA ? 0.0 : 1.0 - clamp(pda_opening_cover, 0.0, 1.0);
 	}
 
-	// How much of the intermission shows through the ground, 0 to 1: pda_inter_art, or 0 for the theme's.
-	ui static double Intermission()
+	// Whether the intermission picture shows behind the device, under DEFAULT's black at pda_inter_cover (PDA_Page.Drawer).
+	ui static bool Intermission()
 	{
-		return pda_backdrop_intermission == BACK_PDA ? 0.0 : clamp(pda_inter_art, 0.0, 1.0);
-	}
-
-	// The status screen class the game gives for a single player's intermission when it is its own: the
-	// `statscreen_single` (gi.cpp:477) of the MAPINFO or ZMAPINFO loaded last among those naming a StatusScreen that is
-	// neither the device's nor the engine's (Project Brutality's PB_DoomStatusScreen); null when none does.
-	ui static class<StatusScreen> ModScreen()
-	{
-		Array<int> lumps;
-		Array<String> vals;
-		Givers("statscreen_single", lumps, vals);
-
-		class<StatusScreen> found;
-		int at = -1;
-
-		for(int i = 0; i < vals.Size(); i++)
-		{
-			if(lumps[i] < at || vals[i] ~== "DoomStatusScreen" || vals[i] ~== "RavenStatusScreen") continue;
-
-			Name n = vals[i];
-			class<StatusScreen> cls = (class<StatusScreen>)(n);
-			if(!cls || (class<PDA_StatusScreen>)(cls)) continue;
-
-			found = cls;
-			at = lumps[i];
-		}
-
-		return found;
+		return pda_backdrop_intermission != BACK_PDA;
 	}
 
 	// The title picture over the whole screen as the engine draws its title page (VkDoom d_main.cpp:1328-1338,

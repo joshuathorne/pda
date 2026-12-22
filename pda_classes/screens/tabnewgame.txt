@@ -6,6 +6,10 @@ class PDA_TabNewGame : PDA_SharedTab
 	override int Order() { return 5; }
 	override bool IsTitleExit() { return true; }
 
+	// LAUNCH again in the footer, where CONTINUE sits in a run (user, 2026-12-20).
+	override String FootButton() { return CanLaunch() ? "LAUNCH" : ""; }
+	override void FootPress() { LaunchNow(); }
+
 	override int Contexts()
 	{
 		return PDA_Page.CTX_ALL;
@@ -703,7 +707,7 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(onBtn)
 		{
-			if(CanLaunch()) Start(skills.Size() > 0 ? skills[SkillRow()] : 0);
+			LaunchNow();
 			return;
 		}
 
@@ -1387,6 +1391,12 @@ class PDA_TabNewGame : PDA_SharedTab
 		if(!Unlisted() && StartLump().Length() == 0) return "NO MAP TO START - PICK A START MAP";
 
 		return "";
+	}
+
+	// What LAUNCH does, from the page's button or the footer's.
+	private void LaunchNow()
+	{
+		if(CanLaunch()) Start(skills.Size() > 0 ? skills[SkillRow()] : 0);
 	}
 
 	// Starts the game. PB declares one player class (PlayerClasses is PB_PlayerPrawn, measured).
