@@ -566,7 +566,7 @@ Runtime facts on every game (`CSH_Armory.SpecFor`, `ButtonsOf`):
 |---|---|
 | AMMO and its picture | `PDA_Monsters.ItemNameOf`, as EQUIPMENT names it; a `pda_magazines.txt` row names its RESERVE wherever it sits; one attack spending two tagged types (`+WEAPON.PRIMARY_USES_BOTH`, Hexen's fourth weapons) names both and costs both PER SHOT. Picture: `@ammoart`, the Spawn frame, else `Inventory.Icon` |
 | MAGAZINE | the row's SIZE, else the MaxAmount of an untagged `AmmoType2` other than `AmmoType1`, on a weapon with its own `Reload` (D4D's shotgun names its shells in both and reloads to swap mods) |
-| Powered row | a `+WEAPON.POWERED_UP` sister weapon's cost (Heretic), labelled by the pickup that gives `PowerWeaponLevel2` |
+| Powered row | a `+WEAPON.POWERED_UP` sister weapon's cost (Heretic), labeled by the pickup that gives `PowerWeaponLevel2` |
 | Key pairs | own `AltFire`, `Zoom`, `WeaponSpecial`, `User1`-`User4`, named by the first KEYCONF `AddMenuKey` for the command (Ashes: Lantern, Bootknife) |
 | Flags | `+WEAPON.MELEEWEAPON`, `+WEAPON.EXPLOSIVE`; never `+WEAPON.AMMO_OPTIONAL`, which PB, Brutal Doom Platinum and Ashes set on guns that spend ammo by hand |
 
