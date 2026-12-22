@@ -18,13 +18,17 @@ class PDA_SkinService ui
 	// The PDA's default theme, which an empty pda_skin, or one naming a theme no loaded mod offers, wears.
 	const DEFAULT_THEME = PDA_Doom93.THEME;
 
-	// A theme's place in the list order (the user's); ORDER.Size() for one it does not name, which follows by name.
+	// A theme's place in the list order (the user's); 7 for one it does not name, which follows by name.
 	private ui static int Rank(String upper)
 	{
-		static const String ORDER[] = { "GHOST", "PRAETOR", "CHARNEL", "FACET", "GRIMOIRE", "WASTELAND", "CASTLE" };
-		for(int i = 0; i < ORDER.Size(); i++)
-			if(ORDER[i] == upper) return i;
-		return ORDER.Size();
+		if(upper == "GHOST")     return 0;
+		if(upper == "PRAETOR")   return 1;
+		if(upper == "CHARNEL")   return 2;
+		if(upper == "FACET")     return 3;
+		if(upper == "GRIMOIRE")  return 4;
+		if(upper == "WASTELAND") return 5;
+		if(upper == "CASTLE")    return 6;
+		return 7;
 	}
 
 	// The themes offered, DEFAULT_THEME first, then in Rank's order: names and services, index-aligned.
