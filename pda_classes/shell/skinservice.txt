@@ -18,7 +18,16 @@ class PDA_SkinService ui
 	// The PDA's default theme, which an empty pda_skin, or one naming a theme no loaded mod offers, wears.
 	const DEFAULT_THEME = PDA_Doom93.THEME;
 
-	// The themes offered, DEFAULT_THEME first and the others by name: names and services, index-aligned.
+	// A theme's place in the list order (the user's); ORDER.Size() for one it does not name, which follows by name.
+	private ui static int Rank(String upper)
+	{
+		static const String ORDER[] = { "GHOST", "PRAETOR", "CHARNEL", "FACET", "GRIMOIRE", "WASTELAND", "CASTLE" };
+		for(int i = 0; i < ORDER.Size(); i++)
+			if(ORDER[i] == upper) return i;
+		return ORDER.Size();
+	}
+
+	// The themes offered, DEFAULT_THEME first, then in Rank's order: names and services, index-aligned.
 	private ui static void Collect(out Array<String> names, out Array<Service> mods, bool tell = true)
 	{
 		names.Clear();
@@ -56,9 +65,16 @@ class PDA_SkinService ui
 			}
 
 			String key = n.MakeUpper();
+			int rank = Rank(key);
 			int at = 0;
 			if(!own)
-				while(at < names.Size() && (names[at] == DEFAULT_THEME || names[at].MakeUpper() < key)) at++;
+				while(at < names.Size())
+				{
+					String other = names[at].MakeUpper();
+					int r = Rank(other);
+					if(names[at] != DEFAULT_THEME && (r > rank || (r == rank && other >= key))) break;
+					at++;
+				}
 			names.Insert(at, n);
 			mods.Insert(at, s);
 		}

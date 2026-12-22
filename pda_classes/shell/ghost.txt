@@ -7,6 +7,7 @@ class PDA_Ghost : Service
 	override String GetStringUI(String request, String s, int i, double d, Object o, Name n)
 	{
 		if(request == "skin.name")  return THEME;
+		if(request == "skin.for")   return "Project Brutality";
 		if(request == "skin.base")  return "plain";
 		if(request == "skin.roles") return Colors() .. Type() .. Page() .. Art();
 
