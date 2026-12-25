@@ -8,6 +8,9 @@ class PDA_MapFigure ui
 	// Spawn states searched for one with art.
 	const SPAWN_LOOK = 16;
 
+	// The last frame of a standing player, G (pain); a walking sprite may have no frames past it.
+	const LAST_STANDING = 6;
+
 	// A base of white art `t`, centered on (x, y), rx by ry pixels in radius.
 	ui static void Base(TextureID t, double x, double y, double rx, double ry, Color col, double alpha)
 	{
@@ -55,10 +58,39 @@ class PDA_MapFigure ui
 
 		State st = a.CurState;
 
+		int worn;
+		Vector2 scl;
+		[worn, scl] = Worn(a);
+
+		// A player's skin or crouch sprite is no state's own.
+		if(Walks(a, worn) && (!st || st.sprite != worn))
+		{
+			bool stands = a.frame <= LAST_STANDING;
+
+			// Dead, the class's own frame.
+			if(!stands && st)
+			{
+				[t, flip] = FrameOf(st, rotation);
+				if(t.IsValid()) return t, flip;
+			}
+
+			[t, flip] = a.SpawnState.GetSpriteTexture(rotation, 0, (0, 0), worn, stands ? a.frame : 0);
+			if(HasArt(t)) return t, flip;
+		}
+
 		if(st && st.sprite == int(a.sprite))
 		{
 			[t, flip] = FrameOf(st, rotation);
 			if(t.IsValid()) return t, flip;
+		}
+
+		// A hidden body stands in its skin.
+		int n = SkinOf(a);
+
+		if(n > 0 && a.SpawnState)
+		{
+			[t, flip] = a.SpawnState.GetSpriteTexture(rotation, 0, (0, 0), PlayerSkins[n].sprite, 0);
+			if(HasArt(t)) return t, flip;
 		}
 
 		st = a.SpawnState;
@@ -84,13 +116,76 @@ class PDA_MapFigure ui
 
 		[t, flip] = st.GetSpriteTexture(rotation);
 
-		if(!t.IsValid()) return none, false;
-
-		Vector2 size = TexMan.GetScaledSize(t);
-		if(size.x <= 1 || size.y <= 1) return none, false;
+		if(!HasArt(t)) return none, false;
 
 		return t, flip;
 	}
+
+	// False for TNT1's one pixel.
+	private ui static bool HasArt(TextureID t)
+	{
+		if(!t.IsValid()) return false;
+
+		Vector2 size = TexMan.GetScaledSize(t);
+		return size.x > 1 && size.y > 1;
+	}
+
+	// The skin a player may wear, 0 for the class's own look.
+	private ui static int SkinOf(Actor a)
+	{
+		if(!a.player || a.bNoSkin) return 0;
+
+		int n = a.player.GetSkin();
+		return n > 0 && n < PlayerSkins.Size() ? n : 0;
+	}
+
+	// Whether a player walks in this sprite: the class's, its crouch sprite or the skin's. Only these are looked up by
+	// number, since GetSpriteTexture has no bounds check.
+	private ui static bool Walks(Actor a, int spr)
+	{
+		if(!a.player || !a.SpawnState || spr <= 0) return false;
+		if(spr == a.SpawnState.sprite || (a.player.mo && spr == a.player.mo.crouchsprite)) return true;
+
+		int n = SkinOf(a);
+		return n > 0 && (spr == PlayerSkins[n].sprite || spr == PlayerSkins[n].crouchsprite);
+	}
+
+	// The sprite and scale the renderer draws an actor with: a player's skin has its own scale, and a crouched
+	// player a crouch sprite or half the height (gzdoom g4.14.2 p_user.cpp, P_CheckPlayerSprite).
+	private ui static int, Vector2 Worn(Actor a)
+	{
+		int spr = int(a.sprite);
+		Vector2 scl = a.Scale;
+
+		let p = a.player;
+		if(!p) return spr, scl;
+
+		int n = SkinOf(a);
+
+		if(n > 0)
+		{
+			Vector2 own = GetDefaultByType(a.GetClass()).Scale;
+
+			if(own.x != 0) scl.x *= PlayerSkins[n].Scale.x / own.x;
+			if(own.y != 0) scl.y *= PlayerSkins[n].Scale.y / own.y;
+		}
+
+		if(p.mo != a || p.crouchfactor >= CROUCHED) return spr, scl;
+
+		int low = -1;
+
+		if((a.SpawnState && spr == a.SpawnState.sprite) || spr == p.mo.crouchsprite) low = p.mo.crouchsprite;
+		else if(n > 0 && (spr == PlayerSkins[n].sprite || spr == PlayerSkins[n].crouchsprite))
+			low = PlayerSkins[n].crouchsprite;
+
+		if(low > 0) spr = low;
+		else if(p.playerstate != PST_DEAD) scl.y *= 0.5;
+
+		return spr, scl;
+	}
+
+	// The crouch factor below which the renderer crouches the sprite.
+	const CROUCHED = 0.75;
 
 	// The actor standing at (x, y) on its sprite's offsets, `s` pixels per map unit.
 	ui static void Draw(Actor a, TextureID tex, bool flip, double x, double y, double s, double alpha)
@@ -98,8 +193,12 @@ class PDA_MapFigure ui
 		Vector2 size = TexMan.GetScaledSize(tex);
 		Vector2 off = TexMan.GetScaledOffset(tex);
 
-		double sx = abs(a.Scale.x) * s;
-		double sy = abs(a.Scale.y) * s;
+		int worn;
+		Vector2 scl;
+		[worn, scl] = Worn(a);
+
+		double sx = abs(scl.x) * s;
+		double sy = abs(scl.y) * s;
 		double left = flip ? size.x - off.x : off.x;
 
 		Screen.DrawTexture(tex, false, x - left * sx, y - off.y * sy,

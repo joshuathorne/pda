@@ -57,6 +57,10 @@ nosave noarchive bool pda_dev = false;
 // A mod whose overlays hide under a menu reads it by name and draws them.
 nosave noarchive bool pda_watching = false;
 
+// True while the PDA's map covers the screen; written by PDA_MapOverlay. automapactive can be false meanwhile
+// (PDA_MapOverlay.kept), so a mod whose overlays hide under the automap reads this by name too.
+nosave noarchive bool pda_map_up = false;
+
 // The theme, by its skin.name (PDA_SkinService.Themes). Empty, or a theme no loaded mod offers, wears DEFAULT.
 nosave string pda_skin = "";
 
@@ -177,6 +181,8 @@ nosave float	pda_map_markscale		= 1.0;
 nosave int		pda_map_overlay_view	= 1;
 // Draws the device map over the engine automap.
 nosave bool		pda_map_overlay			= true;
+// The longest press of the automap key that is a tap, milliseconds; a longer one moves the map (PDA_MapOverlay).
+nosave noarchive int	pda_map_tap		= 250;
 
 // ARMORY in-hand loop, tics: the weapon held before it fires and at its raised sights, held between actions, and
 // the least a fire step runs (a shorter shot repeats into a burst).

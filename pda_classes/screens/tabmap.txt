@@ -400,10 +400,10 @@ class PDA_TabMap : PDA_SharedTab
 	private PDA_Skin skinOwn;
 	private int ticOwn;
 
-	// The overlay's controls for the strip, or its note when no key is bound. The overlay has keys
-	// only: G_Responder sends mouse events to the player (g_game.cpp:990).
+	// The overlay's controls for the strip, or its note when no key is bound.
 	private Array<String> hintWhat, hintKeys;
 	private String hintNote;
+	private bool numbered;		// the overlay's number keys reach the chips
 
 	override PDA_Skin Sk() const
 	{
@@ -495,18 +495,20 @@ class PDA_TabMap : PDA_SharedTab
 	}
 
 	// Stops every move under way.
-	private void Still()
+	void Still()
 	{
 		held = 0;
 		panX = panY = turnX = turnY = 0;
 		owedX = owedY = owedZoom = 0;
 	}
 
-	// Called by the overlay before drawing: skin, clock, and the controls legend or the note in its place.
-	void Headless(PDA_Skin sk, int t, in Array<String> what, in Array<String> keys, String note)
+	// Called by the overlay before drawing: skin, clock, the controls legend or the note in its place, and whether
+	// the chips show their number keys.
+	void Headless(PDA_Skin sk, int t, in Array<String> what, in Array<String> keys, String note, bool nums)
 	{
 		skinOwn = sk;
 		ticOwn = t;
+		numbered = nums;
 		hintWhat.Clear();
 		hintKeys.Clear();
 
@@ -532,8 +534,13 @@ class PDA_TabMap : PDA_SharedTab
 		camSet = true;
 	}
 
+	// Leaves the view where it is.
+	void Unfollow() { follow = false; }
+
 	// Sets the view without writing pda_map_3d.
 	void SetView(bool on) { view3d = on; }
+
+	bool Is3D() const { return view3d; }
 
 	// Build
 
@@ -1604,19 +1611,20 @@ class PDA_TabMap : PDA_SharedTab
 		if(dragOwner == DRAG_DIAL) { GizmoTo(ptrX, ptrY); return; }
 		if(dragOwner != DRAG_MAP) return;
 
-		if(view3d)
-		{
-			yaw -= dx * DRAG_YAW;
-			pitch += dy * DRAG_PITCH;
-			viewMoved = true;
+		if(view3d) Orbit(dx, dy);
+		else       Slide(-dx, dy);
+	}
 
-			ClampOrbit();
-			return;
-		}
+	private void Orbit(double dx, double dy)
+	{
+		Turn(-dx * DRAG_YAW, dy * DRAG_PITCH);
+	}
 
-		if(drawS <= 0) return;
-
-		Slide(-dx, dy);
+	// The overlay's mouse, in pixels right and down: orbits in 3D; in the flat view the map scrolls that way.
+	void Travel(double dx, double dy)
+	{
+		if(view3d) Orbit(dx, dy);
+		else       Slide(dx, -dy);
 	}
 
 	// Click: orbit dial, view picker, or layer chip. Enter has no target here;
@@ -3325,8 +3333,7 @@ class PDA_TabMap : PDA_SharedTab
 	}
 
 	// View tools at the map's bottom-left: view picker and, in 3D, the orbit dial.
-	// The picker stays put across views. Page only: the overlay gets no mouse
-	// input (g_game.cpp:990).
+	// The picker stays put across views. Page only: the overlay has no pointer.
 	private void DrawTools(Font f, double u)
 	{
 		double pad  = GIZ_PAD * u;
@@ -3818,10 +3825,10 @@ class PDA_TabMap : PDA_SharedTab
 		chipBit.Push(LAY_ITEM);
 	}
 
-	// Chip i as drawn: its digit key and label.
+	// Chip i as drawn: its label, after its digit key where that works.
 	private String ChipText(int i) const
 	{
-		return String.Format("%d ", i + 1) .. ChipLabel(chipBit[i]);
+		return (page || numbered ? String.Format("%d ", i + 1) : "") .. ChipLabel(chipBit[i]);
 	}
 
 	private String ChipLabel(int bit) const

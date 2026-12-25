@@ -246,8 +246,8 @@ class PDA_LayoutPlay : StaticEventHandler
 		return false;
 	}
 
-	// A mouse event's axis back in the mouse's counts, y up.
-	private ui static double Counts(double v, String sens, String invert)
+	// A mouse event's axis back in the mouse's counts, y up. PDA_MapOverlay's mouse uses it too.
+	ui static double Counts(double v, String sens, String invert)
 	{
 		let s = CVar.FindCVar(sens);
 		let inv = CVar.FindCVar(invert);

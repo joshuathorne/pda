@@ -59,6 +59,18 @@ Weapons from other mods get cards too. IN HAND plays each gun's own animations; 
 - The speaker in the bottom right corner sets the master volume. Click it or scroll over it for the slider; then click, drag, scroll or use the arrow keys.
 - On a controller, A selects, B goes back, X deletes, Y runs a screen's second action, LB and RB move between tabs, and LT and RT change pages.
 
+On the automap, tap the automap key (Tab) to open or close the map. Hold it to move the map; you can still walk, use and fire.
+
+| While held | Does |
+|---|---|
+| Mouse | Orbits in 3D, pans the flat map |
+| Wheel, - and = | Zoom |
+| V | Flat or 3D |
+| M | Next style |
+| 1 to 6 | Shows or hides a layer |
+| F | Follows you again |
+| 0 | Resets the view |
+
 Automap keys, under THE PDA in Customize Controls. A default key applies while nothing else uses it.
 
 | Control | Command | Default key |
