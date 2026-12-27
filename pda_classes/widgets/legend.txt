@@ -39,6 +39,13 @@ class PDA_Legend ui
 		return key;
 	}
 
+	// A key read from the player's binds, which draws as named: Shown would take a bound Tab or Del for the
+	// page's own key.
+	clearscope static String Bound(String name)
+	{
+		return name .. "|" .. name;
+	}
+
 	// Width of one key's caps, for the skin `sk` they draw with. An arrow cap widens by what the skin's
 	// art end takes past a cap's pad (PDA_Keycap.EndPad).
 	ui static double KeyWidth(Font f, String key, double u, PDA_Skin sk = null)

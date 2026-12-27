@@ -325,7 +325,7 @@ chaos;pistol_hud;figure;MAGAZINE;8;Reload
 # source: ACTORS/pistol/actions.txt:53 Fire runs WeaponSubtractPistolBullet, all.dis:34022 loaded minus 1
 chaos;pistol_hud;figure;PER SHOT;1;Fire
 # source: all.dis:35721 WeaponLoadPistolClip tries 8-round clip down to 1 and calls _GeneratePistolClip(old count) all.dis:40970
-chaos;pistol_hud;note;RELOAD;Reload swaps in your fullest clip and keeps the old clip with its rounds;Reload
+chaos;pistol_hud;note;RELOAD;[+reload] swaps in your fullest clip and keeps the old clip with its rounds;Reload
 # source: all.dis:21153 @145564 S:WeaponReloadRevolver consumes item 128, all.dis:125680 item 128 name ".357 Bullets"
 chaos;revolver_hud;figure;AMMO;.357 Bullets;Reload
 # source: all.dis:125704 item 128 icon "INVREVB"
@@ -351,7 +351,7 @@ chaos;remmington_hud;figure;MAGAZINE;4;Reload ReloadShell
 # source: ACTORS/remmington/actions.txt:55 Fire runs WeaponSubtractShell, all.dis:97622 loaded minus 1
 chaos;remmington_hud;figure;PER SHOT;1;Fire
 # source: ACTORS/remmington/actions.txt:108 WeaponLoadShell per pass, :109 A_WeaponReady between shells, :110 loops while below 4
-chaos;remmington_hud;note;RELOAD;Loads one shell at a time and Fire cuts the reload short;ReloadShell
+chaos;remmington_hud;note;RELOAD;Loads one shell at a time and [+attack] cuts the reload short;ReloadShell
 # source: all.dis:18205 @125028 S:WeaponReloadSSG takes 2 of item 100, all.dis:112158 item 100 name "Shotgun Shell"
 chaos;ssg_hud;figure;AMMO;Shotgun Shell;Fire FireSingle FullReload LoadShellAlreadyHasOne OnlyLoadOneShell
 # source: all.dis:112134 item 100 icon "INVSHEL"
@@ -389,9 +389,9 @@ chaos;harpoongun_hud;note;FIRE;A fired harpoon drops for pickup where it hits 45
 
 # ---- Shotgun alt-fire
 # source: ACTORS/remmington/actions.txt:118 AltFire needs ConsumeStamina (all.dis:59456 subtracts) then A_CustomPunch(4) range 64
-chaos;remmington_hud;note;ALT;Alt-fire is a melee bash that costs stamina;AltFire Melee01 Melee02 Melee03
+chaos;remmington_hud;note;ALT;[+altattack] is a melee bash that costs stamina;AltFire Melee01 Melee02 Melee03
 # source: ACTORS/ssg/actions.txt:103 AltFire needs ConsumeStamina (all.dis:59456 subtracts) then A_CustomPunch(4) range 64
-chaos;ssg_hud;note;ALT;Alt-fire is a melee bash that costs stamina;AltFire Melee01 Melee02 Melee03
+chaos;ssg_hud;note;ALT;[+altattack] is a melee bash that costs stamina;AltFire Melee01 Melee02 Melee03
 
 # ---- Melee tools: flag and charged swing
 # source: ACTORS/axe/actions.txt:39 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
@@ -437,55 +437,55 @@ chaos;pole_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_E
 # source: ACTORS/polenailed/actions.txt:67 Fire strikes with A_CustomPunch and the class sets no +WEAPON.MELEEWEAPON
 chaos;polenailed_hud;figure;FLAGS;+MELEE;Fire AttackQuick2 AttackQuick3 AttackHeavy1_End AttackHeavy2_End
 # source: ACTORS/axe/actions.txt:72 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;axe_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;axe_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;axe_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 # source: ACTORS/smallaxe/actions.txt:101 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;smallaxe_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;smallaxe_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;smallaxe_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 # source: ACTORS/pickaxe/actions.txt:407 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;weapon_pickaxe_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;weapon_pickaxe_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;weapon_pickaxe_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 # source: ACTORS/spade/actions.txt:72 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;spade_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;spade_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;spade_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 # source: ACTORS/smallspade/actions.txt:72 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;smallspade_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;smallspade_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;smallspade_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 # source: ACTORS/sledgehammer/actions.txt:125 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;sledgehammer_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;sledgehammer_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;sledgehammer_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 # source: ACTORS/smallsledge/actions.txt:100 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;smallsledgehammer_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;smallsledgehammer_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;smallsledgehammer_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 # source: ACTORS/tireiron/actions.txt:293 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;tireiron_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;tireiron_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;tireiron_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 # source: ACTORS/nailclub/actions.txt:101 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;nailclub_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;nailclub_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;nailclub_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 # source: ACTORS/bat/actions.txt:100 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;bat_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;bat_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;bat_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 # source: ACTORS/nailbat/actions.txt:100 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;nailbat_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;nailbat_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;nailbat_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 # source: ACTORS/pole/actions.txt:72 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;pole_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;pole_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;pole_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 # source: ACTORS/polenailed/actions.txt:100 AltFire then Hold states loop on CheckIsChargingHold (all.dis:38977 Alt held) and strike on CheckIsChargingRelease (all.dis:10539 Fire pressed)
-chaos;polenailed_hud;note;ALT;Hold Alt-fire to wind up a heavy swing and press Fire to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
+chaos;polenailed_hud;note;ALT;Hold [+altattack] to wind up a heavy swing and press [+attack] to strike or let go to cancel;AltFire AttackHeavy1_Hold AttackHeavy2_Hold AttackHeavy1_End AttackHeavy2_End
 # source: all.dis:10570 CheckIsChargingRelease runs ThrustThing past charge 87 and all.dis:10588 ConsumeStaminaForced(charge), the altcharged cue plays past 87 at all.dis:39055
 chaos;polenailed_hud;note;ALT;The wind-up costs stamina and a fully charged swing lunges you forward;AttackHeavy1_Hold AttackHeavy2_Hold
 
@@ -902,53 +902,53 @@ bd21;BFG10k;figure;NAME;BFG 10K;
 # ---- KEYS: Special Action swaps the load
 
 # source: Shotgun.txt:71 Ready jumps to ChangeShell on StartDualWield, :431-440 needs a slug, Unload (:465) puts the shells back (:488), ChangeAmmo (:503-507) gives and selects Shot_Gun2
-bd21;Shot_Gun;note;KEYS;Special Action unloads the shells and loads slugs;ChangeShell Unload FInishUnload ChangeAmmo
+bd21;Shot_Gun;note;KEYS;[dual] unloads the shells and loads slugs;ChangeShell Unload FInishUnload ChangeAmmo
 # source: Shotgun2.txt:428-437 ChangeShell needs a shell, Unload (:462) puts the slugs back (:485), ChangeAmmo (:500-504) gives and selects Shot_Gun
-bd21;Shot_Gun2;note;KEYS;Special Action unloads the slugs and loads shells;ChangeShell Unload FInishUnload ChangeAmmo
+bd21;Shot_Gun2;note;KEYS;[dual] unloads the slugs and loads shells;ChangeShell Unload FInishUnload ChangeAmmo
 # source: SSG.txt:36 Ready jumps to ChangeShell on StartDualWield, :42-47 needs a slug, ChangeAmmo (:476-480) gives and selects SSG2
-bd21;SSG;note;KEYS;Special Action unloads the shells and loads slugs;ChangeShell Unload FInishUnload ChangeAmmo
+bd21;SSG;note;KEYS;[dual] unloads the shells and loads slugs;ChangeShell Unload FInishUnload ChangeAmmo
 # source: SSG2.txt:42-47 ChangeShell needs a shell, ChangeAmmo (:474-478) gives and selects SSG
-bd21;SSG2;note;KEYS;Special Action unloads the slugs and loads shells;ChangeShell Unload FInishUnload ChangeAmmo
+bd21;SSG2;note;KEYS;[dual] unloads the slugs and loads shells;ChangeShell Unload FInishUnload ChangeAmmo
 # source: AssaultShotgun.txt:48 Ready jumps to ChangeShell on StartDualWield, :85-93 needs a slug, ChangeAmmo (:399-403) gives and selects AssaultShotgun2
-bd21;AssaultShotgun;note;KEYS;Special Action unloads the shells and loads slugs;ChangeShell Unload FInishUnload ChangeAmmo
+bd21;AssaultShotgun;note;KEYS;[dual] unloads the shells and loads slugs;ChangeShell Unload FInishUnload ChangeAmmo
 # source: AssaultShotgun2.txt:86-94 ChangeShell needs a shell, ChangeAmmo (:400-404) gives and selects AssaultShotgun
-bd21;AssaultShotgun2;note;KEYS;Special Action unloads the slugs and loads shells;ChangeShell Unload FInishUnload ChangeAmmo
+bd21;AssaultShotgun2;note;KEYS;[dual] unloads the slugs and loads shells;ChangeShell Unload FInishUnload ChangeAmmo
 # source: Revolver.txt:38 Ready jumps to DualWield on StartDualWield, :357-362 needs a shotgun shell, Unload (:370) puts the magnum rounds back (:395-396), ChangeAmmo (:412-416) gives and selects Revolver2
-bd21;Revolver;note;KEYS;Special Action unloads the magnum rounds and loads shotgun shells;DualWield Unload FInishUnload ChangeAmmo
+bd21;Revolver;note;KEYS;[dual] unloads the magnum rounds and loads shotgun shells;DualWield Unload FInishUnload ChangeAmmo
 # source: Revolver2.txt:366-371 DualWield needs a magnum round, ChangeAmmo (:421-425) gives and selects Revolver
-bd21;Revolver2;note;KEYS;Special Action unloads the shells and loads magnum rounds;DualWield Unload FInishUnload ChangeAmmo
+bd21;Revolver2;note;KEYS;[dual] unloads the shells and loads magnum rounds;DualWield Unload FInishUnload ChangeAmmo
 
 # ---- KEYS: dual wield
 
 # source: Pistol.txt:449-455 DualWield needs HasDualPistol, which a pistol pickup gives while you hold one (WeaponSpawners.txt:112, :123), GetDual gives and selects DualPistols (:468, :470)
-bd21;BrutalPistol;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+bd21;BrutalPistol;note;KEYS;[dual] dual wields after you pick up a second one;DualWield GetDual
 # source: SubMachinegun.txt:432-436 DualWield needs HasDualSMG (WeaponSpawners.txt:587), GetDual gives and selects DualSMG (:450, :453)
-bd21;BrutalSMG;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+bd21;BrutalSMG;note;KEYS;[dual] dual wields after you pick up a second one;DualWield GetDual
 # source: Mp40.txt:371-375 DualWield needs HasDualMP40 (WeaponSpawners.txt:168), GetDual gives and selects DualMP40 (:390-392)
-bd21;MP40;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+bd21;MP40;note;KEYS;[dual] dual wields after you pick up a second one;DualWield GetDual
 # source: Rifle.txt:591-595 DualWield needs HasDualRifle (WeaponSpawners.txt:56), GetDual gives and selects DualRifles (:614, :617)
-bd21;Rifle;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+bd21;Rifle;note;KEYS;[dual] dual wields after you pick up a second one;DualWield GetDual
 # source: Rifle.txt:345 while aiming (HoldAim) StartDualWield jumps to RaiseScope (:367)
-bd21;Rifle;note;KEYS;While aiming, Special Action raises the scope;HoldAim RaiseScope
+bd21;Rifle;note;KEYS;While aiming, [dual] raises the scope;HoldAim RaiseScope
 # source: Plasma.txt:471-475 DualWield needs HasDualPlasma (WeaponSpawners.txt:968), GetDual gives and selects DualPlasmaRifles (:490, :492)
-bd21;Plasma_Gun;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+bd21;Plasma_Gun;note;KEYS;[dual] dual wields after you pick up a second one;DualWield GetDual
 # source: DualPistol.txt:40-44 DualWield gives and selects BrutalPistol
-bd21;DualPistols;note;KEYS;Special Action goes back to one gun;DualWield
+bd21;DualPistols;note;KEYS;[dual] goes back to one gun;DualWield
 # source: DualSMG.txt:38-41 DualWield gives and selects BrutalSMG
-bd21;DualSMG;note;KEYS;Special Action goes back to one gun;DualWield
+bd21;DualSMG;note;KEYS;[dual] goes back to one gun;DualWield
 # source: DualMP40.txt:37-40 DualWield gives and selects MP40
-bd21;DualMP40;note;KEYS;Special Action goes back to one gun;DualWield
+bd21;DualMP40;note;KEYS;[dual] goes back to one gun;DualWield
 # source: DualRifle.txt:145-148 DualWield gives and selects Rifle
-bd21;DualRifles;note;KEYS;Special Action goes back to one gun;DualWield
+bd21;DualRifles;note;KEYS;[dual] goes back to one gun;DualWield
 # source: DualPlasma.txt:35-38 DualWield gives and selects Plasma_Gun
-bd21;DualPlasmaRifles;note;KEYS;Special Action goes back to one gun;DualWield
+bd21;DualPlasmaRifles;note;KEYS;[dual] goes back to one gun;DualWield
 
 # ---- KEYS: melee and throws
 
 # source: Melee.txt:141 StartDualWield jumps to CheckGrab, which needs PowerStrength (:55), GrabAttack fires BerserkGrabAttack (:68) and holds what it caught (:70-86), Fire throws a held foe or barrel (:247-254)
-bd21;Melee_Attacks;note;KEYS;With berserk, Special Action grabs a foe or barrel. Fire throws it;CheckGrab GrabAttack
+bd21;Melee_Attacks;note;KEYS;With berserk, [dual] grabs a foe or barrel. [+attack] throws it;CheckGrab GrabAttack
 # source: Axe.txt:19-29 DualWield throws ThrowedAxe (:25) and takes the axe (:28), ThrowedAxe drops a BrutalAxe where it lands (:994)
-bd21;BrutalAxe;note;KEYS;Special Action throws the axe. Pick it up where it lands;DualWield StrongThrow
+bd21;BrutalAxe;note;KEYS;[dual] throws the axe. Pick it up where it lands;DualWield StrongThrow
 # source: KEYCONF.txt:39-41 `alias grenadetoss "pukename \"BDGrenade\""` on G, COMMANDS.txt:76-81 gives TossGrenade, DEFAULTWEAPON.txt:508-534 every BrutalWeapon throws a HandGrenade for 1 GrenadeAmmo
 bd21;HandGrenades;note;KEYS;Toss Grenade throws one from any weapon;
 
@@ -1059,7 +1059,7 @@ bd21;HandGrenades;note;ALT;A short underhand lob;AltFire AltHold
 # ---- RELOAD
 
 # source: Melee.txt:23 Reload under PowerStrength goes to SelectFatalityModes (:30-32), FatalityOn prints "RIP AND TEAR! Mode Selected: Jabs perform fatalities." (:35), FatalityOff "SMASH Mode Selected: Jabs crush enemies." (:43). Artifact.txt:175 the berserk pack prints "Press Reload to change execution modes"
-bd21;Melee_Attacks;note;RELOAD;With berserk, Reload switches punches between fatalities and smashes;Reload SelectFatalityModes FatalityOn FatalityOff
+bd21;Melee_Attacks;note;RELOAD;With berserk, [+reload] switches punches between fatalities and smashes;Reload SelectFatalityModes FatalityOn FatalityOff
 
 # ---- IN HAND: Reload states that reload nothing
 
@@ -1194,15 +1194,15 @@ bdbe;BIG_FUCKING_GUN;figure;FLAGS;+EXPLOSIVE;Fire
 # ---- KEYS: Burst Fire (User 1) and the quick melee key
 
 # source: bezscripts/Weapons/Pistol.zsc:225 User1 fires BurstFireSingleShot until burst_fire_count passes 5 (:245 `//Burst fire is made of 5 shots`), 1 round each (:260)
-bdbe;BDPistol;note;KEYS;Burst Fire shoots a 5-round burst;User1 BurstFireSingleShot
+bdbe;BDPistol;note;KEYS;[+user1] shoots a 5-round burst;User1 BurstFireSingleShot
 # source: bezscripts/Weapons/Shotgun.zsc:106 User1 needs 2 shells (:121), takes 2 (:140) and fires 20 pellets at once (:142)
-bdbe;Shot_Gun;note;KEYS;Burst Fire fires 2 shells at once;User1 ZoomedSpecialFire
+bdbe;Shot_Gun;note;KEYS;[+user1] fires 2 shells at once;User1 ZoomedSpecialFire
 # source: bezscripts/Weapons/Rifle.zsc:156 User1 steps FiringMode and prints "Burst mode", "Single mode" or "Automatic mode" (:180-192); Fire reads FiringMode (:229-241)
-bdbe;Rifle;note;KEYS;Burst Fire switches between automatic, single shot and burst;User1
+bdbe;Rifle;note;KEYS;[+user1] switches between automatic, single shot and burst;User1
 # source: bezscripts/Weapons/RocketLauncher.zsc:102 User1 moves a loaded rocket into RocketAmount (:131-132, max 6 ROCKETLAUNCHER.txt:73); Fire and AltFire then go to FireAlt/AltFireAlt and fire one per rocket held (:142, :176-201, :205, :238-265)
-bdbe;Rocket_Launcher;note;KEYS;Burst Fire queues rockets, up to 6. The next shot fires them all;User1 BurstFireCont FireAlt
+bdbe;Rocket_Launcher;note;KEYS;[+user1] queues rockets, up to 6. The next shot fires them all;User1 BurstFireCont FireAlt
 # source: bezscripts/Weapons/PlasmaRifle.zsc:87 User1 needs 10 (:104), fires one BigPlasma_Ball (:115, :119) and takes 10 PlasmaAmmo (:125)
-bdbe;Plasma_Gun;note;KEYS;Burst Fire shoots one big plasma ball for 10 cells;User1
+bdbe;Plasma_Gun;note;KEYS;[+user1] shoots one big plasma ball for 10 cells;User1
 # source: KEYCONF:9-11 `alias qmelee "puke 17830"`, "Quick Punch" on V. SCRIPTS/ACS_SRC/COMMANDS.acs:4-31 gives QuickPunching; the fists jump to QuickPistolFire on it (bezscripts/Weapons/LoveFistFury.zsc:79), which fires the pistol and takes 1 PistolAmmo (:173-193)
 bdbe;Melee_Attacks;note;KEYS;Quick Punch draws the pistol and fires it;QuickPistolFire QuickPistolFireCont
 
@@ -1224,7 +1224,7 @@ bdbe;Rifle;note;ALT;Aims down the sights at 2x zoom;AltFire Fire2
 # source: bezscripts/Weapons/SSG.zsc:276 AltFire takes 1 SSGAmmo (:284) for one barrel, AltFire2 takes 1 for the other (:306)
 bdbe;SSG;note;ALT;Fires one barrel at a time, 1 shell each;AltFire AltFire2
 # source: bezscripts/Weapons/Chaingun.zsc:357 AltFire gives Spin (:360) and Fire jumps straight to Hold while it is held (:151); a second AltFire goes to StopAlt (:359, :371-373)
-bdbe;MiniGun;note;ALT;Spins the barrels up so Fire shoots at once. Press again to stop;AltFire StopAlt
+bdbe;MiniGun;note;ALT;Spins the barrels up so [+attack] shoots at once. Press again to stop;AltFire StopAlt
 # source: bezscripts/Weapons/RocketLauncher.zsc:204 AltFire fires a GrenadeMissile (:227) for 1 rocket (:228), which bounces (EXPLOSIVES.txt:433 +DOOMBOUNCE) and blows on a timer (:457-463)
 bdbe;Rocket_Launcher;note;ALT;Lobs a bouncing grenade for 1 rocket;AltFire
 # source: bezscripts/Weapons/PlasmaRifle.zsc:189 AltFire needs 10, AltFireCont takes 1 PlasmaAmmo a step (:220) while held, at 10 LetsFlyAltFire fires 13 PlasmaBall75 (:255); letting go early gives the charge back (EndAltFire :226-237)
@@ -1245,7 +1245,7 @@ bdbe;SoulCube;note;ALT;With an upgraded cube, hold to drain souls from foes in s
 # ---- RELOAD
 
 # source: bezscripts/Weapons/LoveFistFury.zsc:27 Reload under PowerStrength goes to SelectFatalityModes (:34), FatalityOn prints "RIP AND TEAR! Mode" (:39), FatalityOff "SMASH Mode" (:47); ARTIFACT.txt:747 the berserk pack prints "Press Reload (R) to alternate execution modes"
-bdbe;Melee_Attacks;note;RELOAD;With berserk, Reload switches punches between fatalities and smashes;Reload SelectFatalityModes FatalityOn FatalityOff
+bdbe;Melee_Attacks;note;RELOAD;With berserk, [+reload] switches punches between fatalities and smashes;Reload SelectFatalityModes FatalityOn FatalityOff
 
 # ---- IN HAND: Reload states that reload nothing
 
@@ -1389,7 +1389,7 @@ gsouls;SpikeGun;figure;FLAGS;+EXPLOSIVE;AltFire ContinueFire
 gsouls;OverandUnder;note;ALT;Fires both barrels for 2 shells. With one barrel spent it fires the other alone;AltFire AltFireBegin
 
 # source: decorate/dec_weps.dec:322-332 ReloadLoop gives 1 Ammoshotgun per pass (:325) and loops below 8 while the reserve allows (:329-332). :328 A_ReFire("ReloadEnd") ends the reload while Fire is held
-gsouls;AutoShotgun;note;RELOAD;Loads one shell at a time and Fire cuts the reload short;Reload ReloadLoop ReloadEnd
+gsouls;AutoShotgun;note;RELOAD;Loads one shell at a time and [+attack] cuts the reload short;Reload ReloadLoop ReloadEnd
 
 # source: decorate/dec_weps.dec:1069 Fire `A_FireCustomMissile ("SpikePlayer",0,1,-5,0,0)` (Fire2 :1087). SpikePlayer +RIPPER (:1179), +BOUNCEONWALLS +BOUNCEONFLOORS with BounceCount 3 (:1176-1181)
 gsouls;SpikeGun;note;FIRE;Spikes pass through foes and bounce off walls and floors;Fire Fire2
@@ -1574,13 +1574,13 @@ siren;Knife;figure;FLAGS;+MELEE;Fire LeftStab Fire2 HoldFire AltFire
 siren;Knife;figure;ART;KDWNI0;Spawn Select
 
 # source: Rhenium/Weapons/SI_Melee.zs:204 :179 Fire still held mid-stab goes to HoldFire, which waits while held (:220-221) then fires 7 KnifeAttack with A_recoil(-4) each (:223). LANGUAGE.ENU:13 "Try holding FIRE"
-siren;Knife;note;FIRE;Hold Fire and let go for a lunging flurry of stabs;LeftStab Fire2 HoldFire
+siren;Knife;note;FIRE;Hold [+attack] and let go for a lunging flurry of stabs;LeftStab Fire2 HoldFire
 
 # source: Rhenium/Weapons/SI_Melee.zs:63-84 a Fire press during LeftStab, RightHook or CenterStab sets combo 1, 2 or 3, which lead to RightHook (:212), CenterStab (:275) and Uppercut (:192)
-siren;Knife;note;FIRE;Tap Fire again during a swing to chain a hook, a stab and an uppercut;Fire LeftStab RightHook CenterStab Uppercut
+siren;Knife;note;FIRE;Tap [+attack] again during a swing to chain a hook, a stab and an uppercut;Fire LeftStab RightHook CenterStab Uppercut
 
 # source: Rhenium/Weapons/SI_Melee.zs:67 :75 :83 an Alt-fire press during a swing sets combo 5: Combo from a stab (:184 :215), DragonPunch from the hook or center stab (:278 :327). LANGUAGE.ENU:13 "quickly pressing FIRE then ALT FIRE"
-siren;Knife;note;ALT;Alt-fire during a swing ends the chain in a slashing combo or a rising punch;LeftStab Fire2 RightHook CenterStab Combo DragonPunch
+siren;Knife;note;ALT;[+altattack] during a swing ends the chain in a slashing combo or a rising punch;LeftStab Fire2 RightHook CenterStab Combo DragonPunch
 
 # source: Rhenium/Weapons/SI_Melee.zs:369 Alt-fire still held 5 tics in goes to HoldAlt, which sets block (:231). ModifyDamage cuts "melee" damage to a third while blocking (:56). Imps and Bulldogs strike with DamageType Melee (DEC/monsters/MonsterProjectiles.txt:11 :111). LANGUAGE.ENU:12
 siren;Knife;note;ALT;Tap to kick or hold to block. A blocked melee hit does a third of its damage;AltFire Kick Kick1 HoldAlt HoldLoop
@@ -1589,7 +1589,7 @@ siren;Knife;note;ALT;Tap to kick or hold to block. A blocked melee hit does a th
 siren;Knife;note;ALT;In the air it is a stronger flying kick. Crouched it is an uppercut;AltFire Kick Uppercut
 
 # source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected weave, respirator, bandage, medkit or syringe (:316-338) and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item". The knife's Ready allows it (SI_Melee.zs:101)
-siren;Knife;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+siren;Knife;note;KEYS;[+zoom] uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
 
 # ---------------------------------------------------------------------------------------------- APX-8 (Si_Pistol)
 
@@ -1600,10 +1600,10 @@ siren;Si_Pistol;figure;PER SHOT;1;Fire FireAnimate Fire2
 siren;Si_Pistol;note;ALT;Aims down the sights. Aimed shots have no spread;AltFire Fire2
 
 # source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected item and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item"
-siren;Si_Pistol;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+siren;Si_Pistol;note;KEYS;[+zoom] uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
 
 # source: KEYCONF.txt:12-13 "Quick Knife" is +User2, bound to Q. Rhenium/Weapons/SI_BaseWeapon.zc:180-202 User2 fires KnifeAttack (:188 :194). A second press while QMSeq is held goes to QuickKick (:183 :204-214)
-siren;Si_Pistol;note;KEYS;Quick Knife slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
+siren;Si_Pistol;note;KEYS;[+user2] slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
 
 # ---------------------------------------------------------------------------------------------- Combat Shotgun (SI_Shotgun)
 
@@ -1614,10 +1614,10 @@ siren;SI_Shotgun;figure;PER SHOT;1;Fire Zoom.Fire
 siren;SI_Shotgun;note;ALT;Aims down the sights. Aimed shots fire 13 pellets in a tighter spread;AltFire Zoom.Fire
 
 # source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected item and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item"
-siren;SI_Shotgun;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+siren;SI_Shotgun;note;KEYS;[+zoom] uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
 
 # source: KEYCONF.txt:12-13 "Quick Knife" is +User2, bound to Q. Rhenium/Weapons/SI_BaseWeapon.zc:180-202 User2 fires KnifeAttack (:188 :194). A second press while QMSeq is held goes to QuickKick (:183 :204-214)
-siren;SI_Shotgun;note;KEYS;Quick Knife slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
+siren;SI_Shotgun;note;KEYS;[+user2] slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
 
 # ---------------------------------------------------------------------------------------------- Yellowboy Shotgun
 
@@ -1631,13 +1631,13 @@ siren;YellowBoyShotgun;figure;PER SHOT;1;Fire
 siren;YellowBoyShotgun;note;ALT;Spins the gun, then fires a 24-pellet blast for 2 shells that shoves you back;AltFire Fire2
 
 # source: Rhenium/Weapons/Si_YellowBoy.zs:131-132 each pass loads 1 shell, :136 A_Refire fires while Fire is held
-siren;YellowBoyShotgun;note;RELOAD;Loads one shell at a time and holding Fire cuts the reload short;ReloadLoop
+siren;YellowBoyShotgun;note;RELOAD;Loads one shell at a time and holding [+attack] cuts the reload short;ReloadLoop
 
 # source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected item and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item"
-siren;YellowBoyShotgun;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+siren;YellowBoyShotgun;note;KEYS;[+zoom] uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
 
 # source: KEYCONF.txt:12-13 "Quick Knife" is +User2, bound to Q. Rhenium/Weapons/SI_BaseWeapon.zc:180-202 User2 fires KnifeAttack (:188 :194). A second press while QMSeq is held goes to QuickKick (:183 :204-214)
-siren;YellowBoyShotgun;note;KEYS;Quick Knife slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
+siren;YellowBoyShotgun;note;KEYS;[+user2] slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
 
 # ---------------------------------------------------------------------------------------------- Ripley M41B (SI_Rifle)
 
@@ -1651,10 +1651,10 @@ siren;SI_Rifle;note;FIRE;Fires a 4-round burst. The full-auto upgrade fires one 
 siren;SI_Rifle;note;ALT;Aims through the scope. Aimed shots fire single rounds with no spread;AltFire Fire2 Muzzle1 Muzzle2
 
 # source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected item and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item"
-siren;SI_Rifle;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+siren;SI_Rifle;note;KEYS;[+zoom] uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
 
 # source: KEYCONF.txt:12-13 "Quick Knife" is +User2, bound to Q. Rhenium/Weapons/SI_BaseWeapon.zc:180-202 User2 fires KnifeAttack (:188 :194). A second press while QMSeq is held goes to QuickKick (:183 :204-214)
-siren;SI_Rifle;note;KEYS;Quick Knife slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
+siren;SI_Rifle;note;KEYS;[+user2] slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
 
 # ---------------------------------------------------------------------------------------------- Concorde Minigun
 
@@ -1671,10 +1671,10 @@ siren;ConcordeMinigun;note;FIRE;Each pull fires at least 3 rounds;Fire Hold
 siren;ConcordeMinigun;note;ALT;Fires a tighter 8-round burst for 8 rounds;AltFire Fire2
 
 # source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected item and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item"
-siren;ConcordeMinigun;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+siren;ConcordeMinigun;note;KEYS;[+zoom] uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
 
 # source: KEYCONF.txt:12-13 "Quick Knife" is +User2, bound to Q. Rhenium/Weapons/SI_BaseWeapon.zc:180-202 User2 fires KnifeAttack (:188 :194). A second press while QMSeq is held goes to QuickKick (:183 :204-214)
-siren;ConcordeMinigun;note;KEYS;Quick Knife slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
+siren;ConcordeMinigun;note;KEYS;[+user2] slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
 
 # ---------------------------------------------------------------------------------------------- Flamethrower
 
@@ -1688,22 +1688,22 @@ siren;TheFlameThrower;figure;AMMO;Flamethrower Fuel;
 siren;TheFlameThrower;figure;PER SHOT;14;Fire Hold
 
 # source: Rhenium/Weapons/SI_FlameThrower.zs:162 A_refire loops Hold while Fire is held, each loop cuts the spread by 0.2 (:160). Letting go fires the volley (:165) and resets the spread to 5 (:169)
-siren;TheFlameThrower;note;FIRE;Hold Fire to tighten the spread and let go to fire 7 fireballs;Fire Hold
+siren;TheFlameThrower;note;FIRE;Hold [+attack] to tighten the spread and let go to fire 7 fireballs;Fire Hold
 
 # source: Rhenium/Weapons/SI_FlameThrower.zs:152 Fire with Alt-fire held goes to FlamethrowerFire, whose FLTH FGFGFG 2 frames each fire FlamesThrown and take 1 fuel (:189-200), repeating while Alt-fire is held (:203)
-siren;TheFlameThrower;note;ALT;Hold Alt-fire and press Fire for a stream of flame. It burns about 17 fuel a second;Fire FlamethrowerFire
+siren;TheFlameThrower;note;ALT;Hold [+altattack] and press [+attack] for a stream of flame. It burns about 17 fuel a second;Fire FlamethrowerFire
 
 # source: Rhenium/Weapons/SI_FlameThrower.zs:227-232 each 2-tic BAltHold frame sprays WaterThrown and takes 1 fuel. WaterThrown leaves a GasolenePuddle (Rhenium/Bullets/ThrownFlames.zs:405), shootable with 1 health (:477 :479), whose Death raises a FirePillar (:511) that burns what touches it (Nitrogen/Fire.zc:74)
 siren;TheFlameThrower;note;ALT;Hold to spray fuel that pools on the floor, about 17 a second. A pool bursts into flame when it takes damage;AltFire BAltHold
 
 # source: Maps/Map02.wad/SCRIPTS:396-399 with TheFlameThrower in hand and Use held, a fuel pump gives 1 FlameThrowerammo per tic (Maps/Map03.wad/SCRIPTS:34-37 the same)
-siren;TheFlameThrower;note;RELOAD;Refill it at fuel pumps by holding Use with it in hand;
+siren;TheFlameThrower;note;RELOAD;Refill it at fuel pumps by holding [+use] with it in hand;
 
 # source: Rhenium/Weapons/SI_BaseWeapon.zc:307-350 Zoom uses the selected item and throws the selected flare (:343), grenade (:344) or mine (:345). LANGUAGE.ENU:5 CNTRLMNU_ZOOM = "Use Inventory Item"
-siren;TheFlameThrower;note;KEYS;Use Inventory Item uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
+siren;TheFlameThrower;note;KEYS;[+zoom] uses the item picked in the inventory bar. It throws grenades, flares and mines;SI_WeaponBase::Zoom SI_WeaponBase::QZoom SI_WeaponBase::ThrowFlare SI_WeaponBase::ThrowChaff
 
 # source: KEYCONF.txt:12-13 "Quick Knife" is +User2, bound to Q. Rhenium/Weapons/SI_BaseWeapon.zc:180-202 User2 fires KnifeAttack (:188 :194). A second press while QMSeq is held goes to QuickKick (:183 :204-214)
-siren;TheFlameThrower;note;KEYS;Quick Knife slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
+siren;TheFlameThrower;note;KEYS;[+user2] slashes without switching weapons. Press it again during the slash to kick;SI_WeaponBase::User2 SI_WeaponBase::QuickKick
 
 # ---------------------------------------------------------------------------------------------- GEP Rifle (PlasmaGun)
 # Episode One never gives it. The rows after CARD describe the gun for a stack that keeps the card.
@@ -1945,7 +1945,7 @@ bwolf;SpearOfDestiny;note;ALT;Stabs with the spear. Costs nothing;Altfire AltHol
 # source: actors/weaps/CHAINGUN.txt:134-141 eight spin frames (24 tics) before the first shot unless GatlingSpin is held (:128)
 bwolf;BWGatling;note;FIRE;Spins up for about 0.7 seconds before it fires;Fire
 # source: actors/weaps/CHAINGUN.txt:214 AltFire with GatlingSpin goes to SpinFinish2 (stops), else :219 gives GatlingSpin and Ready2 keeps the barrels turning, so Fire jumps straight to Fire2 (:128)
-bwolf;BWGatling;note;ALT;Starts or stops the barrels spinning. While they spin Fire shoots at once;AltFire Ready2 SpinFinish2
+bwolf;BWGatling;note;ALT;Starts or stops the barrels spinning. While they spin [+attack] shoots at once;AltFire Ready2 SpinFinish2
 
 # source: actors/weaps/STG44AMBO.txt:129 :130 two A_FireBullets (0, 0, ...) with no spread, :131 takes 2, no A_Refire (:142)
 bwolf;DoubleSTG44;note;ALT;A precise double shot for 2 rounds;AltFire
@@ -2282,7 +2282,7 @@ ro;Razorjack;note;FIRE;Hold to grind foes up close with the spinning blade. Cost
 # source: zscript/Weapons/Set 2/Perestroika/Weapon.zsc:124 AltHolder fires Razorblade (Projectile.zsc:105 DamageFunction 80, :112 BounceCount 4). No ammo type
 ro;Razorjack;note;ALT;Throws a saw blade that bounces up to 4 times. Costs nothing;AltFire AltHolder
 # source: zscript/Weapons/Set 2/Perestroika/Weapon.zsc:90 :98 Alt Fire during the grind goes to EmpowerAltFire (:136-141), which throws EmpoweredRazorblade (:121, Projectile.zsc:211 Speed 95, :214 BounceCount 16)
-ro;Razorjack;note;ALT;Alt Fire during a grind throws a faster blade that bounces up to 16 times;Holding EmpowerAltFire
+ro;Razorjack;note;ALT;[+altattack] during a grind throws a faster blade that bounces up to 16 times;Holding EmpowerAltFire
 
 # ---- Excalibat
 
@@ -2297,9 +2297,9 @@ ro;Excalibat;note;FIRE;Charge refills by itself between swings, about 12 a secon
 # source: zscript/Weapons/Set 2/Excalibat/Weapon.zsc:311 PowerBaseball (:59 PowerFrightener), :334-335 bINVULNERABLE and bREFLECTIVE, :346 ExcalibatSwirlyDamage A_Explode(500, 192) every tic (Projectile.zsc:218), :347 takes 1 charge a tic
 ro;Excalibat;note;ALT;Hold to spin, invulnerable and reflecting shots, while blasts hit all around you and foes flee. Drains 35 charge a second;AltFire AltStart AltMain
 # source: zscript/Weapons/Set 2/Excalibat/Weapon.zsc:398-436 StoneFire needs 100 ExcaliAmmo, takes all 100 (:410) and fires RollingStone (:436), a ripping boulder that blasts as it rolls (Projectile.zsc:334 +RIPPER, :351-352 A_Explode(150, 192))
-ro;Excalibat;note;ALT;In rolling stone mode Alt Fire at full charge rolls a crushing boulder for all 100 charge;StoneFire
+ro;Excalibat;note;ALT;In rolling stone mode [+altattack] at full charge rolls a crushing boulder for all 100 charge;StoneFire
 # source: zscript/Weapons/Set 2/Excalibat/Weapon.zsc:540 `Reload: //Switches to Rolling Stone Mode`, :565 `UnReload: //Switches to Excalistorm Mode`
-ro;Excalibat;note;RELOAD;Reload switches Alt Fire between the spin and the rolling stone;Reload UnReload
+ro;Excalibat;note;RELOAD;[+reload] switches [+altattack] between the spin and the rolling stone;Reload UnReload
 # source: zscript/Weapons/Set 2/Excalibat/Weapon.zsc:540 `Reload: //Switches to Rolling Stone Mode`, a mode switch that loads nothing
 ro;Excalibat;page;IN HAND;RELOAD=-;Reload
 
@@ -2316,24 +2316,24 @@ ro;Powercube;note;FIRE;Hold to stream ripping lightning. Costs nothing;McToaster
 # source: zscript/Weapons/Set 3/Powercube/Weapon.zsc:264-268 takes 1 CubeAmmo every second tic of RAVEBLASTING (12 one-tic frames, :257), out of 100. DoEffect refills 1 every 7 tics while idle (:90-99)
 ro;Powercube;note;ALT;Hold to spray rainbow rockets and plasma for up to 6 seconds. The charge refills by itself;AltFire RAVEBLASTING
 # source: zscript/Weapons/Set 3/Powercube/Weapon.zsc:372-384 Reload takes 100 ErasusCasing and picks InfiniteAmmo, Invincibility, DoubleDamage, Protection or Fear (:386-425), powerups of 30 seconds (:439 :450 :462 :474 :485 Duration -30)
-ro;Powercube;note;RELOAD;Reload spends 100 shell casings on 30 seconds of infinite ammo, invulnerability, double damage, half damage or fear at random;Reload FuckYes
+ro;Powercube;note;RELOAD;[+reload] spends 100 shell casings on 30 seconds of infinite ammo, invulnerability, double damage, half damage or fear at random;Reload FuckYes
 
 # ---- BerserkerFist
 
 # source: zscript/Weapons/Set 3/Tankfists/Weapon.zsc:310 :312 Punch fires TankExplosivePunch, a 3-tic punch projectile (Projectile.zsc:31) that blows up with A_Explode(200, 128) (Projectile.zsc:59)
 ro;BerserkerFist;figure;FLAGS;+MELEE +EXPLOSIVE;Punch
 # source: zscript/Weapons/Set 3/Tankfists/Weapon.zsc:212 Crouch gives PowerCrouchTimer, :264 Fire then goes to ThrustPunch, :378 PowerThrustCooldown (Duration 105, :39), :381 a 35-speed lunge, :403 TankExplosiveThrustPunch (Projectile.zsc:80 DamageFunction 3000)
-ro;BerserkerFist;note;FIRE;Hold Crouch and press Fire for a lunging thrust punch, once every 3 seconds;ThrustPunchHandle ThrustPunchMain MegatonPunchHandler
+ro;BerserkerFist;note;FIRE;Hold [+crouch] and press [+attack] for a lunging thrust punch, once every 3 seconds;ThrustPunchHandle ThrustPunchMain MegatonPunchHandler
 # source: zscript/Weapons/Set 3/Tankfists/Weapon.zsc:510-531 Alt Fire held charges DumbbellCharge, :592-596 the release throws TankDumbbell to TankDumbbellFullyCharged by charge
 ro;BerserkerFist;note;ALT;Hold to charge a dumbbell and release to throw it. Longer charges hit harder;DumbbellHell DumbbellThrow
 # source: zscript/Weapons/Set 3/Tankfists/Weapon.zsc:453 Alt Fire with PowerCrouchTimer on the floor goes to TankTime, :470 lifts the slab, :493 AltYeet throws TankRock (Projectile.zsc:287 Damage 1200, :332 A_Explode(800, 384))
-ro;BerserkerFist;note;ALT;Hold Crouch and Alt Fire on the ground to rip up a concrete slab and hurl it;AltFire TankTime AltYeet
+ro;BerserkerFist;note;ALT;Hold [+crouch] and [+altattack] on the ground to rip up a concrete slab and hurl it;AltFire TankTime AltYeet
 # source: zscript/Weapons/Set 3/Tankfists/Weapon.zsc:188 Jump on the floor without PowerLuchadoreCooldown (Duration 35, :23) runs LUCHADOOOORE, :208 vertical speed 20 plus a push the way you move (:196-207)
-ro;BerserkerFist;note;KEYS;Jump leaps high and far, once a second;LuchadoreHandle LUCHADOOOORE
+ro;BerserkerFist;note;KEYS;[+jump] leaps high and far, once a second;LuchadoreHandle LUCHADOOOORE
 # source: zscript/Weapons/Set 3/Tankfists/Weapon.zsc:251 TankfistsSlowride (Speed 0.65, :81), :253 A_SetScale(2.0), :258 PowerTankDamage (DamageFactor 0.5, :48), all taken on Deselect (:234-236)
 ro;BerserkerFist;note;KEYS;While held you take half damage, grow huge and move slower;Select
 # source: zscript/Weapons/Set 3/Tankfists/Weapon.zsc:433 Reload gives PowerTankChickening, a PowerFrightener of 14 seconds (:69-75)
-ro;BerserkerFist;note;RELOAD;Reload roars and sends monsters fleeing for 14 seconds;Reload
+ro;BerserkerFist;note;RELOAD;[+reload] roars and sends monsters fleeing for 14 seconds;Reload
 
 # ---- Porzygun
 
@@ -2342,35 +2342,35 @@ ro;Porzygun;figure;FLAGS;+MELEE;RightSwing1 RightSwing2 LeftSwing1 LeftSwing2
 # source: zscript/Weapons/Set 1/Porzygun/Projectile.zsc:26 :47 PorzygunPuff sprays 10 to 15 PorzygunNail (Damage 10, :92) at every impact
 ro;Porzygun;note;FIRE;Each impact sprays nails at foes nearby;RightSwing1 RightSwing2 LeftSwing1 LeftSwing2
 # source: zscript/Weapons/Set 1/Porzygun/Weapon.zsc:314 AltFireAnim fires PorzygunPull, a LoreShot (Projectile.zsc:181), the Hexen shot that drags its victim to the shooter. :305 A_ReFire("RightSwing2") swings while Alt Fire stays held
-ro;Porzygun;note;ALT;Hooks the foe ahead and drags it in. Keep holding Alt Fire to swing at it;AltFire AltFireAnim
+ro;Porzygun;note;ALT;Hooks the foe ahead and drags it in. Keep holding [+altattack] to swing at it;AltFire AltFireAnim
 # source: zscript/Weapons/Set 1/Porzygun/Weapon.zsc:255-266 Reload turns you 30 degrees a tic with PorzygunDamageRadius (A_Explode(80, 128), Projectile.zsc:213) and a swing every tic, holding PowerPorzygunResistance (DamageFactor 0.2, :29)
-ro;Porzygun;note;RELOAD;Reload spins the mace around you to hit all sides. You take 80 percent less damage while spinning;Reload ReloadMain
+ro;Porzygun;note;RELOAD;[+reload] spins the mace around you to hit all sides. You take 80 percent less damage while spinning;Reload ReloadMain
 
 # ---- Caber
 
 # source: zscript/Weapons/Set 1/Caber/Weapon.zsc:139 :268 each swing fires BoomJack, a 1-tic FastProjectile of Speed 128 (Projectile.zsc:2-21) with DamageType "Explosive" (:11) that blows up with A_Explode(250, 192) (:33)
 ro;Caber;figure;FLAGS;+MELEE +EXPLOSIVE;SwingRightLoop SwingLeftLoop
 # source: zscript/Weapons/Set 1/Caber/Weapon.zsc:252 Fire swings the left caber (SwingLeft), :123 Alt Fire the right (SwingRight). Fire and Ready of the weapon layer do nothing (:100-111), so the card lists no Alt Fire key
-ro;Caber;note;FIRE;Fire swings the left caber and Alt Fire the right. Each one blows up on the hit;IdleLeft IdleRight SwingLeftLoop SwingRightLoop
+ro;Caber;note;FIRE;[+attack] swings the left caber and [+altattack] the right. Each one blows up on the hit;IdleLeft IdleRight SwingLeftLoop SwingRightLoop
 # source: zscript/Weapons/Set 1/Caber/Weapon.zsc:124 Reload starts ChargeStart, :158-172 locks your controls and pushes you forward for up to 85 tics, :175 Alt Fire or Reload swings BoomJackOnCharge3 to 5 (:203-215, 1000, 500 or 150 damage, Projectile.zsc:84 :99 :114)
-ro;Caber;note;KEYS;Reload charges you forward. Alt Fire or Reload during the charge swings a heavier blast;ChargeStart ChargeLoop ChargeSwing
+ro;Caber;note;KEYS;[+reload] charges you forward. [+altattack] or [+reload] during the charge swings a heavier blast;ChargeStart ChargeLoop ChargeSwing
 # source: zscript/Weapons/Set 1/Caber/Weapon.zsc:253 Zoom kicks (KickLeft), :287-293 a second kick ends it, :308 CabernadoProjectile (Projectile.zsc:279 lasts 350 tics, :305 A_RadiusThrust(-400, 384) pulls foes in)
-ro;Caber;note;KEYS;Zoom kicks a caber into a tornado that pulls foes in for 10 seconds. Zoom again ends it;KickLeft
+ro;Caber;note;KEYS;[+zoom] kicks a caber into a tornado that pulls foes in for 10 seconds. [+zoom] again ends it;KickLeft
 
 # ---- Punchokrator
 
 # source: zscript/ClassWeapons/Yuri/Punchokrator/Weapon.zsc:77-79 A_YuriPunch is A_CustomPunch(80, true, CPF_NOTURN, "FistPuff", 100), called in Punch1 (:174) and Punch2 (:197). FartBomb fires GasExplode (:354), A_Explode(500, 128) and (250, 256) (Projectile.zsc:129-130)
 ro;Punchokrator;figure;FLAGS;+MELEE +EXPLOSIVE;Punch1 Punch2 FartBomb
 # source: language.combos.txt:22 cyborg_combo_0 "Falcon Punch", :27 inputs "ad ww s:1" (w forward, a left, s back, d right, 1 Fire, :12-17), :32 FalconTrigger. zscript/ClassWeapons/Yuri/Punchokrator/Weapon.zsc:129 Fire with FalconTrigger runs FPunch
-ro;Punchokrator;note;FIRE;Move Left, Right, Forward, Forward, Back then Fire for a Falcon Punch;FPunch
+ro;Punchokrator;note;FIRE;Move [+moveleft], [+moveright], [+forward], [+forward], [+back] then [+attack] for a Falcon Punch;FPunch
 # source: language.combos.txt:23 cyborg_combo_1 "Ice Uppercut", :28 inputs "ad ss w:1", :33 UppercutTrigger. zscript/ClassWeapons/Yuri/Punchokrator/Weapon.zsc:218 UpperPull drags foes in, :237-240 holding Fire charges, :249 IcePunch (DamageType "Ice", A_Explode(900, 280), Projectile.zsc:75 :96)
-ro;Punchokrator;note;FIRE;Move Left, Right, Back, Back, Forward then hold Fire to pull foes in for an Ice Uppercut;Uppercut UpperLoop UpperRelease
+ro;Punchokrator;note;FIRE;Move [+moveleft], [+moveright], [+back], [+back], [+forward] then hold [+attack] to pull foes in for an Ice Uppercut;Uppercut UpperLoop UpperRelease
 # source: zscript/ClassWeapons/Yuri/Punchokrator/Weapon.zsc:328-333 a 75-tic charge with PowerYuriProtection (DamageFactor 0.3, :41), :347-354 FartBomb launches you up and fires GasExplode
 ro;Punchokrator;note;ALT;Charges 2 seconds taking 70 percent less damage, then a gas blast throws foes back and launches you up;NoRandomingAlt FartBomb
 # source: language.combos.txt:24 cyborg_combo_2 "Cowsplosion", :29 inputs "wasd wasd:2" (2 Alt Fire), :34 CowTrigger. zscript/ClassWeapons/Yuri/Punchokrator/Weapon.zsc:334 :357-370 Cowplosion fires CowNuker (DamageType "Superweapon", A_Explode(600, 384), Projectile.zsc:226 :235)
-ro;Punchokrator;note;ALT;Move Forward, Left, Back, Right twice then Alt Fire for a Cowsplosion nuke;Cowplosion
+ro;Punchokrator;note;ALT;Move [+forward], [+moveleft], [+back], [+moveright] twice then [+altattack] for a Cowsplosion nuke;Cowplosion
 # source: language.combos.txt:25 cyborg_combo_3 "Domination", :30 inputs "asd sw:2", :35 DominationTrigger. zscript/ClassWeapons/Yuri/Punchokrator/Weapon.zsc:372-379 DominationEffect, whose PsychicDominator turns monsters in sight within 1024 friendly (Projectile.zsc:675-696)
-ro;Punchokrator;note;ALT;Move Left, Back, Right, Back, Forward then Alt Fire to turn foes in sight into allies;Domination
+ro;Punchokrator;note;ALT;Move [+moveleft], [+back], [+moveright], [+back], [+forward] then [+altattack] to turn foes in sight into allies;Domination
 
 # ---- Matchstick
 
@@ -2433,11 +2433,11 @@ ro;Quadvolgue;note;FIRE;60 exploding pellets with a kick that launches you backw
 # source: zscript/Weapons/Set 3/Quadshot/Weapon.zsc:103 QuadvolguePointBlankBlast, DamageFunction 800 (:782), Speed 64 for a 2-tic life (:781 :791)
 ro;Quadvolgue;note;FIRE;Point blank it adds an 800 damage blast;Fire
 # source: zscript/Weapons/Set 3/Quadshot/Weapon.zsc:47 AmmoUse2 16 of ErasusAmmo (:46), AltFireHold waits on the button (:357), :356 Fire jumps to AltFireCancel, :395 240 ErasusPuff pellets with FBF_USEAMMO
-ro;Quadvolgue;note;ALT;Hold to unfold four barrels, release for 240 exploding pellets at 16 shells. Fire cancels;AltFire AltFireHold AltFireMain AltFireCancel
+ro;Quadvolgue;note;ALT;Hold to unfold four barrels, release for 240 exploding pellets at 16 shells. [+attack] cancels;AltFire AltFireHold AltFireMain AltFireCancel
 # source: zscript/Weapons/Set 3/Quadshot/Weapon.zsc:382 `A_ChangeVelocity(Cos(Pitch) * -116, ...)`, PointBlankSuperDuperHiperBlast DamageFunction 4000 (:803)
 ro;Quadvolgue;note;ALT;The recoil hurls you far back. Point blank it adds a 4000 damage blast;AltFireMain
 # source: zscript/Weapons/Set 3/Quadshot/Weapon.zsc:747-765 Zoom flips QuadshotRecoilMode, printing "Recoil launch suppresion on/off"
-ro;Quadvolgue;note;KEYS;Zoom turns the recoil launch on or off;Zoom UnZoom
+ro;Quadvolgue;note;KEYS;[+zoom] turns the recoil launch on or off;Zoom UnZoom
 
 # ---- Violator
 
@@ -2448,11 +2448,11 @@ ro;Violator;note;FIRE;Fires 8 fire bolts that pass through foes for 4 shells;Fir
 # source: zscript/Weapons/Set 3/Violator/Weapon.zsc:388 HolyCornishon gives 2 ViolatorCharge per cycle (MaxAmount 10, :38), Fire :213-226 fires 2 extra bolts and takes 1 shell per charge
 ro;Violator;note;ALT;Hold to charge. The next shot adds 2 bolts and 1 shell per charge, up to 10;AltFire HolyCornishon Fire
 # source: zscript/Weapons/Set 3/Violator/Weapon.zsc:314 full charge and 50 shells go to UnleashTheFirestorm, :293 takes 50 ErasusAmmo, ViolatorCore ReactionTime 700 (Godsend.zsc:290) with XF_HURTSOURCE (:324)
-ro;Violator;note;ALT;At full charge Alt Fire calls a pillar of fire for 50 shells. It burns about 20 seconds and can hurt you;AltFire UnleashTheFirestorm
+ro;Violator;note;ALT;At full charge [+altattack] calls a pillar of fire for 50 shells. It burns about 20 seconds and can hurt you;AltFire UnleashTheFirestorm
 # source: zscript/Weapons/Set 3/Violator/Weapon.zsc:160 holding BT_RELOAD paints the spot (ViolatorSpotter :169), moonspeak/laser_guided_missiles.zsc:116-127 Ro_ViolatorGuidePower steers the pillar while Reload is held
-ro;Violator;note;KEYS;Hold Reload to paint a spot and steer the pillar of fire;ViolatorTargeter AltTargeter
+ro;Violator;note;KEYS;Hold [+reload] to paint a spot and steer the pillar of fire;ViolatorTargeter AltTargeter
 # source: zscript/Weapons/Set 3/Violator/Weapon.zsc:416 Zoom sets A_ZoomFactor(3.0), UnZoom :427
-ro;Violator;note;KEYS;Zoom raises a 3x scope;Zoom UnZoom
+ro;Violator;note;KEYS;[+zoom] raises a 3x scope;Zoom UnZoom
 
 # ---- Erasus
 
@@ -2463,7 +2463,7 @@ ro;Erasus;figure;FLAGS;+EXPLOSIVE;Fire
 # source: zscript/Weapons/Set 1/Erasus/Weapon.zsc:93 30 ErasusPuff pellets, AmmoUse 2 (:41)
 ro;Erasus;note;FIRE;Fires 30 exploding pellets for 2 shells;Fire
 # source: zscript/Weapons/Set 1/Erasus/Weapon.zsc:176-178 Loading trades 2 ErasusCasing for 2 ErasusCounter while Alt is held (:186), Fire stops it (:185), Moneyshot :197-202 fires one ShellProjectile per counter, BounceCount 7 (zscript/ProjectileStuff/Casings.zsc:62)
-ro;Erasus;note;ALT;Hold to load shell casings 2 at a time, release to fling them all as bouncing slugs. Fire stops the load;AltFire Loading Moneyshot LoadStop
+ro;Erasus;note;ALT;Hold to load shell casings 2 at a time, release to fling them all as bouncing slugs. [+attack] stops the load;AltFire Loading Moneyshot LoadStop
 # source: zscript/Weapons/Set 1/Erasus/Weapon.zsc:135-150 Reload prints "There are no casings to unload." or moves every ErasusCounter back to ErasusCasing, then pumps
 ro;Erasus;page;IN HAND;RELOAD=-;Reload
 # source: zscript/Weapons/Set 1/Erasus/Weapon.zsc:144-148 `A_Print("\c[white]Unloading all casings.")`, ErasusCounter back to ErasusCasing
@@ -2489,7 +2489,7 @@ ro;SchwarzerZwerg;note;RELOAD;Returns the loaded shells to your stock;Reload Rel
 # source: zscript/Weapons/Set 2/Gorynch/Weapon.zsc:106-112 the first press spins up into ReadySpinned, :141 FireMain `A_FireBullets(4, 2, 8, 20, "BulletPuff", FBF_USEAMMO|FBF_NORANDOM, ...)` on each 1-tic frame (:151)
 ro;Gorynch;note;FIRE;Press to spin up. Hold to fire 8 pellets per bullet at 35 bullets a second;Fire Hold FireMain
 # source: zscript/Weapons/Set 2/Gorynch/Weapon.zsc:62-65 ReadySpinned keeps spinning while Spinned, AltFire :179-189 clears it
-ro;Gorynch;note;ALT;Spins the barrels down. They keep spinning after you let go of Fire;AltFire ReadySpinned
+ro;Gorynch;note;ALT;Spins the barrels down. They keep spinning after you let go of [+attack];AltFire ReadySpinned
 
 # ---- Antonov
 
@@ -2500,7 +2500,7 @@ ro;Antonov;note;FIRE;The slug bursts into 16 homing bomblets;Fire
 # source: zscript/Weapons/Set 2/Antonov/Weapon.zsc:167 needs 10 PlasmaAmmo, :179 AntonovShieldProjectile, AntonovShieldPart +REFLECTIVE (Projectile.zsc:499) and `A_Explode((120), 128, 0)` every 16 tics (:536 :556)
 ro;Antonov;note;ALT;Needs 10 plasma. Throws a pod that raises a wall that reflects shots and blasts nearby foes;AltFire
 # source: zscript/Weapons/Set 2/Antonov/Projectile.zsc:335-338 takes 1 PlasmaAmmo every 25 tics while the wall stands, Weapon.zsc:166 AltFire with the wall up goes to Detonate (:234)
-ro;Antonov;note;ALT;The wall drains about 1.4 plasma a second. Alt Fire again takes it down;AltFire Detonate
+ro;Antonov;note;ALT;The wall drains about 1.4 plasma a second. [+altattack] again takes it down;AltFire Detonate
 # source: zscript/Weapons/Set 2/Antonov/Weapon.zsc:201 needs 40 BooletCasing, :207 takes 40, :210 AntonovHealthProjectile drops AntonovHealthTank (Projectile.zsc:639), Inventory.Amount 160 (:649)
 ro;Antonov;note;RELOAD;Spends 40 bullet casings on a pod that drops a 160 health tank;Reload
 
@@ -2537,9 +2537,9 @@ ro;PowerOverwhelming;note;FIRE;Spins up, then fires 2 exploding tracers per bull
 # source: zscript/Weapons/Set 1/Overwhelming/Weapon.zsc:167 takes 1 TankShellAmmo, :169 TankShellBall, XF_HURTSOURCE (Projectile.zsc:221)
 ro;PowerOverwhelming;note;ALT;Fires exploding tank shells, 1 each. Their blasts can hurt you;AltFire
 # source: zscript/Weapons/Set 1/Overwhelming/Weapon.zsc:223 throws OverwhelmingDispenserSpawner, Projectile.zsc:364-366 heals players within 384 by 4 and takes 1 BooletCasing, :376 AmmoDispense, Weapon.zsc:232 Reload again sets DispenserDetonate (Projectile.zsc:391)
-ro;PowerOverwhelming;note;RELOAD;Throws a dispenser that burns your bullet casings to heal players nearby and spit out ammo. Reload again blows it up;Reload UnReload
+ro;PowerOverwhelming;note;RELOAD;Throws a dispenser that burns your bullet casings to heal players nearby and spit out ammo. [+reload] again blows it up;Reload UnReload
 # source: zscript/Weapons/Set 1/Overwhelming/Weapon.zsc:255-261 Zoom flips OverMode, "Homing boolets mode on/off", tracers seek in HomerMode (Projectile.zsc:65)
-ro;PowerOverwhelming;note;KEYS;Zoom turns homing rounds on or off;Zoom UnZoom
+ro;PowerOverwhelming;note;KEYS;[+zoom] turns homing rounds on or off;Zoom UnZoom
 
 # ---- Matryoshka
 
@@ -2590,7 +2590,7 @@ ro;Steamroller;figure;FLAGS;+EXPLOSIVE;Fire
 # source: zscript/Weapons/Set 3/Steamroller/Projectile.zsc:32-36 SteamrollerCannonball +STEPMISSILE +RIPPER, :54 A_Explode(200, 48) every tic as it rolls, :91 A_Explode(250, 192) at its Death
 ro;Steamroller;note;FIRE;The cannonball rolls along the floor through foes and blows up at a wall;Fire
 # source: zscript/Weapons/Set 3/Steamroller/Weapon.zsc:161 fires SteamrollerStickyBomb at AmmoUse2 1 (:60) from SteamrollMag MaxAmount 8 (:27). DetonationHandler sends Zoom to Detonate (:104), which gives SteamrollerTrigger (:285) that sets the bombs off (Projectile.zsc:179 :189)
-ro;Steamroller;note;ALT;Fires a sticky bomb from a load of 8. Zoom sets them all off;AltFire DetonationHandler Detonate
+ro;Steamroller;note;ALT;Fires a sticky bomb from a load of 8. [+zoom] sets them all off;AltFire DetonationHandler Detonate
 # source: zscript/Weapons/Set 3/Steamroller/Weapon.zsc:238-239 each loop gives 1 SteamrollMag and takes 3 TankShellAmmo
 ro;Steamroller;note;RELOAD;Loads sticky bombs at 3 tank shells each;Reload InnerSequence
 
@@ -2604,7 +2604,7 @@ ro;Rasputin;note;FIRE;Flame shells raise fire pillars, frost shells loose an ice
 # source: zscript/Weapons/Set 3/Rasputin/Weapon.zsc:193-212 AltFire fires the RasputinBounce version of each shell with the same takes
 ro;Rasputin;note;ALT;Fires a bouncing shell of the loaded kind at the same cost;AltFire ToxicAltFire FrostAltFire FlameAltFire RegularAltFire
 # source: zscript/Weapons/Set 3/Rasputin/Weapon.zsc:223-225 Reload plus left, forward or right picks flame, frost or toxic, the same pick again clears it (:232-234 :245-247 :258-260). language.txt:87 RASPUTIN_INTEL
-ro;Rasputin;note;RELOAD;Hold Reload and press left, forward or right for flame, frost or toxic shells. The same again returns to explosive shells;Reload FlameUnloadSeq FrostUnloadSeq ToxicUnloadSeq
+ro;Rasputin;note;RELOAD;Hold [+reload] and press [+moveleft], [+forward] or [+moveright] for flame, frost or toxic shells. The same again returns to explosive shells;Reload FlameUnloadSeq FrostUnloadSeq ToxicUnloadSeq
 
 # ---- Torchglow
 # source: zscript/Weapons/Set 1/Torchglow/Weapon.zsc:80 fires FirewallBomb, whose Death runs A_Explode(250, 128) (Projectile.zsc:67)
@@ -2624,19 +2624,19 @@ ro;Pushka;figure;MAGAZINE;-;Reload LetsLoodUpDaTwerps
 # source: zscript/Weapons/Set 1/Pushka/Weapon.zsc:172 A_GiveInventory("PushkaBurst", 2), PushkaBurst MaxAmount 10 (:18), no A_TakeInventory in Reload (:162-193)
 ro;Pushka;note;RELOAD;Each press readies 2 burst shots up to 10. Readying costs nothing;Reload LetsLoodUpDaTwerps
 # source: zscript/Weapons/Set 1/Pushka/Weapon.zsc:86 Fire with PushkaBurst goes to BurschtFire, :138 one TankShell with ammo per shot, :147 takes 1 PushkaBurst, :149 A_ReFire("BurschtFire")
-ro;Pushka;note;FIRE;With burst shots readied hold Fire for a rapid stream at 1 shell each;Fire BurschtFire
+ro;Pushka;note;FIRE;With burst shots readied hold [+attack] for a rapid stream at 1 shell each;Fire BurschtFire
 # source: zscript/Weapons/Set 1/Pushka/Weapon.zsc:207-208 BlasterShell and 3 TankShellAmmo. The shell pushes with A_Blast (Projectile.zsc:262 :274) and leaves a BlasterVortex that takes 1 shell per 12 rounds of 16 tics (:345 :350)
 ro;Pushka;note;ALT;Fires a blast that shoves foes away and leaves a pushing field for 3 shells. The field drains 1 shell about every 5 seconds;AltFire
 # source: zscript/Weapons/Set 1/Pushka/Weapon.zsc:246 Zoom sets VortexEnd, which ends every field (Projectile.zsc:370 :387) in a last A_Blast (:394)
-ro;Pushka;note;ALT;Zoom collapses your fields in one last big shove;Zoom
+ro;Pushka;note;ALT;[+zoom] collapses your fields in one last big shove;Zoom
 
 # ---- Gopnik
 # source: zscript/Weapons/Set 2/Gopnik/Weapon.zsc:150 HELaunch fires HEMine, whose XDeath runs A_Explode(300, 192) (Projectile.zsc:57)
 ro;Gopnik;figure;FLAGS;+EXPLOSIVE;Fire HELaunch
 # source: zscript/Weapons/Set 2/Gopnik/Weapon.zsc:101 A_ReFire("ChargeSeq") builds GopnikCharge (:220, up to 84), which speeds the mine (Projectile.zsc:44). HEMineArmed blows when a foe is within 96 (Projectile.zsc:91)
-ro;Gopnik;note;FIRE;Lobs a mine that arms where it lands and blows when foes come near. Hold Fire to lob it farther;Fire ChargeSeq HELaunch
+ro;Gopnik;note;FIRE;Lobs a mine that arms where it lands and blows when foes come near. Hold [+attack] to lob it farther;Fire ChargeSeq HELaunch
 # source: zscript/Weapons/Set 2/Gopnik/Weapon.zsc:323-325 AltFire plus left, forward or right picks nuke, tesla or gas mines, the same pick again goes to StandardMineMode (:331 :341 :351). language.txt:86 GOPNIK_INTEL
-ro;Gopnik;note;ALT;Hold Alt and press left, forward or right for nuke, tesla or gas mines. The same again returns to plain mines;AltFire NukeMineMode TeslaMineMode FartMineMode StandardMineMode
+ro;Gopnik;note;ALT;Hold [+altattack] and press [+moveleft], [+forward] or [+moveright] for nuke, tesla or gas mines. The same again returns to plain mines;AltFire NukeMineMode TeslaMineMode FartMineMode StandardMineMode
 # source: zscript/Weapons/Set 2/Gopnik/Weapon.zsc:133 nuke takes 100, :145 tesla takes 8, :139 lobbed gas takes 4, :252 launched gas takes 6, :151 plain takes 2
 ro;Gopnik;note;ALT;Nuke mines cost 100 missiles, tesla 8, gas 4 lobbed and 6 launched;NukeLaunch StaticLaunch FartLaunch DiscFire
 # source: zscript/Weapons/Set 2/Gopnik/Projectile.zsc:134 :150 a tesla mine spawns StaticDamager, which runs A_Explode(1, 384) every tic for 300 tics on +FORCEPAIN (:282 :291 :301)
@@ -2656,7 +2656,7 @@ ro;Mutilator;note;FIRE;Hold for a stream of tornadoes that fling exploding kamik
 # source: zscript/Weapons/Set 2/Mutilator/Weapon.zsc:184 each Charging round gives 1 MutilatorCounter up to 6 (:181), AirBlastMain launches you with A_ChangeVelocity(0, 0, 15 + 5 per charge) and A_Recoil(-10 - 5 per charge) (:208-209). AmmoUse2 0 (:50)
 ro;Mutilator;note;ALT;Hold to charge up to 6 and release to blast yourself up and forward. Costs nothing;AltFire Charging AirBlast AirBlastMain
 # source: zscript/Weapons/Set 2/Mutilator/Weapon.zsc:97 Fire with a charge goes to UnloadAttack, :237 fires 4 plus 4 per charge, :240 takes 2 plus 1 per charge
-ro;Mutilator;note;ALT;Fire while charged unloads 4 kamikazes plus 4 per charge for 2 missiles plus 1 per charge;UnloadAttack KamikazeBlast ExploBlast
+ro;Mutilator;note;ALT;[+attack] while charged unloads 4 kamikazes plus 4 per charge for 2 missiles plus 1 per charge;UnloadAttack KamikazeBlast ExploBlast
 # source: zscript/Weapons/Set 2/Mutilator/Weapon.zsc:271-290 Reload only cycles the fire mode and prints it, then clicks in HNNNNNNG (:291-292). It moves no ammo
 ro;Mutilator;note;RELOAD;Cycles tornadoes, a free air stream that shoves foes and turns shots back, and piercing blasts;Reload MadeOfExplodium UnReload
 # source: zscript/Weapons/Set 2/Mutilator/Weapon.zsc:271-290 Reload only cycles the fire mode and prints it, then clicks in HNNNNNNG (:291-292). It moves no ammo
@@ -2676,7 +2676,7 @@ ro;Chton;figure;FLAGS;+EXPLOSIVE;Fire
 # source: zscript/Weapons/Set 3/Chton/Weapon.zsc:197-198 takes 5 RawketAmmo per ChtonMag, while :176 lets a reload start only with 3 TankShellAmmo in stock
 ro;Chton;note;RELOAD;Each meteor loads from 5 missiles. A reload starts only while you carry 3 tank shells;Reload InnerSequence
 # source: zscript/Weapons/Set 3/Chton/Weapon.zsc:46 AmmoUse2 20, :236 fires ChtonBeaconDropper with ammo, :280-281 Zoom gives ChtonDetonate, which every beacon answers with BombsAway (Projectile.zsc:419-432)
-ro;Chton;note;ALT;Drops a beacon for 20 missiles. Zoom calls down a meteor shower on every beacon;AltFire Zoom
+ro;Chton;note;ALT;Drops a beacon for 20 missiles. [+zoom] calls down a meteor shower on every beacon;AltFire Zoom
 
 # ---- Shurricane
 # source: zscript/Weapons/Set 3/Shurricane/Weapon.zsc:95-97 fires ShurricaneMissile, whose Death runs A_Explode(125, 128) (Projectile.zsc:58)
@@ -2684,7 +2684,7 @@ ro;Shurricane;figure;FLAGS;+EXPLOSIVE;Fire
 # source: zscript/Weapons/Set 3/Shurricane/Weapon.zsc:94-97 four ShurricaneMissile without ammo and one with, a Ro_GuideProj (Projectile.zsc:1) that moves toward where your crosshair points (moonspeak/laser_guided_missiles.zsc:2)
 ro;Shurricane;note;FIRE;Fires 5 explosive shurikens for 1 missile. They steer toward your aim;Fire
 # source: zscript/Weapons/Set 3/Shurricane/Weapon.zsc:61 AmmoUse2 10, :114 JelloDiscus, :111 :136 Alt while it flies sets JelloStopper. JelloBomb sets nearby foes on each other (Projectile.zsc:228-238 :254) and then explodes (:297-300)
-ro;Shurricane;note;ALT;Throws a slow disc for 10 missiles. Alt again stops it. It turns nearby foes on each other and then blows up;AltFire Nope
+ro;Shurricane;note;ALT;Throws a slow disc for 10 missiles. [+altattack] again stops it. It turns nearby foes on each other and then blows up;AltFire Nope
 # source: zscript/Weapons/Set 3/Shurricane/Weapon.zsc:147-151 needs and takes 20 RawketAmmo, fires PickleGrenade, which bursts into PickleChunk bombs (Projectile.zsc:391 :420-443 :491-494)
 ro;Shurricane;note;RELOAD;Fires a pickle grenade that bursts into bouncing bombs for 20 missiles;Reload
 
@@ -2694,7 +2694,7 @@ ro;Comrade;figure;FLAGS;+EXPLOSIVE;Fire
 # source: zscript/Weapons/Set 1/Comrade/Weapon.zsc:119-122 four grenades without ammo and one with
 ro;Comrade;note;FIRE;Fires 5 grenades for 1 missile;Fire
 # source: zscript/Weapons/Set 1/Comrade/Weapon.zsc:185 takes 1 NukeCellAmmo, :189 gives PowerComradeTimeFreeze (a PowerTimeFreezer, :20), :70-76 takes 1 more every 70 tics, :182 Alt again goes to UnTime
-ro;Comrade;note;ALT;Stops time for foes for 1 nuclear charge and 1 more every 2 seconds. Alt again restarts time;AltFire UnTime
+ro;Comrade;note;ALT;Stops time for foes for 1 nuclear charge and 1 more every 2 seconds. [+altattack] again restarts time;AltFire UnTime
 # source: zscript/Weapons/Set 1/Comrade/Weapon.zsc:232-240 Reload toggles ComradeMode, "Bouncer Mode" fires ComradeBounceGrenade (:115-117)
 ro;Comrade;note;RELOAD;Switches between impact and bouncing grenades;Reload UnReload
 # source: zscript/Weapons/Set 1/Comrade/Weapon.zsc:226-255 Reload only toggles the grenade mode and moves no ammo
@@ -2734,7 +2734,7 @@ ro;Ramjet;note;FIRE;Rips through every foe in line and blasts where it stops;Fir
 # source: zscript/Weapons/Set 3/Ramjet/Weapon.zsc:29 AmmoUse2 50, AltFire fires Ro_RcRamjet (:209); Ramjet_RemoteRifle Death gives A_GiveInventory("VoidAmmo", 50, AAPTR_TARGET) (Projectile.zsc:467)
 ro;Ramjet;note;ALT;Flies the rifle by remote for 50 void. Landing it gives the 50 back;AltFire
 # source: moonspeak/ramjet_control.zsc:76 stop_key (any attack, reload or zoom) ends the flight (:103-104), then fire_key shoots (:74 :201-202) and bail_key alt-fire, reload or zoom lands it (:75 :98-99); each remote shot takes 5 VoidAmmo (zscript/Weapons/Set 3/Ramjet/Projectile.zsc:452)
-ro;Ramjet;note;ALT;Any button halts the flight. Then fire shoots for 5 void and alt-fire lands it;AltFire
+ro;Ramjet;note;ALT;Any button halts the flight. Then [+attack] shoots for 5 void and [+altattack] lands it;AltFire
 
 # ---- Petrovec
 # source: zscript/Weapons/Set 3/Petrovec/Weapon.zsc:132 Fire takes A_TakeInventory("VearAmmo", 1) and fires PetrovecBolt with useammo 0 (:139); its AmmoType PetrovecMag (:44) feeds AltFire only (:168)
@@ -2746,7 +2746,7 @@ ro;Petrovec;figure;MAGAZINE;20;AltFire Reload ReloadWorking
 # source: zscript/Weapons/Set 3/Petrovec/Projectile.zsc:25 PetrovecBolt A_Explode((140), 128, 0); PetrovecBolt2 inherits it (:81), fired by Fire and AltFire (Weapon.zsc:139 :176)
 ro;Petrovec;figure;FLAGS;+EXPLOSIVE;Fire AltFire
 # source: zscript/Weapons/Set 3/Petrovec/Projectile.zsc:85-86 PetrovecBolt2 BounceType "Hexen", BounceCount 10, seeks foes (:119) and bursts on each one it hits (:123-124); AltFire takes 1 PetrovecMag (Weapon.zsc:168), ReloadWorking 2 VearAmmo per round (:265-267)
-ro;Petrovec;note;ALT;Fires bouncing seeker bolts from the magazine. Reload fills it at 2 charges a round;AltFire ReloadWorking
+ro;Petrovec;note;ALT;Fires bouncing seeker bolts from the magazine. [+reload] fills it at 2 charges a round;AltFire ReloadWorking
 
 # ---- Tepesch
 # source: zscript/Weapons/Set 1/Tepesch/Projectile.zsc:213 EarthSpike A_Explode((1200), 192, 0), raised where VladSpikeProjectile lands (:138 :178), fired by AltFire (Weapon.zsc:250)
@@ -2778,7 +2778,7 @@ ro;Vindicator;figure;FLAGS;+EXPLOSIVE;Fire AltFire
 # source: zscript/Weapons/Set 2/Vindicator/Weapon.zsc:38 AmmoUse2 90, AltFire fires VindicatorBomb (:166), DamageFunction 1000 (Projectile.zsc:8) and VindicatorMegadeath (:41)
 ro;Vindicator;note;ALT;Fires a far larger plasma bomb for 90 cells;AltFire
 # source: zscript/Weapons/Set 2/Vindicator/Weapon.zsc:224 Reload needs 20, takes 20 (:231) and fires VindicatorSanctumProjectile (:232); RepulsionBall0 A_Blast pushes foes (Projectile.zsc:883) and takes 1 PlasmaAmmo per 35 cycles of 2 tics (:878-882); Zoom gives SanctumTrigger (Weapon.zsc:244), which ends it (Projectile.zsc:886)
-ro;Vindicator;note;RELOAD;Reload sets up a field that throws foes back for 20 cells. It drains 1 cell every 2 seconds until zoom pops it;Reload Zoom
+ro;Vindicator;note;RELOAD;[+reload] sets up a field that throws foes back for 20 cells. It drains 1 cell every 2 seconds until [+zoom] pops it;Reload Zoom
 
 # ---- Borsch
 # source: zscript/Weapons/Set 3/Borsch/Projectile.zsc:972 DarkWeave Death A_Explode((1000), 128, 0) and 150 at every step (:935), fired by Fire (Weapon.zsc:68); AltFire's BorschHole A_SuperExplode (Projectile.zsc:447)
@@ -2794,7 +2794,7 @@ ro;Gurumaster;figure;FLAGS;+EXPLOSIVE;FireLoop AltFire
 # source: zscript/Weapons/Set 3/Gurumaster/Projectile.zsc:112 GuruBall Death A_Explode((2000), 286, XF_HURTSOURCE)
 ro;Gurumaster;note;FIRE;Its blast can hurt you;FireLoop
 # source: zscript/Weapons/Set 3/Gurumaster/Weapon.zsc:85-86 Reload toggles GuruMode ("Mortar mode." / "Sweeper mode."); FireLoop fires GuruMortarShot or Guruball by mode (:98-99), Speed 80 lobbed (Projectile.zsc:140-148) or Speed 6 (:70)
-ro;Gurumaster;note;RELOAD;Reload switches between a slow sweeping orb and a lobbed mortar;Reload FireLoop
+ro;Gurumaster;note;RELOAD;[+reload] switches between a slow sweeping orb and a lobbed mortar;Reload FireLoop
 # source: zscript/Weapons/Set 3/Gurumaster/Weapon.zsc:39 AmmoUse2 60, AltFire runs Gurucharger 5 times (:155 :164) at 20 frames of 1 tic (:157), then fires GuruDeathMortarShot or GuruDeathball (:170-171)
 ro;Gurumaster;note;ALT;Charges for 3 seconds then fires a far bigger orb for 60 charges;AltFire Gurucharger
 # source: zscript/Weapons/Set 3/Gurumaster/Weapon.zsc:82-89 Reload only toggles GuruMode, prints the mode and returns to Ready
@@ -2808,7 +2808,7 @@ ro;Yamato;note;FIRE;Hold to rain missiles. Each cell fires 16;Hold
 # source: zscript/Weapons/Set 1/Yamato/Weapon.zsc:34 AmmoUse2 25, AltFire charges (:189-193) and fires YamatoBomb with useammo (:215)
 ro;Yamato;note;ALT;Charges then fires a huge blast for 25 cells;AltFire
 # source: zscript/Weapons/Set 1/Yamato/Weapon.zsc:292-298 Load sets YamatoTrigger ("Quantum jump activated."); AltFire then goes to QuantumJump (:184), which fires YamatoQuantumizer with useammo (:266), freezes time and makes you invulnerable (:270-272) and calls A_BrainDie (:274); YamatoQuantumizer spawns YamatoDamage (Projectile.zsc:1063), A_SuperExplode(12000, 4096) (:541)
-ro;Yamato;note;RELOAD;Reload arms a quantum jump. Its alt-fire blasts a huge area for 25 cells and ends the level;Reload Load QuantumJump
+ro;Yamato;note;RELOAD;[+reload] arms a quantum jump. Its [+altattack] blasts a huge area for 25 cells and ends the level;Reload Load QuantumJump
 # source: zscript/Weapons/Set 1/Yamato/Weapon.zsc:276-323 Reload lowers and raises the cannon and toggles YamatoTrigger (Load :292, Unload :300)
 ro;Yamato;page;IN HAND;RELOAD=-;Reload Load Unload
 
@@ -2820,9 +2820,9 @@ ro;Deathhead;note;FIRE;The warhead splits into 15 bomblets in flight. Its blast 
 # source: zscript/Weapons/Set 1/Deathhead/Weapon.zsc:39 AmmoUse2 5, AltFire needs 5 HeadAmmo (:132), Wolololo fires Ro_DeathheadNuke, NuclearMissileGuided or NuclearMissile with useammo (:136-138)
 ro;Deathhead;note;ALT;Fires a nuke for 5 warheads;AltFire Wolololo
 # source: zscript/Weapons/Set 1/Deathhead/Weapon.zsc:160-174 Reload cycles HeadMode: "Guided missile mode." (:169), "Dumbfire mode." (:165), "Camera guided mode." (:173); Wolololo picks the nuke by HeadMode (:136-138)
-ro;Deathhead;note;RELOAD;Reload switches the nuke between camera, laser and dumbfire guidance;Reload Wolololo
+ro;Deathhead;note;RELOAD;[+reload] switches the nuke between camera, laser and dumbfire guidance;Reload Wolololo
 # source: moonspeak/deathhead_control.zsc:74-75 in camera mode detonation_key is fire and brake_key is alt-fire; the view follows the nuke and the player is frozen (:119-121)
-ro;Deathhead;note;ALT;In camera mode fire detonates the nuke and alt-fire brakes it;Wolololo
+ro;Deathhead;note;ALT;In camera mode [+attack] detonates the nuke and [+altattack] brakes it;Wolololo
 # source: zscript/Weapons/Set 1/Deathhead/Weapon.zsc:159-183 Reload only cycles HeadMode and prints it
 ro;Deathhead;page;IN HAND;RELOAD=-;Reload
 
@@ -2834,7 +2834,7 @@ ro;StickyBombWeapon;note;FIRE;Hold to throw farther. The blast can hurt you;Hold
 # source: zscript/Weapons/StickyBomb/Projectile.zsc:104-110 a ThrownSticky that hits a wall, floor or ceiling becomes a StickyBombWallie, which seeks foes within 256 (:179-180) and jumps at them (:191-196); on a foe it sticks and blows (:115-117)
 ro;StickyBombWeapon;note;FIRE;Sticky bombs cling to foes and walls. Wall bombs jump at foes that come near;Hold
 # source: zscript/Weapons/StickyBomb/Weapon.zsc:168-183 AltFire toggles StickyMode; Hold throws ThrownSticky in sticky mode and ThrownBomb otherwise (:151-155)
-ro;StickyBombWeapon;note;ALT;Alt-fire switches between bouncing grenades and sticky bombs;AltFire StickyOut StickyIn
+ro;StickyBombWeapon;note;ALT;[+altattack] switches between bouncing grenades and sticky bombs;AltFire StickyOut StickyIn
 # source: keyconf.txt:3 addmenukey "Sticky Bomb Quick-Toss" BobsBrainBestExplosiveEver, :11 alias "use StickyQuickTossItem"; StickyQuickTossItem selects StickyTossWeapon (zscript/Weapons/StickyBomb/Weapon.zsc:204-209), which throws one and switches back (:256-273)
 ro;StickyBombWeapon;note;KEYS;Sticky Bomb Quick-Toss throws one from any weapon;
 # source: zscript/Weapons/StickyBomb/Weapon.zsc:168-183 AltFire only toggles StickyMode, run_ro_s1.log CROP StickyBombWeapon AltFire SBMGA0 SBMGB0
@@ -2854,25 +2854,25 @@ ro;StickyBombWeapon;page;IN HAND;ALT=-;AltFire StickyOut StickyIn
 # source: zscript/ClassWeapons/Alosha/Shooter/Projectile.zsc:381 A_Explode((100), 192, XF_HURTSOURCE) in TRPC Death, the rocket chair AltFire launches (Weapon.zsc:684), CRT :173 A_Explode((250), 192), Canonball :44 A_Explode((50), 32, 0) every tic
 ro;Shooter;figure;FLAGS;+EXPLOSIVE;RocketChair Hax Cannon
 # source: zscript/ClassWeapons/Alosha/Shooter/Weapon.zsc:143-144 A_ReFire() else Goto PunchShotgun (22 pellets :437 or Winchester 20 :515), Hold :151 A_ReFire("Pistols") alternates two pistols (:159-217)
-ro;Shooter;note;FIRE;Tap Fire for a pump shotgun blast. Hold Fire for twin pistols;Fire Hold PunchShotgun Pistols
+ro;Shooter;note;FIRE;Tap [+attack] for a pump shotgun blast. Hold [+attack] for twin pistols;Fire Hold PunchShotgun Pistols
 # source: zscript/ClassWeapons/Alosha/Shooter/Weapon.zsc:617 Goto RocketChair, :684 A_FireProjectile("TRPC"), Projectile.zsc:381 A_Explode((100), 192)
 ro;Shooter;note;ALT;Launches a rocket chair that explodes;AltFire RocketChair
 # source: moonspeak/combo_display_control.zsc:9 display_key = bt_reload, :31 Alosha's melee weapon is Shooter, :56-61 shows the moves while it is ready and Reload is held
-ro;Shooter;note;KEYS;Hold Reload to show the combo list;
+ro;Shooter;note;KEYS;Hold [+reload] to show the combo list;
 # source: language.combos.txt:38 Machinegun, :46 inputs "ad:3", :54 MGTrigger, Weapon.zsc:148 Hold jumps to Machinegun, 9 A_SweepMachinegun calls (:340-404)
-ro;Shooter;note;FIRE;Left Right and hold Fire sweeps a machine gun across 9 shots;Hold Machinegun
+ro;Shooter;note;FIRE;[+moveleft] [+moveright] and hold [+attack] sweeps a machine gun across 9 shots;Hold Machinegun
 # source: language.combos.txt:39 Cannonball, :47 inputs "ws:3", :55 CannonTrigger, Weapon.zsc:567 A_FireProjectile("Canonball"), Projectile.zsc:20-31 bouncing +RIPPER ball
-ro;Shooter;note;FIRE;Forward Back and hold Fire fires a bouncing cannonball that rips through foes;Hold Cannon
+ro;Shooter;note;FIRE;[+forward] [+back] and hold [+attack] fires a bouncing cannonball that rips through foes;Hold Cannon
 # source: language.combos.txt:40 Magnum Force, :48 inputs "asdw:3", :56 RevolverTrigger, Weapon.zsc:271 six shots (RevolverCounter >= 6) of 5 bullets each (:257-261)
-ro;Shooter;note;FIRE;Left Back Right Forward and hold Fire fires 6 heavy revolver shots;Hold Revolver RevolverLoop
+ro;Shooter;note;FIRE;[+moveleft] [+back] [+moveright] [+forward] and hold [+attack] fires 6 heavy revolver shots;Hold Revolver RevolverLoop
 # source: language.combos.txt:41 CRT Monitor, :49 inputs "adadw:2", :57 CRTTrigger, Weapon.zsc:638 A_FireProjectile("CRT"), Projectile.zsc:158 A_SeekerMissile, :173 A_Explode((250), 192)
-ro;Shooter;note;ALT;Left Right Left Right Forward and Alt Fire throws a homing monitor that explodes;AltFire Hax
+ro;Shooter;note;ALT;[+moveleft] [+moveright] [+moveleft] [+moveright] [+forward] and [+altattack] throws a homing monitor that explodes;AltFire Hax
 # source: language.combos.txt:42 Rocket Propelled Chainsaw, :50 inputs "ddwww:2", :58 RPCTrigger, Weapon.zsc:667 A_FireProjectile("RPC"), Projectile.zsc:233-253 +RIPPER, bounces, seeks
-ro;Shooter;note;ALT;Right Right Forward Forward Forward and Alt Fire launches a homing chainsaw that bounces through foes;AltFire RocketSaw
+ro;Shooter;note;ALT;[+moveright] [+moveright] [+forward] [+forward] [+forward] and [+altattack] launches a homing chainsaw that bounces through foes;AltFire RocketSaw
 # source: language.combos.txt:43 EIN TELEFONMAST, :51 inputs "aawww:2", :59 TelefonmastTrigger, Weapon.zsc:716 A_FireProjectile("Telefonmast"), Projectile.zsc:641-648 seeking +RIPPER, bounces
-ro;Shooter;note;ALT;Left Left Forward Forward Forward and Alt Fire throws a bouncing radio mast that homes in and rips through foes;AltFire Telefonmast
+ro;Shooter;note;ALT;[+moveleft] [+moveleft] [+forward] [+forward] [+forward] and [+altattack] throws a bouncing radio mast that homes in and rips through foes;AltFire Telefonmast
 # source: language.combos.txt:44 Concrete Donkey, :52 inputs "adadsadadw:2", :60 DonkeyTrigger, Weapon.zsc:692-697 a donkey or a Stalin statue, Projectile.zsc:426 HitCount 5, :475 each bounce spawns a Nuke
-ro;Shooter;note;ALT;Left Right Left Right Back Left Right Left Right Forward and Alt Fire drops a concrete donkey that bounces in 5 nuclear blasts;AltFire ConcreteDrop
+ro;Shooter;note;ALT;[+moveleft] [+moveright] [+moveleft] [+moveright] [+back] [+moveleft] [+moveright] [+moveleft] [+moveright] [+forward] and [+altattack] drops a concrete donkey that bounces in 5 nuclear blasts;AltFire ConcreteDrop
 
 # ---- BernieScreamer (Alosha)
 
@@ -2912,19 +2912,19 @@ ro;Hornet;note;FIRE;The Basic Upgrade Box adds a second revolver that fires in t
 # source: zscript/ClassWeapons/Marty/Treefist/Weapon.zsc:51-52 A_CustomPunch(60, true, CPF_NOTURN, "MartyPunchPuff", 85), :63-65 kicks A_CustomPunch(70 ... 135), and the class sets no +WEAPON.MELEEWEAPON (:20-37)
 ro;TreesFists;figure;FLAGS;+MELEE;Punch1 Punch2 Punch3 Kick1 Kick2 Kick3
 # source: zscript/ClassWeapons/Marty/Treefist/Weapon.zsc:181-183 alternates sides and picks Punch1-3, :200 Alt Fire held mid-punch goes to AssKickery
-ro;TreesFists;note;FIRE;Punches left and right while held. Press Alt Fire mid-punch to chain into a kick;Fisting PunchCont
+ro;TreesFists;note;FIRE;Punches left and right while held. Press [+altattack] mid-punch to chain into a kick;Fisting PunchCont
 # source: zscript/ClassWeapons/Marty/Treefist/Weapon.zsc:498 A_Recoil(-10) lunges forward, :62-66 A_MartyKick strikes three times (A_CustomPunch 70 and two more at 70)
 ro;TreesFists;note;ALT;Kicks lunge forward and strike three times;AssKickery Kick1 Kick2 Kick3
 # source: moonspeak/combo_display_control.zsc:9 display_key = bt_reload, :37 Marty's melee weapon is TreesFists, :56-61 shows the moves while it is ready and Reload is held
-ro;TreesFists;note;KEYS;Hold Reload to show the combo list;
+ro;TreesFists;note;KEYS;Hold [+reload] to show the combo list;
 # source: language.combos.txt:63 AHH-ATATATATATATATA, :68 inputs "wasddsaw:1", :73 KenshiroTrigger, Weapon.zsc:254-255 AHTATATAInvulnerability for 230 tics (Projectile.zsc:33) and 112 punches
-ro;TreesFists;note;FIRE;Forward Left Back Right Right Back Left Forward and Fire throws 112 rapid punches while invulnerable;AHTATATA AHTATATACounter
+ro;TreesFists;note;FIRE;[+forward] [+moveleft] [+back] [+moveright] [+moveright] [+back] [+moveleft] [+forward] and [+attack] throws 112 rapid punches while invulnerable;AHTATATA AHTATATACounter
 # source: language.combos.txt:64 Clyde, :69 inputs "awdsssawd:1", :74 KleinerTrigger, Weapon.zsc:244 A_FireProjectile("Worldbreaker"), Projectile.zsc:22 A_Explode((1000), 4096, 0)
-ro;TreesFists;note;FIRE;Left Forward Right Back Back Back Left Forward Right and Fire lands Clyde, a punch that hits everything in a huge radius;CLYDE
+ro;TreesFists;note;FIRE;[+moveleft] [+forward] [+moveright] [+back] [+back] [+back] [+moveleft] [+forward] [+moveright] and [+attack] lands Clyde, a punch that hits everything in a huge radius;CLYDE
 # source: language.combos.txt:65 Bicycle Kick, :70 inputs "asdww:2", :75 BicycleTrigger, Weapon.zsc:581-585 4 rounds of 2 kicks in flight, BicycleInvulnerability 51 tics (Projectile.zsc:42)
-ro;TreesFists;note;ALT;Left Back Right Forward Forward and Alt Fire flies forward through 8 kicks while invulnerable;BICYCLE BICYCLING
+ro;TreesFists;note;ALT;[+moveleft] [+back] [+moveright] [+forward] [+forward] and [+altattack] flies forward through 8 kicks while invulnerable;BICYCLE BICYCLING
 # source: language.combos.txt:66 Sparta Kick, :71 inputs "dsaww:2", :76 SpartaTrigger, Weapon.zsc:551 lunge, :561 A_Blast(... 3000, 512, 30 ...), :562 A_CustomPunch(1000 ... 2048)
-ro;TreesFists;note;ALT;Right Back Left Forward Forward and Alt Fire leaps into a kick that blasts nearby foes away;SPARTA
+ro;TreesFists;note;ALT;[+moveright] [+back] [+moveleft] [+forward] [+forward] and [+altattack] leaps into a kick that blasts nearby foes away;SPARTA
 
 # ---- Hydra (Yuri, only with RO_ClassicPistol on: zscript/BasePlayer.zsc:736-742)
 
@@ -3033,96 +3033,96 @@ ro;Lenin;item;NAME;Lenin Black Hole Amplifier;
 # ---------------------------------------------------------------------------------------------- Knuckle Sandwich (Dergfist)
 
 # source: zscript/guns/Melee.txt:129 Fire goes to GoingToPunch, Punching picks Punch1-Punch7 at random (:201), Punch3 Punch6 Punch7 hit with ScratchPuff claw puffs (:316 :355 :467 :515). README.md:98 "Mash ye thine fire button to combo things!"
-guncaster;Dergfist;note;FIRE;Mash Fire for a flurry of punches and claw swipes;RightActive GoingToPunch Punching Punch1 Punch3
+guncaster;Dergfist;note;FIRE;Mash [+attack] for a flurry of punches and claw swipes;RightActive GoingToPunch Punching Punch1 Punch3
 # source: zscript/guns/Melee.txt:126 Crouch plus Fire goes to GoingToUppercut, :178 crouch during a punch goes to Uppercut, :181-182 a target at 125 health or less within 128 units whose spawn health is over 150 gets the Uppercut on its own. UppercutPuff ProjectileKickback 800 (zscript/guns/projectile/Melee.txt:1205-1216). README.md:98
-guncaster;Dergfist;note;FIRE;Crouch and punch for a launching uppercut. A wounded big foe up close gets one on its own;GoingToUppercut Punching Uppercut
+guncaster;Dergfist;note;FIRE;[+crouch] and punch for a launching uppercut. A wounded big foe up close gets one on its own;GoingToUppercut Punching Uppercut
 # source: zscript/guns/Melee.txt:136-138 Reload in the Bishop suit (PowerSuitToken) goes to GoingForCannons (:1259). README.md:414 "provides an arm cannons mode (press reload with fists on while its active"
-guncaster;Dergfist;note;RELOAD;In the Bishop suit Reload swaps your fists for arm cannons;RightActive GoingForCannons
+guncaster;Dergfist;note;RELOAD;In the Bishop suit [+reload] swaps your fists for arm cannons;RightActive GoingForCannons
 # source: zscript/guns/Melee.txt:109-112 Alt-fire goes to HandCast, Weapon.txt:2278-2290 HandCast and Cast run GuncasterManaCheck (:255-526), which needs Alt-fire held (:259) and takes Mana for the spell picked (Skullfire 20 at :405-407). KEYCONF.txt:11-12 "Next spell" and "Previous spell"
-guncaster;Dergfist;note;KEYS;Alt-fire casts your picked spell for mana. Next spell and Previous spell pick it;LeftActive GuncasterWeapon::HandCast GuncasterWeapon::Cast
+guncaster;Dergfist;note;KEYS;[+altattack] casts your picked spell for mana. [deckforward] and [deckbackward] pick it;LeftActive GuncasterWeapon::HandCast GuncasterWeapon::Cast
 # source: zscript/guns/shared/Weapon.txt:829 every weapon starts the KickActive overlay, :720-739 Zoom kicks, :1698-1719 Zoom with forward on the ground thrusts you 32 forward, :716-719 Zoom with Crouch on the ground goes to StomperFire. README.md:100 "You can kick (zoom button) anytime ... with any weapon being out"
-guncaster;Dergfist;note;KEYS;Zoom kicks with any weapon. Hold forward to dash in with it or Crouch to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
+guncaster;Dergfist;note;KEYS;[+zoom] kicks with any weapon. Hold [+forward] to dash in with it or [+crouch] to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
 # source: zscript/guns/shared/Weapon.txt:706-715 with DergfistSelected or DergfistSupremeSelected, Zoom plus a strafe key returns the roundhouse, RoundhouseFire at :1894-2121 fires KickProjectileLeft or Right, ProjectileKickback 1000 (zscript/guns/projectile/Melee.txt:693). README.md:100 "Roundhouse kicks are only aviable when your fists are on"
-guncaster;Dergfist;note;KEYS;With fists out Zoom plus a strafe key is a roundhouse kick that sends foes flying;GuncasterWeapon::RoundhouseFire
+guncaster;Dergfist;note;KEYS;With fists out [+zoom] plus a strafe key is a roundhouse kick that sends foes flying;GuncasterWeapon::RoundhouseFire
 
 # ---------------------------------------------------------------------------------------------- Brimstone
 
 # source: zscript/guns/Brimstone.txt:343-357 each swing sweeps 100 to 110 degrees out to 250 units, BrimstonePuff (:360) has a 1 in 9 chance to plant FuseAffliction on its victim (zscript/guns/projectile/Brimstone.txt:27-31). README.md:111 "it has a tendency after strucking adversaries to... make them literally explode"
 guncaster;Brimstone;note;FIRE;Each swing sweeps a wide arc. Foes it cuts may turn into living bombs;EnterSwing MainFire
 # source: zscript/guns/Brimstone.txt:163-167 Reload with BrimstoneStrat goes to StratSwitch, BrimstoneStratSlash takes 60 Mana (30 while amplified) and fires 10 BrimstoneBlaster (:475-486), whose BrimstoneBlast does A_Explode(50, 128) (zscript/guns/projectile/Brimstone.txt:254). language.shop_nithor_descriptions.txt:109-113
-guncaster;Brimstone;note;RELOAD;With its Stratocaster case Reload makes every swing throw 10 blasts for 60 mana;RightActive StratSwitch BrimstoneStratSlash
+guncaster;Brimstone;note;RELOAD;With its Stratocaster case [+reload] makes every swing throw 10 blasts for 60 mana;RightActive StratSwitch BrimstoneStratSlash
 # source: zscript/guns/Brimstone.txt:251-253 Alt-fire goes to Cast, zscript/guns/shared/Weapon.txt:2284-2290 Cast runs GuncasterManaCheck (:255-526). KEYCONF.txt:11-12
-guncaster;Brimstone;note;KEYS;Alt-fire casts your picked spell for mana. Next spell and Previous spell pick it;LeftActive GuncasterWeapon::Cast
+guncaster;Brimstone;note;KEYS;[+altattack] casts your picked spell for mana. [deckforward] and [deckbackward] pick it;LeftActive GuncasterWeapon::Cast
 # source: zscript/guns/shared/Weapon.txt:829 KickActive overlay on every weapon, :720-739 Zoom kicks, :1698-1719 forward dash, :716-719 Crouch stomp. README.md:100
-guncaster;Brimstone;note;KEYS;Zoom kicks with any weapon. Hold forward to dash in with it or Crouch to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
+guncaster;Brimstone;note;KEYS;[+zoom] kicks with any weapon. Hold [+forward] to dash in with it or [+crouch] to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
 
 # ---------------------------------------------------------------------------------------------- Longhorn
 
 # source: zscript/guns/Longhorn.txt:148-151 Reload goes to RightZoomActivate, A_ZoomFactor(3.0) at :176
-guncaster;Longhorn;note;RELOAD;Reload zooms in;RightActive RightZoomActivate
+guncaster;Longhorn;note;RELOAD;[+reload] zooms in;RightActive RightZoomActivate
 # source: zscript/guns/Longhorn.txt:296-301 Alt-fire while zoomed with LonghornStrat goes to RightStratActivate, RightStratFire winds up 18 tics before each shot (:781-801) and the shot alerts monsters within 128 units (:823-824). language.shop_nithor_descriptions.txt:115-117 "Silencer enchantment ... decreases firing rate by a large margin". LANGUAGE.txt:246
-guncaster;Longhorn;note;ALT;With its Stratocaster case Alt-fire while zoomed toggles a silencer. Shots come slower and only wake foes close by;RightZoomActive RightStratActivate RightStratFire
+guncaster;Longhorn;note;ALT;With its Stratocaster case [+altattack] while zoomed toggles a silencer. Shots come slower and only wake foes close by;RightZoomActive RightStratActivate RightStratFire
 # source: zscript/guns/Longhorn.txt:1264-1271 Alt-fire goes to Cast unless Gunzerk or GC_Gunslinger is on, then Alt-fire fires the right gun (:160-165). zscript/guns/shared/Weapon.txt:2284-2290 Cast runs GuncasterManaCheck. README.md:399
-guncaster;Longhorn;note;KEYS;Alt-fire casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::Cast
+guncaster;Longhorn;note;KEYS;[+altattack] casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::Cast
 # source: zscript/guns/shared/Weapon.txt:829 KickActive overlay on every weapon, :720-739 Zoom kicks, :1698-1719 forward dash, :716-719 Crouch stomp. README.md:100
-guncaster;Longhorn;note;KEYS;Zoom kicks with any weapon. Hold forward to dash in with it or Crouch to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
+guncaster;Longhorn;note;KEYS;[+zoom] kicks with any weapon. Hold [+forward] to dash in with it or [+crouch] to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
 
 # ---------------------------------------------------------------------------------------------- Strucker
 
 # source: zscript/guns/Strucker.txt:352-356 Reload with StruckerStrat goes to StratSwitch, RightStratFire fires one slug with DrillSlugPuff for 1 shell (:519). language.shop_nithor_descriptions.txt:120-121 "drilling slugs that tear monsters inside out ... causing them to panic"
-guncaster;Strucker;note;RELOAD;With its Stratocaster case Reload swaps to slugs that drill into foes and panic them;RightActive StratSwitch RightStratFire
+guncaster;Strucker;note;RELOAD;With its Stratocaster case [+reload] swaps to slugs that drill into foes and panic them;RightActive StratSwitch RightStratFire
 # source: zscript/guns/Strucker.txt:642-645 Alt-fire goes to HandCast unless Gunzerk or GC_Gunslinger is on, then Alt-fire fires the right gun (:365-370). zscript/guns/shared/Weapon.txt:2278-2290
-guncaster;Strucker;note;KEYS;Alt-fire casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::HandCast GuncasterWeapon::Cast
+guncaster;Strucker;note;KEYS;[+altattack] casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::HandCast GuncasterWeapon::Cast
 # source: zscript/guns/shared/Weapon.txt:829 KickActive overlay on every weapon, :720-739 Zoom kicks, :1698-1719 forward dash, :716-719 Crouch stomp. README.md:100
-guncaster;Strucker;note;KEYS;Zoom kicks with any weapon. Hold forward to dash in with it or Crouch to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
+guncaster;Strucker;note;KEYS;[+zoom] kicks with any weapon. Hold [+forward] to dash in with it or [+crouch] to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
 
 # ---------------------------------------------------------------------------------------------- Ironblast
 
 # source: zscript/guns/Ironblast.txt:530-539 one MainFire launches 22 IronblastProjectile (1, then 11, then 10), the first spending AmmoUse 8. Each pellet bursts into IronblastShrapnel on impact (zscript/guns/projectile/Ironblast.txt:146-149). Ironblast.txt:553-561 shoves you back 32. README.md:126
 guncaster;Ironblast;note;FIRE;Each blast fires 22 pellets that burst into shrapnel and shoves you back;MainFire
 # source: zscript/guns/Ironblast.txt:441-445 Reload with IronblastStrat goes to ShotgunPossession. README.md:319-320 "a self-sustained gun turret ... it chews through your ammo pool". KEYCONF.txt:7 "Ironblast Exorcism" is ShotgunExorcism, :45 "use IronblastMissionControl", a start item (zscript/Player/Guncaster.txt:339)
-guncaster;Ironblast;note;RELOAD;With its Stratocaster case Reload sets the gun loose as a turret that feeds on your shells. Ironblast Exorcism calls it back;RightActive ShotgunPossession
+guncaster;Ironblast;note;RELOAD;With its Stratocaster case [+reload] sets the gun loose as a turret that feeds on your shells. [ShotgunExorcism] calls it back;RightActive ShotgunPossession
 # source: zscript/guns/Ironblast.txt:839-842 Alt-fire goes to HandCast unless Gunzerk or GC_Gunslinger is on, then Alt-fire fires the right gun (:454-459). zscript/guns/shared/Weapon.txt:2278-2290
-guncaster;Ironblast;note;KEYS;Alt-fire casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::HandCast GuncasterWeapon::Cast
+guncaster;Ironblast;note;KEYS;[+altattack] casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::HandCast GuncasterWeapon::Cast
 # source: zscript/guns/shared/Weapon.txt:829 KickActive overlay on every weapon, :720-739 Zoom kicks, :1698-1719 forward dash, :716-719 Crouch stomp. README.md:100
-guncaster;Ironblast;note;KEYS;Zoom kicks with any weapon. Hold forward to dash in with it or Crouch to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
+guncaster;Ironblast;note;KEYS;[+zoom] kicks with any weapon. Hold [+forward] to dash in with it or [+crouch] to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
 
 # ---------------------------------------------------------------------------------------------- Pulverizer
 
 # source: zscript/guns/Pulverizer.txt:475 SpinUp runs 15 tics before FireLoop (unless GC_PulverizerInstant, :459), :584-600 one PulverizerAmmo is taken every second bullet, :539-545 a bullet does 30 Extreme damage within 128 units and 24 Bueller damage beyond. README.md:131 "Be wary of the spin-up time ... deals bonus damage and gibs targets up close"
 guncaster;Pulverizer;note;FIRE;Spins up first, then spends 1 round every 2 bullets. Bullets hit harder up close;SpinUp FireLoop
 # source: zscript/guns/Pulverizer.txt:356-359 Reload with PulverizerStrat goes to StratSwitch, BulletLasagne takes 5 PulverizerAmmo per step (:750) while Fire is held and LeadBallSize is under 40 (:765), ReleaseTheDachshund fires the LeadBall (:782). language.shop_nithor_descriptions.txt:127-128
-guncaster;Pulverizer;note;RELOAD;With its Stratocaster case Reload makes Fire grow a rolling ball of bullets. Each step costs 5 rounds up to 40;RightActive StratSwitch StratFire BulletLasagne ReleaseTheDachshund
+guncaster;Pulverizer;note;RELOAD;With its Stratocaster case [+reload] makes [+attack] grow a rolling ball of bullets. Each step costs 5 rounds up to 40;RightActive StratSwitch StratFire BulletLasagne ReleaseTheDachshund
 # source: zscript/guns/Pulverizer.txt:394-398 Alt-fire goes to Cast unless Gunzerk or GC_Gunslinger is on, then Alt-fire fires the right gun (:370-373). zscript/guns/shared/Weapon.txt:2284-2290
-guncaster;Pulverizer;note;KEYS;Alt-fire casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::Cast
+guncaster;Pulverizer;note;KEYS;[+altattack] casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::Cast
 # source: zscript/guns/shared/Weapon.txt:829 KickActive overlay on every weapon, :720-739 Zoom kicks, :1698-1719 forward dash, :716-719 Crouch stomp. README.md:100
-guncaster;Pulverizer;note;KEYS;Zoom kicks with any weapon. Hold forward to dash in with it or Crouch to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
+guncaster;Pulverizer;note;KEYS;[+zoom] kicks with any weapon. Hold [+forward] to dash in with it or [+crouch] to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
 
 # ---------------------------------------------------------------------------------------------- Dynamite (DynamiteWeapon)
 
 # source: zscript/guns/Dynamite.txt:681 (Throw) and :720 (PowerThrow) A_FireProjectile("DynamiteProjectile", 0, 1, ...), DynamiteProjectile DamageType "Matriarch" (zscript/guns/projectile/Dynamite.txt:19) and A_Explode(175, 364) (:358-363)
 guncaster;DynamiteWeapon;figure;FLAGS;+EXPLOSIVE;Throw PowerThrow
 # source: zscript/guns/Dynamite.txt:573-596 FuseGoing adds TossPower every 4 tics while Fire is held, Throw goes to PowerThrow at 8 TossPower (:663). The Fuse overlay runs 197 tics (:638-647), then Kaboom fires DynamiteTooLate at your feet (:649-655). README.md:143 "you shouldn't cook it for too long, else it'll go off in your hand"
-guncaster;DynamiteWeapon;note;FIRE;Hold Fire to cook the stick and throw it farther. Held about 5 seconds it blows up in your hand;GoingForFuse FuseGoing Fuse Kaboom Throw PowerThrow
+guncaster;DynamiteWeapon;note;FIRE;Hold [+attack] to cook the stick and throw it farther. Held about 5 seconds it blows up in your hand;GoingForFuse FuseGoing Fuse Kaboom Throw PowerThrow
 # source: zscript/guns/Dynamite.txt:191-195 Reload with DynamiteStrat goes to StratSwitch, then Throw fires PurifierDynamiteProjectile and takes 75 Mana (:682). language.shop_nithor_descriptions.txt:139-140 "purifying flames that also prevent self-damage"
-guncaster;DynamiteWeapon;note;RELOAD;With its Stratocaster case Reload turns your sticks into fire bombs that spare you. Each throw costs 75 mana;RightActive StratSwitch Throw
+guncaster;DynamiteWeapon;note;RELOAD;With its Stratocaster case [+reload] turns your sticks into fire bombs that spare you. Each throw costs 75 mana;RightActive StratSwitch Throw
 # source: KEYCONF.txt:10 "Dynamite Quick-toss" is BobsBrainBestExplosiveEver, :54 "use DynamiteQuickToss", a start item (zscript/Player/Guncaster.txt:336). zscript/guns/QuickDynamite.txt:22-55 Use takes 1 TNTAmmo and fires DynamiteProjectile
-guncaster;DynamiteWeapon;note;KEYS;Dynamite Quick-toss throws a stick without switching weapons;DynamiteQuickToss::Use
+guncaster;DynamiteWeapon;note;KEYS;[BobsBrainBestExplosiveEver] throws a stick without switching weapons;DynamiteQuickToss::Use
 # source: zscript/guns/Dynamite.txt:418-424 Alt-fire goes to Cast unless Gunzerk or GC_Gunslinger is on, then Alt-fire throws with the right hand (:198-202). zscript/guns/shared/Weapon.txt:2284-2290
-guncaster;DynamiteWeapon;note;KEYS;Alt-fire casts your picked spell for mana. Under Gunzerk it throws a second stick;LeftActive RightActive GuncasterWeapon::Cast
+guncaster;DynamiteWeapon;note;KEYS;[+altattack] casts your picked spell for mana. Under Gunzerk it throws a second stick;LeftActive RightActive GuncasterWeapon::Cast
 # source: zscript/guns/shared/Weapon.txt:829 KickActive overlay on every weapon, :720-739 Zoom kicks, :1698-1719 forward dash, :716-719 Crouch stomp. README.md:100, :143 "you can kick it around to make it fly around again"
-guncaster;DynamiteWeapon;note;KEYS;Zoom kicks with any weapon. Hold forward to dash in with it or Crouch to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
+guncaster;DynamiteWeapon;note;KEYS;[+zoom] kicks with any weapon. Hold [+forward] to dash in with it or [+crouch] to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
 
 # ---------------------------------------------------------------------------------------------- Matriarch
 
 # source: zscript/guns/Matriarch.txt:525 A_FireProjectile("MatriarchSlug", 0, 1, 2), MatriarchSlug A_Explode(int(200 * frandom(1.6, 2.0)), 172) (zscript/guns/projectile/Matriarch.txt:82)
 guncaster;Matriarch;figure;FLAGS;+EXPLOSIVE;MainFire StratMainFire
 # source: zscript/guns/Matriarch.txt:358-361 Reload with MatriarchStrat goes to StratSwitch, StratFire loads one slug per cycle up to 10 or the slugs you carry (:398-411), MatriarchTrackshot marks targets (:444) and StratMainFire fires MatriarchDrunkSlug at them (:519-524). README.md:330
-guncaster;Matriarch;note;RELOAD;With its Stratocaster case Reload lets you hold Fire to load up to 10 homing slugs. Let go to fire them all;RightActive StratSwitch StratFire StratCharged StratMainFire
+guncaster;Matriarch;note;RELOAD;With its Stratocaster case [+reload] lets you hold [+attack] to load up to 10 homing slugs. Let go to fire them all;RightActive StratSwitch StratFire StratCharged StratMainFire
 # source: zscript/guns/Matriarch.txt:794-797 Alt-fire goes to HandCast unless Gunzerk or GC_Gunslinger is on, then Alt-fire fires the right gun (:372-375). zscript/guns/shared/Weapon.txt:2278-2290
-guncaster;Matriarch;note;KEYS;Alt-fire casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::HandCast GuncasterWeapon::Cast
+guncaster;Matriarch;note;KEYS;[+altattack] casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::HandCast GuncasterWeapon::Cast
 # source: zscript/guns/shared/Weapon.txt:829 KickActive overlay on every weapon, :720-739 Zoom kicks, :1698-1719 forward dash, :716-719 Crouch stomp. README.md:100
-guncaster;Matriarch;note;KEYS;Zoom kicks with any weapon. Hold forward to dash in with it or Crouch to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
+guncaster;Matriarch;note;KEYS;[+zoom] kicks with any weapon. Hold [+forward] to dash in with it or [+crouch] to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
 
 # ---------------------------------------------------------------------------------------------- Augur
 
@@ -3131,26 +3131,26 @@ guncaster;Augur;figure;FLAGS;+EXPLOSIVE;MainFire ZoomedFire
 # source: language.shop_nithor_descriptions.txt:143 "the Augur's rounds ... travel through walls and multiple targets". README.md:148 "dealing a lot of area damage both during flight and upon impact". zscript/guns/Augur.txt:498 AugurWallhack (zscript/guns/projectile/Augur.txt:195)
 guncaster;Augur;note;FIRE;Shots pass through walls and foes and blast all along their path;MainFire ZoomedFire
 # source: zscript/guns/Augur.txt:359-362 Reload goes to ZoomIn. Zoom or Reload zooms back out (:388)
-guncaster;Augur;note;RELOAD;Reload zooms in;RightActive ZoomIn RightActiveZoomed
+guncaster;Augur;note;RELOAD;[+reload] zooms in;RightActive ZoomIn RightActiveZoomed
 # source: zscript/guns/Augur.txt:389 Alt-fire while zoomed with AugurStrat goes to ActualStratSwitch, then MainFire fires AugurObliterationShot (:498), A_Explode(600, 364) (zscript/guns/projectile/Augur.txt:1069). language.shop_nithor_descriptions.txt:142-145. LANGUAGE.txt:251
-guncaster;Augur;note;ALT;With its Stratocaster case Alt-fire while zoomed swaps to one huge blast that stops at walls;RightActiveZoomed ActualStratSwitch MainFire
+guncaster;Augur;note;ALT;With its Stratocaster case [+altattack] while zoomed swaps to one huge blast that stops at walls;RightActiveZoomed ActualStratSwitch MainFire
 # source: zscript/guns/Augur.txt:449-453 Alt-fire goes to Cast unless Gunzerk or GC_Gunslinger is on, then Alt-fire fires the right gun (:375-378). zscript/guns/shared/Weapon.txt:2284-2290
-guncaster;Augur;note;KEYS;Alt-fire casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::Cast
+guncaster;Augur;note;KEYS;[+altattack] casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::Cast
 # source: zscript/guns/shared/Weapon.txt:829 KickActive overlay on every weapon, :720-739 Zoom kicks, :1698-1719 forward dash, :716-719 Crouch stomp. README.md:100
-guncaster;Augur;note;KEYS;Zoom kicks with any weapon. Hold forward to dash in with it or Crouch to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
+guncaster;Augur;note;KEYS;[+zoom] kicks with any weapon. Hold [+forward] to dash in with it or [+crouch] to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
 
 # ---------------------------------------------------------------------------------------------- Old Dreadful
 
 # source: zscript/guns/Dreadful.txt:669 A_FireProjectile("Dreadball", 0, 1, ...), Dreadball A_Explode(int(20 * frandom(2.0, 3.0)), 192) in flight (zscript/guns/projectile/Dreadful.txt:86), DreadfulDamager A_Explode(int(160 * frandom(0.9, 1.1)), 768) (:911)
 guncaster;OldDreadful;figure;FLAGS;+EXPLOSIVE;MainFire
 # source: zscript/guns/Dreadful.txt:438-442 Reload with OldDreadfulStrat goes to StratSwitch, StratFire draws on a store that one TiberiumAmmo refills to 5 (:111-112, DreadfulMagAmount 5 at :152). language.shop_nithor_descriptions.txt:135-137
-guncaster;OldDreadful;note;RELOAD;With its Stratocaster case Reload trades power for 5 weaker shots per canister;RightActive StratSwitch StratFire StratReFire
+guncaster;OldDreadful;note;RELOAD;With its Stratocaster case [+reload] trades power for 5 weaker shots per canister;RightActive StratSwitch StratFire StratReFire
 # source: zscript/guns/Dreadful.txt:423-426 an active Doomsday Module (DoomsdayModuleActive, zscript/items/artifacts/DoomsdayModule.txt:105) switches to DoomsdayFire, which needs 6 TiberiumAmmo (Dreadful.txt:930) and takes 6 (:974)
 guncaster;OldDreadful;note;FIRE;With the Doomsday Module on each shot needs and spends 6 canisters;DoomsdaySwitch DoomsdayFire
 # source: zscript/guns/Dreadful.txt:553-557 Alt-fire goes to Cast unless Gunzerk or GC_Gunslinger is on, then Alt-fire fires the right gun (:453-456). zscript/guns/shared/Weapon.txt:2284-2290
-guncaster;OldDreadful;note;KEYS;Alt-fire casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::Cast
+guncaster;OldDreadful;note;KEYS;[+altattack] casts your picked spell for mana. Under Gunzerk it fires the second gun;LeftActive RightActive GuncasterWeapon::Cast
 # source: zscript/guns/shared/Weapon.txt:829 KickActive overlay on every weapon, :720-739 Zoom kicks, :1698-1719 forward dash, :716-719 Crouch stomp. README.md:100
-guncaster;OldDreadful;note;KEYS;Zoom kicks with any weapon. Hold forward to dash in with it or Crouch to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
+guncaster;OldDreadful;note;KEYS;[+zoom] kicks with any weapon. Hold [+forward] to dash in with it or [+crouch] to stomp the ground;GuncasterWeapon::KickActive GuncasterWeapon::KickFire GuncasterWeapon::StomperFire
 
 # ========================================================================================= EQUIPMENT
 # ---------------------------------------------------------------------------------------------- Doom's keys
@@ -3309,42 +3309,42 @@ trailblazer;Conqueror;figure;FLAGS;+EXPLOSIVE;FireMainCannon
 # Zoom is the quick punch: MENUDEF.txt:241 Control "Punch", "+zoom". zscript/WeaponStuff/BaseWeapon.txt:39-53 A_BlazeItPunch
 # punches (:41 :43), then activates the line ahead (:52). Each row cites the weapon's own punch state.
 # source: zscript/Weapons/Spikebomb.txt:486 DetonatorIdle sends Zoom to Punch, A_BlazeItPunch at :554
-trailblazer;SpikebombWeapon;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;DetonatorIdle Punch PunchLoop
+trailblazer;SpikebombWeapon;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;DetonatorIdle Punch PunchLoop
 # source: zscript/Weapons/Macheterang.txt:390 A_BlazeItPunch in Zoom (:373)
-trailblazer;Macheterang;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;Zoom
+trailblazer;Macheterang;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;Zoom
 # source: zscript/Weapons/Sidekick.txt:509 A_BlazeItPunch in Zoom (:490)
-trailblazer;Sidekick;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;Zoom
+trailblazer;Sidekick;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;Zoom
 # source: zscript/Weapons/Colts.txt:81 LIdle sends Zoom to Punch, A_BlazeItPunch at :219
-trailblazer;Colts;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;LIdle Punch PunchOutlaws
+trailblazer;Colts;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;LIdle Punch PunchOutlaws
 # source: zscript/Weapons/Fleshrend.txt:119 SingleLIdle and :374 LIdle send Zoom to Punch and TwinPunch, A_BlazeItPunch at :303
-trailblazer;Fleshrend;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;SingleLIdle LIdle Punch TwinPunch
+trailblazer;Fleshrend;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;SingleLIdle LIdle Punch TwinPunch
 # source: zscript/Weapons/Eliminator.txt:176 SingleLIdle and :316 LIdle send Zoom to Punch and TwinPunch, A_BlazeItPunch at :196
-trailblazer;Eliminator;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;SingleLIdle LIdle Punch TwinPunch
+trailblazer;Eliminator;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;SingleLIdle LIdle Punch TwinPunch
 # source: zscript/Weapons/ChromeJustice.txt:504 A_BlazeItPunch in Zoom (:480)
-trailblazer;ChromeJustice;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;Zoom PunchCriminalScums
+trailblazer;ChromeJustice;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;Zoom PunchCriminalScums
 # source: zscript/Weapons/Leadspitter.txt:115 SingleLIdle and :483 LIdle send Zoom to Punch and TwinPunch, A_BlazeItPunch at :352 :390
-trailblazer;Leadspitter;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;SingleLIdle LIdle Punch TwinPunch
+trailblazer;Leadspitter;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;SingleLIdle LIdle Punch TwinPunch
 # source: zscript/Weapons/Patriarch.txt:417 A_BlazeItPunch in Zoom (:391)
-trailblazer;Patriarch;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;Zoom PunchDescendants
+trailblazer;Patriarch;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;Zoom PunchDescendants
 # source: zscript/Weapons/Bitchmaker.txt:736 A_BlazeItPunch in Zoom (:703)
-trailblazer;Bitchmaker;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;Zoom PunchHoes
+trailblazer;Bitchmaker;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;Zoom PunchHoes
 # source: zscript/Weapons/Paintrain.txt:376 A_BlazeItPunch in Zoom (:355)
-trailblazer;Paintrain;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;Zoom PunchSkulls
+trailblazer;Paintrain;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;Zoom PunchSkulls
 # source: zscript/Weapons/Skullthrottle.txt:551 A_BlazeItPunch in Zoom (:527), BrowningIdle sends Zoom to Punch (:295)
-trailblazer;Skullthrottle;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;Zoom PunchSkulls BrowningIdle
+trailblazer;Skullthrottle;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;Zoom PunchSkulls BrowningIdle
 # source: zscript/Weapons/Nutcracker.txt:373 A_BlazeItPunch in Zoom (:349)
-trailblazer;Nutcracker;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;Zoom PunchHoes
+trailblazer;Nutcracker;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;Zoom PunchHoes
 # source: zscript/Weapons/DoubleDeuce.txt:396 A_BlazeItPunch in Zoom (:376)
-trailblazer;DoubleDeuce;note;KEYS;Zoom throws a quick punch. It also opens doors and presses switches;Zoom PunchHoes
+trailblazer;DoubleDeuce;note;KEYS;[+zoom] throws a quick punch. It also opens doors and presses switches;Zoom PunchHoes
 # source: zscript/Weapons/FMG.txt:821 Zoom while aiming goes to SniperMode, which needs FMGUpgrade (:141) and toggles FMGSniperMode (:146 :150). ZoomedSniperFire takes 10 FMGClip (:419) for a 10-bullet shot (:426-434). Otherwise the quick punch (:864, MENUDEF.txt:241)
-trailblazer;FMG;note;KEYS;Zoom throws a quick punch. Aiming with the upgrade it toggles sniper mode, 10 rounds a shot;Zoom SniperMode ZoomedSniperFire
+trailblazer;FMG;note;KEYS;[+zoom] throws a quick punch. Aiming with the upgrade it toggles sniper mode, 10 rounds a shot;Zoom SniperMode ZoomedSniperFire
 
 # source: zscript/Weapons/Spikebomb.txt:485 DetonatorIdle sends Fire to Detonate, which gives SpikebombTrigger (:511). Every thrown SpikebombProjectile jumps to its Detonate while its thrower holds it (:720)
-trailblazer;SpikebombWeapon;note;FIRE;Fire sets off every spikebomb you have thrown;DetonatorIdle Detonate
+trailblazer;SpikebombWeapon;note;FIRE;[+attack] sets off every spikebomb you have thrown;DetonatorIdle Detonate
 # source: zscript/Weapons/Spikebomb.txt:356 PipeIdle sends Alt-fire to Throw. ThrowHold adds 1 TossPower per loop while held, up to 20 (:392-394), and the bomb turns each into extra speed (:697-711)
-trailblazer;SpikebombWeapon;note;ALT;Alt-fire throws a spikebomb. Hold it to throw farther;PipeIdle Throw ThrowHold
+trailblazer;SpikebombWeapon;note;ALT;[+altattack] throws a spikebomb. Hold it to throw farther;PipeIdle Throw ThrowHold
 # source: zscript/Weapons/Spikebomb.txt:299-309 Reload needs PipeUpgrade, then toggles PipeMode ("Vacuum Imploder Engaged"), and moves no ammo
-trailblazer;SpikebombWeapon;note;RELOAD;Upgraded, Reload switches the Vacuum Imploder on and off;Reload
+trailblazer;SpikebombWeapon;note;RELOAD;Upgraded, [+reload] switches the Vacuum Imploder on and off;Reload
 
 # source: zscript/Weapons/Macheterang.txt:361 AltFire throws with A_ThrowMachete, which takes 1 MacheteAmmo (zscript/WeaponStuff/BaseWeapon.txt:59). The blade seeks its thrower (Macheterang.txt:528) and gives itself back on arrival (:546-549)
 trailblazer;Macheterang;note;ALT;Throws the machete for 1. It flies back to you;AltFire CaberToss
@@ -3353,61 +3353,61 @@ trailblazer;Macheterang;note;ALT;Throws the machete for 1. It flies back to you;
 trailblazer;Sidekick;note;ALT;Aims down the sights. You move slower while aiming;AltFire
 
 # source: zscript/Weapons/Colts.txt:79 LIdle fires the left revolver on Fire, RIdle the right on Alt-fire (:240)
-trailblazer;Colts;note;ALT;Fire shoots the left revolver and Alt-fire the right;LIdle RIdle
+trailblazer;Colts;note;ALT;[+attack] shoots the left revolver and [+altattack] the right;LIdle RIdle
 # source: zscript/Weapons/Colts.txt:182-183 LCasings gives GraveClip with no take, RCasings :319-320 the same for CradleClip
 trailblazer;Colts;note;RELOAD;Reloading costs no ammo;LCasings RCasings
 
 # source: zscript/Weapons/Fleshrend.txt:8 Inventory.MaxAmount 2 (one per hand). With two, RIdle fires the second gun on Alt-fire (:452)
-trailblazer;Fleshrend;note;ALT;With a second Fleshrend, Alt-fire fires the other gun;RIdle RFire
+trailblazer;Fleshrend;note;ALT;With a second Fleshrend, [+altattack] fires the other gun;RIdle RFire
 
 # source: zscript/Weapons/Eliminator.txt:89-99 FocusHandler toggles PowerEliminatorSpeed (Speed 0.8, :10) on Reload and zooms 1.5x. A_EliminatorFire spreads 1.5 with it, 4.0 without (:58-74)
-trailblazer;Eliminator;note;RELOAD;Reload toggles a squint that zooms, tightens the spread and slows your walk;FocusHandler
+trailblazer;Eliminator;note;RELOAD;[+reload] toggles a squint that zooms, tightens the spread and slows your walk;FocusHandler
 # source: zscript/Weapons/Eliminator.txt:20 Inventory.MaxAmount 2 (one per hand). With two, RIdle fires the second gun on Alt-fire (:446)
-trailblazer;Eliminator;note;ALT;With a second Eliminator, Alt-fire fires the other gun;RIdle RFire
+trailblazer;Eliminator;note;ALT;With a second Eliminator, [+altattack] fires the other gun;RIdle RFire
 
 # source: zscript/Weapons/ChromeJustice.txt:119-121 seven ChromeJusticeSonicfire per shot, DamageType "Fire" (:599) and +RIPPER (:601)
 trailblazer;ChromeJustice;note;FIRE;Fires 7 burning pellets that pass through foes;Fire FireSwapped
 # source: zscript/Weapons/ChromeJustice.txt:223-224 A_FireBullets(2.2, 2.2, 30, 10) and A_TakeInventory("ChromeJusticeClip", 1)
-trailblazer;ChromeJustice;note;ALT;Alt-fire fires a tight blast of 30 lead pellets for 1 shell;AltFire AltFireSwapped
+trailblazer;ChromeJustice;note;ALT;[+altattack] fires a tight blast of 30 lead pellets for 1 shell;AltFire AltFireSwapped
 
 # source: zscript/Weapons/FMG.txt:102 AltFire zooms 2.5x and gives PowerFMGSpeed (:110), Speed 0.8 (:22)
 trailblazer;FMG;note;ALT;Aims down the sights. You move slower while aiming;AltFire
 
 # source: zscript/Weapons/Leadspitter.txt:28 Inventory.MaxAmount 2 (one per hand). With two, RIdle fires the second uzi on Alt-fire (:680)
-trailblazer;Leadspitter;note;ALT;With a second Leadspitter, Alt-fire fires the other gun;RIdle RFire
+trailblazer;Leadspitter;note;ALT;With a second Leadspitter, [+altattack] fires the other gun;RIdle RFire
 
 # source: zscript/Weapons/Patriarch.txt:236-237 AltFire fires PatriarchBounceProjectile (BounceCount 3, :581) and takes 1 PatriarchClip
-trailblazer;Patriarch;note;ALT;Alt-fire lobs a grenade that bounces 3 times. 1 round;AltFire
+trailblazer;Patriarch;note;ALT;[+altattack] lobs a grenade that bounces 3 times. 1 round;AltFire
 
 # source: zscript/Weapons/Bitchmaker.txt:312 AltLoop takes 1 MagnumClip per shot, AltContinue fires MagnumProjectile spread 5 degrees (:335), A_ReFire("AltLoop") repeats while held (:374)
-trailblazer;Bitchmaker;note;ALT;Hold Alt-fire to fan the hammer: fast shots in a wider spread, 1 round each;AltFire AltLoop AltContinue
+trailblazer;Bitchmaker;note;ALT;Hold [+altattack] to fan the hammer: fast shots in a wider spread, 1 round each;AltFire AltLoop AltContinue
 # source: zscript/Weapons/Bitchmaker.txt:65 ReadyMain channels while Reload is held with 8 MagnumClip, which only the toolbelt upgrade's MaxAmount 8 allows (zscript/Items/Tinker.txt:380). CastFinish takes 8 (:649) and fires MagnumProjectile3 (:660)
-trailblazer;Bitchmaker;note;RELOAD;Upgraded, hold Reload with 8 rounds loaded to cast a huge fireball that spends all 8;ReadyMain MagnumCastsGreaterFIREBALL CastFinish
+trailblazer;Bitchmaker;note;RELOAD;Upgraded, hold [+reload] with 8 rounds loaded to cast a huge fireball that spends all 8;ReadyMain MagnumCastsGreaterFIREBALL CastFinish
 
 # source: zscript/Weapons/Paintrain.txt:291-297 Altfire toggles PaintrainZoomed and zooms 5x
-trailblazer;Paintrain;note;ALT;Alt-fire looks through the scope;Altfire
+trailblazer;Paintrain;note;ALT;[+altattack] looks through the scope;Altfire
 
 # source: zscript/Weapons/Skullthrottle.txt:129-138 Fire spins the barrels first. :177-196 each refire fires 2 or 4 ThrottleBullet and only even ThrottleCycle steps take ammo (useammo 1 on :181 only), so 1 round per 4 bullets
 trailblazer;Skullthrottle;note;FIRE;Spins up before firing. Each round of ammo fires 4 bullets;Fire ToastMcReFire
 # source: zscript/Weapons/Skullthrottle.txt:128 upgraded Fire goes to ReadyMain2, which raises BrowningIdle (Fire, :294) and ThrottleIdle (Alt-fire, :362) overlays (:90-91). LANGUAGE.txt:22 "''Browning'' machinegun crafted"
-trailblazer;Skullthrottle;note;KEYS;Upgraded, Fire shoots the Browning in your other hand and Alt-fire the minigun;ReadyMain2 BrowningIdle ThrottleIdle
+trailblazer;Skullthrottle;note;KEYS;Upgraded, [+attack] shoots the Browning in your other hand and [+altattack] the minigun;ReadyMain2 BrowningIdle ThrottleIdle
 
 # source: zscript/Weapons/Nutcracker.txt:92-93 A_ChangeVelocity(Cos(Pitch) * -39 ...) and A_Recoil(20.0) on every shot
 trailblazer;Nutcracker;note;FIRE;The recoil throws you backward;Fire
 # source: zscript/Weapons/Nutcracker.txt:211-212 AltFire needs NutterUpgrade, AmmoUse2 3 (:12) spent by NutcrackerGloryShot (:246), which gives its shooter NutcrackerTimeStop (PowerTimeFreezer, :1401-1406) while it flies
-trailblazer;Nutcracker;note;ALT;Upgraded, Alt-fire fires a Glory Shot for 3 slugs. Time stops while it flies;AltFire AltFireContinue
+trailblazer;Nutcracker;note;ALT;Upgraded, [+altattack] fires a Glory Shot for 3 slugs. Time stops while it flies;AltFire AltFireContinue
 
 # source: zscript/Weapons/DoubleDeuce.txt:139 AltFire takes 2 DoubleDeuceClip and fires a projectile from each barrel (:160-161)
-trailblazer;DoubleDeuce;note;ALT;Alt-fire fires both barrels at once for 2 slugs;AltFire
+trailblazer;DoubleDeuce;note;ALT;[+altattack] fires both barrels at once for 2 slugs;AltFire
 
 # source: zscript/Weapons/Conqueror.txt:328 MainCannon fires on Fire or Alt-fire. ShotgunLeft (:371, shells), Machineguns (:478, bullets) and GrenadeLauncherLeft (:542, grenades) fire on Fire only, each taking its own ammo (:390 :487 :568)
-trailblazer;Conqueror;note;FIRE;Fire shoots the cannon with shotguns, machine guns and grenade launchers, each on its own ammo;MainCannon ShotgunLeft Machineguns GrenadeLauncherLeft
+trailblazer;Conqueror;note;FIRE;[+attack] shoots the cannon with shotguns, machine guns and grenade launchers, each on its own ammo;MainCannon ShotgunLeft Machineguns GrenadeLauncherLeft
 # source: zscript/Weapons/Conqueror.txt:113 DoEffect runs AmmoRefill every tic the weapon is carried: 1 ConquerorAmmo per CountdownSummit 50 tics (:104 :117-124)
 trailblazer;Conqueror;note;FIRE;Cannon shells refill on their own, about 1 every 1.4 seconds;
 # source: zscript/Weapons/Conqueror.txt:328 MainCannon fires on Alt-fire as well, and every other barrel tests Fire alone (:368 :478 :539)
-trailblazer;Conqueror;note;ALT;Alt-fire shoots the cannon alone;MainCannon
+trailblazer;Conqueror;note;ALT;[+altattack] shoots the cannon alone;MainCannon
 # source: zscript/Weapons/Conqueror.txt:264 Zoom needs ConquerorUpgrade and 8 ConquerorAmmo, takes 8 (:275) and calls the mortar (:281). Reload needs the upgrade and swaps ConquerorMode (:236-246). LANGUAGE.txt:25 "Unlocks ammo switch [reload button]", "Unlocks mortar shot [zoom button]"
-trailblazer;Conqueror;note;KEYS;Upgraded, Zoom fires a mortar for 8 cannon shells and Reload swaps the ammo set;Zoom Reload
+trailblazer;Conqueror;note;KEYS;Upgraded, [+zoom] fires a mortar for 8 cannon shells and [+reload] swaps the ammo set;Zoom Reload
 
 # ============================================================================================ EQUIPMENT
 # ---- Magazines: start items (filter/Game-Doom/Decorate.txt:20-30) refilled only by their weapon's reload. No spawner,
@@ -3575,7 +3575,7 @@ painslayer;PK_Painkiller;note;FIRE;Hold to keep the blades spinning. They shred 
 painslayer;PK_Painkiller;note;ALT;Fires the blade head. Aim near it and its beam burns foes in between. Press again to call it back;AltFire
 
 # source: ZPainkiller/w_painkiller.zs:105-109 an Alt-fire press during Hold sets combofire and jumps to AltFire, which fires PK_ComboKiller (:138-139): speed 9, DamageFunction (200), +EXTREMEDEATH (:619-632). LANGUAGE.csv:186 "This projectile is slow but deals a lot of damage on impact."
-painslayer;PK_Painkiller;note;ALT;Alt-fire while the blades spin launches them as a slow, heavy blade;Hold AltFire
+painslayer;PK_Painkiller;note;ALT;[+altattack] while the blades spin launches them as a slow, heavy blade;Hold AltFire
 
 # ---- Shotgun/Freezer (PK_Shotgun), slot 2
 
@@ -3614,7 +3614,7 @@ painslayer;PK_Chaingun;note;FIRE;Spins up for half a second before it fires. Spr
 painslayer;PK_Chaingun;note;ALT;Fires a rocket for 1 grenade from the Stakegun's supply;Fire
 
 # source: CVARINFO.txt:18 pk_switch_MinigunRocket defaults true, the only fire-mode switch on by default (:15-21). MENUDEF.txt:115-124 Mod Settings > Weapon fire modes, LANGUAGE.csv:143 "Chaingun / R. Launcher" for the default
-painslayer;PK_Chaingun;note;KEYS;The chaingun is on Fire by default. Mod Settings swaps it with the rocket launcher;Fire AltFire
+painslayer;PK_Chaingun;note;KEYS;The chaingun is on [+attack] by default. Mod Settings swaps it with the rocket launcher;Fire AltFire
 
 # source: ZPainkiller/w_chaingun.zs:101-103 Ready and AltFire (:159-174) draw TNT1 on the weapon layer while the gun is drawn on PSP_OVERGUN: MinigunReady (:118-120) at rest, MinigunFire (:176-204) while it spins. Under the default switch (CVARINFO.txt:18) Fire runs the chaingun and Alt-fire the rocket
 painslayer;PK_Chaingun;page;IN HAND;HOLD=MinigunReady,FIRE=MinigunFire,ALT=Fire;Ready AltFire AltHold
@@ -3631,7 +3631,7 @@ painslayer;PK_ElectroDriver;note;FIRE;Shurikens still in flight after half a sec
 painslayer;PK_ElectroDriver;note;ALT;Hold for lightning that locks onto the closest foe near your aim. Drains about 12 cells a second;AltFire AltHold
 
 # source: ZPainkiller/w_electrodriver.zs:370-377 Fire pressed during AltHold with 80 cells takes 80 (:373) and goes to DiskFire, whose A_FireProjectile takes AmmoUse2 1 more (:420, :16). PK_DiskProjectile sticks (:1092-1098), zaps foes within 190 units (:1034-1071) and explodes after 70 tics (:1135-1137). LANGUAGE.csv:218
-painslayer;PK_ElectroDriver;note;ALT;Press Fire while holding Alt-fire to launch an electric disc for 81 cells. It sticks, zaps foes nearby and explodes;AltHold DiskFire
+painslayer;PK_ElectroDriver;note;ALT;Press [+attack] while holding [+altattack] to launch an electric disc for 81 cells. It sticks, zaps foes nearby and explodes;AltHold DiskFire
 
 # ---- Assault Rifle/Flamethrower (PK_Rifle), slot 6
 
@@ -3645,7 +3645,7 @@ painslayer;PK_Rifle;note;FIRE;Hold for bursts of up to 8 rounds;Fire
 painslayer;PK_Rifle;note;ALT;Hold for a flamethrower that sets foes burning. Uses about 17 fuel a second;AltFire AltHold
 
 # source: ZPainkiller/w_rifle.zs:264-269 Fire pressed during AltHold with 50 fuel takes 50 and goes to ComboFire, whose PK_FireArchingProjectile takes AmmoUse2 1 more (:201). PK_FlamerTank explodes 140-180 tics after it lands (:807-820), after 200 tics in the air (:766-767) or when its model is shot (:916-919). LANGUAGE.csv:226
-painslayer;PK_Rifle;note;ALT;Press Fire while holding Alt-fire to lob the fuel tank for 51 fuel. It explodes when shot or soon after it lands;AltHold ComboFire
+painslayer;PK_Rifle;note;ALT;Press [+attack] while holding [+altattack] to lob the fuel tank for 51 fuel. It explodes when shot or soon after it lands;AltHold ComboFire
 
 # ---- Boltgun/Heater (PK_Boltgun), slot 7
 
@@ -3656,7 +3656,7 @@ painslayer;PK_Boltgun;figure;FLAGS;+EXPLOSIVE;AltFire
 painslayer;PK_Boltgun;note;ALT;Lobs 10 bouncing bombs for 10 heater bombs;AltFire
 
 # source: ZPainkiller/w_boltgun.zs:84-89 a Zoom press toggles the scope from DoEffect: GoScope A_ZoomFactor(2) (:130-137), Unscope back to 1 (:151-154). LANGUAGE.csv:230 "Press Zoom (%s) to activate sniper scope."
-painslayer;PK_Boltgun;note;KEYS;Zoom toggles a 2x sniper scope;GoScope Unscope
+painslayer;PK_Boltgun;note;KEYS;[+zoom] toggles a 2x sniper scope;GoScope Unscope
 
 # source: ZPainkiller/w_boltgun.zs:501-503 each PK_Bomb carries a PK_BombHitbox that turns a PK_Bolt passing through it into a PK_ExplosiveBolt (:438-443), A_Explode(64,96) (:409). LANGUAGE.csv:234-235 "Heater Rockets"
 painslayer;PK_Boltgun;note;FIRE;Shoot your own bombs with bolts to turn the bolts explosive;Fire AltFire
@@ -3719,39 +3719,39 @@ metadoom;MetaChaingun;page;IN HAND;FIRE=Hold;Fire Hold
 # MeleePunchBerserk (:107-108), 60 to 180 damage (:143).
 
 # source: actors/weapons/metapistol.zsc:50 Ready, also :114-117 in Fire
-metadoom;MetaPistol;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready Fire MetaDoomWeapon::MeleePunch
+metadoom;MetaPistol;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready Fire MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metaholywaterpistol.zsc:77 Ready
-metadoom;MetaHolyWaterPistol;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaHolyWaterPistol;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metashotgun.zsc:54 Ready, also :84-94 in Fire
-metadoom;MetaShotgun;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready Fire MetaDoomWeapon::MeleePunch
+metadoom;MetaShotgun;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready Fire MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metafireextinguisher.zsc:74 Ready
-metadoom;MetaFireExtinguisher;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaFireExtinguisher;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metassg.zsc:105 Ready
-metadoom;MetaSuperShotgun;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaSuperShotgun;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metachaingun.zsc:59 Ready
-metadoom;MetaChaingun;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaChaingun;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metamachinegun.zsc:59 Ready, :63 AltfireReady
-metadoom;MetaMachineGun;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready AltfireReady MetaDoomWeapon::MeleePunch
+metadoom;MetaMachineGun;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready AltfireReady MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metagrenadelauncher.zsc:57 Ready
-metadoom;MetaGrenadeLauncher;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaGrenadeLauncher;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metarocketlauncher.zsc:61 Ready
-metadoom;MetaRocketLauncher;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaRocketLauncher;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metagauss.zsc:59 Ready
-metadoom;MetaGaussCannon;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaGaussCannon;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metalightninggun.zsc:61 Ready
-metadoom;MetaLightningGun;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaLightningGun;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metaplasmarifle.zsc:54 Ready
-metadoom;MetaPlasmaRifle;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaPlasmaRifle;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metabfg.zsc:54 and :56 Ready
-metadoom;MetaBFG9000;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaBFG9000;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metaunmaker.zsc:57 Ready
-metadoom;MetaUnmaker;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaUnmaker;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metasoulcube.zsc:62 Ready
-metadoom;MetaSoulcube;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaSoulcube;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metaaxe.zsc:51 Ready
-metadoom;MetaAxe;note;KEYS;Melee Attack punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
+metadoom;MetaAxe;note;KEYS;[metadoom_melee] punches without switching weapons. Punched foes spill health;Ready MetaDoomWeapon::MeleePunch
 # source: actors/weapons/metachainsaw.zsc:57 Ready jumps to its own Melee, 14 A_CustomPunch hits with MetaChainsawMeleePuff (:139-163). codex/weapons.cdx:9 "Both fire keys and the melee key offer unique means of attack"
-metadoom;MetaChainsaw;note;KEYS;Melee Attack rips 14 times at close range with the running blade;Ready Melee
+metadoom;MetaChainsaw;note;KEYS;[metadoom_melee] rips 14 times at close range with the running blade;Ready Melee
 
 # ---------------------------------------------------------------- ARMORY: fists
 
@@ -3797,14 +3797,14 @@ metadoom;MetaSuperShotgun;note;ALT;Fires a meathook that pulls you to the monste
 # source: actors/weapons/metassg.zsc:127 needs a full hookmeter of 6, :133 empties it, :354-368 one step every 87 tics. A hook that flies back gives MeatHookRefill (:550), which refills it at once (:343-351)
 metadoom;MetaSuperShotgun;note;ALT;A pull drains the hook, which recharges in about 15 seconds. A miss comes back ready;AltFire DryFire
 # source: actors/weapons/metassg.zsc:126 AltFire goes to Fire when meta_mapbreakers is 0. menudef.txt:117 and language.enu:59 "Possible Map-Breakers"
-metadoom;MetaSuperShotgun;note;ALT;With Possible Map-Breakers off it fires both barrels like Fire;AltFire
+metadoom;MetaSuperShotgun;note;ALT;With Possible Map-Breakers off it fires both barrels like [+attack];AltFire
 
 # ---------------------------------------------------------------- ARMORY: Chaingun
 
 # source: actors/weapons/metachaingun.zsc:86-91 spin-up frames with no shot. Hold fires 4 rounds a loop, only the first using ammo (:115 default FBF_USEAMMO, :128 :140 :153 flags 0)
 metadoom;MetaChaingun;note;FIRE;Spins up before it fires. Each bullet fires 4 rounds;Fire Hold
 # source: actors/weapons/metachaingun.zsc:173 needs 10 bullets, :174 SetPlayerProperty PROP_FROZEN, :183 gives ChaingunTurretMode, :188 Alt-fire again unfreezes
-metadoom;MetaChaingun;note;ALT;Plants it as a triple-barrel turret. You cannot move until Alt-fire lifts it;Altfire AltfireEnd
+metadoom;MetaChaingun;note;ALT;Plants it as a triple-barrel turret. You cannot move until [+altattack] lifts it;Altfire AltfireEnd
 # source: actors/weapons/metachaingun.zsc:225-238 each 1-tic frame fires 4 MetaTurretPuff rounds, 3 with FBF_USEAMMO and one with flags 0
 metadoom;MetaChaingun;note;ALT;The turret fires 4 rounds a tic for 3 bullets;AltfireFire
 
@@ -3838,7 +3838,7 @@ metadoom;MetaLightningGun;note;ALT;Lobs a stun ball for 15 cells. Foes in its bl
 # ---------------------------------------------------------------- ARMORY: Plasma Rifle
 
 # source: actors/weapons/metaplasmarifle.zsc:85-93 every 10 shots raise heatlevel to a cap of 5. :121 AltFire needs 5, :136-139 fires 22 MetaPlasmaPop around you with no ammo use, each A_Explode(64,128) (:274)
-metadoom;MetaPlasmaRifle;note;ALT;After 50 shots the heat bar is full. Alt-fire then blasts 22 exploding bolts all around you for free;AltFire AltBlast
+metadoom;MetaPlasmaRifle;note;ALT;After 50 shots the heat bar is full. [+altattack] then blasts 22 exploding bolts all around you for free;AltFire AltBlast
 
 # ---------------------------------------------------------------- ARMORY: BFG 9000
 
@@ -3952,9 +3952,9 @@ hd;HDSMG;figure;AMMOART;CLP3A0;
 # source: zscript/ammo_9.zs:78 HD9mMag30 maxperunit 30, zscript/wep_smg.zs:315 Reload stops at 30, :373 loads a whole mag with TakeMag
 hd;HDSMG;figure;MAGAZINE;30;Reload LoadMag
 # source: zscript/wep_smg.zs:203-216 Fire Mode steps SMGS_AUTO through 0-2, :189-200 Hold refires for burst and full auto. language.en:979 SMGWH_FMODE "Semi/Burst/Auto"
-hd;HDSMG;note;FIRE;Fire Mode cycles semi, burst and full auto;FireMode Hold
+hd;HDSMG;note;FIRE;[+user2] cycles semi, burst and full auto;FireMode Hold
 # source: zscript/wep_smg.zs:185-186 `altfire: goto chamber_manual`, :391-400 takes 1 round from the mag into the chamber
-hd;HDSMG;note;ALT;Alt-fire works the bolt to chamber a round;AltFire Chamber_Manual
+hd;HDSMG;note;ALT;[+altattack] works the bolt to chamber a round;AltFire Chamber_Manual
 # source: zscript/wep_smg.zs:373 Reload takes a whole HD9mMag30, :182-183 User3 opens A_MagManager("HD9mMag30"). language.en:1061 MAGMWH_RELOAD "Insert/Remove round"
 hd;HDSMG;note;RELOAD;Swaps whole 30-round magazines. The Mag Manager loads loose 9mm into empty ones;Reload LoadMag User3
 
@@ -3967,7 +3967,7 @@ hd;HDPistol;figure;AMMOART;CLP2A0;
 # source: zscript/ammo_9.zs:46 HD9mMag15 maxperunit 15, zscript/wep_pistol.zs:355 Reload stops at 15, :408 loads a whole mag with TakeMag
 hd;HDPistol;figure;MAGAZINE;15;Reload LoadMag
 # source: zscript/wep_pistol.zs:422-435 AltFire is SwapPistols, A_SwapHandguns (:14-37) trades for the spare pistol and goes to WhyAreYouSmiling with none (:18-24). hd_manual.md:939 "if you have one. If you don't, it's in your other hand now"
-hd;HDPistol;note;ALT;Alt-fire swaps in a second pistol you carry, else moves the gun to your other hand;AltFire SwapPistols WhyAreYouSmiling
+hd;HDPistol;note;ALT;[+altattack] swaps in a second pistol you carry, else moves the gun to your other hand;AltFire SwapPistols WhyAreYouSmiling
 # source: zscript/wep_pistol.zs:408 Reload takes a whole HD9mMag15, :205-206 User3 opens A_MagManager("HD9mMag15"). language.en:1061 MAGMWH_RELOAD "Insert/Remove round"
 hd;HDPistol;note;RELOAD;Swaps whole 15-round magazines. The Mag Manager loads loose 9mm into empty ones;Reload LoadMag User3
 
@@ -3982,9 +3982,9 @@ hd;HDRevolver;figure;MAGAZINE;6;Open_LoadRound
 # source: zscript/wep_revolver.zs:309-322 A_FireRevolver spends the round in BUGS_CYL1 and fires one HDB_355 (HDB_9 for a 9mm round)
 hd;HDRevolver;figure;PER SHOT;1;Fire HammerTime
 # source: zscript/wep_revolver.zs:495-499 AltFire rotates the cylinder and A_CockHammer. language.en:954 REVWH_ALTFIRE "Pull back hammer", hd_manual.md:950 "in preparation for a single action shot"
-hd;HDRevolver;note;ALT;Alt-fire cocks the hammer for a single-action shot;AltFire Cocked
+hd;HDRevolver;note;ALT;[+altattack] cocks the hammer for a single-action shot;AltFire Cocked
 # source: zscript/wep_revolver.zs:509-516 Reload opens the cylinder, :536-538 Open_LoadRound, :184-193 A_LoadRound loads 1 round and takes HDPistolAmmo with Fire Mode held or no .355 left. language.en:952-953 "Load round (Hold ... to force using 9mm)"
-hd;HDRevolver;note;RELOAD;Opens the cylinder to load one round per press. Hold Fire Mode to load 9mm;Reload Open_LoadRound
+hd;HDRevolver;note;RELOAD;Opens the cylinder to load one round per press. Hold [+user2] to load 9mm;Reload Open_LoadRound
 
 # ---------------------------------------------------------------------------------------------- Pump Shotgun (Hunter)
 
@@ -3997,11 +3997,11 @@ hd;Hunter;figure;MAGAZINE;7;Reload ReloadFromSideSaddles
 # source: zscript/wep_hunter.zs:341 Shoot calls A_FireHunter once (:50-58), which fires the chambered shell
 hd;Hunter;figure;PER SHOT;1;Fire Shoot
 # source: zscript/wep_hunter.zs:349-357 AltFire racks the pump, LongStroke chambers. hd_manual.md:995-997 "Secondary Fire cycles the next round ... Holding down the trigger while you chamber a new round lets you slam-fire"
-hd;Hunter;note;ALT;Alt-fire works the pump. Hold Fire while pumping to slam-fire;AltFire Chamber LongStroke
+hd;Hunter;note;ALT;[+altattack] works the pump. Hold [+attack] while pumping to slam-fire;AltFire Chamber LongStroke
 # source: zscript/wep_hunter.zs:267-268 Fire Mode calls A_SwitchFireMode (:131-141), pump and semi, the export model stays on pump (:132-134). language.en:963 SHTG_FMODE "Pump/Semi"
-hd;Hunter;note;FIRE;Fire Mode switches pump-action and semi-auto. The export model is pump only;FireMode
+hd;Hunter;note;FIRE;[+user2] switches pump-action and semi-auto. The export model is pump only;FireMode
 # source: zscript/wep_hunter.zs:469-477 Reload takes from the side saddles first, :463-467 Secondary Reload from pockets. language.en:961-962 SHTG_REL1 "Reload (side saddles first)", SHTG_REL2 "Reload (pockets only)"
-hd;Hunter;note;RELOAD;Reload takes shells from the side saddles first. Secondary Reload takes them from your pockets;Reload ReloadFromSideSaddles AltReload ReloadFromPockets
+hd;Hunter;note;RELOAD;[+reload] takes shells from the side saddles first. [+user1] takes them from your pockets;Reload ReloadFromSideSaddles AltReload ReloadFromPockets
 
 # ---------------------------------------------------------------------------------------------- Side-By-Side Shotgun (Slayer)
 
@@ -4014,7 +4014,7 @@ hd;Slayer;figure;MAGAZINE;2;Reload ReloadStart
 # source: zscript/wep_slayer.zs:258-264 FlashLeft fires one barrel, :273-279 FlashRight the other
 hd;Slayer;figure;PER SHOT;1;Fire AltFire FlashLeft FlashRight
 # source: zscript/wep_slayer.zs:204-250 Fire and AltFire each pull one barrel, both at once or either with Fire Mode held go to Double and FlashBoth (:252-255 :292-301). language.en:969 :972 SLAWH_ALTFIRE "Shoot Right", SLAWH_FMODE "Hold to force double shot"
-hd;Slayer;note;ALT;Alt-fire shoots the right barrel. Both triggers, or either with Fire Mode held, fire both for 2 shells;Fire AltFire Ready Double FlashBoth
+hd;Slayer;note;ALT;[+altattack] shoots the right barrel. Both triggers, or either with [+user2] held, fire both for 2 shells;Fire AltFire Ready Double FlashBoth
 # source: zscript/wep_slayer.zs:356-360 ReloadStart empties both chambers, spent or live. hd_manual.md:1023 "both shells eject at once, even if only one shell has been fired"
 hd;Slayer;note;RELOAD;Reloading ejects both shells, spent and live alike;Reload ReloadStart
 
@@ -4025,9 +4025,9 @@ hd;Vulcanette;figure;AMMO;4.26mm UAC Standard Magazine;
 # source: zscript/ammo_426.zs:179-184 HD4mMag Spawn `ZMAG AB`, frame A a sealed full magazine (textures.txt:693)
 hd;Vulcanette;figure;AMMOART;ZMAGA0;
 # source: zscript/wep_vulcanette.zs:300-305 Ready toggles VULCF_FAST on Fire Mode or Alt-fire, :333-337 the fast rate needs 4 or more battery charges. hd_manual.md:1081 "switches between 700 RPM and 2100 RPM"
-hd;Vulcanette;note;FIRE;Fire Mode or Alt-fire switches between 700 and 2100 rounds a minute. The fast rate needs a charged battery;Ready Shoot
+hd;Vulcanette;note;FIRE;[+user2] or [+altattack] switches between 700 and 2100 rounds a minute. The fast rate needs a charged battery;Ready Shoot
 # source: zscript/wep_vulcanette.zs:12-16 five mag slots VULCS_MAG1-5, :406-421 Reload fills an empty slot, :368-373 HoldSwap feeds the next mag. :423-441 Secondary Reload loads the battery, language.en:989 VULWH_ALTRELOAD "Reload battery"
-hd;Vulcanette;note;RELOAD;Holds up to five magazines and fires through them in turn. Secondary Reload loads the battery that spins it;Reload HoldSwap AltReload CellReload
+hd;Vulcanette;note;RELOAD;Holds up to five magazines and fires through them in turn. [+user1] loads the battery that spins it;Reload HoldSwap AltReload CellReload
 
 # ---------------------------------------------------------------------------------------------- ZM66 Assault Rifle (ZM66AssaultRifle)
 
@@ -4040,11 +4040,11 @@ hd;ZM66AssaultRifle;figure;MAGAZINE;50;Reload LoadMag
 # source: zscript/wep_zm66.zs:778-782 Spawn runs zero-tic RIFL/RIGL/RIFS/RIGS frames, then Spawn2 sets the sprite in code (:796-806), RIGLA0 for a rifle with launcher and fire selector, the ZM66AssaultRifle default. :70 `inventory.icon "RIGLA0"`. The card fell back to the scope view RIFGA0
 hd;ZM66AssaultRifle;figure;ART;RIGLA0;Spawn Spawn2
 # source: zscript/wep_zm66.zs:320-331 Fire Mode steps ZM66S_AUTO through 0-2. language.en:939 ZMWH_FMODE "Semi/Auto/Burst"
-hd;ZM66AssaultRifle;note;FIRE;Fire Mode cycles semi, full auto and 3-round burst;FireMode
+hd;ZM66AssaultRifle;note;FIRE;[+user2] cycles semi, full auto and 3-round burst;FireMode
 # source: zscript/wep_zm66.zs:709-716 AltFire toggles ZM66F_GLMODE, :384-386 Fire then goes to FireFrag, which launches a rocket grenade (:688-697). language.en:929-930 ZMWH_ALTFIRE1/2 "Rifle mode" "GL mode"
-hd;ZM66AssaultRifle;note;ALT;Alt-fire switches between the rifle and the grenade launcher;AltFire FireFrag
+hd;ZM66AssaultRifle;note;ALT;[+altattack] switches between the rifle and the grenade launcher;AltFire FireFrag
 # source: zscript/wep_zm66.zs:719-727 AltReload loads an HDRocketAmmo into the launcher. language.en:933 ZMWH_ALTRELOAD "Reload GL"
-hd;ZM66AssaultRifle;note;RELOAD;Secondary Reload loads a rocket grenade into the launcher;AltReload LoadGrenade
+hd;ZM66AssaultRifle;note;RELOAD;[+user1] loads a rocket grenade into the launcher;AltReload LoadGrenade
 
 # ---------------------------------------------------------------------------------------------- Rocket Launcher (HDRL)
 
@@ -4057,11 +4057,11 @@ hd;HDRL;figure;MAGAZINE;5;Reload Reload2
 # source: zscript/wep_launcher.zs:296-320 Shoot fires the chambered round with A_FireHDGL
 hd;HDRL;figure;PER SHOT;1;Fire Shoot
 # source: zscript/wep_launcher.zs:442-460 AltFire toggles RLF_GRENADEMODE. language.en:900-902 "Rocket" "Grenade" " mode". hd_manual.md:1107-1109 the rocket arms and accelerates about 14 meters out
-hd;HDRL;note;ALT;Alt-fire switches between rocket and grenade modes;AltFire GrenadeOrRocket
+hd;HDRL;note;ALT;[+altattack] switches between rocket and grenade modes;AltFire GrenadeOrRocket
 # source: zscript/wep_launcher.zs:565-572 loads an H.E.A.T. round into the chamber from AltReload (:504). language.en:905 RLWH_LOAD "Load H.E.A.T. round", hd_manual.md:1117
-hd;HDRL;note;RELOAD;Secondary Reload loads an H.E.A.T. rocket into the chamber;AltReload LoadHeatIntoEmptyChamber
+hd;HDRL;note;RELOAD;[+user1] loads an H.E.A.T. rocket into the chamber;AltReload LoadHeatIntoEmptyChamber
 # source: zscript/wep_launcher.zs:285-286 Fire Mode goes to the airburst adjuster. language.en:906 RLWH_AIRBURST, hd_manual.md:1115 "hold down Weapon Fire Mode and aim up/down"
-hd;HDRL;note;FIRE;Hold Fire Mode and aim up or down to set the airburst distance;FireMode
+hd;HDRL;note;FIRE;Hold [+user2] and aim up or down to set the airburst distance;FireMode
 
 # ---------------------------------------------------------------------------------------------- Grenade Launcher (Blooper)
 
@@ -4074,9 +4074,9 @@ hd;Blooper;figure;MAGAZINE;1;Fire ReallyShoot
 # source: zscript/wep_launcher.zs:875-878 ReallyShoot fires one rocket grenade with A_FireHDGL
 hd;Blooper;figure;PER SHOT;1;Fire ReallyShoot
 # source: zscript/wep_launcher.zs:866-867 AltFire sets airburst 0. language.en:908 BLOPWH_ALTFIRE "Reset airburst"
-hd;Blooper;note;ALT;Alt-fire resets the airburst to none;AltFire
+hd;Blooper;note;ALT;[+altattack] resets the airburst to none;AltFire
 # source: zscript/wep_launcher.zs:869-870 Fire Mode goes to the airburst adjuster. language.en:909 BLOPWH_AIRBURST, hd_manual.md:1132
-hd;Blooper;note;FIRE;Hold Fire Mode and aim up or down to set the airburst distance;FireMode
+hd;Blooper;note;FIRE;Hold [+user2] and aim up or down to set the airburst distance;FireMode
 
 # ---------------------------------------------------------------------------------------------- Thunder Buster (ThunderBuster)
 
@@ -4089,7 +4089,7 @@ hd;ThunderBuster;figure;FLAGS;+EXPLOSIVE;Fire Hold Shoot
 # source: hd_manual.md:1150 "The beam must be focussed on a single spot until you see the plasma ball. Keep holding the beam there - you'll know when something has happened", zscript/wep_thunderbuster.zs:619-623 the blast
 hd;ThunderBuster;note;FIRE;Hold the beam on one spot until it bursts in a blast;Fire Hold Shoot
 # source: zscript/wep_thunderbuster.zs:392-402 AltFire and Fire Mode toggle TBF_ALT, :289-298 a charge goes at random(0,4) per tic in scattershot and random(0,6) otherwise. hd_manual.md:1152 "does not (usually) trigger the critical explosion ... extremely energy inefficient"
-hd;ThunderBuster;note;ALT;Alt-fire toggles scattershot, a spread beam that drains the battery faster and rarely bursts;AltFire FireMode
+hd;ThunderBuster;note;ALT;[+altattack] toggles scattershot, a spread beam that drains the battery faster and rarely bursts;AltFire FireMode
 
 # ---------------------------------------------------------------------------------------------- Liberator Battle Rifle (LiberatorRifle)
 
@@ -4100,11 +4100,11 @@ hd;LiberatorRifle;figure;AMMOART;RMAGA0;
 # source: zscript/ammo_776.zs:62 HD7mMag maxperunit 3030 (30 rounds, :145 reads %100), zscript/wep_liberator.zs:607 the HUD counts out of 30, :1064 Reload stops at 30
 hd;LiberatorRifle;figure;MAGAZINE;30;Reload LoadMag
 # source: zscript/wep_liberator.zs:958-961 Fire Mode toggles LIBF_FULLAUTO. language.en:920 LIBWH_FMODE "Semi/Auto"
-hd;LiberatorRifle;note;FIRE;Fire Mode switches semi and full auto;FireMode
+hd;LiberatorRifle;note;FIRE;[+user2] switches semi and full auto;FireMode
 # source: zscript/wep_liberator.zs:1138-1153 AltFire toggles LIBF_GRENADEMODE, FireGrenade launches a rocket grenade (:1159-1164). language.en:914-915 LIBWH_ALTFIRE1/2 "Rifle mode" "GL mode"
-hd;LiberatorRifle;note;ALT;Alt-fire switches between the rifle and the grenade launcher;AltFire FireGrenade
+hd;LiberatorRifle;note;ALT;[+altattack] switches between the rifle and the grenade launcher;AltFire FireGrenade
 # source: zscript/wep_liberator.zs:1185-1190 AltReload loads the launcher. language.en:918 LIBWH_ALTRELOAD "Reload GL"
-hd;LiberatorRifle;note;RELOAD;Secondary Reload loads a rocket grenade into the launcher;AltReload
+hd;LiberatorRifle;note;RELOAD;[+user1] loads a rocket grenade into the launcher;AltReload
 
 # ---------------------------------------------------------------------------------------------- BFG 9000 (BFG9K)
 
@@ -4115,9 +4115,9 @@ hd;BFG9K;figure;AMMOART;CELLA0;
 # source: zscript/wep_bfg.zs:67-73 ShootBall fires a BFGBalle, whose Death runs A_Explode(160,512,0) (:926)
 hd;BFG9K;figure;FLAGS;+EXPLOSIVE;Fire Shoot ReallyShoot
 # source: zscript/wep_bfg.zs:383-430 Hold charges the battery then the charge cell to 20 each, ChargeEnd and Shoot fire at both full (:426-427 :443-480), ShootBall sets both to 0 (:49-51). hd_manual.md:1206 "needs two fully charged batteries to fire"
-hd;BFG9K;note;FIRE;Hold Fire to charge two batteries full, then keep holding to fire. Each shot drains both;Fire Hold Charge ChargeEnd Shoot ReallyShoot
+hd;BFG9K;note;FIRE;Hold [+attack] to charge two batteries full, then keep holding to fire. Each shot drains both;Fire Hold Charge ChargeEnd Shoot ReallyShoot
 # source: zscript/wep_bfg.zs:306-344 AltFire toggles BFGF_STRAPPED. language.en:861 BFGWH_ALTFIRE "Toggle harness", hd_manual.md:1218 "recoil suppression harness"
-hd;BFG9K;note;ALT;Alt-fire puts the recoil harness on or takes it off;AltFire ToggleStrap
+hd;BFG9K;note;ALT;[+altattack] puts the recoil harness on or takes it off;AltFire ToggleStrap
 
 # ---------------------------------------------------------------------------------------------- Brontornis Cannon (Brontornis)
 
@@ -4141,9 +4141,9 @@ hd;BossRifle;figure;AMMOART;RCLPA0;
 # source: zscript/wep_bossrifle.zs:106 the HUD counts out of 10, :686 LoadClip stops at 10, :812 a new rifle holds 10
 hd;BossRifle;figure;MAGAZINE;10;Reload LoadClip
 # source: zscript/wep_bossrifle.zs:389-397 AltFire and AltHold work the bolt. language.en:867 BOSWH_ALTFIRE "Work bolt", hd_manual.md:1260 "When it jams, hold Secondary Fire to keep trying to unjam it"
-hd;BossRifle;note;ALT;Alt-fire works the bolt. Hold it to clear a jam;AltFire AltHold
+hd;BossRifle;note;ALT;[+altattack] works the bolt. Hold it to clear a jam;AltFire AltHold
 # source: zscript/wep_bossrifle.zs:600-605 Reload clears BOSSF_DONTUSECLIPS and AltReload sets it. hd_manual.md:1258 "Hit Secondary Reload to insist on using only loose rounds to reload, Weapon Reload will prioritize clips first"
-hd;BossRifle;note;RELOAD;Reload loads 10-round clips first. Secondary Reload loads loose rounds only;Reload AltReload
+hd;BossRifle;note;RELOAD;[+reload] loads 10-round clips first. [+user1] loads loose rounds only;Reload AltReload
 
 # ========================================================================================= EQUIPMENT
 # ---- Rows no map can fill
@@ -4231,14 +4231,14 @@ bdoom;BD_SuperShotgun;figure;PER SHOT;2;Fire Fire.Enhanced Fire.Modern
 # source: Z_BDoom/w_ssg.zc:267-299 AltFire fires 10 pellets from one barrel at AmmoUse2 1 (:56 :289); AltFire.Modern takes 1 from the magazine (:450); Vanilla's Ready refuses alt (:108 WRF_NOSECONDARY). LANGUAGE.txt:237 "Fire one barrel"
 bdoom;BD_SuperShotgun;note;ALT;Enhanced and Modern weapons: fires one barrel for 1 shell;AltFire AltFire.Modern
 # source: Z_BDoom/w_ssg.zc:233-246 after one barrel Ready.Enhanced allows Reload, and Reload.EnhancedRight loads that barrel (:300-324). LANGUAGE.txt:235 "Press the 'Reload' button to reload 1 shell after firing once"
-bdoom;BD_SuperShotgun;note;RELOAD;Enhanced weapons: after one barrel, Reload loads that shell;Ready.Enhanced Reload.EnhancedRight
+bdoom;BD_SuperShotgun;note;RELOAD;Enhanced weapons: after one barrel, [+reload] loads that shell;Ready.Enhanced Reload.EnhancedRight
 # source: Z_BDoom/w_ssg.zc:13 magammo BD_SSGClip, MaxAmount 2 (:547); Fire pressed mid-reload jumps to ReloadCancel and fires what is loaded (:25-31 :494 :533-539). LANGUAGE.txt:231 "You can fire after loading only one shell"
-bdoom;BD_SuperShotgun;note;RELOAD;Modern weapons: Fire mid-reload shoots the shell already loaded;Reload.Modern ReloadCancel
+bdoom;BD_SuperShotgun;note;RELOAD;Modern weapons: [+attack] mid-reload shoots the shell already loaded;Reload.Modern ReloadCancel
 
 # ---- Chaingun: Modern turns it into an assault rifle
 
 # source: Z_BDoom/w_chaingun.zc:274-276 Enhanced's Ready takes alt; AltFire spins the barrels up while held (:404-443) and SpinningBarrels fires on Fire at the spin rate (A_SpinningFire :53-71); heat 60 locks the gun until it cools (:59-65). LANGUAGE.txt:242-245 "Hold Secondary for fast spin, then fire with Primary. The gun needs to cool down after rapid fire"
-bdoom;BD_Chaingun;note;ALT;Enhanced weapons: hold to spin up, then Fire shoots faster. Long bursts overheat it;AltFire SpinningBarrels
+bdoom;BD_Chaingun;note;ALT;Enhanced weapons: hold to spin up, then [+attack] shoots faster. Long bursts overheat it;AltFire SpinningBarrels
 # source: Z_BDoom/w_chaingun.zc:113 Modern sets the Tag to $BD_ARTAG (LANGUAGE.txt:4 "Assault Rifle"); magammo BD_RifleClip (:28), MaxAmount 40 (:806); Reload :660-712
 bdoom;BD_Chaingun;note;FIRE;Modern weapons: becomes an assault rifle with a 40-round magazine;Fire.Modern Reload
 # source: Z_BDoom/w_chaingun.zc:713-737 AltFire.Modern toggles the sights; FireSights fires 3 rounds per pull (:574-648) and moves you at 80% speed (:526 :720). LANGUAGE.txt:252-255 "switches the weapon into a 3-round burst mode"
@@ -4264,7 +4264,7 @@ bdoom;BD_RocketLauncher;page;IN HAND;RELOAD=-;Reload
 # source: Z_BDoom/w_PlasmaRifle.zc:68-71 Enhanced's Ready takes alt with 20 cells; AltFire charges 14 tics (:149-151), then A_RailAttack spends AmmoUse2 20 (:18 :153) with RGF_NOPIERCING. LANGUAGE.txt:282 "Secondary Attack has a 0.4-second charge-up"
 bdoom;BD_PlasmaRifle;note;ALT;Enhanced weapons: charges briefly, then fires a rail for 20 cells;AltFire
 # source: Z_BDoom/w_PlasmaRifle.zc:279 Fire.Modern forces ForcedCool at heat 12 (:251-277); Reload and AltFire.Modern share one state that only bleeds heat (:224-244). LANGUAGE.txt:275-279 "Duration of manual cooldown depends on how much heat was accumulated"
-bdoom;BD_PlasmaRifle;note;ALT;Modern weapons: overheats under long fire. Alt or Reload vents the heat;Reload AltFire.Modern ForcedCool
+bdoom;BD_PlasmaRifle;note;ALT;Modern weapons: overheats under long fire. [+altattack] or [+reload] vents the heat;Reload AltFire.Modern ForcedCool
 # source: Z_BDoom/w_PlasmaRifle.zc:224-244 Reload is the Modern heat vent (heatcounter -= 1 per 2 tics, no ammo moves); run_bdoom_s1.log "CROP BD_PlasmaRifle Reload PLGGA0", a still idle frame
 bdoom;BD_PlasmaRifle;page;IN HAND;RELOAD=-;Reload
 
@@ -4389,7 +4389,7 @@ msx;chimerarifle;figure;FLAGS;+EXPLOSIVE;Fire normfire powerfire
 # source: actordefs/weapons/fists.txt:399-425 fire goes to punch_right, which hands over to punch_left through punch_leftright (:402, :410) and back (:422), A_ReFire keeping the combo going (:411, :423)
 msx;RegularFists;note;FIRE;Hold for alternating left and right jabs;fire punch_right punch_left
 # source: actordefs/weapons/cannon.txt:144 `A_ReFire("doublefire")`, doublefire fires a second cslugshot (:177) for 1 more slug
-msx;tauruscannon;note;FIRE;Keep holding Fire for a second slug;doublefire
+msx;tauruscannon;note;FIRE;Keep holding [+attack] for a second slug;doublefire
 # source: actordefs/weapons/nailshot.txt:149-150 one raptornail with ammo use plus 14 without, 80-104 damage each (:285)
 msx;raptorshotgun;note;FIRE;Fires 15 nails per shell;Fire
 # source: actordefs/weapons/conrifle.txt:165 each pulse adds 8 crifleheat, at 200 ovheat_pulsefire (:167, :282) locks the gun in ovheat_fireloop for 100 tics (:292-297)
@@ -4417,25 +4417,25 @@ msx;orionSniper;note;ALT;Bashes with the gun;AltFire
 # ---- KEYS notes: MSX's own keys (keyconf.txt addkeysection "Project MSX")
 
 # source: keyconf.txt:16-19 "Reload weapon" `+msx_reload`, default R, gives ReloadingWeapon (actordefs/weapons/weapaux.txt:17); pistol Ready jumps to Reload on it, and A_WeaponReady takes no WRF_ALLOWRELOAD, so the engine's Reload does nothing (actordefs/weapons/pistol.txt:40-46, Reload jump :44)
-msx;golampistol;note;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by default;Reload
+msx;golampistol;note;KEYS;Reloads on [+msx_reload];Reload
 # source: keyconf.txt:16-19, autoshot.txt:30-33 Ready jumps to Reload on ReloadingWeapon
-msx;hydrashotgun;note;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by default;Reload
+msx;hydrashotgun;note;KEYS;Reloads on [+msx_reload];Reload
 # source: keyconf.txt:16-19, arifle.txt:33 Ready jumps to Reload on ReloadingWeapon
-msx;barracudarifle;note;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by default;Reload
+msx;barracudarifle;note;KEYS;Reloads on [+msx_reload];Reload
 # source: keyconf.txt:16-19, nailshot.txt:35 Ready jumps to Reload_Check on ReloadingWeapon, and holding the key keeps loading shells (RF_Continue :208-213, R_Continue :236-241)
-msx;raptorshotgun;note;KEYS;Loads shells while Reload Weapon is held, R by default;Reload_Check RF_Continue R_Continue
+msx;raptorshotgun;note;KEYS;Loads shells while [+msx_reload] is held;Reload_Check RF_Continue R_Continue
 # source: keyconf.txt:16-19, cannon.txt:28 Ready jumps to Reload on ReloadingWeapon
-msx;tauruscannon;note;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by default;Reload
+msx;tauruscannon;note;KEYS;Reloads on [+msx_reload];Reload
 # source: keyconf.txt:16-19, conrifle.txt:37 Ready jumps to Reload on ReloadingWeapon
-msx;chimerarifle;note;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by default;Reload
+msx;chimerarifle;note;KEYS;Reloads on [+msx_reload];Reload
 # source: keyconf.txt:16-19, sniperg.txt:28 Ready jumps to Reload on ReloadingWeapon
-msx;orionSniper;note;KEYS;Reloads on Reload Weapon in the Project MSX controls, R by default;Reload
+msx;orionSniper;note;KEYS;Reloads on [+msx_reload];Reload
 # source: keyconf.txt:21-24 "Alternate Weapon Function" `+msx_altfunc`, default Q, gives AltFuncSwitch; ZoomWeapon sets A_ZoomFactor(2.0) (actordefs/weapons/arifle.txt:274-281) and zoomedfire shoots with no spread (:247 `A_FireBullets (0,0,1, 28 ...`)
-msx;barracudarifle;note;KEYS;Alternate Weapon Function zooms 2x for a pinpoint shot, Q by default;ZoomWeapon zoomedfire
+msx;barracudarifle;note;KEYS;[+msx_altfunc] zooms 2x for a pinpoint shot;ZoomWeapon zoomedfire
 # source: keyconf.txt:21-24 Q; ZoomWeaponStart zooms 4x (actordefs/weapons/sniperg.txt:312-319), a second press SwitchZoom 16x (:320-330), a third back to 4x (SwitchZoomB :331-336)
-msx;orionSniper;note;KEYS;Alternate Weapon Function zooms 4x then 16x, Q by default;ZoomWeaponStart SwitchZoom SwitchZoomB
+msx;orionSniper;note;KEYS;[+msx_altfunc] zooms 4x then 16x;ZoomWeaponStart SwitchZoom SwitchZoomB
 # source: keyconf.txt:21-24 Q; SwitchMode toggles crifle_mode, "- SHOCK MODE -" / "- PULSE MODE -" (actordefs/weapons/conrifle.txt:310-327). In Shock mode Fire goes to powerfire_start (:153), needs 40 cells (:187), charges while held (charge :196-203) and fires shock_powbolt (:271) taking 40 criflecell (:273)
-msx;chimerarifle;note;KEYS;Alternate Weapon Function toggles Pulse and Shock mode, Q by default. Shock mode holds Fire to charge a blast for 40 cells;SwitchMode powerfire_start powerfire
+msx;chimerarifle;note;KEYS;[+msx_altfunc] toggles Pulse and Shock mode. Shock mode holds [+attack] to charge a blast for 40 cells;SwitchMode powerfire_start powerfire
 
 # ============================================================================================ EQUIPMENT
 

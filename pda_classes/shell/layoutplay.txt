@@ -407,6 +407,6 @@ class PDA_LayoutPlay : StaticEventHandler
 	{
 		Array<String> names;
 		PDA_Keycap.ShownFor(command, names);
-		return names.Size() > 0 ? names[0] : "UNBOUND";
+		return PDA_Legend.Bound(names.Size() > 0 ? names[0] : "UNBOUND");
 	}
 }

@@ -576,6 +576,14 @@ class PDA_SkinService ui
 		}
 
 		// Art
+		if(k == "padArt")
+		{
+			if(!PDA_PadArt.Complete(v)) return "padArt is the stem of nine strips, <stem>24.png to <stem>96.png, of 29 square cells.";
+
+			s.padArt = v;
+			return "";
+		}
+
 		if(k == "panelArt" || k == "plateArt" || k == "buttonArt" || k == "buttonOnArt"
 		   || k == "rowArt" || k == "navArt" || k == "iconFrameArt" || k == "chipArt" || k == "chipOnArt"
 		   || k == "railCellArt" || k == "railCellOnArt" || k == "railCellHotArt"

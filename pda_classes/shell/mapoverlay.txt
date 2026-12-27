@@ -33,6 +33,9 @@ class PDA_MapOverlay : EventHandler
 	private ui bool hintNav;		// Navigating then
 	private ui bool hint3D;			// the view then
 
+	// The automap key as DrawModes draws it, "" when none is bound; rebuilt with the legend.
+	private ui transient String modeKey;
+
 	// The automap key held, 0 for none, and when it went down (MSTimeF).
 	private ui transient int navKey;
 	private ui transient double navAt;
@@ -67,6 +70,14 @@ class PDA_MapOverlay : EventHandler
 
 	// Top chassis rule below the header band, design units.
 	const HEAD_GAP = 8.0;
+
+	// The corner key (DrawModes): its size against PDA_Legend's, its share of the map's width at most, and, design
+	// units, its distance in from the map's frame, the key's gap to the lines, and its plate's margin.
+	const MODES_SCALE = 1.25;
+	const MODES_SPAN  = 0.45;
+	const MODES_IN    = 14.0;
+	const MODES_GAP   = 18.0;
+	const MODES_PAD   = 9.0;
 
 	// Last in Order, so the map covers every other handler's overlay: RenderOverlay runs in ascending Order, and
 	// InputProcess in descending, so a hold's keys come here first (UZDoom events.cpp, EventManager::RenderOverlay,
@@ -150,6 +161,8 @@ class PDA_MapOverlay : EventHandler
 			hintNav = nav;
 			hint3D = chart.Is3D();
 
+			modeKey = WorkingKey(TOGGLE);
+
 			if(nav) BuildNavKeys();
 			else    BuildKeys();
 		}
@@ -186,6 +199,56 @@ class PDA_MapOverlay : EventHandler
 
 		chart.DrawBody(f, lx, top, rx - lx, panelH, u);
 		chart.DrawStrip(f, lx, rx, top + panelH + gap, u, chipScl, noteScl);
+		DrawModes(f, lx, rx, top, u, nav);
+	}
+
+	// The map's upper left corner: the automap key, and what a tap and a hold of it do. The hold's line is lit
+	// while the key is held.
+	private ui void DrawModes(Font f, double lx, double rx, double top, double u, bool nav)
+	{
+		if(modeKey.Length() == 0) return;
+
+		Array<String> does;
+		does.Push("TAP - OPEN/CLOSE");
+		does.Push("HOLD - NAVIGATE");
+
+		double mu = MODES_SCALE * u;
+		double room = (rx - lx) * MODES_SPAN;
+		double w = ModesWidth(f, does, mu);
+
+		if(w > room)
+		{
+			mu *= room / w;
+			w = ModesWidth(f, does, mu);
+		}
+
+		double rowH = PDA_Legend.Height(mu);
+		double h = rowH * does.Size();
+		double pad = MODES_PAD * mu;
+		double x = lx + MODES_IN * u + pad;
+		double y = top + MODES_IN * u + pad;
+		double tx = x + PDA_Keycap.WidthOf(f, modeKey, mu, skin) + MODES_GAP * mu;
+		double scl = PDA_Text.Scale(f, PDA_Legend.TEXT_PX, mu);
+
+		PDA_Chrome.Body(x - pad, y - pad, w + pad * 2, h + pad * 2, u, skin, skin.ground, 0.88, skin.accent, 0.9);
+		PDA_Keycap.Draw(f, skin, modeKey, x, y + (h - rowH) * 0.5, mu);
+
+		if(nav)
+			PDA_Chrome.Body(tx - pad, y + rowH, x + w - tx + pad, rowH, u, skin, skin.accent, 0.55, skin.accent, 0.0);
+
+		for(int i = 0; i < does.Size(); i++)
+			PDA_Text.Draw(f, does[i], tx, PDA_Text.MidTop(f, scl, y + rowH * i, rowH), Font.CR_WHITE, scl, false, 1.0);
+	}
+
+	// Inside the plate: the key, then the longest line.
+	private ui double ModesWidth(Font f, in Array<String> does, double mu) const
+	{
+		double scl = PDA_Text.Scale(f, PDA_Legend.TEXT_PX, mu);
+		double most = 0;
+
+		for(int i = 0; i < does.Size(); i++) most = max(most, f.StringWidth(does[i]) * scl);
+
+		return PDA_Keycap.WidthOf(f, modeKey, mu, skin) + (MODES_GAP + MODES_PAD) * mu + most;
 	}
 
 	// Applies pda_map_overlay_view on the opening edge only, so the view key
@@ -209,14 +272,6 @@ class PDA_MapOverlay : EventHandler
 		hintWhat.Clear();
 		hintKeys.Clear();
 		hintNote = "";
-
-		String hold = WorkingKey(TOGGLE);
-
-		if(hold.Length() > 0)
-		{
-			hintWhat.Push("Hold to Navigate");
-			hintKeys.Push(hold);
-		}
 
 		for(int i = 0; i < HINT_KEY.Size(); i++)
 		{
@@ -264,10 +319,10 @@ class PDA_MapOverlay : EventHandler
 		hintKeys.Push(key);
 	}
 
-	// The legend as one line, for the pda_dev report.
+	// The corner key and the legend as one line, for the pda_dev report.
 	private ui String HintText() const
 	{
-		String s = hintNote;
+		String s = "[" .. modeKey .. "] " .. hintNote;
 
 		for(int i = 0; i < hintWhat.Size(); i++)
 			s = s .. (i > 0 ? "   " : "") .. hintWhat[i] .. " - " .. hintKeys[i];

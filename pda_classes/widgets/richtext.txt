@@ -1,0 +1,210 @@
+// PDA_RichText: a paragraph with inputs drawn inline. "[command]" draws as the key cap of the player's first key
+// for it on the device shown, "{Word}" as a control with no key of its own (PDA_Keycap.Control). A command with
+// no key draws as its action's name and an UNBOUND cap. Wrap lays the
+// paragraph out; the caller draws each row's words in its own text face and DrawCaps draws its caps.
+class PDA_RichText ui
+{
+	const CAP_K   = 1.2;	// a cap's height in text lines
+	const ROW_GAP = 3.0;	// above and below a row holding a cap, cap design units
+	const HUG_GAP = 2.0;	// between a cap and the punctuation against it
+
+	enum EBit
+	{
+		BIT_TEXT,
+		BIT_KEY,
+		BIT_CONTROL,
+	}
+
+	Array<int> kinds;
+	Array<String> words;	// a text run, a key's engine name, or a control's word
+	Array<double> xs;
+	Array<int> rows;
+	Array<bool> capped;		// per row
+
+	double lineH;			// a text line, pixels
+	double capU;			// the unit the caps draw at
+
+	// Whether `s` holds an input to draw.
+	clearscope static bool Marked(String s)
+	{
+		return s.IndexOf("[") >= 0 || s.IndexOf("{") >= 0;
+	}
+
+	// `scl` is the text's draw scale, `room` pixels, `game` names an unbound command the game's way.
+	ui static PDA_RichText Wrap(Font f, PDA_Skin sk, String s, double room, double scl, CSH_Armory game = null)
+	{
+		let t = new("PDA_RichText");
+		t.lineH = f.GetHeight() * scl;
+		t.capU = t.lineH * CAP_K / PDA_Keycap.CAP_H;
+
+		Array<String> tokens;
+		s.Split(tokens, " ", TOK_SKIPEMPTY);
+
+		double space = f.StringWidth(" ") * scl;
+		double x = 0;
+		int row = 0;
+
+		t.capped.Push(false);
+
+		for(int i = 0; i < tokens.Size(); i++)
+		{
+			Array<int> k;
+			Array<String> w;
+			Parse(tokens[i], k, w, game);
+
+			double wide = 0;
+			for(int p = 0; p < k.Size(); p++)
+				wide += t.BitWidth(f, sk, k[p], w[p], scl) + (p > 0 ? HUG_GAP * t.capU : 0);
+
+			if(x > 0 && x + space + wide > room)
+			{
+				x = 0;
+				row++;
+				t.capped.Push(false);
+			}
+
+			for(int p = 0; p < k.Size(); p++)
+			{
+				int last = t.kinds.Size() - 1;
+
+				// Words in a row are one run, so the face sets their spacing.
+				if(p == 0 && x > 0 && k[p] == BIT_TEXT && last >= 0 && t.kinds[last] == BIT_TEXT)
+				{
+					t.words[last] = t.words[last] .. " " .. w[p];
+					x = t.xs[last] + f.StringWidth(t.words[last]) * scl;
+					continue;
+				}
+
+				if(p > 0) x += HUG_GAP * t.capU;
+				else if(x > 0) x += space;
+
+				t.kinds.Push(k[p]);
+				t.words.Push(w[p]);
+				t.xs.Push(x);
+				t.rows.Push(row);
+
+				if(k[p] != BIT_TEXT) t.capped[row] = true;
+
+				x += t.BitWidth(f, sk, k[p], w[p], scl);
+			}
+		}
+
+		return t;
+	}
+
+	// One space-free token as its parts: "[+attack]," is a key and a comma.
+	private ui static void Parse(String token, out Array<int> k, out Array<String> w, CSH_Armory game)
+	{
+		String rest = token;
+
+		while(rest.Length() > 0)
+		{
+			int key = rest.IndexOf("[");
+			int word = rest.IndexOf("{");
+			int open = key < 0 || (word >= 0 && word < key) ? word : key;
+			int close = open < 0 ? -1 : rest.IndexOf(open == key ? "]" : "}", open + 1);
+
+			// No mark, or one with nothing to name: plain text.
+			if(close <= open + 1)
+			{
+				k.Push(BIT_TEXT);
+				w.Push(rest);
+				return;
+			}
+
+			if(open > 0)
+			{
+				k.Push(BIT_TEXT);
+				w.Push(rest.Left(open));
+			}
+
+			String name = rest.Mid(open + 1, close - open - 1);
+
+			if(open == key)
+			{
+				Array<String> bound;
+				PDA_Keycap.ShownFor(name, bound);
+
+				// Unbound, the cap alone would not say what to bind.
+				if(bound.Size() == 0)
+				{
+					k.Push(BIT_TEXT);
+					w.Push(ActionName(name, game) .. " ");
+				}
+
+				k.Push(BIT_KEY);
+				w.Push(bound.Size() > 0 ? bound[0] : "UNBOUND");
+			}
+			else
+			{
+				k.Push(BIT_CONTROL);
+				w.Push(name);
+			}
+
+			rest = rest.Mid(close + 1);
+		}
+	}
+
+	// The game's KEYCONF name for a command, else the engine action's, else the command.
+	private ui static String ActionName(String cmd, CSH_Armory game)
+	{
+		String own = game ? game.MenuLabel(cmd, "") : "";
+		if(own.Length() > 0) return own;
+
+		String c = cmd.MakeLower();
+
+		if(c == "+attack")    return "Fire";
+		if(c == "+altattack") return "Alt-fire";
+		if(c == "+reload")    return "Reload";
+		if(c == "+zoom")      return "Zoom";
+		if(c == "+crouch")    return "Crouch";
+		if(c == "+jump")      return "Jump";
+		if(c == "+use")       return "Use";
+		if(c == "+forward")   return "Forward";
+		if(c == "+back")      return "Back";
+		if(c == "+moveleft")  return "Strafe left";
+		if(c == "+moveright") return "Strafe right";
+		if(c == "+pda_layout") return "Layout";
+
+		return cmd;
+	}
+
+	private double BitWidth(Font f, PDA_Skin sk, int kind, String word, double scl) const
+	{
+		if(kind == BIT_KEY) return PDA_Keycap.WidthOf(f, word, capU, sk);
+		if(kind == BIT_CONTROL) return PDA_Keycap.ControlWidth(f, word, capU, sk);
+
+		return f.StringWidth(word) * scl;
+	}
+
+	int RowCount() const { return capped.Size(); }
+
+	double RowHeight(int row) const
+	{
+		return capped[row] ? (PDA_Keycap.CAP_H + ROW_GAP * 2) * capU : lineH;
+	}
+
+	// Whether bit i is a run of text on `row`.
+	bool TextOn(int i, int row) const { return rows[i] == row && kinds[i] == BIT_TEXT; }
+
+	// The top to draw a run at, on a row whose top is y: on a capped row its capitals center on the caps.
+	double TextTop(Font f, double scl, int row, double y) const
+	{
+		return capped[row] ? PDA_Text.MidTop(f, scl, y, RowHeight(row)) : y;
+	}
+
+	void DrawCaps(Font f, PDA_Skin sk, int row, double x, double y, double alpha)
+	{
+		if(alpha <= 0.01) return;
+
+		double top = y + ROW_GAP * capU;
+
+		for(int i = 0; i < kinds.Size(); i++)
+		{
+			if(rows[i] != row) continue;
+
+			if(kinds[i] == BIT_KEY) PDA_Keycap.Draw(f, sk, words[i], x + xs[i], top, capU, alpha);
+			else if(kinds[i] == BIT_CONTROL) PDA_Keycap.Control(f, sk, words[i], x + xs[i], top, capU, alpha);
+		}
+	}
+}

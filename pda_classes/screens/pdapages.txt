@@ -47,9 +47,6 @@ class PDA_Pages : Service
 				.. "|TEXT;Wheel: zoom"
 				.. "|TEXT;WASD: pan"
 				.. "|RULE;|TEXT;On the automap:"
-				.. "|KEYS;Hold to navigate=togglemap"
-				.. "|TEXT;Held: the mouse orbits or pans, the wheel zooms."
-				.. "|TEXT;V: 3D or flat. M: style. 1-6: layers. F: follow. 0: reset."
 				.. "|KEYS;Monsters=pda_mapmonsters,Items=pda_mapitems,Keys=pda_mapkeys"
 				.. Clip("map");
 
@@ -61,7 +58,7 @@ class PDA_Pages : Service
 		if(s == "pda.layout" && PDA_TabLayout.SHIPS != 0)
 			return "HEAD;LAYOUT"
 				.. "|TEXT;Drag on the game: move the HUD element picked in the panel. Wheel: size it."
-				.. "|TEXT;E: edit it in play. Hold Layout: the mouse moves it, the wheel sizes it. Esc: done."
+				.. "|TEXT;E: edit it in play. Hold [+pda_layout]: the mouse moves it, the wheel sizes it. Esc: done."
 				.. "|TEXT;IN PLAY: E pins a setting. Lower and Raise step it in play."
 				.. "|TEXT;CONTROLLER: the squares show each stick. In a level the look stick turns the view; monsters wait."
 				.. "|TEXT;P: move the panel left, center or right."

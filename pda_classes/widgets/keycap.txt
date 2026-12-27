@@ -4,7 +4,8 @@
 // c_bind.cpp:144-150; UZDoom 5 adds Paddle_1-4, Guide, Pad_Misc and Pad_Touchpad, uzdoom.pk3
 // zscript/engine/inputevents.zs), so each style labels the same position.
 // A command bound on both shows the kind pda_key_icons picks (PadShown).
-// Shapes are filled rows; uzdoom.pk3 has no pad glyphs (one "pad" hit, a source file).
+// Shapes are filled rows, or the skin's padArt strips (PDA_PadArt); uzdoom.pk3 has no pad glyphs (one "pad"
+// hit, a source file).
 class PDA_Keycap ui
 {
 	// Design units.
@@ -90,6 +91,9 @@ class PDA_Keycap ui
 
 		Array<int> keys;
 		Bindings.GetAllKeysForCommand(keys, command);
+
+		// Crouch may be bound only as the toggle.
+		if(keys.Size() == 0 && command ~== "+crouch") Bindings.GetAllKeysForCommand(keys, "crouch");
 
 		for(int i = 0; i < keys.Size(); i++)
 		{
@@ -289,7 +293,96 @@ class PDA_Keycap ui
 		double scl = PDA_Text.Scale(f, TEXT_PX, u);
 		double pad = kind == KIND_KEY ? EndPad(sk, u) : PAD * u;
 
-		return f.StringWidth(GlyphOf(key)) * scl + pad * 2;
+		double w = f.StringWidth(GlyphOf(key)) * scl + pad * 2;
+
+		if(kind == KIND_PAD && HiFi(sk) && ShoulderCell(key) >= 0)
+			w = max(w, CAP_H * u * PDA_PadArt.SHOULDER_K);
+
+		return w;
+	}
+
+	private ui static bool HiFi(PDA_Skin sk)
+	{
+		return sk && sk.padArt.Length() > 0;
+	}
+
+	// The strip cell of a shoulder or trigger, -1 for any other key.
+	private clearscope static int ShoulderCell(String key)
+	{
+		String k = key.MakeLower();
+
+		if(k == "lshoulder") return PDA_PadArt.CELL_BUMP_L;
+		if(k == "rshoulder") return PDA_PadArt.CELL_BUMP_R;
+		if(k == "ltrigger")  return PDA_PadArt.CELL_TRIG_L;
+		if(k == "rtrigger")  return PDA_PadArt.CELL_TRIG_R;
+
+		return -1;
+	}
+
+	// A controller button from the skin's strips, filling the box (x, y, w, h).
+	private ui static void Art(PDA_Skin sk, String key, int kind, double x, double y, double w, double h,
+							   double alpha)
+	{
+		String k = key.MakeLower();
+		int face = FaceIndex(k);
+		int st = PadStyle();
+
+		switch(kind)
+		{
+			case KIND_FACE:
+			{
+				int cell = st == PAD_XBOX ? PDA_PadArt.CELL_XBOX + face
+						 : st == PAD_PLAYSTATION ? PDA_PadArt.CELL_PS + face : PDA_PadArt.CELL_FACE;
+
+				PDA_PadArt.Square(sk, cell, x, y, w, h, alpha);
+				break;
+			}
+
+			case KIND_MARK:
+			{
+				int cell = k == "pad_start" ? (st == PAD_NINTENDO ? PDA_PadArt.CELL_PLUS : PDA_PadArt.CELL_MENU)
+											: (st == PAD_NINTENDO ? PDA_PadArt.CELL_MINUS : PDA_PadArt.CELL_VIEW);
+
+				PDA_PadArt.Square(sk, cell, x, y, w, h, alpha);
+				break;
+			}
+
+			case KIND_DPAD:
+			{
+				String arms = ArmsOf(key);
+
+				PDA_PadArt.Square(sk, PDA_PadArt.CELL_DPAD, x, y, w, h, alpha);
+
+				if(arms.IndexOf("U") >= 0) PDA_PadArt.Square(sk, PDA_PadArt.CELL_ARM,     x, y, w, h, alpha);
+				if(arms.IndexOf("D") >= 0) PDA_PadArt.Square(sk, PDA_PadArt.CELL_ARM + 1, x, y, w, h, alpha);
+				if(arms.IndexOf("L") >= 0) PDA_PadArt.Square(sk, PDA_PadArt.CELL_ARM + 2, x, y, w, h, alpha);
+				if(arms.IndexOf("R") >= 0) PDA_PadArt.Square(sk, PDA_PadArt.CELL_ARM + 3, x, y, w, h, alpha);
+				break;
+			}
+
+			case KIND_STICK:
+			{
+				// "lstickup" keeps "up"; a press (lthumb) and a bare stick have no way.
+				String way = k.IndexOf("stick") == 1 ? k.Mid(6) : "";
+
+				PDA_PadArt.Square(sk, way.Length() > 0 ? PDA_PadArt.CELL_PUSH : PDA_PadArt.CELL_STICK,
+								  x, y, w, h, alpha);
+
+				if(way.IndexOf("up") >= 0)    PDA_PadArt.Square(sk, PDA_PadArt.CELL_WAY,     x, y, w, h, alpha);
+				if(way.IndexOf("down") >= 0)  PDA_PadArt.Square(sk, PDA_PadArt.CELL_WAY + 1, x, y, w, h, alpha);
+				if(way.IndexOf("left") >= 0)  PDA_PadArt.Square(sk, PDA_PadArt.CELL_WAY + 2, x, y, w, h, alpha);
+				if(way.IndexOf("right") >= 0) PDA_PadArt.Square(sk, PDA_PadArt.CELL_WAY + 3, x, y, w, h, alpha);
+				break;
+			}
+
+			default:
+			{
+				int cell = ShoulderCell(key);
+
+				PDA_PadArt.Wide(sk, cell >= 0 ? cell : PDA_PadArt.CELL_PLATE, x, y, w, h, alpha);
+				break;
+			}
+		}
 	}
 
 	// The whole row of caps for one command, for the device shown, including the gaps.
@@ -326,7 +419,18 @@ class PDA_Keycap ui
 		double by = floor(y + (h - bh) * 0.5);
 		double tk = 1.0;
 
-		switch(kind)
+		if(kind != KIND_KEY && HiFi(sk))
+		{
+			// The art is smooth, so it takes the slot itself, not the block grid.
+			bx = floor(x);
+			by = floor(y);
+			bw = floor(w);
+			bh = floor(h);
+			if(kind == KIND_STICK) tk = STICK_TEXT_K;
+
+			Art(sk, key, kind, bx, by, bw, bh, alpha);
+		}
+		else switch(kind)
 		{
 			case KIND_FACE:
 			case KIND_MARK:
@@ -351,7 +455,8 @@ class PDA_Keycap ui
 				break;
 		}
 
-		String pic = PictureOf(key);
+		// The strips carry their own symbols.
+		String pic = kind != KIND_KEY && HiFi(sk) ? "" : PictureOf(key);
 		if(pic.Length() > 0) Symbol(pic, SymbolColorOf(key), bx, by, bw, bh, alpha);
 
 		String g = GlyphOf(key);
@@ -393,26 +498,28 @@ class PDA_Keycap ui
 	}
 
 	// A control: an input with no key of its own, such as Run, which Always Run may hold. Its width.
-	ui static double ControlWidth(Font f, String word, double u)
+	ui static double ControlWidth(Font f, String word, double u, PDA_Skin sk = null)
 	{
-		return f ? f.StringWidth(word) * PDA_Text.Scale(f, TEXT_PX, u) + PAD * u * 2 : 0;
+		return f ? f.StringWidth(word) * PDA_Text.Scale(f, TEXT_PX, u) + EndPad(sk, u) * 2 : 0;
 	}
 
-	// A control drawn as an outline in the skin's control form with its word in the accent, so it reads apart
-	// from a key's filled cap. Returns the width it took.
+	// A control, its word in the accent so it reads apart from a key: on the skin's chip art, else an outline in
+	// the skin's control form. Returns the width it took.
 	ui static double Control(Font f, PDA_Skin sk, String word, double x, double y, double u, double alpha = 1.0)
 	{
 		if(!f || !sk) return 0;
 
-		double w = ControlWidth(f, word, u);
+		double w = ControlWidth(f, word, u, sk);
 		double px = max(2.0, floor(PIXEL * u));
 		double bw = max(px * 3, Snap(w, px));
 		double bh = max(px * 3, Snap(CAP_H * u, px));
 		double bx = floor(x + (w - bw) * 0.5);
 		double by = floor(y + (CAP_H * u - bh) * 0.5);
 
-		PDA_Chrome.Body(bx, by, bw, bh, u, sk, sk.accentDim, 0.16 * alpha, sk.accent, 0.9 * alpha, false,
-						max(1.0, floor(2.0 * u)));
+		if(sk.chipArt) sk.chipArt.Draw(bx, by, bw, bh, u, alpha);
+		else
+			PDA_Chrome.Body(bx, by, bw, bh, u, sk, sk.accentDim, 0.16 * alpha, sk.accent, 0.9 * alpha, false,
+							max(1.0, floor(2.0 * u)));
 
 		double scl = PDA_Text.Scale(f, TEXT_PX, u);
 

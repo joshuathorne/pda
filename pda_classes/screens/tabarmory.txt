@@ -791,7 +791,7 @@ class PDA_TabArmory : PDA_GridTab
 
 		PDA_Text.Draw(f, last .. " -", box.x, PDA_Text.MidTop(f, scl, yy, PDA_Legend.Height(u)), Font.CR_GRAY,
 					  scl, false, a);
-		PDA_Keycap.Draw(f, Sk(), key, box.x, yy + lh, u, a);
+		PDA_Keycap.Draw(f, Sk(), PDA_Legend.Shown(key), box.x, yy + lh, u, a);
 
 		return yy + 2 * lh;
 	}
@@ -803,7 +803,7 @@ class PDA_TabArmory : PDA_GridTab
 		PDA_Keycap.ShownFor(cmd, names);
 
 		what.Push(verb);
-		keys.Push(names.Size() > 0 ? names[0] : "UNBOUND");
+		keys.Push(PDA_Legend.Bound(names.Size() > 0 ? names[0] : "UNBOUND"));
 	}
 
 	const GROUP_SCL = 0.22;
@@ -877,7 +877,34 @@ class PDA_TabArmory : PDA_GridTab
 
 		for(int k = 0; k < rack.NoteCount(shown, axis, anchor); k++)
 		{
-			let lines = f.BreakLines(rack.NoteAt(shown, axis, k, anchor), int(box.w / ps));
+			String note = rack.NoteAt(shown, axis, k, anchor);
+
+			if(PDA_RichText.Marked(note))
+			{
+				let t = PDA_RichText.Wrap(f, Sk(), note, box.w, ps, rack);
+
+				for(int r = 0; r < t.RowCount(); r++)
+				{
+					if(yy > box.Bottom()) return yy;
+
+					if(!measuring)
+					{
+						// Caps dim with a locked mode's lines.
+						t.DrawCaps(f, Sk(), r, box.x, yy, col == Font.CR_DARKGRAY ? a * 0.5 : a);
+
+						for(int i = 0; i < t.kinds.Size(); i++)
+							if(t.TextOn(i, r))
+								page.PText(f, t.words[i], box.x + t.xs[i], t.TextTop(f, ps, r, yy), col, scl, false, a);
+					}
+
+					yy += t.RowHeight(r);
+				}
+
+				yy += 6 * u;
+				continue;
+			}
+
+			let lines = f.BreakLines(note, int(box.w / ps));
 
 			for(int i = 0; i < lines.Count(); i++)
 			{

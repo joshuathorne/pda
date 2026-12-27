@@ -160,7 +160,7 @@ class PDA_MoveChain ui
 
 	private double InputWidth(Font f, PDA_Skin sk, int i, double u)
 	{
-		if(kinds[i] == STEP_CONTROL) return PDA_Keycap.ControlWidth(f, words[i], u);
+		if(kinds[i] == STEP_CONTROL) return PDA_Keycap.ControlWidth(f, words[i], u, sk);
 
 		Array<String> names;
 		PDA_Keycap.ShownFor(words[i], names);

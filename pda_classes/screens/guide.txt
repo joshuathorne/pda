@@ -665,9 +665,9 @@ class PDA_Guide ui
 								  PDA_Text.Scale(f, HEAD_PX, u), a, u);
 			}
 			else if(kind == "TEXT")
-				y = Para(PDA_Page.ReadFace(f), arg, x, y, w, u, TEXT_PX, Font.CR_WHITE, a);
+				y = Para(PDA_Page.ReadFace(f), sk, arg, x, y, w, u, TEXT_PX, Font.CR_WHITE, a);
 			else if(kind == "NOTE")
-				y = Para(PDA_Page.ReadFace(f), arg, x, y, w, u, NOTE_PX, Font.CR_DARKGRAY, 0.9 * a);
+				y = Para(PDA_Page.ReadFace(f), sk, arg, x, y, w, u, NOTE_PX, Font.CR_DARKGRAY, 0.9 * a);
 			else if(kind == "KEYS" || kind == "MOVE")
 			{
 				// Adjacent KEYS and MOVE blocks share one key column and the spacing of one block.
@@ -948,10 +948,26 @@ class PDA_Guide ui
 	}
 
 	// One wrapped paragraph at `px` design units tall.
-	private double Para(Font f, String s, double x, double y, double w,
+	private double Para(Font f, PDA_Skin sk, String s, double x, double y, double w,
 						double u, double px, int col, double alpha)
 	{
-		return PDA_Text.Para(f, s, x, y, w, col, PDA_Text.Scale(f, px, u), alpha, u);
+		double scl = PDA_Text.Scale(f, px, u);
+
+		if(!f || !PDA_RichText.Marked(s)) return PDA_Text.Para(f, s, x, y, w, col, scl, alpha, u);
+
+		let t = PDA_RichText.Wrap(f, sk, s, w, scl);
+
+		for(int r = 0; r < t.RowCount(); r++)
+		{
+			t.DrawCaps(f, sk, r, x, y, alpha);
+
+			for(int i = 0; i < t.kinds.Size(); i++)
+				if(t.TextOn(i, r)) PDA_Text.Draw(f, t.words[i], x + t.xs[i], t.TextTop(f, scl, r, y), col, scl, false, alpha);
+
+			y += t.RowHeight(r);
+		}
+
+		return y + PDA_Text.PARA_GAP * u;
 	}
 
 	private double Picture(Font f, String path, double x, double y, double w,
@@ -995,6 +1011,6 @@ class PDA_Guide ui
 	// Draws `text` in place of an asset that cannot be shown.
 	private double Warn(Font f, String text, double x, double y, double w, double u)
 	{
-		return Para(f, text, x, y, w, u, NOTE_PX, Font.CR_BRICK, 0.9);
+		return PDA_Text.Para(f, text, x, y, w, Font.CR_BRICK, PDA_Text.Scale(f, NOTE_PX, u), 0.9, u);
 	}
 }

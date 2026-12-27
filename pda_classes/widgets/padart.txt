@@ -1,0 +1,127 @@
+// PDA_PadArt: a controller button from the skin's padArt strips, for PDA_Keycap. A strip is one row of square
+// cells at one height (tools/make_padart.py, CELLS); the labels are the caller's.
+class PDA_PadArt ui
+{
+	enum ECell
+	{
+		CELL_FACE,
+		CELL_XBOX,					// A, B, X, Y
+		CELL_PS        = 5,			// cross, circle, square, triangle
+		CELL_MENU      = 9,
+		CELL_VIEW,
+		CELL_PLUS,
+		CELL_MINUS,
+		CELL_DPAD,
+		CELL_ARM,					// up, down, left, right
+		CELL_STICK     = 18,
+		CELL_PUSH,
+		CELL_WAY,					// up, down, left, right
+		CELL_PLATE     = 24,
+		CELL_BUMP_L,
+		CELL_BUMP_R,
+		CELL_TRIG_L,
+		CELL_TRIG_R,
+		CELL_COUNT
+	}
+
+	// A plate's end, as a share of its height: past every cut and slope, so only flat art stretches.
+	const END_K = 0.4;
+
+	// A shoulder or trigger is at least this many heights wide.
+	const SHOULDER_K = 1.35;
+
+	// The strip heights, the generator's SIZES; 0 past the last.
+	private clearscope static int Rung(int i)
+	{
+		switch(i)
+		{
+			case 0: return 24;
+			case 1: return 28;
+			case 2: return 32;
+			case 3: return 40;
+			case 4: return 48;
+			case 5: return 56;
+			case 6: return 64;
+			case 7: return 80;
+			case 8: return 96;
+		}
+
+		return 0;
+	}
+
+	// The tallest strip not much above `h`.
+	private clearscope static int SizeFor(double h)
+	{
+		int s = Rung(0);
+
+		for(int i = 1; Rung(i) > 0; i++)
+			if(Rung(i) <= h * 1.05) s = Rung(i);
+
+		return s;
+	}
+
+	private ui static TextureID Strip(String stem, int size)
+	{
+		return TexMan.CheckForTexture(String.Format("%s%d.png", stem, size), TexMan.Type_Any);
+	}
+
+	// Every strip of a padArt stem is there.
+	ui static bool Complete(String stem)
+	{
+		for(int i = 0; Rung(i) > 0; i++)
+		{
+			int size = Rung(i);
+			TextureID t = Strip(stem, size);
+			if(!t.IsValid()) return false;
+
+			Vector2 sz = TexMan.GetScaledSize(t);
+			if(int(sz.x) != size * CELL_COUNT || int(sz.y) != size) return false;
+		}
+
+		return true;
+	}
+
+	private ui static void Part(TextureID t, double sx, double sw, int size, double x, double y, double w, double h,
+								double alpha)
+	{
+		if(w < 0.5) return;
+
+		Screen.DrawTexture(t, false, x, y,
+						   DTA_DestWidthF, w, DTA_DestHeightF, h, DTA_TopLeft, true,
+						   DTA_SrcX, sx, DTA_SrcY, 0.0, DTA_SrcWidth, sw, DTA_SrcHeight, double(size),
+						   DTA_Alpha, alpha);
+	}
+
+	// One square cell centered in the box, pixel for pixel where a strip fits.
+	ui static void Square(PDA_Skin sk, int cell, double x, double y, double w, double h, double alpha)
+	{
+		int size = SizeFor(h);
+		TextureID t = Strip(sk.padArt, size);
+		if(!t.IsValid()) return;
+
+		// Outside the ladder the nearest strip scales to the box.
+		double side = (h < size || h > size * 1.25) ? floor(h) : size;
+
+		Part(t, cell * size, size, size, floor(x + (w - side) * 0.5), floor(y + (h - side) * 0.5), side, side, alpha);
+	}
+
+	// A plate cell as wide as the box: its two ends at their own shape, the middle stretched.
+	ui static void Wide(PDA_Skin sk, int cell, double x, double y, double w, double h, double alpha)
+	{
+		int size = SizeFor(h);
+		TextureID t = Strip(sk.padArt, size);
+		if(!t.IsValid()) return;
+
+		double tall = (h < size || h > size * 1.25) ? floor(h) : size;
+		double end = floor(size * END_K);
+		double cap = min(floor(end * tall / size), floor(w * 0.5));
+		double bx = floor(x);
+		double by = floor(y + (h - tall) * 0.5);
+		double wide = floor(w);
+		double src = cell * size;
+
+		Part(t, src, end, size, bx, by, cap, tall, alpha);
+		Part(t, src + end, size - end * 2, size, bx + cap, by, wide - cap * 2, tall, alpha);
+		Part(t, src + size - end, end, size, bx + wide - cap, by, cap, tall, alpha);
+	}
+}
