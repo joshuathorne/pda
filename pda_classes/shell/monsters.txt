@@ -172,6 +172,7 @@ class PDA_Monsters
 		int n = cn.Length();
 		if(PDA_Presence.Brutality() && n > 2 && cn.Mid(n - 2) == "GK") n -= 2;
 
+
 		String s;
 
 		for(int i = 0; i < n; i++)
@@ -195,16 +196,20 @@ class PDA_Monsters
 	clearscope static String NameOf(class<Actor> c)
 	{
 		String t = GetDefaultByType(c).GetTag(" ");
-		if(Untagged(t))
+		if(Untagged(t) || Inherited(c, t))
 		{
+			// A DECORATE class defined a second time is renamed "Name@archive@path" (gzdoom-rt
+			// thingdef_parse.cpp:97-100); its name is the part before the "@" (After Doom's Fallen under PB).
 			String cn = String.Format("%s", c.GetClassName());
+			int at = cn.IndexOf("@");
+			if(at > 0) cn = cn.Left(at);
 			class<Actor> was = Actor.GetReplacee(c);
 			String wn = String.Format("%s", was.GetClassName());
 			String wt = GetDefaultByType(was).GetTag(" ");
 
 			bool standIn = was != c && GetDefaultByType(c).bIsMonster && !Untagged(wt)
 				&& cn.MakeLower().IndexOf(wn.MakeLower()) >= 0;
-			t = standIn ? wt : Words(cn);
+			t = standIn ? wt : Words(Unnumbered(c, cn));
 		}
 
 		// Brutal Wolfenstein ends some Tags with their slot: "Browning Automatic Rifle(Slot 4)".
@@ -213,6 +218,67 @@ class PDA_Monsters
 		if(slot > 0) t = t.Left(slot);
 		t.StripLeftRight();
 		return t;
+	}
+
+	// A tag the class takes from its parent, on an enemy with its own look and a name of its own: After Doom's
+	// Thamuz extends the Cyberdemon with no Tag (Actors/Monsters/Boss/Thamuz/Thamuz.dec). A class drawn with its
+	// parent's sprite is the parent's monster and keeps the tag (After Doom's VaronOfHell, BOSS frames), as does
+	// a body that only plays out a death (PB's ImpVar1DyingOfBloodLoss is a Vicious Imp).
+	private clearscope static bool Inherited(class<Actor> c, String t)
+	{
+		class<Actor> up = (class<Actor>)(c.GetParentClass());
+		if(!up || GetDefaultByType(up).GetTag(" ") != t || !Real(c)) return false;
+
+		String cn = String.Format("%s", c.GetClassName()), un = String.Format("%s", up.GetClassName());
+		cn = cn.MakeLower();
+		if(cn.IndexOf(un.MakeLower()) >= 0 || SharesWord(cn, StringTable.Localize(t, false))) return false;
+
+		String own = PDA_SpriteFrame.FromClass(c);
+		return own.Length() >= 4 && !SameLook(c, up);
+	}
+
+	// A word of the tag, four letters or more, is in the lowercase class name: PB_Mastermind keeps
+	// "Spider Mastermind".
+	private clearscope static bool SharesWord(String cn, String tag)
+	{
+		Array<String> w;
+		tag.MakeLower().Split(w, " ", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < w.Size(); i++)
+			if(w[i].Length() >= 4 && cn.IndexOf(w[i]) >= 0) return true;
+
+		return false;
+	}
+
+	// The class name without a copy's number: After Doom's ZombieScientist2 is drawn as its ZombieScientist and
+	// reads as it. A numbered class with a look of its own keeps the number (PB_PistolZombieman2 wears a
+	// helmet, ZombieManHelmetPistol.zc), as does a number after a capital (AD_ArachnotronMK2).
+	private clearscope static String Unnumbered(class<Actor> c, String cn)
+	{
+		int n = cn.Length();
+		String tail = "";
+		if(PDA_Presence.Brutality() && n > 2 && cn.Mid(n - 2) == "GK")
+		{
+			n -= 2;
+			tail = "GK";
+		}
+
+		int d = n;
+		while(d > 1 && cn.ByteAt(d - 1) >= 48 && cn.ByteAt(d - 1) <= 57) d--;
+		if(d == n || cn.ByteAt(d - 1) < 97 || cn.ByteAt(d - 1) > 122) return cn;
+
+		String stem = cn.Left(d);
+		class<Actor> base = stem .. tail;
+		if(!base) base = stem;
+
+		return base && base != c && SameLook(base, c) ? stem .. tail : cn;
+	}
+
+	// Two classes drawn with one sprite.
+	private clearscope static bool SameLook(class<Actor> a, class<Actor> b)
+	{
+		String sa = PDA_SpriteFrame.FromClass(a), sb = PDA_SpriteFrame.FromClass(b);
+		return sa.Length() >= 4 && sb.Length() >= 4 && sa.Left(4) == sb.Left(4);
 	}
 
 	private clearscope static bool Untagged(String t)

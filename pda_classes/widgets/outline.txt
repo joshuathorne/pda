@@ -76,7 +76,8 @@ class PDA_Outline ui
 
 			String k = w[0].MakeLower();
 
-			if(k == "path" && w.Size() > 1) path = w[1];
+			// The engine ends a Path with "/" (models.cpp, ParseModelDefLump).
+			if(k == "path" && w.Size() > 1) path = w[1].Mid(w[1].Length() - 1) == "/" ? w[1] : w[1] .. "/";
 			else if(k == "model" && w.Size() > 2)
 			{
 				int n = w[1].ToInt();
@@ -104,21 +105,48 @@ class PDA_Outline ui
 		return scale, yaw;
 	}
 
-	// A line's words: quotes kept out, `//` ends it.
+	// A line's words, a quoted one whole and without its quotes (After Doom's Path "models/Icon of Sin");
+	// `//` outside quotes ends the line.
 	private clearscope static void Words(String line, out Array<String> w)
 	{
 		w.Clear();
 
-		int cut = line.IndexOf("//");
-		if(cut >= 0) line = line.Left(cut);
+		String word = "";
+		bool quoted = false, has = false;
+		int len = line.Length();
 
-		line.Replace("\t", " ");
-		line.Replace("\r", " ");
-		line.Replace("\"", " ");
+		for(int i = 0; i < len; i++)
+		{
+			int ch = line.ByteAt(i);
 
-		Array<String> parts;
-		line.Split(parts, " ", TOK_SKIPEMPTY);
-		for(int i = 0; i < parts.Size(); i++) w.Push(parts[i]);
+			// A closing quote ends its word, an empty one too.
+			if(ch == 34)
+			{
+				if(quoted)
+				{
+					w.Push(word);
+					word = "";
+					has = false;
+				}
+				quoted = !quoted;
+				continue;
+			}
+
+			if(!quoted && ch == 47 && i + 1 < len && line.ByteAt(i + 1) == 47) break;
+
+			if(!quoted && (ch == 32 || ch == 9 || ch == 13))
+			{
+				if(has) w.Push(word);
+				word = "";
+				has = false;
+				continue;
+			}
+
+			word.AppendCharacter(ch);
+			has = true;
+		}
+
+		if(has) w.Push(word);
 	}
 
 	private clearscope static int I32(String s, int o)
