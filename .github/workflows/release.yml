@@ -1,0 +1,100 @@
+# Builds the mod's pk3 from a version tag on master and attaches it to that tag's GitHub release.
+#
+# Push a tag on master (git tag v1.1 master && git push origin v1.1), or publish a release on master in the
+# GitHub UI, and the release gets the pk3.
+# To build a tag that already exists, run this workflow from the Actions tab and enter the tag.
+#
+# Generated from Tools/release-workflow/release.yml by Tools/release-workflow/install.py; edit it there.
+
+name: Release pk3
+
+on:
+  push:
+    tags: ['v*']
+  # A release published in the GitHub UI, on a new tag or one already pushed.
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag to build, for example v1.0
+        required: true
+
+permissions:
+  contents: write
+
+# A UI release on a new tag fires both the tag push and the release; the second run waits and replaces the pk3.
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  PK3_NAME: pda
+  TAG: ${{ inputs.tag || github.ref_name }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check the tag is on master
+        run: |
+          git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || { echo "::error::No tag $TAG."; exit 1; }
+          git merge-base --is-ancestor "$TAG^{commit}" origin/master || { echo "::error::$TAG is not on master."; exit 1; }
+
+      # The tag's tracked files only, without the repository's own tooling.
+      - name: Export the tag
+        run: |
+          src="$RUNNER_TEMP/src"
+          mkdir -p "$src"
+          git archive "$TAG" | tar -x -C "$src"
+          rm -rf "$src/.github" "$src/.claude" "$src/.vscode"
+          find "$src" -type f \( -name CLAUDE.md -o -name AGENTS.md -o -name .gitignore -o -name .gitattributes \) -delete
+          echo "SRC=$src" >> "$GITHUB_ENV"
+
+      - name: Pack
+        run: |
+          mkdir -p dist
+          cd "$SRC"
+          python tools/pack.py . "$GITHUB_WORKSPACE/dist/$PK3_NAME-$TAG.pk3"
+
+      - name: Check the pk3 holds mod files only
+        run: |
+          python - "dist/$PK3_NAME-$TAG.pk3" <<'EOF'
+          import sys, zipfile
+
+          TOOLING_DIRS = ('tools/', '.github/', '.claude/', '.vscode/', '__pycache__/')
+          TOOLING_FILES = {'claude.md', 'agents.md', '.gitignore', '.gitattributes'}
+          TOOLING_EXT = ('.py', '.pyc', '.ps1', '.sh', '.bat', '.cmd', '.pk3', '.zip', '.wad', '.log')
+
+          names = zipfile.ZipFile(sys.argv[1]).namelist()
+          bad = [n for n in names
+                 if n.lower().startswith(TOOLING_DIRS) or '/__pycache__/' in n
+                 or n.rsplit('/', 1)[-1].lower() in TOOLING_FILES or n.lower().endswith(TOOLING_EXT)]
+          for n in bad:
+              print('::error::Tooling file in the pk3: ' + n)
+          print('%d entries, %d tooling' % (len(names), len(bad)))
+          sys.exit(1 if bad else 0)
+          EOF
+
+      # A tag with a hyphen (v0.9-beta) is a pre-release. Rebuilding a tag replaces its pk3.
+      - name: Publish
+        run: |
+          pk3="dist/$PK3_NAME-$TAG.pk3"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$pk3" --clobber
+          else
+            pre=""
+            case "$TAG" in *-*) pre="--prerelease" ;; esac
+            gh release create "$TAG" "$pk3" --verify-tag --title "$TAG" --generate-notes $pre
+          fi
