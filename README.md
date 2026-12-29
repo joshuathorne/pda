@@ -1,6 +1,6 @@
 # PDA
 
-An in-game device for Doom and its mods: a new-game screen with loadouts, a bestiary, armory and equipment list of what you have found, a 3D automap, searchable settings, saves that record their mods, and an autosave.
+A total replacement UI for UZDoom, GZDoom and VKDoom. New-game screen with custom game modes, custom loadouts, a bestiary, armory and equipment lists gated on discovery, 3D automap, searchable settings, saves that record their mods, autosaves and more.
 
 ## Requirements
 
