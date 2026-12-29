@@ -197,7 +197,11 @@ class PDA_Monsters
 		String t = GetDefaultByType(c).GetTag(" ");
 		if(Untagged(t))
 		{
+			// A DECORATE class defined a second time is renamed "Name@archive@path" (gzdoom-rt
+			// thingdef_parse.cpp:97-100); its name is the part before the "@" (After Doom's Fallen under PB).
 			String cn = String.Format("%s", c.GetClassName());
+			int at = cn.IndexOf("@");
+			if(at > 0) cn = cn.Left(at);
 			class<Actor> was = Actor.GetReplacee(c);
 			String wn = String.Format("%s", was.GetClassName());
 			String wt = GetDefaultByType(was).GetTag(" ");
