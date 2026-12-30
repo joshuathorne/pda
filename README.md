@@ -59,6 +59,7 @@ Weapons from other mods get cards too. IN HAND plays each gun's own animations; 
 - Del deletes a save, removes a key from a binding or resets a setting.
 - The speaker in the bottom right corner sets the master volume. Click it or scroll over it for the slider; then click, drag, scroll or use the arrow keys.
 - On a controller, A selects, B goes back, X deletes, Y runs a screen's second action, LB and RB move between tabs, and LT and RT change pages.
+- On the MAP tab, the D-pad pans and the right stick zooms (up and down) and orbits the 3D view (sideways). Controller keys bound under Automap Controls in Customize Controls pan and zoom it too, and replace the right stick's defaults.
 
 On the automap, tap the automap key (Tab) to open or close the map. Hold it to move the map; you can still walk, use and fire. The upper left corner of the map shows both, and lights the second while you hold the key.
 
@@ -66,6 +67,7 @@ On the automap, tap the automap key (Tab) to open or close the map. Hold it to m
 |---|---|
 | Mouse | Orbits in 3D, pans the flat map |
 | Wheel, - and = | Zoom |
+| D-pad, LB and RB | Pan and zoom, as Automap Controls in Customize Controls binds them |
 | V | Flat or 3D |
 | M | Next style |
 | 1 to 6 | Shows or hides a layer |

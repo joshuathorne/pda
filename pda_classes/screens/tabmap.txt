@@ -40,10 +40,12 @@ class PDA_TabMap : PDA_SharedTab
 	// Fraction of the viewport moved per pad press.
 	const PAN_STEP = 0.12;
 
-	// A held key's speed, in viewport heights and degrees a second; how fast a move starts and stops;
-	// the most presses or notches waiting to be moved; and how long a held key lasts with no key event.
+	// A held key's speed, in viewport heights, degrees and zoom steps (ZOOM_STEP) a second; how fast a move
+	// starts and stops; the most presses or notches waiting to be moved; and how long a held key lasts with no
+	// key event.
 	const GLIDE_PAN   =    0.9;
 	const GLIDE_ORBIT =  100.0;
+	const GLIDE_ZOOM  =    4.0;
 	const GLIDE_EASE  =   10.0;
 	const OWED_MAX    =    4.0;
 	const HOLD_MS     = 4000.0;
@@ -62,10 +64,9 @@ class PDA_TabMap : PDA_SharedTab
 	// at the opening 34-degree pitch (measured from a capture).
 	const ORBIT_FIT = 0.62;
 
-	// Degrees of orbit per pixel dragged, and per pad press.
+	// Degrees of orbit per pixel dragged.
 	const DRAG_YAW   = 0.35;
 	const DRAG_PITCH = 0.25;
-	const KEY_ORBIT  = 6.0;
 
 	// Marks, design pixels across; shapes in Mark(). Below 14 the shapes merge at
 	// 2560 wide.
@@ -357,7 +358,7 @@ class PDA_TabMap : PDA_SharedTab
 	// wheel notches still to be moved.
 	private int held;
 	private double heldAt, glideAt;		// MSTimeF
-	private double panX, panY, turnX, turnY;
+	private double panX, panY, turnX, turnY, zoomV;
 	private double owedX, owedY, owedZoom;
 
 	enum EMapKey
@@ -370,6 +371,8 @@ class PDA_TabMap : PDA_SharedTab
 		KEY_RIGHT =  32,
 		KEY_UP    =  64,
 		KEY_DOWN  = 128,
+		KEY_ZIN   = 256,
+		KEY_ZOUT  = 512,
 	}
 
 	// Camera basis, set by SetupCamera and read by ToCam.
@@ -498,7 +501,7 @@ class PDA_TabMap : PDA_SharedTab
 	void Still()
 	{
 		held = 0;
-		panX = panY = turnX = turnY = 0;
+		panX = panY = turnX = turnY = zoomV = 0;
 		owedX = owedY = owedZoom = 0;
 	}
 
@@ -1455,7 +1458,7 @@ class PDA_TabMap : PDA_SharedTab
 		gizHover = InGizmo(mx, my);
 	}
 
-	// Pad presses; the keyboard's arrows come through HeldKey.
+	// D-pad presses pan, in both views; the keyboard's arrows come through HeldKey.
 	override void Nav(int dx, int dy)
 	{
 		if(dx == 0 && dy == 0) return;
@@ -1493,6 +1496,68 @@ class PDA_TabMap : PDA_SharedTab
 
 		heldAt = MSTimeF();
 		return true;
+	}
+
+	// A controller key held for the map: the action its automap bind names (Controls, Automap), so the map
+	// follows the player's binds; the right stick, which the engine leaves unbound there (uzdoom.pk3
+	// engine/commonbinds.txt), zooms up and down and orbits left and right. The D-pad reaches Nav.
+	override bool PadKey(int key, bool down)
+	{
+		String cmd = AutomapBindings.GetBinding(key);
+		int bit = cmd.Length() > 0 ? MapCommandBit(cmd) : StickBit(key);
+
+		if(PDA_Report.On())
+			PDA_Report.Note(String.Format("MAP pad %s %s: bind \"%s\", held bit %d", PDA_Keycap.NameOf(key), down ? "down" : "up", cmd, bit));
+
+		if(bit != 0)
+		{
+			if(down) held |= bit;
+			else     held &= ~bit;
+
+			heldAt = MSTimeF();
+			return true;
+		}
+
+		if(!down) return false;
+
+		// The automap's own presses: am_gobig fits, am_zoom steps by a notch (a wheel bind).
+		if(cmd ~== "am_gobig") { if(ResetView()) Menu.MenuSound("intermission/tick"); return true; }
+
+		if(cmd.Left(8) ~== "am_zoom ")
+		{
+			Zoom(cmd.Mid(8).ToDouble() >= 0 ? 1 : -1);
+			return true;
+		}
+
+		return false;
+	}
+
+	// The right stick where the automap binds it to nothing: up and down zoom; sideways orbits in 3D and pans in
+	// the flat view, as the arrows do.
+	private clearscope static int StickBit(int key)
+	{
+		switch(key)
+		{
+			case InputEvent.Key_Pad_RThumb_Up:    return KEY_ZIN;
+			case InputEvent.Key_Pad_RThumb_Down:  return KEY_ZOUT;
+			case InputEvent.Key_Pad_RThumb_Left:  return KEY_LEFT;
+			case InputEvent.Key_Pad_RThumb_Right: return KEY_RIGHT;
+		}
+
+		return 0;
+	}
+
+	// The held key an automap command stands for: am_pan* pans in both views, am_zoom* zooms.
+	private clearscope static int MapCommandBit(String cmd)
+	{
+		if(cmd ~== "+am_panleft")         return KEY_A;
+		if(cmd ~== "+am_panright")        return KEY_D;
+		if(cmd ~== "+am_panup")           return KEY_W;
+		if(cmd ~== "+am_pandown")         return KEY_S;
+		if(cmd ~== "+am_zoomin")          return KEY_ZIN;
+		if(cmd ~== "+am_zoomout")         return KEY_ZOUT;
+
+		return 0;
 	}
 
 	// -1, 0 or 1 from a pair of held keys.
@@ -1539,13 +1604,12 @@ class PDA_TabMap : PDA_SharedTab
 		owedY -= oy;
 		owedZoom -= oz;
 
-		if(ox != 0 || oy != 0)
-		{
-			if(view3d) Turn(ox * KEY_ORBIT, -oy * KEY_ORBIT);
-			else       Slide(ox * PAN_STEP * vw, -oy * PAN_STEP * vh);
-		}
-
+		if(ox != 0 || oy != 0) Slide(ox * PAN_STEP * vw, -oy * PAN_STEP * vh);
 		if(oz != 0) ZoomBy(oz);
+
+		// A held zoom key glides in and out at GLIDE_ZOOM steps a second.
+		zoomV = Toward(zoomV, Way(KEY_ZIN, KEY_ZOUT), k);
+		if(zoomV != 0 && CanZoom(zoomV > 0 ? 1 : -1)) ZoomBy(zoomV * GLIDE_ZOOM * dt);
 	}
 
 	private clearscope static double Toward(double v, double want, double k)
@@ -3755,12 +3819,62 @@ class PDA_TabMap : PDA_SharedTab
 
 		what.Push(view3d ? "Flat" : "3D");	keys.Push("V");
 		what.Push("Style");					keys.Push("M");
-		what.Push("Pan");					keys.Push(view3d ? "WASD" : "Arrows");
+		what.Push("Pan");					keys.Push(view3d ? "WASD|DPad" : "Arrows");
 		what.Push("Fit");					keys.Push("0");
 
-		if(view3d) { what.Push("Orbit"); keys.Push("Arrows"); }
+		// On a controller the right stick orbits where the automap leaves it unbound (PadKey).
+		String orbit = Joined(PadKeyFor("", InputEvent.Key_Pad_RThumb_Left), PadKeyFor("", InputEvent.Key_Pad_RThumb_Right));
+		if(view3d) { what.Push("Orbit"); keys.Push(orbit.Length() > 0 ? "Arrows|" .. orbit : "Arrows|Arrows"); }
 
-		what.Push("Zoom");					keys.Push("Wheel");
+		String zoom = Joined(PadKeyFor("+am_zoomin", InputEvent.Key_Pad_RThumb_Up),
+							 PadKeyFor("+am_zoomout", InputEvent.Key_Pad_RThumb_Down));
+		what.Push("Zoom");					keys.Push(zoom.Length() > 0 ? "Wheel|" .. zoom : "Wheel");
+	}
+
+	// The controller key that does `cmd` on the map: the first the automap binds to it among the keys that reach
+	// PadKey, else `stick` while the automap leaves that unbound; "" for none.
+	private String PadKeyFor(String cmd, int stick) const
+	{
+		if(cmd.Length() > 0)
+		{
+			Array<int> ks;
+			AutomapBindings.GetAllKeysForCommand(ks, cmd);
+
+			for(int i = 0; i < ks.Size(); i++)
+				if(ReachesMap(ks[i])) return PDA_Keycap.NameOf(ks[i]);
+		}
+
+		return AutomapBindings.GetBinding(stick).Length() == 0 ? PDA_Keycap.NameOf(stick) : "";
+	}
+
+	// A controller key the menu and the page leave to the map: not A, B, X, the shoulders, the D-pad or the left
+	// stick (menu.cpp:690-745), nor Y and the triggers (PDA_Page.TakeInput).
+	private clearscope static bool ReachesMap(int k)
+	{
+		if(!PDA_Input.PadCode(k)) return false;
+
+		switch(k)
+		{
+			case InputEvent.Key_Pad_A:           case InputEvent.Key_Pad_B:
+			case InputEvent.Key_Pad_X:           case InputEvent.Key_Pad_Y:
+			case InputEvent.Key_Pad_LShoulder:   case InputEvent.Key_Pad_RShoulder:
+			case InputEvent.Key_Pad_LTrigger:    case InputEvent.Key_Pad_RTrigger:
+			case InputEvent.Key_Pad_DPad_Up:     case InputEvent.Key_Pad_DPad_Down:
+			case InputEvent.Key_Pad_DPad_Left:   case InputEvent.Key_Pad_DPad_Right:
+			case InputEvent.Key_Pad_LThumb_Up:   case InputEvent.Key_Pad_LThumb_Down:
+			case InputEvent.Key_Pad_LThumb_Left: case InputEvent.Key_Pad_LThumb_Right:
+				return false;
+		}
+
+		return true;
+	}
+
+	// Two keys as one legend entry, "A+B"; either alone where the other is "".
+	private clearscope static String Joined(String a, String b)
+	{
+		if(a.Length() == 0) return b;
+		if(b.Length() == 0) return a;
+		return a .. "+" .. b;
 	}
 
 	// The controls row's height.

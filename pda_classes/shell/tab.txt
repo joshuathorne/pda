@@ -167,6 +167,9 @@ class PDA_Tab ui
 	// true to consume it. For keys that act while held.
 	virtual bool HeldKey(int key, bool down) { return false; }
 
+	// A controller key the menu leaves untranslated (InputEvent key code), pressed or released; true when used.
+	virtual bool PadKey(int key, bool down) { return false; }
+
 	// Menu replies
 
 	// Results of page.OpenEntry (Enter commits, Esc or a click aborts) and of

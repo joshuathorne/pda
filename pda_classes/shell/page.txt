@@ -1045,6 +1045,15 @@ class PDA_Page : GenericMenu
 			return true;
 		}
 
+		// The rest of a controller's untranslated keys go to the destination, presses and releases (the right
+		// stick, which the menu leaves alone, menu.cpp:761-813).
+		let t = ActiveTab();
+
+		if(t && !askOn && !entryOn && PDA_Input.PadCode(ev.KeyScan)
+		   && (ev.Type == InputEvent.Type_KeyDown || ev.Type == InputEvent.Type_KeyUp)
+		   && t.PadKey(ev.KeyScan, ev.Type == InputEvent.Type_KeyDown))
+			return true;
+
 		return Super.OnInputEvent(ev);
 	}
 

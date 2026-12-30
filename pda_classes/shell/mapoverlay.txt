@@ -1,8 +1,9 @@
 // PDA map drawn over the engine automap, using PDA_TabMap's renderer.
 // An overlay keeps the playsim running; a menu pauses it (p_tick.cpp:56-72).
 //
-// The automap key (togglemap): a tap opens or closes the map, a hold moves it. While held, the mouse, the wheel and
-// NAV_KEYS act on the map (InputProcess); a key bound to one of KeptCommand's commands stays the player's.
+// The automap key (togglemap): a tap opens or closes the map, a hold moves it. While held, the mouse, the wheel,
+// NAV_KEYS and a controller key's Automap Controls bind act on the map (InputProcess); a key bound to one of
+// KeptCommand's commands stays the player's.
 //
 // Controls are KEYCONF aliases on `event` (KEYCONF.txt), bindable in Options > Controls.
 // `event` calls ConsoleProcess in ui on this machine only (events.cpp:2298-2315, 2161-2200).
@@ -50,6 +51,9 @@ class PDA_MapOverlay : EventHandler
 
 	// A map key was used in this hold, however short.
 	private ui transient bool navUsed;
+
+	// Controller keys held for the map in this hold (PadMove), released with them or with the automap key.
+	private ui transient Array<int> padKeys;
 
 	// False once the player has panned away; the next opening follows again.
 	private ui transient bool following;
@@ -299,6 +303,20 @@ class PDA_MapOverlay : EventHandler
 
 		bool deep = chart.Is3D();
 
+		// On a controller, the keys PadMove takes: the D-pad's arms show as one D-pad.
+		if(PDA_Keycap.PadShown())
+		{
+			String l = PadKeyOf("+am_panleft"), r = PadKeyOf("+am_panright");
+			String u = PadKeyOf("+am_panup"), d = PadKeyOf("+am_pandown");
+			String pan = (l .. r .. u .. d).Length() == 0 ? ""
+					   : (l.Left(4) ~== "dpad" && r.Left(4) ~== "dpad" && u.Left(4) ~== "dpad" && d.Left(4) ~== "dpad") ? "DPad"
+					   : Joined(Joined(l, r), Joined(u, d));
+			String zoom = Joined(PadKeyOf("+am_zoomin"), PadKeyOf("+am_zoomout"));
+
+			if(pan.Length() > 0)  { hintWhat.Push("Pan");  hintKeys.Push(pan); }
+			if(zoom.Length() > 0) { hintWhat.Push("Zoom"); hintKeys.Push(zoom); }
+		}
+
 		hintWhat.Push(deep ? "Orbit" : "Pan");	hintKeys.Push("Mouse");
 		hintWhat.Push("Zoom");					hintKeys.Push("Wheel");
 
@@ -317,6 +335,14 @@ class PDA_MapOverlay : EventHandler
 
 		hintWhat.Push(what);
 		hintKeys.Push(key);
+	}
+
+	// Two keys as one legend entry, "A+B"; either alone where the other is "".
+	private clearscope static String Joined(String a, String b)
+	{
+		if(a.Length() == 0) return b;
+		if(b.Length() == 0) return a;
+		return a .. "+" .. b;
 	}
 
 	// The corner key and the legend as one line, for the pda_dev report.
@@ -452,11 +478,21 @@ class PDA_MapOverlay : EventHandler
 
 		if(e.Type == InputEvent.Type_KeyUp)
 		{
+			int was = padKeys.Find(e.KeyScan);
+
+			if(was < padKeys.Size())
+			{
+				padKeys.Delete(was);
+				if(chart) chart.PadKey(e.KeyScan, false);
+				return true;
+			}
+
 			if(navKey == 0 || e.KeyScan != navKey) return false;
 
 			bool tap = navWasOpen && !navUsed && MSTimeF() - navAt < pda_map_tap;
 
 			navKey = 0;
+			ReleasePad();
 			if(tap || automapactive) kept = false;
 
 			return false;
@@ -479,7 +515,8 @@ class PDA_MapOverlay : EventHandler
 				return own;
 			}
 
-			if(navKey == 0 || !Shown() || !NavPress(e.KeyScan)) return false;
+			if(navKey == 0 || !Shown()) return false;
+			if(!PadMove(e.KeyScan) && !NavPress(e.KeyScan)) return false;
 
 			navUsed = true;
 			return true;
@@ -494,6 +531,42 @@ class PDA_MapOverlay : EventHandler
 
 		chart.Travel(dx, dy);
 		return true;
+	}
+
+	// A controller key pressed under the held automap key: its Automap Controls bind acts on the map while held, as on
+	// the MAP tab (PDA_TabMap.PadKey; the engine's defaults pan on the D-pad and zoom on the shoulders,
+	// uzdoom.pk3 engine/commonbinds.txt). A key without one, or bound to one of KeptCommand's commands, stays the
+	// player's; the sticks turn and move the player through their binds whatever this does (c_buttons.cpp AddAxes).
+	private ui bool PadMove(int key)
+	{
+		if(!chart || !PDA_Input.PadCode(key) || KeptCommand(Bindings.GetBinding(key))) return false;
+
+		String cmd = AutomapBindings.GetBinding(key);
+		if(cmd.Length() == 0 || !chart.PadKey(key, true)) return false;
+
+		if(cmd.Left(7) ~== "+am_pan") following = false;
+		if(cmd ~== "am_gobig") following = true;
+
+		if(padKeys.Find(key) == padKeys.Size()) padKeys.Push(key);
+		return true;
+	}
+
+	private ui void ReleasePad()
+	{
+		for(int i = 0; chart && i < padKeys.Size(); i++) chart.PadKey(padKeys[i], false);
+		padKeys.Clear();
+	}
+
+	// The first controller key Automap Controls binds to `cmd` that PadMove takes, by engine name; "" for none.
+	private ui String PadKeyOf(String cmd) const
+	{
+		Array<int> ks;
+		AutomapBindings.GetAllKeysForCommand(ks, cmd);
+
+		for(int i = 0; i < ks.Size(); i++)
+			if(PDA_Input.PadCode(ks[i]) && !KeptCommand(Bindings.GetBinding(ks[i]))) return PDA_Keycap.NameOf(ks[i]);
+
+		return "";
 	}
 
 	// A key pressed under the held automap key. False leaves it to the player.
