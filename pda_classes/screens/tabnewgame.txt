@@ -59,8 +59,14 @@ class PDA_TabNewGame : PDA_SharedTab
 	private Array<String> normalGuns;
 	private String normalName;
 
-	// Player class of each CLASS row.
+	// Player class of each CLASS row. `standing`: the rows are stand-ins for the one class that plays
+	// (PDA_LoadoutRoster.StandIns), so LAUNCH leaves `playerclass` alone and the run kit carries the choice.
 	private Array<class<PlayerPawn> > classes;
+	private bool standing;
+
+	// A null row is RANDOM, which the engine's class menu offers first unless the game sets NoRandomPlayerClass
+	// (uzdoom.pk3 ui/menu/playermenu.zs); `playerclass` Random matches no class and rolls one (d_netinfo.cpp:156-169).
+	const RANDOM_CLASS = "Random";
 
 	// PDA_NewGameGrants row of each START WITH row.
 	private Array<int> starts;
@@ -149,8 +155,13 @@ class PDA_TabNewGame : PDA_SharedTab
 	// "$KEY" resolves through LANGUAGE.
 	private String ClassLabel(int i) const
 	{
-		return i >= 0 && i < classes.Size()
-			? StringTable.Localize(PlayerPawn.GetPrintableDisplayName(classes[i])).MakeUpper() : "";
+		if(i < 0 || i >= classes.Size()) return "";
+		if(!classes[i]) return "RANDOM";
+
+		// A class that is a loadout slot shows the loadout's name (Hideous Destructor).
+		String lo = options ? PDA_GameOptions.LoadoutName(options.LoadoutOf(classes[i])) : "";
+
+		return (lo.Length() > 0 ? lo : PDA_LoadoutRoster.ClassName(classes[i])).MakeUpper();
 	}
 
 	private int SkillRow() const
@@ -281,7 +292,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		if(c == COL_CLASS) return classes.Size() > 1;
 		if(c == COL_EPISODE) return PDA_EngineCaps.EpisodeCount() > 1;
 		if(c == COL_LOADOUT) return PDA_LoadoutRoster.ScriptWeapons().Length() == 0;
-		if(c == COL_OPTIONS) return options && options.Count() > 0;
+		if(c == COL_OPTIONS) return options && options.Count() > 0 && options.Applies(StartLump());
 
 		return true;
 	}
@@ -330,7 +341,19 @@ class PDA_TabNewGame : PDA_SharedTab
 		for(int c = 0; c < COL_COUNT; c++)
 			col.Push(PDA_Grid.CreateList(ROW_H));
 
+		options = PDA_GameOptions.Load();
+
 		PDA_LoadoutRoster.Playable(classes);
+
+		// Loadout slots the game's own New Game picks, though their classes stay off the class menu (Hideous
+		// Destructor's HDP_L1-20 are NOMENU).
+		if(classes.Size() == 0) options.LoadoutClasses(classes);
+
+		Array<class<PlayerPawn> > stand;
+		PDA_LoadoutRoster.StandIns(stand);
+		standing = stand.Size() > 0;
+		if(standing) classes.Move(stand);
+		else if(classes.Size() > 1 && !gameinfo.norandomplayerclass) classes.Insert(0, null);
 
 		sets = PDA_LoadoutSets.Open(PDA_LoadoutRoster.NewGameType());
 		OfferSets();
@@ -343,14 +366,13 @@ class PDA_TabNewGame : PDA_SharedTab
 		skills.Clear();
 
 		for(int i = 0; i < PDA_EngineCaps.SkillCount(); i++)
-			if(!(PDA_EngineCaps.SkillFlags(i) & PDA_SF_NOMENU)) skills.Push(i);
+			if(!(PDA_EngineCaps.SkillFlags(i) & PDA_SF_NOMENU) && options.SkillOffered(PDA_EngineCaps.SkillName(i)))
+				skills.Push(i);
 
 		// -1 forces the first BuildEpisode; 0 is a valid episode.
 		epFor = -1;
 
 		maps = PDA_MapData.Get();
-
-		options = PDA_GameOptions.Load();
 	}
 
 	// Takes a catalog set, SET=<name>|PICK=<lump>|<lump>;<title>|..., built by the catalog
@@ -429,13 +451,14 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(!Shown(focus)) focus = FirstCol();
 
-		// The game reads its options as a map loads; they hold at the choice while this page is open.
+		// The game reads its options as a map loads; they hold at the choice while this page is open, whichever
+		// start the column is shown for.
 		launched = false;
-		if(Shown(COL_OPTIONS) && !netgame) options.Hold();
+		if(options && options.Holds() && !Unlisted() && !netgame) options.Hold();
 
 		if(PDA_Report.On())
 			PDA_Report.Note(String.Format("NEW GAME enter: episode %d, maps for %d, starts on %s, options \"%s\"",
-										  EpisodeRow(), epFor, StartLump(), options ? options.Wanted() : ""));
+										  EpisodeRow(), epFor, StartLump(), options ? options.Summary() : ""));
 	}
 
 	// A launch keeps the options it started with; any other leave gives the run its own back.
@@ -489,8 +512,14 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(c == COL_CLASS)
 		{
-			int k = classes.Find(PDA_LoadoutRoster.NewGameType());
-			return k < classes.Size() ? k : 0;
+			for(int k = 0; k < classes.Size(); k++)
+			{
+				String cn = classes[k] ? String.Format("%s", classes[k].GetClassName()) : RANDOM_CLASS;
+				if(cn ~== pda_newgame_class) return k;
+			}
+
+			// Nothing chosen yet: the first class, past RANDOM.
+			return classes.Size() > 1 && !classes[0] ? 1 : 0;
 		}
 
 		return 0;
@@ -667,8 +696,8 @@ class PDA_TabNewGame : PDA_SharedTab
 	// Keeps the class and lists its loadouts. A set that class lacks gives way to the first row.
 	private void ShowClass()
 	{
-		CVar.FindCVar('pda_newgame_class').SetString(
-			String.Format("%s", classes[ClassRow()].GetClassName()));
+		let c = classes[ClassRow()];
+		CVar.FindCVar('pda_newgame_class').SetString(c ? String.Format("%s", c.GetClassName()) : RANDOM_CLASS);
 
 		String was = sets.NameAt(SetOf(LoadoutRow()));
 		SyncSets();
@@ -1096,7 +1125,7 @@ class PDA_TabNewGame : PDA_SharedTab
 			bool live = sel && c == focus && !btnZone;
 
 			// Unfocused columns show their selection dimmed. START WITH and the game's options hide
-			// an idle cursor: their rows all read ON/OFF.
+			// an idle cursor: each of their rows reads its own state.
 			if((c == COL_START || c == COL_OPTIONS) && !live) sel = false;
 
 			if(sel || i == g.hover)
@@ -1111,7 +1140,7 @@ class PDA_TabNewGame : PDA_SharedTab
 						   max(1, int(3 * u)), max(1, int(bh)));
 
 			// A game option's state stands whole at the right; its name gives way.
-			String tail = c == COL_OPTIONS ? OptionState(i) : "";
+			String tail = c == COL_OPTIONS ? options.StateWord(i) : "";
 			double tailW = tail.Length() > 0 ? page.PWidth(f, tail, ls) : 0.0;
 
 			String lab = PDA_Text.Fit(f, c == COL_OPTIONS ? options.names[i] : RowLabel(c, i),
@@ -1375,6 +1404,17 @@ class PDA_TabNewGame : PDA_SharedTab
 		return m.Length() > 0 ? m : EpisodeMap();
 	}
 
+	// An episode start whose MAPINFO says noskillmenu: the engine skips the skill menu and starts on its default
+	// skill (doommenu.cpp:1302-1305), so DIFFICULTY grays every other row and LAUNCH takes the regular one (Hideous Destructor's
+	// Firing Range, mapinfo.txt:17).
+	private bool NoSkillStart() const
+	{
+		int e = EpisodeRow();
+
+		return !Filtered() && e >= 0 && e < PDA_EngineCaps.EpisodeCount() && IsEpisodeStart(StartLump())
+			&& PDA_EngineCaps.EpisodeNoSkill(e);
+	}
+
 	// Where the selected episode starts, or empty without a valid episode.
 	private String EpisodeMap() const
 	{
@@ -1396,7 +1436,10 @@ class PDA_TabNewGame : PDA_SharedTab
 	// What LAUNCH does, from the page's button or the footer's.
 	private void LaunchNow()
 	{
-		if(CanLaunch()) Start(skills.Size() > 0 ? skills[SkillRow()] : 0);
+		if(!CanLaunch()) return;
+
+		int row = NoSkillStart() ? RegularRow(COL_SKILL) : SkillRow();
+		Start(skills.Size() > 0 ? skills[clamp(row, 0, skills.Size() - 1)] : 0);
 	}
 
 	// Starts the game. PB declares one player class (PlayerClasses is PB_PlayerPrawn, measured).
@@ -1431,10 +1474,13 @@ class PDA_TabNewGame : PDA_SharedTab
 			return;
 		}
 
-		// The name the engine matches a class by (d_netinfo.cpp, D_PlayerClassToInt).
-		if(Shown(COL_CLASS))
-			CVar.FindCVar('playerclass').SetString(
-				PlayerPawn.GetPrintableDisplayName(classes[ClassRow()]));
+		// The name the engine matches a class by (d_netinfo.cpp, D_PlayerClassToInt). A stand-in reaches play
+		// through pda_newgame_class (PDA_RunKit.FromChoices).
+		if(Shown(COL_CLASS) && !standing)
+		{
+			let c = classes[ClassRow()];
+			CVar.FindCVar('playerclass').SetString(c ? PlayerPawn.GetPrintableDisplayName(c) : RANDOM_CLASS);
+		}
 
 		// Episode start: the engine path plays the intro and sets FINISH_NoHub (g_level.cpp:273-301).
 		// Needs DMenu::InMenu (doommenu.cpp:91); Activate runs from an event or the Drawer (PDA_Page.ActInEvent).
@@ -1476,6 +1522,7 @@ class PDA_TabNewGame : PDA_SharedTab
 	private bool Locked(int c, int i) const
 	{
 		if(c == COL_OPTIONS) return netgame || !options.Open(i);
+		if(c == COL_SKILL && NoSkillStart()) return i != RegularRow(COL_SKILL);
 
 		if(!netgame) return false;
 
@@ -1544,6 +1591,36 @@ class PDA_TabNewGame : PDA_SharedTab
 		if(c == COL_CLASS)
 		{
 			if(i < 0 || i >= classes.Size()) return;
+
+			if(!classes[i])
+			{
+				lines.Push("A class at random.");
+				return;
+			}
+
+			// A loadout slot lists its items (Hideous Destructor).
+			String lo = options ? options.LoadoutOf(classes[i]) : "";
+
+			if(lo.Length() > 0)
+			{
+				options.LoadoutLines(lo, lines);
+				return;
+			}
+
+			// A stand-in brings its health and starting armor, never its weapons (PDA_NewGameGrants.StandIn).
+			if(standing)
+			{
+				let def = GetDefaultByType(classes[i]);
+				lines.Push(String.Format("HEALTH  %d", def.MaxHealth > 0 ? def.MaxHealth : def.Health));
+
+				for(let di = def.GetDropItems(); di; di = di.Next)
+				{
+					class<Actor> it = di.Name;
+					if(it && (class<Armor>)(it)) lines.Push(PDA_LoadoutRoster.TagForName(String.Format("%s", di.Name)));
+				}
+
+				return;
+			}
 
 			Array<class<Weapon> > guns;
 			Array<int> at;
@@ -1679,6 +1756,13 @@ class PDA_TabNewGame : PDA_SharedTab
 			// The title carries the state (RowLabel).
 			if(options.notes[i].Length() > 0) lines.Push(options.notes[i]);
 
+			if(options.IsValued(i))
+			{
+				String one = options.ChoiceNote(i);
+				if(one.Length() > 0) lines.Push(one);
+				return;
+			}
+
 			lines.Push(RULE);
 			lines.Push(options.Open(i) ? "Every level of the run." : "Its pickup in a level unlocks it.");
 			return;
@@ -1757,15 +1841,9 @@ class PDA_TabNewGame : PDA_SharedTab
 			case COL_OPTIONS:
 				if(i < 0 || i >= options.Count()) return "";
 
-				return options.names[i] .. "   " .. OptionState(i);
+				return options.names[i] .. "   " .. options.StateWord(i);
 		}
 
 		return SkillName(i);
-	}
-
-	// A game option's state word.
-	private String OptionState(int i) const
-	{
-		return !options.Open(i) ? "LOCKED" : options.On(i) ? "ON" : "OFF";
 	}
 }

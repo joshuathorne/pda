@@ -36,6 +36,7 @@ GAMES = {
     'd64rtr': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Doom 64 - Retribution/D64RTR[v1.5].WAD',
                'Mods/Doom 64 - Retribution/D64RTR_BRIGHTMAPS.PK3'],
     'gsouls': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/The Golden Souls/GoldenSouls_Remastered_V1.0_hotfix.pk3'],
+    'doom3': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Doom III/D3.pk3'],
     'rust': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Doom - Legacy of Rust/legacy_of_rust.wad',
              'Mods/Doom - Legacy of Rust/legacy_of_rust_res.wad', 'Mods/Doom - Legacy of Rust/legacy_of_rust_weap.wad'],
     # The Doom 2016 family, as roms/D4*.zdl load them. D4D's last archive lets UZDoom 5 run it.

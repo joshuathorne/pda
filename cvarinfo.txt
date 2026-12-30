@@ -204,6 +204,11 @@ nosave string	pda_loadout_chosen = "";
 // Options chosen in NEW GAME's column of a game's own (PDA_GameOptions), by class name joined by ',', every game's.
 nosave string	pda_newgame_options = "";
 
+// Doom III's NEW GAME rows, held at the choice while NEW GAME is open (PDA_GameOptions) and read on its menu map
+// (PDA_Doom3Start): game mode 1 New Game, 2 New Game Plus, 3 New Game Plus II, 4 Speed Run; save points 0-5.
+nosave noarchive int	pda_doom3_mode = 1;
+nosave noarchive int	pda_doom3_saves = 5;
+
 // Set by LAUNCH, consumed by the next new game.
 nosave noarchive bool	pda_launch = false;
 

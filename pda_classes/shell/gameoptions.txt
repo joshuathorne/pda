@@ -1,19 +1,45 @@
 // PDA_GameOptions: what the running game asks for before a new game (pda_game_options.txt,
 // tools/make_game_options.py), and the screen its own New Game opens.
-// The game reads its cvar as each map loads (Brutal Doom Platinum: BDPModifier_Events.WorldLoaded), and a
-// write to a server cvar lands a tic later (d_netinfo.cpp:654, D_SendServerInfoChange), so NEW GAME holds that
-// cvar at the choice while it is open (Hold, Apply) and gives the run its own value back when it closes
+// A section's rows are toggles, each naming a class the game reads from one cvar (Brutal Doom Platinum), or
+// valued rows, each setting an int cvar to one of its values (Doom III, read by PDA_Doom3Start and the game; Doom 4:
+// Titan's New Game menu). A section can also hold a cvar at a value while NEW GAME is open (Brutal Doom Black
+// Edition), name the cvar holding a player class's loadout and the item codes it uses (Hideous Destructor), and
+// offer a skill only where a map matches a checksum (Doom 64: Unseen Evil).
+// The game reads its cvars as each map loads (BDPModifier_Events.WorldLoaded; Doom III's script 5100), and a
+// write to a server cvar lands a tic later (d_netinfo.cpp:654, D_SendServerInfoChange), so NEW GAME holds those
+// cvars at the choice while it is open (Hold, Apply) and gives the run its own values back when it closes
 // without a launch (Release).
 class PDA_GameOptions ui
 {
 	String title;
-	Array<String> keys, names, notes, icons;
 
-	private String onCvar, unlockedCvar, everyCvar;
+	// Per row: the class (a toggle) or the cvar (a valued row), its name, note and icon.
+	Array<String> keys, names, notes, icons;
+	Array<bool> valued;
+
+	// A valued row's values, flattened: row i owns rowFirst[i] .. rowFirst[i] + rowSize[i] - 1. A gate names a cvar
+	// that must hold 1 or more before the value is offered; empty is always offered.
+	private Array<int> rowFirst, rowSize, vals;
+	private Array<String> labels, gates, valNotes;
+
+	private String onCvar, unlockedCvar, everyCvar, maps;
+
 	private String held;
+	private Array<int> heldVals;
 	private bool holding;
 
-	// The running game's section, keeping the rows whose class is loaded; empty for a game with none.
+	// Held cvars (`!CVAR;VALUE;IF CVAR`): set to the value while NEW GAME is open, when the IF cvar holds 1 or more.
+	private Array<String> setCvar, setIf;
+	private Array<int> setVal, setWas;
+	private Array<bool> setOn;
+
+	// Player classes whose row shows a loadout (`~CLASS;CVAR`), and the item codes loadouts use (`^CODE;TAG`).
+	private Array<String> loadClass, loadCvar, codes, codeTags;
+
+	// Skills offered only where a map's checksum matches (`%SKILL;MAP;CHECKSUM`).
+	private Array<String> gateSkill, gateMap, gateSum;
+
+	// The running game's section, keeping the rows whose class or cvar is loaded; empty for a game with none.
 	ui static PDA_GameOptions Load()
 	{
 		let o = new("PDA_GameOptions");
@@ -47,6 +73,7 @@ class PDA_GameOptions ui
 					o.onCvar = f[2];
 					o.unlockedCvar = f[3];
 					o.everyCvar = f[4];
+					o.maps = f.Size() >= 6 ? PDA_GameOptionMaps.Wrapped(f[5]) : "";
 				}
 
 				continue;
@@ -54,21 +81,100 @@ class PDA_GameOptions ui
 
 			if(!mine) continue;
 
+			if(l.Left(1) == "=")
+			{
+				o.AddValued(l.Mid(1));
+				continue;
+			}
+
+			if(l.Left(1) == "!" || l.Left(1) == "~" || l.Left(1) == "^" || l.Left(1) == "%")
+			{
+				String kind = l.Left(1);
+				String rest = l.Mid(1);
+				rest.Split(f, ";");
+				o.AddOther(kind, f);
+				continue;
+			}
+
 			l.Split(f, ";");
 			if(f.Size() < 4) continue;
 
 			Name cn = f[0];
-			if(!(class<Object>)(cn)) continue;
+			if(!(class<Object>)(cn) || !CVar.FindCVar(o.onCvar)) continue;
 
 			o.keys.Push(f[0]);
 			o.names.Push(f[1]);
 			o.notes.Push(f[2]);
 			o.icons.Push(f[3]);
+			o.valued.Push(false);
+			o.rowFirst.Push(0);
+			o.rowSize.Push(0);
 		}
 
-		if(!CVar.FindCVar(o.onCvar)) o.keys.Clear();
-
 		return o;
+	}
+
+	private void AddOther(String kind, Array<String> f)
+	{
+		if(kind == "!" && f.Size() >= 3 && CVar.FindCVar(f[0]))
+		{
+			setCvar.Push(f[0]);
+			setVal.Push(f[1].ToInt());
+			setIf.Push(f[2]);
+			setWas.Push(0);
+			setOn.Push(false);
+		}
+		else if(kind == "~" && f.Size() >= 2)
+		{
+			loadClass.Push(f[0]);
+			loadCvar.Push(f[1]);
+		}
+		else if(kind == "^" && f.Size() >= 2)
+		{
+			codes.Push(f[0]);
+			codeTags.Push(f[1]);
+		}
+		else if(kind == "%" && f.Size() >= 3)
+		{
+			gateSkill.Push(f[0]);
+			gateMap.Push(f[1]);
+			gateSum.Push(f[2]);
+		}
+	}
+
+	// CVAR;NAME;NOTE;VALUE:LABEL:GATE:NOTE|...
+	private void AddValued(String l)
+	{
+		Array<String> f;
+		l.Split(f, ";");
+		if(f.Size() < 4 || !CVar.FindCVar(f[0])) return;
+
+		Array<String> each;
+		f[3].Split(each, "|", TOK_SKIPEMPTY);
+
+		int at = vals.Size();
+
+		for(int k = 0; k < each.Size(); k++)
+		{
+			Array<String> v;
+			each[k].Split(v, ":");
+			if(v.Size() < 4) continue;
+
+			vals.Push(v[0].ToInt());
+			labels.Push(v[1]);
+			gates.Push(v[2]);
+			valNotes.Push(v[3]);
+		}
+
+		if(vals.Size() == at) return;
+
+		keys.Push(f[0]);
+		names.Push(f[1]);
+		notes.Push(f[2]);
+		icons.Push("");
+		valued.Push(true);
+		rowFirst.Push(at);
+		rowSize.Push(vals.Size() - at);
 	}
 
 	int Count() const
@@ -76,10 +182,23 @@ class PDA_GameOptions ui
 		return keys.Size();
 	}
 
-	// Unlocked as the game keeps it: in its list of unlocked options, or every one while its switch is on.
+	// Whether the section offers its rows for a start on this map: every map, or one its header names.
+	bool Applies(String lump) const
+	{
+		return maps.Length() == 0 || maps.IndexOf("," .. lump.MakeUpper() .. ",") >= 0;
+	}
+
+	bool IsValued(int i) const
+	{
+		return i >= 0 && i < keys.Size() && valued[i];
+	}
+
+	// Unlocked as the game keeps it: a valued row always (its first value has no gate); a toggle in the game's
+	// list of unlocked options, or every one while its switch is on.
 	bool Open(int i) const
 	{
 		if(i < 0 || i >= keys.Size()) return false;
+		if(valued[i]) return true;
 
 		let every = CVar.FindCVar(everyCvar);
 		if(every && every.GetBool()) return true;
@@ -88,10 +207,30 @@ class PDA_GameOptions ui
 		return unlocked && Listed(unlocked.GetString(), keys[i]);
 	}
 
-	// Chosen in NEW GAME: pda_newgame_options names it.
+	// A toggle chosen in NEW GAME: pda_newgame_options names it.
 	bool On(int i) const
 	{
-		return i >= 0 && i < keys.Size() && Listed(pda_newgame_options, keys[i]);
+		return i >= 0 && i < keys.Size() && !valued[i] && Listed(pda_newgame_options, keys[i]);
+	}
+
+	// The row's state: LOCKED, ON or OFF for a toggle, the chosen value's label for a valued row.
+	String StateWord(int i) const
+	{
+		if(i < 0 || i >= keys.Size()) return "";
+
+		if(valued[i])
+		{
+			String lab = labels[Choice(i)];
+			return lab.MakeUpper();
+		}
+
+		return !Open(i) ? "LOCKED" : On(i) ? "ON" : "OFF";
+	}
+
+	// The chosen value's note, for a valued row.
+	String ChoiceNote(int i) const
+	{
+		return IsValued(i) ? valNotes[Choice(i)] : "";
 	}
 
 	TextureID IconAt(int i) const
@@ -104,48 +243,34 @@ class PDA_GameOptions ui
 		return TexMan.CheckForTexture(icons[i], TexMan.Type_Any);
 	}
 
-	// Flips row i in pda_newgame_options, which keeps every game's choices, then applies it.
+	// Changes row i in pda_newgame_options, which keeps every game's choices, then applies it: a toggle flips,
+	// a valued row moves to its next offered value.
 	void Toggle(int i)
 	{
 		if(i < 0 || i >= keys.Size()) return;
 
-		Array<String> list;
-		String raw = pda_newgame_options;
-		raw.Split(list, ",", TOK_SKIPEMPTY);
-
-		bool was = false;
-
-		for(int k = list.Size() - 1; k >= 0; k--)
+		if(valued[i])
 		{
-			String one = list[k];
-			one.StripLeftRight();
+			int c = Choice(i);
+			int last = rowFirst[i] + rowSize[i] - 1;
 
-			if(one ~== keys[i])
+			do
 			{
-				list.Delete(k);
-				was = true;
+				c = c < last ? c + 1 : rowFirst[i];
 			}
+			while(!Offered(c));
+
+			Store(keys[i] .. "=", keys[i] .. "=" .. vals[c]);
 		}
-
-		if(!was) list.Push(keys[i]);
-
-		String joined = "";
-
-		for(int k = 0; k < list.Size(); k++)
+		else
 		{
-			String one = list[k];
-			one.StripLeftRight();
-			if(one.Length() == 0) continue;
-
-			joined = joined.Length() > 0 ? joined .. "," .. one : one;
+			Store(keys[i], Listed(pda_newgame_options, keys[i]) ? "" : keys[i]);
 		}
-
-		CVar.FindCVar('pda_newgame_options').SetString(joined);
 
 		if(holding) Apply();
 	}
 
-	// The game's value for the chosen rows it has unlocked: class names joined by ", ", as its own menu
+	// The game's value for the chosen toggles it has unlocked: class names joined by ", ", as its own menu
 	// writes them (Brutal Doom Platinum: BDP_ModifierMenu.OnMenuThink).
 	String Wanted() const
 	{
@@ -161,15 +286,59 @@ class PDA_GameOptions ui
 		return v;
 	}
 
-	// Keeps the run's value, then sets the choice.
+	// Every choice, for the pda_dev readout: the toggles' value, then each valued row's cvar and value.
+	String Summary() const
+	{
+		String v = Wanted();
+
+		for(int i = 0; i < keys.Size(); i++)
+		{
+			if(!valued[i]) continue;
+
+			v = String.Format("%s%s%s=%d", v, v.Length() > 0 ? ", " : "", keys[i], vals[Choice(i)]);
+		}
+
+		return v;
+	}
+
+	// Whether NEW GAME holds any cvar for this game: an option row or a held cvar.
+	bool Holds() const
+	{
+		return keys.Size() > 0 || setCvar.Size() > 0;
+	}
+
+	// Keeps the run's values, then sets the choices and the held cvars (Brutal Doom Black Edition's skill menu sets
+	// bdplayerisalivebebe to 1 under Damnation, bezscripts/menu.zsc:407-413; a death leaves it 0 and its next spawn
+	// dies, kill.zsc:9-14, 78-84).
 	void Hold()
 	{
-		let cv = CVar.FindCVar(onCvar);
-		if(!cv || keys.Size() == 0) return;
+		if(!Holds()) return;
 
 		if(!holding)
 		{
-			held = cv.GetString();
+			for(int i = 0; i < setCvar.Size(); i++)
+			{
+				let sc = CVar.FindCVar(setCvar[i]);
+				let gate = CVar.FindCVar(setIf[i]);
+				setOn[i] = sc && gate && gate.GetInt() >= 1;
+
+				if(!setOn[i]) continue;
+
+				setWas[i] = sc.GetInt();
+				if(sc.GetInt() != setVal[i]) sc.SetInt(setVal[i]);
+			}
+
+			let cv = CVar.FindCVar(onCvar);
+			held = cv ? cv.GetString() : "";
+
+			heldVals.Clear();
+
+			for(int i = 0; i < keys.Size(); i++)
+			{
+				let vc = valued[i] ? CVar.FindCVar(keys[i]) : null;
+				heldVals.Push(vc ? vc.GetInt() : 0);
+			}
+
 			holding = true;
 		}
 
@@ -181,10 +350,20 @@ class PDA_GameOptions ui
 		let cv = CVar.FindCVar(onCvar);
 		String want = Wanted();
 
-		if(cv && cv.GetString() != want) cv.SetString(want);
+		if(cv && HasToggles() && cv.GetString() != want) cv.SetString(want);
+
+		for(int i = 0; i < keys.Size(); i++)
+		{
+			if(!valued[i]) continue;
+
+			let vc = CVar.FindCVar(keys[i]);
+			int v = vals[Choice(i)];
+
+			if(vc && vc.GetInt() != v) vc.SetInt(v);
+		}
 	}
 
-	// Ends a hold: a launch keeps the choice, anything else gives the run its own value back.
+	// Ends a hold: a launch keeps the choices, anything else gives the run its own values back.
 	void Release(bool keep)
 	{
 		if(!holding) return;
@@ -192,8 +371,224 @@ class PDA_GameOptions ui
 		holding = false;
 		if(keep) return;
 
+		for(int i = 0; i < setCvar.Size(); i++)
+		{
+			let sc = setOn[i] ? CVar.FindCVar(setCvar[i]) : null;
+			if(sc && sc.GetInt() != setWas[i]) sc.SetInt(setWas[i]);
+		}
+
 		let cv = CVar.FindCVar(onCvar);
-		if(cv && cv.GetString() != held) cv.SetString(held);
+		if(cv && HasToggles() && cv.GetString() != held) cv.SetString(held);
+
+		for(int i = 0; i < keys.Size() && i < heldVals.Size(); i++)
+		{
+			if(!valued[i]) continue;
+
+			let vc = CVar.FindCVar(keys[i]);
+			if(vc && vc.GetInt() != heldVals[i]) vc.SetInt(heldVals[i]);
+		}
+	}
+
+	// Whether NEW GAME offers a skill (by MAPINFO name): false where a gate names it and its map differs from the
+	// checksum (Doom 64: Unseen Evil hides its last skill unless E1M1 matches, d64ue/menus/listmenu.zsc:114-125).
+	bool SkillOffered(String skill) const
+	{
+		for(int i = 0; i < gateSkill.Size(); i++)
+			if(gateSkill[i] ~== skill && !(LevelInfo.MapChecksum(gateMap[i]) ~== gateSum[i])) return false;
+
+		return true;
+	}
+
+	// The loadout string a player class's row shows (Hideous Destructor: hdplayerpawn.loadout names the cvar), or
+	// "" for a class without one.
+	String LoadoutOf(class<PlayerPawn> c) const
+	{
+		if(!c) return "";
+
+		String cn = String.Format("%s", c.GetClassName());
+
+		for(int i = 0; i < loadClass.Size(); i++)
+		{
+			if(!(loadClass[i] ~== cn)) continue;
+
+			let cv = CVar.FindCVar(loadCvar[i]);
+			return cv ? cv.GetString() : "";
+		}
+
+		return "";
+	}
+
+	// The player classes that are loadout slots, in their order.
+	void LoadoutClasses(out Array<class<PlayerPawn> > list) const
+	{
+		for(int i = 0; i < loadClass.Size(); i++)
+		{
+			Name cn = loadClass[i];
+			let c = (class<PlayerPawn>)(cn);
+			if(c && list.Find(c) == list.Size()) list.Push(c);
+		}
+	}
+
+	// A loadout's name, as Hideous Destructor writes it: `ICON#Name: items`, the icon and name optional
+	// (zscript/menu.zs, HDNewGameLoadoutMenu.GetTranslatedLoadout); "" without one.
+	clearscope static String LoadoutName(String lo)
+	{
+		int hash = lo.IndexOf("#");
+		if(hash >= 0) lo = lo.Mid(hash + 1);
+
+		int colon = lo.IndexOf(":");
+		if(colon < 0) return "";
+
+		String nm = lo.Left(colon);
+		nm.StripLeftRight();
+		return nm;
+	}
+
+	// A loadout's items, one line each: the item's name for its code, then the rest of the entry (count, options).
+	void LoadoutLines(String lo, out Array<String> lines) const
+	{
+		int hash = lo.IndexOf("#");
+		if(hash >= 0) lo = lo.Mid(hash + 1);
+
+		int colon = lo.IndexOf(":");
+		if(colon >= 0) lo = lo.Mid(colon + 1);
+
+		Array<String> items;
+		lo.Split(items, ",", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < items.Size(); i++)
+		{
+			String it = items[i];
+			it.StripLeftRight();
+			if(it.Length() == 0) continue;
+
+			// `bak a. b 2. c` puts the period-separated items in a backpack (hd_loadout10's default).
+			if(it.Left(3) ~== "bak")
+			{
+				lines.Push(Item("bak"));
+
+				Array<String> packed;
+				String inside = it.Mid(3);
+				inside.Split(packed, ".", TOK_SKIPEMPTY);
+
+				for(int k = 0; k < packed.Size(); k++)
+				{
+					String one = packed[k];
+					one.StripLeftRight();
+					if(one.Length() > 0) lines.Push("  " .. Item(one));
+				}
+
+				continue;
+			}
+
+			lines.Push(Item(it));
+		}
+	}
+
+	// One loadout entry: the item's name for its code, then the rest (count, options); an unknown code as written.
+	private String Item(String entry) const
+	{
+		int sp = entry.IndexOf(" ");
+		String code = sp >= 0 ? entry.Left(sp) : entry;
+		String rest = sp >= 0 ? entry.Mid(sp + 1) : "";
+		rest.StripLeftRight();
+
+		String tag = code;
+		for(int k = 0; k < codes.Size(); k++)
+			if(codes[k] ~== code) tag = StringTable.Localize(codeTags[k]);
+
+		return rest.Length() > 0 ? tag .. "  " .. rest : tag;
+	}
+
+	private bool HasToggles() const
+	{
+		for(int i = 0; i < keys.Size(); i++)
+			if(!valued[i]) return true;
+
+		return false;
+	}
+
+	// The index into vals of row i's chosen value: the stored choice, else the cvar's value when NEW GAME
+	// opened (held) or now, else the row's first value; a value no longer offered falls back the same way.
+	private int Choice(int i) const
+	{
+		String stored = StoredValue(keys[i]);
+
+		if(stored.Length() > 0)
+		{
+			int c = Find(i, stored.ToInt());
+			if(c >= 0) return c;
+		}
+
+		let vc = CVar.FindCVar(keys[i]);
+		int now = (holding && i < heldVals.Size()) ? heldVals[i] : vc ? vc.GetInt() : 0;
+		int c = Find(i, now);
+
+		return c >= 0 ? c : rowFirst[i];
+	}
+
+	// The offered value of row i equal to v, or -1.
+	private int Find(int i, int v) const
+	{
+		for(int c = rowFirst[i]; c < rowFirst[i] + rowSize[i]; c++)
+			if(vals[c] == v && Offered(c)) return c;
+
+		return -1;
+	}
+
+	private bool Offered(int c) const
+	{
+		if(gates[c].Length() == 0) return true;
+
+		let g = CVar.FindCVar(gates[c]);
+		return g && g.GetInt() >= 1;
+	}
+
+	// The value pda_newgame_options keeps for a valued row's cvar ("cvar=value"), or "".
+	private String StoredValue(String key) const
+	{
+		Array<String> parts;
+		String raw = pda_newgame_options;
+		raw.Split(parts, ",", TOK_SKIPEMPTY);
+
+		String lead = key .. "=";
+
+		for(int k = 0; k < parts.Size(); k++)
+		{
+			String one = parts[k];
+			one.StripLeftRight();
+
+			if(one.Length() > lead.Length() && one.Left(lead.Length()) ~== lead) return one.Mid(lead.Length());
+		}
+
+		return "";
+	}
+
+	// Rewrites pda_newgame_options without the entries `drop` matches (a whole toggle name, or a valued row's
+	// "cvar=" lead), then adds `add` when it is not empty.
+	private void Store(String drop, String add)
+	{
+		Array<String> list;
+		String raw = pda_newgame_options;
+		raw.Split(list, ",", TOK_SKIPEMPTY);
+
+		bool lead = drop.Length() > 0 && drop.Mid(drop.Length() - 1) == "=";
+		String joined = "";
+
+		for(int k = 0; k < list.Size(); k++)
+		{
+			String one = list[k];
+			one.StripLeftRight();
+			if(one.Length() == 0) continue;
+
+			if(lead ? one.Left(drop.Length()) ~== drop : one ~== drop) continue;
+
+			joined = joined.Length() > 0 ? joined .. "," .. one : one;
+		}
+
+		if(add.Length() > 0) joined = joined.Length() > 0 ? joined .. "," .. add : add;
+
+		CVar.FindCVar('pda_newgame_options').SetString(joined);
 	}
 
 	// Whether the comma list `list` names `key`, as the game reads it: case and spaces ignored
@@ -231,5 +626,53 @@ class PDA_GameOptions ui
 		}
 
 		return 'PlayerclassMenu';
+	}
+}
+
+// The maps a section of pda_game_options.txt offers its rows for, readable from play (PDA_Doom3Start).
+class PDA_GameOptionMaps
+{
+	// The section header's MAPS field for `game`, wrapped as ",MAP51,MAP52," for IndexOf; "" for every map.
+	clearscope static String Of(String game)
+	{
+		int lump = Wads.CheckNumForFullName("pda_game_options.txt");
+		if(lump < 0) return "";
+
+		Array<String> lines;
+		Wads.ReadLump(lump).Split(lines, "\n", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < lines.Size(); i++)
+		{
+			String l = lines[i];
+			l.Replace("\r", "");
+			if(l.Left(1) != "@") continue;
+
+			Array<String> f;
+			String head = l.Mid(1);
+			head.Split(f, ";");
+
+			if(f.Size() >= 6 && f[0] ~== game) return Wrapped(f[5]);
+		}
+
+		return "";
+	}
+
+	// The running map is one where the game asks its own options (Doom III's MAP51, MAP52, MAP57): a menu, no level.
+	clearscope static bool Here()
+	{
+		String game = PDA_Presence.Game();
+		return game.Length() > 0 && Has(game, level.MapName);
+	}
+
+	clearscope static bool Has(String game, String lump)
+	{
+		String m = Of(game);
+		return m.Length() > 0 && m.IndexOf("," .. lump.MakeUpper() .. ",") >= 0;
+	}
+
+	clearscope static String Wrapped(String list)
+	{
+		list.Replace(" ", "");
+		return list.Length() > 0 ? "," .. list.MakeUpper() .. "," : "";
 	}
 }

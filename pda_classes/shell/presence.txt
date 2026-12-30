@@ -34,7 +34,8 @@ class PDA_Presence
 	// DECORATE.TXT:146), tc_player (ACTORS/player/actions.txt:1), Siren_BasePlayer (Silicon/Siren_BasePlayer.zc:2),
 	// DefaultBWgun (Brutal Wolfenstein actors/weaps/DefaultWeapon.txt:58), D64UE_Player (Unseen Evil zscript/d64ue/player.zsc:4), 64Unmaker
 	// (Doom 64 Retribution DECORATE:1274; Brutal Doom 64 declares 64DoomPlayer too), ZGSPlayer (The Golden Souls
-	// zscript/zplayer.zc:1), MeleeAttackSlide (Brutal Doom
+	// zscript/zplayer.zc:1), D3BerserkGiver (Doom III D3.pk3 ZScripts/D3ZScripts; only that archive declares it, scanned
+	// 2026-12-30), MeleeAttackSlide (Brutal Doom
 	// Platinum ZScript/Weapons/Slot1/Melee.txt:359). The Doom 2016 family: D4ReplaceService (D4D 3-D4D.pk3
 	// ZD4D/Spawners.txt:544; the add-on DmgIndicatorsv2.pk3 declares D4D's D4DHandler too), EOA_StaticEventHandler
 	// (Embers of Armageddon EOA Code.pk3 ZScript/EOA/Base.txt:1), Titan_Player (Titan decorate/default_player.txt:6),
@@ -53,6 +54,7 @@ class PDA_Presence
 		if(HasClass('D64UE_Player'))         return "d64ue";
 		if(HasClass('64Unmaker'))            return "d64rtr";
 		if(HasClass('ZGSPlayer'))            return "gsouls";
+		if(HasClass('D3BerserkGiver'))       return "doom3";
 		if(HasClass('D4ReplaceService'))     return "d4d";
 		if(HasClass('EOA_StaticEventHandler')) return "embers";
 		if(HasClass('Titan_Player'))         return "titan";

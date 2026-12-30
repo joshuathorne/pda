@@ -4,6 +4,7 @@
 class PDA_MapinfoLists
 {
 	Array<String> epName, epMap;
+	Array<bool> epNoSkill;		// noskillmenu: the engine starts the episode on its default skill
 
 	// Maps with a warptrans number, and the number.
 	private Array<String> warpMap;
@@ -326,7 +327,7 @@ class PDA_MapinfoLists
 	private void Episode()
 	{
 		String mapname = Take(), title = "";
-		bool optional = false, ext = false, remove = false;
+		bool optional = false, ext = false, remove = false, noskill = false;
 
 		if(Sees("teaser"))
 		{
@@ -345,6 +346,7 @@ class PDA_MapinfoLists
 			if(key ~== "optional") optional = true;
 			else if(key ~== "extended") ext = true;
 			else if(key ~== "remove") remove = true;
+			else if(key ~== "noskillmenu") noskill = true;
 			else if(val.Size() == 0) continue;
 			else if(key ~== "name") title = Unescaped(val[0]);
 			else if(key ~== "picname" && title.Length() == 0) title = "$" .. val[0];
@@ -355,11 +357,12 @@ class PDA_MapinfoLists
 
 		int e = EpisodeIndex(mapname);
 
-		if(!remove) SetEpisode(e, mapname, title);
+		if(!remove) SetEpisode(e, mapname, title, noskill);
 		else if(e < epMap.Size())
 		{
 			epMap.Delete(e);
 			epName.Delete(e);
+			epNoSkill.Delete(e);
 		}
 	}
 
@@ -372,16 +375,18 @@ class PDA_MapinfoLists
 		return epMap.Size();
 	}
 
-	private void SetEpisode(int e, String mapname, String title)
+	private void SetEpisode(int e, String mapname, String title, bool noskill)
 	{
 		if(e >= epMap.Size())
 		{
 			epMap.Push("");
 			epName.Push("");
+			epNoSkill.Push(false);
 		}
 
 		epMap[e] = mapname;
 		epName[e] = title;
+		epNoSkill[e] = noskill;
 	}
 
 	private void Skill()
@@ -425,7 +430,8 @@ class PDA_MapinfoLists
 			Array<String> part;
 			joined.Split(part, "\n");
 
-			SetEpisode(EpisodeIndex(mapname), mapname, part.Size() > 1 ? Unescaped(part[1]) : "");
+			// UMAPINFO episodes always offer the skill menu (umapinfo.cpp:283).
+			SetEpisode(EpisodeIndex(mapname), mapname, part.Size() > 1 ? Unescaped(part[1]) : "", false);
 		}
 	}
 
@@ -433,6 +439,7 @@ class PDA_MapinfoLists
 	{
 		epName.Clear();
 		epMap.Clear();
+		epNoSkill.Clear();
 	}
 
 	private bool Sees(String word) const

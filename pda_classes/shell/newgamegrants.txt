@@ -475,8 +475,41 @@ class PDA_NewGameGrants : StaticEventHandler
 		// Every game has the class (uzdoom.pk3 doom/doomammo.zs).
 		if(kit.grants & G_PACK) pm.GiveInventoryType("Backpack");
 
+		if(kit.stand != 'None') StandIn(pm, kit.stand, reset);
+
 		kitKept.Copy(keep);
 		kitCheck = keep.Size() > 0;
+	}
+
+	// A stand-in's own health and starting armor on the class that plays, whenever the start items were given
+	// again (a run start, a death, an inventory reset): its max health, full health, and the armor among its start items
+	// (PlayerPawn.GiveDefaultInventory, uzdoom.pk3 player.zs). Its weapons stay out: the playing class keeps its own.
+	private void StandIn(PlayerPawn pm, Name stand, bool reset)
+	{
+		class<Actor> ca = stand;
+		let c = (class<PlayerPawn>)(ca);
+		if(!c) return;
+
+		let def = GetDefaultByType(c);
+		pm.MaxHealth = def.MaxHealth;
+		pm.A_SetHealth(pm.GetMaxHealth(true));
+
+		for(let di = def.GetDropItems(); di; di = di.Next)
+		{
+			class<Actor> it = di.Name;
+			if(!it || !(class<Armor>)(it)) continue;
+
+			let a = Inventory(Actor.Spawn(it));
+			if(!a) continue;
+
+			a.bIgnoreSkill = true;
+			a.Amount = di.Amount ? di.Amount : a.Amount;
+			if(!a.CallTryPickup(pm)) a.Destroy();
+		}
+
+		if(PDA_Report.On())
+			PDA_Report.Note(String.Format("stand-in %s: max health %d, health %d, armor %d", stand, pm.MaxHealth, pm.health,
+										  pm.CountInv("BasicArmor")));
 	}
 
 	// True when the kit's guns are all gone: a script cleared the inventory after the equip.
@@ -930,6 +963,7 @@ class PDA_RunKit play
 	String loadout;		// ";"-separated class names; slot positions differ per stack
 	bool strip;			// remove weapons the loadout does not name; PB's start items include the DMR
 	bool hard;
+	Name stand;			// the stand-in class chosen in NEW GAME (PDA_LoadoutRoster.StandIns), or 'None'
 
 	play static PDA_RunKit FromChoices()
 	{
@@ -946,6 +980,13 @@ class PDA_RunKit play
 		k.loadout.Replace(",", ";");
 		k.strip = set.StripAt(0);
 		k.hard = set.HardAt(0);
+
+		Array<class<PlayerPawn> > stand;
+		PDA_LoadoutRoster.StandIns(stand);
+
+		for(int i = 0; i < stand.Size(); i++)
+			if(String.Format("%s", stand[i].GetClassName()) ~== pda_newgame_class) k.stand = stand[i].GetClassName();
+
 		return k;
 	}
 }

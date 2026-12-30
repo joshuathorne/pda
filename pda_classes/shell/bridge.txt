@@ -83,10 +83,13 @@ class PDA_Bridge : StaticEventHandler
 		return gamestate != GS_TITLELEVEL && !demoplayback;
 	}
 
-	// A mod's Service answers practice.map 1 for a map that keeps no finds and gets no autosave.
+	// A map that keeps no finds and gets no autosave: a game's own menu map (PDA_GameOptionMaps.Here), or one a
+	// mod's Service answers practice.map 1 for.
 	// GetIntData is clearscope (uzdoom.pk3 service.zs:100); Arcade Doom asks the same for its records.
 	clearscope static bool Practice()
 	{
+		if(PDA_GameOptionMaps.Here()) return true;
+
 		ServiceIterator it = ServiceIterator.Find("");
 		Service s;
 

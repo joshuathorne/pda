@@ -1,0 +1,278 @@
+// PDA_Doom3Start: a Doom III game that LAUNCH starts on one of its menu maps skips the walk-through menu there.
+// The map's own scripts apply NEW GAME's choices: each is stepped until the map's skull marks it, then the
+// start script runs, all under the theme's ground. Script 5100 (ENTER) reads doom3_reload itself, which
+// NEW GAME holds at the choice (PDA_GameOptions.Hold).
+// Doom III's menu maps: D3.pk3 Maps/Map51.wad SCRIPTS, the same scripts on MAP52 and MAP57; the maps are the
+// doom3 section's in pda_game_options.txt. tools/make_game_options.py checks every number below on each map.
+class PDA_Doom3Start : StaticEventHandler
+{
+	// Scripts. ACS_Execute never starts one that is still running; each menu step ends on delay(5) and script
+	// 5100 on delay(4), so a step is answered within SETTLE tics.
+	const SCRIPT_MODE_NEXT  = 5101;	// game mode: the next unlocked one
+	const SCRIPT_MODE_GO    = 5102;	// confirm the game mode; Speed Run leaves for its map picker
+	const SCRIPT_SAVES_NEXT = 4101;	// save points: one fewer, None wrapping to Maximum
+	const SCRIPT_START      = 6102;	// start the episode with the save points, mode and weapons set
+
+	// Line special ACS_Execute (VkDoom actionspecials.h:81), run with the player as activator.
+	const SPECIAL_ACS_EXECUTE = 80;
+
+	// Line ids whose middle texture the scripts set to the skull: save points 100 + the count (0-5),
+	// game modes New Game 3, New Game Plus 4, New Game Plus II 5, Speed Run 7.
+	const LINE_SAVES     = 100;
+	const LINE_MODE_NG   = 3;
+	const LINE_MODE_NGP  = 4;
+	const LINE_MODE_NGP2 = 5;
+	const LINE_MODE_SR   = 7;
+
+	// pda_doom3_mode values, as NEW GAME's GAME row writes them.
+	const MODE_NG   = 1;
+	const MODE_NGP  = 2;
+	const MODE_NGP2 = 3;
+	const MODE_SR   = 4;
+
+	// Tics between steps, steps allowed per choice, and the tics after which a menu that never answers is left
+	// to the player.
+	const SETTLE   = 8;
+	const STEP_CAP = 6;
+	const GIVE_UP  = 350;
+
+	enum EPhase
+	{
+		PH_OFF,
+		PH_MODE,
+		PH_SAVES,
+		PH_LEAVING
+	}
+
+	private int phase, tics, steps, waiting, classWant, classSent;
+	private TextureID skullTex;
+
+	// Read by RenderOverlay.
+	bool covering;
+
+	private ui transient PDA_Skin skin;
+	private ui transient String skinWas;
+
+	override void WorldLoaded(WorldEvent e)
+	{
+		phase = PH_OFF;
+		covering = false;
+
+		if(e.IsSaveGame || multiplayer || !PDA_Bridge.LevelIsRun()) return;
+		if(PDA_Presence.Game() != "doom3") return;
+
+		// A game LAUNCH started carries a run kit; only its first map has spent no time before it.
+		if(!PDA_RunArm.Current() || level.maptime != level.totaltime) return;
+		if(!MenuMap(level.MapName)) return;
+
+		skullTex = TexMan.CheckForTexture("M_SKULL1", TexMan.Type_Any);
+		phase = PH_MODE;
+		tics = 0;
+		steps = 0;
+		waiting = SETTLE;
+		covering = true;
+		classWant = Character();
+		classSent = 0;
+
+		if(PDA_Report.On())
+			PDA_Report.Note(String.Format("DOOM3 %s: mode %d, save points %d, weapons %d",
+										  level.MapName, Mode(), Saves(), CVar.FindCVar('doom3_reload').GetInt()));
+	}
+
+	override void WorldUnloaded(WorldEvent e)
+	{
+		phase = PH_OFF;
+		covering = false;
+	}
+
+	override void WorldTick()
+	{
+		if(phase == PH_OFF) return;
+
+		let pm = players[consoleplayer].mo;
+		if(!pm) return;
+
+		if(++tics > GIVE_UP)
+		{
+			Halt("no answer from the menu; left to the player");
+			return;
+		}
+
+		if(phase == PH_LEAVING || --waiting > 0) return;
+
+		if(phase == PH_MODE)
+		{
+			int want = Mode();
+
+			if(Marked(ModeLine(want)))
+			{
+				steps = 0;
+
+				if(want == MODE_SR)
+				{
+					Run(pm, SCRIPT_MODE_GO);
+					phase = PH_LEAVING;
+					Report("speed run");
+					return;
+				}
+
+				phase = PH_SAVES;
+			}
+			else if(want == MODE_NG && !Marked(LINE_MODE_NGP) && !Marked(LINE_MODE_NGP2) && !Marked(LINE_MODE_SR))
+			{
+				// No game mode row: the map opens on the save points (GamesCompleted 0, script 5100).
+				phase = PH_SAVES;
+			}
+			else
+			{
+				Step(pm, SCRIPT_MODE_NEXT);
+				return;
+			}
+		}
+
+		if(phase == PH_SAVES)
+		{
+			if(Marked(LINE_SAVES + Saves()))
+			{
+				// The class number must reach the cvar before the map changes; script 5100 writes it too.
+				if(classWant >= 0 && SendClass()) return;
+
+				Run(pm, SCRIPT_START);
+				phase = PH_LEAVING;
+				Report("start");
+				return;
+			}
+
+			Step(pm, SCRIPT_SAVES_NEXT);
+		}
+	}
+
+	override void RenderOverlay(RenderEvent e)
+	{
+		if(!covering) return;
+
+		String st = PDA_SkinService.Stamp();
+
+		if(!skin || skinWas != st)
+		{
+			skinWas = st;
+			skin = PDA_SkinService.Resolve();
+		}
+
+		Screen.Dim(skin.ground, 1.0, 0, 0, Screen.GetWidth(), Screen.GetHeight());
+	}
+
+	private void Step(Actor pm, int script)
+	{
+		if(++steps > STEP_CAP)
+		{
+			Halt(String.Format("script %d never marked the choice", script));
+			return;
+		}
+
+		Run(pm, script);
+	}
+
+	// A stand-in character (PDA_RunKit.stand) is Doom III's class number to its scripts: script 5100 sets D3_Class
+	// from PlayerClass (0 for the one class that plays), and the maps read the cvar (Map07, Map11, Map13 SCRIPTS;
+	// ZScripts/D3REPLACEMENTS). Speed Run leaves before the start, so D3's Doom Guy rule there stands. Returns the
+	// stand-in's number, or -1.
+	private int Character()
+	{
+		let kit = PDA_RunArm.Current();
+		let cv = CVar.FindCVar('D3_Class');
+		if(!kit || kit.stand == 'None' || !cv || Mode() == MODE_SR) return -1;
+
+		Array<class<PlayerPawn> > stand;
+		PDA_LoadoutRoster.StandIns(stand);
+
+		for(int i = 0; i < stand.Size(); i++)
+		{
+			if(stand[i].GetClassName() != kit.stand) continue;
+
+			Report(String.Format("character %s, D3_Class %d", kit.stand, i));
+			return i;
+		}
+
+		return -1;
+	}
+
+	// True while D3_Class differs from the stand-in's number; writes it again every SETTLE * 4 tics. A server cvar
+	// written from play lands 1 to 17 tics later on UZDoom 5 (measured 2026-12-30), sometimes before script 5100's own
+	// write.
+	private bool SendClass()
+	{
+		let cv = CVar.FindCVar('D3_Class');
+		if(!cv || cv.GetInt() == classWant) return false;
+
+		if(tics >= classSent)
+		{
+			cv.SetInt(classWant);
+			classSent = tics + SETTLE * 4;
+		}
+
+		return true;
+	}
+
+	// Map 0 is the map running (VkDoom p_lnspec.cpp:1929-1932).
+	private void Run(Actor pm, int script)
+	{
+		level.ExecuteSpecial(SPECIAL_ACS_EXECUTE, pm, null, false, script, 0);
+		waiting = SETTLE;
+	}
+
+	private void Halt(String why)
+	{
+		phase = PH_OFF;
+		covering = false;
+		Report(why);
+	}
+
+	private void Report(String what)
+	{
+		if(PDA_Report.On()) PDA_Report.Note(String.Format("DOOM3 %s at tic %d: %s", level.MapName, tics, what));
+	}
+
+	// Whether a line with this id wears the skull.
+	private bool Marked(int id) const
+	{
+		let it = level.CreateLineIdIterator(id);
+		int ln;
+
+		while((ln = it.Next()) >= 0)
+		{
+			let sd = level.Lines[ln].sidedef[Line.front];
+			if(sd && sd.GetTexture(Side.mid) == skullTex) return true;
+		}
+
+		return false;
+	}
+
+	private clearscope static int ModeLine(int mode)
+	{
+		switch(mode)
+		{
+			case MODE_NGP:  return LINE_MODE_NGP;
+			case MODE_NGP2: return LINE_MODE_NGP2;
+			case MODE_SR:   return LINE_MODE_SR;
+		}
+
+		return LINE_MODE_NG;
+	}
+
+	private clearscope static int Mode()
+	{
+		return clamp(pda_doom3_mode, MODE_NG, MODE_SR);
+	}
+
+	private clearscope static int Saves()
+	{
+		return clamp(pda_doom3_saves, 0, 5);
+	}
+
+	// One of the maps the doom3 section of pda_game_options.txt names.
+	private clearscope static bool MenuMap(String lump)
+	{
+		return PDA_GameOptionMaps.Has("doom3", lump);
+	}
+}

@@ -23,19 +23,20 @@ BESTIARY, ARMORY and EQUIPMENT list each game's own monsters, weapons and items.
 | Project Brutality | Staging 11-1-26 | Weapon modes, upgrades and equipment cards |
 | Brutal Doom Platinum | 4.0 alpha | Its modifiers in NEW GAME |
 | Brutal Doom | v21.14.0 | The slug guns and the Shotvolver have cards of their own |
-| Brutal Doom Black Edition | 3.37 | |
+| Brutal Doom Black Edition | 3.37 | NEW GAME starts a Damnation run alive, as its skill menu does |
 | Ashes 2063, Ashes: Afterglow | Enriched 2.23, Afterglow 1.10 | |
 | BlooM | | |
 | Total Chaos | | No EQUIPMENT tab |
 | Siren: Episode One | | On UZDoom 5, load `siren_uzdoom5.pk3` directly after Siren; or run it on GZDoom 4.12.2 |
 | Brutal Wolfenstein | 7.0 | |
-| Doom 64: Unseen Evil, Doom 64 Retribution | 1.0.3, 1.5 | |
+| Doom 64: Unseen Evil, Doom 64 Retribution | 1.0.3, 1.5 | Unseen Evil's Cracked difficulty shows where its own menu shows it |
 | The Golden Souls Remastered | 1.0 | |
+| Doom III | 1.1a | Its characters, save points, game mode and weapons in NEW GAME; LAUNCH starts the first level. Under Project Brutality a character brings its health, starting armor and story choices to PB's marine |
 | Legacy of Rust | | |
 | Embers of Armageddon | 1.9.3 | Weapon mods and upgrades; U opens its upgrade menu |
 | D4D (Doom 4 For Doom) | 3.0 Alpha 8.8 | Weapon mods and upgrades; U opens its upgrade menu. On UZDoom 5, load `d4d_uzdoom5.pk3` directly after `3-D4D.pk3` |
 | Doom 4: Death Foretold | 2.5 BFG Edition | Weapon upgrades |
-| Doom 4: Titan | | Weapon upgrades; U opens its upgrade menu |
+| Doom 4: Titan | | Weapon upgrades; U opens its upgrade menu. Its weapon type and token multiplier in NEW GAME |
 | Doom 4: Argent | 1.0.0 | |
 | Doom 4: Zion | V8 Alpha | |
 | Doom 4 Vanilla | 2 | |
@@ -44,7 +45,7 @@ BESTIARY, ARMORY and EQUIPMENT list each game's own monsters, weapons and items.
 | Trailblazer | git a7b7d68 | |
 | Painslayer | git a6e338d | ARMORY shows each weapon's Fire and Alt-fire as Mod Settings sets them by default |
 | MetaDoom | git 638444f | |
-| Hideous Destructor | git 2e4e686 | UZDoom 5 only. AMMO names the magazine or round each gun loads |
+| Hideous Destructor | git 2e4e686 | UZDoom 5 only. AMMO names the magazine or round each gun loads. NEW GAME's CLASS lists its loadouts with their items; edit them in its options' Loadout Editor |
 | Beautiful Doom | git 96fcd0c | A note for the Enhanced or Modern weapon set names the set |
 | Pandemonia, with Anarchy, Insurrection and Renovation | 2.5.4.2 | Pandemonia fails to load on UZDoom 5; run it on GZDoom 4.12.2. MAGAZINE and PER SHOT come from Insurrection's own magazines |
 | Project MSX, with Project Malice | 0.2a, Update 5 | AMMO names the reserve and MAGAZINE the magazine; KEYS name MSX's Reload and Alternate Function keys |

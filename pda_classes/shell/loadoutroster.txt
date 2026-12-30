@@ -180,6 +180,74 @@ class PDA_LoadoutRoster ui
 		}
 	}
 
+	// The player classes a mod listed that a later mod's list replaced, when the engine keeps one class: Doom III's
+	// ten (D3.pk3 MAPINFO) under Project Brutality's PB_PlayerPrawn (zmapinfo.txt). NEW GAME offers them as stand-ins
+	// for the class that plays (PDA_NewGameGrants.StandIn). The engine's own games list theirs under mapinfo/
+	// (uzdoom.pk3), never in a root MAPINFO, so Hexen's three under PB stay out.
+	clearscope static void StandIns(out Array<class<PlayerPawn> > list)
+	{
+		list.Clear();
+
+		Array<class<PlayerPawn> > live;
+		Playable(live);
+		if(live.Size() != 1) return;
+
+		for(int n = 0; n < 2; n++)
+		{
+			String lumpName = n == 0 ? "MAPINFO" : "ZMAPINFO";
+			int lump = -1;
+
+			while((lump = Wads.FindLump(lumpName, lump + 1)) >= 0)
+			{
+				Array<class<PlayerPawn> > found;
+				ListedClasses(Wads.ReadLump(lump), found);
+
+				if(found.Size() >= 2 && found.Find(live[0]) == found.Size()) list.Move(found);
+			}
+		}
+	}
+
+	// The PlayerClasses of one MAPINFO lump that name a player class, in their order; the last such line wins.
+	private clearscope static void ListedClasses(String text, out Array<class<PlayerPawn> > found)
+	{
+		Array<String> rows;
+		text.Split(rows, "\n", TOK_SKIPEMPTY);
+
+		for(int i = 0; i < rows.Size(); i++)
+		{
+			String r = rows[i];
+			int cut = r.IndexOf("//");
+			if(cut >= 0) r = r.Left(cut);
+
+			String head = r;
+			head.StripLeftRight();
+			if(head.Length() < 13 || !(head.Left(13) ~== "PlayerClasses")) continue;
+
+			Array<String> names;
+			PDA_MapName.QuotedAll(r, names);
+			if(names.Size() == 0) continue;
+
+			found.Clear();
+
+			for(int k = 0; k < names.Size(); k++)
+			{
+				Name cn = names[k];
+				let c = (class<PlayerPawn>)(cn);
+				if(c) found.Push(c);
+			}
+		}
+	}
+
+	// A class's name for lists: its display name, else its class name (Doom III's Sissy shows eight spaces).
+	clearscope static String ClassName(class<PlayerPawn> c)
+	{
+		String dn = StringTable.Localize(PlayerPawn.GetPrintableDisplayName(c));
+		String bare = dn;
+		bare.StripLeftRight();
+
+		return bare.Length() > 0 ? dn : String.Format("%s", c.GetClassName());
+	}
+
 	// The class NEW GAME starts: the one chosen there, else the first.
 	clearscope static class<PlayerPawn> NewGameType()
 	{

@@ -39,6 +39,16 @@ class PDA_CapsNative
 		return "";
 	}
 
+	clearscope static bool EpisodeNoSkill(int i)
+	{
+		if((Function<void>)(GetPhysicsTimeStep) || true)
+		{
+			return AllEpisodes[i].mNoSkill;
+		}
+
+		return false;
+	}
+
 	clearscope static int SkillCount()
 	{
 		if((Function<void>)(GetPhysicsTimeStep) || true)
@@ -273,6 +283,7 @@ class PDA_CapsPortable
 
 	clearscope static String EpisodeName(int i)		{ return Lists().epName[i]; }
 	clearscope static String EpisodeMap(int i)		{ return Lists().epMap[i]; }
+	clearscope static bool EpisodeNoSkill(int i)	{ return Lists().epNoSkill[i]; }
 
 	clearscope static String SkillMenuName(int i)	{ return Lists().skMenu[i]; }
 	clearscope static String SkillName(int i)		{ return Lists().skName[i]; }
@@ -383,6 +394,13 @@ class PDA_EngineCaps
 	clearscope static String EpisodeMap(int i)
 	{
 		return HasLists() ? PDA_CapsNative.EpisodeMap(i) : PDA_CapsPortable.EpisodeMap(i);
+	}
+
+	// MAPINFO noskillmenu: the engine starts the episode on its default skill, with no skill menu
+	// (doommenu.cpp:1302-1305).
+	clearscope static bool EpisodeNoSkill(int i)
+	{
+		return HasLists() ? PDA_CapsNative.EpisodeNoSkill(i) : PDA_CapsPortable.EpisodeNoSkill(i);
 	}
 
 	clearscope static int SkillCount()
