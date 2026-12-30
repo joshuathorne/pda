@@ -26,7 +26,8 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 	// Chip rows, the rows of PDA Settings with their values from MENUDEF: under NAVIGATION, Navigation, then what
 	// that navigation takes (a menu its Position, a rail its Position and Rail Shows, a wheel nothing); under
-	// BACKDROP, Opening and Intermission; under CONTROLLER, Controller Buttons. With the arcade its Callouts and HUD
+	// BACKDROP, Opening and Intermission; under CONTROLLER, while controller support is on, Controller Buttons
+	// (`PadRow`). With the arcade its Callouts and HUD
 	// (csh_callouts, csh_hud, read and written by name) stand in the arcade's column under its theme list (user,
 	// 2026-12-21), HUD a toggle, numbered after the navigation's rows.
 	enum ERow
@@ -182,23 +183,33 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	// The arcade's two rows, with the arcade loaded.
 	private int ArcadeRows() const { return HasArcade() ? 2 : 0; }
 
+	// CONTROLLER shows while the engine's controller support is on (uzdoom.pk3 MENUDEF: Option "$JOYMNU_ENABLE",
+	// "use_joystick"); an engine without the cvar shows it.
+	private bool PadRow() const
+	{
+		let c = CVar.FindCVar('use_joystick');
+		return !c || c.GetBool();
+	}
+
 	private int RowCount() const
 	{
 		int form = NavForm();
-		return form == PDA_Page.NAV_RAIL ? 6 : form == PDA_Page.NAV_MENU ? 5 : 4;
+		return (form == PDA_Page.NAV_RAIL ? 5 : form == PDA_Page.NAV_MENU ? 4 : 3) + (PadRow() ? 1 : 0);
 	}
 
 	// The kind of row r: in the navigation column Navigation first, the navigation's own rows, the two backdrops, and
-	// Controller Buttons last; past them the arcade's two.
+	// Controller Buttons last while it shows; past them the arcade's two.
 	private int RowKind(int r) const
 	{
 		int n = RowCount();
 
 		if(r >= n) return r == n ? RK_CALLOUTS : RK_HUD;
 		if(r == 0) return RK_NAV;
-		if(r == n - 1) return RK_PAD;
-		if(r == n - 2) return RK_INTER;
-		if(r == n - 3) return RK_OPENING;
+
+		int pads = n - (PadRow() ? 1 : 0);
+		if(r >= pads) return RK_PAD;
+		if(r == pads - 1) return RK_INTER;
+		if(r == pads - 2) return RK_OPENING;
 
 		return r == 1 ? RK_EDGE : RK_NAMES;
 	}
@@ -510,32 +521,49 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	}
 
 	// Returns the foot of what it drew.
-	// The switch: a plate holding a toggle and the state in words, the caption under it.
+	// The switch: its label, then a plate holding a toggle and the state in words, on one line centered on the
+	// page; the label goes over the plate where the line is wider than the page. The hit box spans the line.
 	private double DrawSwitch(Font f, double y, double u, double a)
 	{
 		String state = pda_mainmenu ? "Esc Key Opens the PDA" : "Esc Key Opens the System Menu";
+		String label = "Toggle System UI";
+		int ink = cursor == 0 ? Font.CR_WHITE : Font.CR_GRAY;
 
 		double tw = TOG_W * u, th = TOG_H * u, gap = TOG_GAP * u;
+		double plateW = tw + gap + page.PWidth(f, state, PLATE_SCL * u) + PLATE_PAD_X * u;
+		double labW = page.PWidth(f, label, PLATE_SCL * u) + LABEL_GAP * u;
 
-		pw = tw + gap + page.PWidth(f, state, PLATE_SCL * u) + PLATE_PAD_X * u;
 		ph = max(PLATE_MIN_H * u, page.PHeight(f, PLATE_SCL * u) + PLATE_PAD_Y * u);
-		px = page.cx - pw * 0.5;
-		py = y;
 
-		PDA_Chrome.Plate(f, page.skin, "", px, py, pw, ph, u, cursor == 0,
+		bool oneLine = labW + plateW <= page.right - page.left;
+
+		if(oneLine)
+		{
+			px = page.cx - (labW + plateW) * 0.5;
+			pw = labW + plateW;
+			page.PText(f, label, px, page.PMidTop(f, PLATE_SCL * u, y, ph), ink, PLATE_SCL * u, false, a);
+		}
+		else
+		{
+			page.PText(f, label, page.cx, y, ink, PLATE_SCL * u, true, a);
+			y += page.PHeight(f, PLATE_SCL * u) + 8 * u;
+			px = page.cx - plateW * 0.5;
+			pw = plateW;
+		}
+
+		py = y;
+		double plateX = px + pw - plateW;
+
+		PDA_Chrome.Plate(f, page.skin, "", plateX, py, plateW, ph, u, cursor == 0,
 						 page.PScale(f, PLATE_SCL * u), a);
 
-		double tx = px + PLATE_PAD_X * u * 0.5;
+		double tx = plateX + PLATE_PAD_X * u * 0.5;
 		PDA_Chrome.Toggle(tx, py + (ph - th) * 0.5, tw, th, page.skin, pda_mainmenu, false, a, u);
 
 		page.PText(f, state, tx + tw + gap, page.PMidTop(f, PLATE_SCL * u, py, ph),
 				   Font.CR_WHITE, PLATE_SCL * u, false, a);
 
-		y += ph + 16 * u;
-
-		page.PText(f, "Toggle System UI", page.cx, y, Font.CR_DARKGRAY, CAPTION_SCL * u, true, a);
-
-		return y + page.PHeight(f, CAPTION_SCL * u);
+		return py + ph;
 	}
 
 	// The arcade column's switch: a plate as wide as the column, its toggle and the arcade's name for following.
@@ -669,9 +697,11 @@ class PDA_TabReplaceUI : PDA_SharedTab
 
 		y = DrawRows(f, 0, RowCount(), navX, nw, y + page.PHeight(f, PDA_Page.TITLE_SCL * u) + 18 * u, u, a);
 
-		DrawSample(f, sk, navX + NAV_INSET * u, y, nw - NAV_INSET * u * 2, u, a);
-
-		y += PDA_Keycap.CAP_H * u;
+		if(PadRow())
+		{
+			DrawSample(f, sk, navX + NAV_INSET * u, y, nw - NAV_INSET * u * 2, u, a);
+			y += PDA_Keycap.CAP_H * u;
+		}
 
 		return y - y0;
 	}
