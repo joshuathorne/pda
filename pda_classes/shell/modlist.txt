@@ -29,13 +29,19 @@ class PDA_ModList
 		return s;
 	}
 
+	// The engine's optional files, which load after the IWAD (d_iwad.cpp:820-837).
+	clearscope static bool EngineFile(String f)
+	{
+		f = PDA_MapName.BaseName(f);
+		return f ~== "game_widescreen_gfx.pk3" || f ~== "lights.pk3" || f ~== "brightmaps.pk3";
+	}
+
 	// "" for a wad inside a mod and for the engine's optional files.
 	private clearscope static String Title(String f)
 	{
 		f = PDA_MapName.BaseName(f);
 
-		if(f.IndexOf(":") >= 0 || f ~== "game_widescreen_gfx.pk3" || f ~== "lights.pk3" || f ~== "brightmaps.pk3")
-			return "";
+		if(f.IndexOf(":") >= 0 || EngineFile(f)) return "";
 
 		f = PDA_SaveRecords.Clean(PDA_MapName.FileTitle(f));
 		while(f.IndexOf("  ") >= 0) f.Replace("  ", " ");

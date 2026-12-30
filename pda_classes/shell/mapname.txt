@@ -472,6 +472,9 @@ class PDA_MapData
 	private int iwadFirst, iwadLast;
 	private String iwadTitle;
 
+	// Whether the engine's title screen is a mod's (ModTitle), read once.
+	private bool titleRead, titleIsMod;
+
 	// "LUMP|TITLE" pairs from pda_iwadnames.txt.
 	private Map<String, int> iwadPairs;
 
@@ -506,6 +509,35 @@ class PDA_MapData
 	{
 		ReadIWad();
 		return iwadTitle;
+	}
+
+	// Whether the title screen the engine runs is a mod's: a TITLEMAP, as the engine tests for one (VkDoom
+	// d_main.cpp:1518, P_CheckMapData, which LevelInfo.MapExists calls), else a title picture from an archive after
+	// the IWAD that is none of the engine's own (PDA_ModList.EngineFile). Below UZDoom 5 no archive has a name, so
+	// a TITLEMAP alone counts there. pda_dev 1 prints the answer as a BACKDROP line.
+	bool ModTitle()
+	{
+		if(titleRead) return titleIsMod;
+		titleRead = true;
+
+		String why = "a TITLEMAP";
+		titleIsMod = LevelInfo.MapExists("TITLEMAP");
+
+		if(!titleIsMod && PDA_EngineCaps.ContainerName(0).Length() == 0) why = "no TITLEMAP; this engine names no archive";
+		else if(!titleIsMod)
+		{
+			ReadIWad();
+
+			int c = PDA_EngineCaps.ContainerOf(PDA_Backdrop.TitleLump());
+			String file = c >= 0 ? PDA_EngineCaps.ContainerName(c) : "";
+
+			titleIsMod = iwadLast >= 0 && c > iwadLast && !PDA_ModList.EngineFile(file);
+			why = "the title picture from " .. (file.Length() > 0 ? PDA_MapName.BaseName(file) : "no archive");
+		}
+
+		if(PDA_Report.On()) PDA_Report.Note("BACKDROP opening title " .. (titleIsMod ? "is a mod's: " : "is the game's: ") .. why);
+
+		return titleIsMod;
 	}
 
 	bool Inherited(String lump, String title)

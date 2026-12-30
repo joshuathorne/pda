@@ -142,8 +142,9 @@ nosave bool  pda_reveal       = true;
 // What shows behind the device where the game shows its own screens (PDA_Backdrop.EBackdrop): 0 the game's own picture,
 // 1 the title the engine runs, 2 the theme's ground. In a level the theme's ground shows.
 // Opening: 0 the title picture, 1 the title screen the engine runs (a mod's title map, else the title picture and
-// demos). Intermission: 0 the game's intermission picture; 2 the theme's.
-nosave int   pda_backdrop_opening      = 2;
+// demos) where it is a mod's, else the theme's (PDA_MapData.ModTitle; the default, user 2026-12-30). Intermission: 0
+// the game's intermission picture; 2 the theme's.
+nosave int   pda_backdrop_opening      = 1;
 nosave int   pda_backdrop_intermission = 2;
 
 // How much the backdrop covers the game's own screen, 0 to 1 (user, 2026-12-21): the title's under the theme's ground

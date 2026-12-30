@@ -56,6 +56,29 @@ def strip_comments(text):
     return re.sub(r'//.*', '', text)
 
 
+def field_list(raw, mm):
+    """Every name a field declaration matched by FIELD_RE declares: its first, then each after a comma outside
+    brackets and before the `;`."""
+    names, parts, buf, depth = [mm.group(1)], [], '', 0
+    for ch in raw[mm.end(1):]:
+        if ch in '([{<':
+            depth += 1
+        elif ch in ')]}>':
+            depth -= 1
+        elif depth == 0 and ch in ',;':
+            parts.append(buf)
+            buf = ''
+            if ch == ';':
+                break
+            continue
+        buf += ch
+    for part in parts[1:]:
+        m = re.match(r'\s*([A-Za-z_]\w*)', part)
+        if m and m.group(1).lower() not in KEYWORDS:
+            names.append(m.group(1))
+    return names
+
+
 def param_names(text):
     """Names in a parameter list; `text` starts at its '('."""
     inner = text[text.index('(') + 1:]
@@ -182,16 +205,18 @@ def scan(path, members=None, bases=None, shadows=None):
                     if header.count('(') <= header.count(')'):
                         params = {n.lower(): n for n in param_names(header)}
                         header = None
-                key = name.lower()
-                if key in seen:
-                    prev_kind, prev = seen[key]
-                    # Identical spelling is an overload.
-                    if prev != name:
-                        out.append((cls, prev_kind, prev, kind, name))
-                else:
-                    seen[key] = (kind, name)
-                    if members is not None:
-                        members[cls][key] = (kind, name)
+                # A field list declares every name in it (`bool titleRead, modTitle;`).
+                for name in field_list(raw, mm) if kind == 'field' else [name]:
+                    key = name.lower()
+                    if key in seen:
+                        prev_kind, prev = seen[key]
+                        # Identical spelling is an overload.
+                        if prev != name:
+                            out.append((cls, prev_kind, prev, kind, name))
+                    else:
+                        seen[key] = (kind, name)
+                        if members is not None:
+                            members[cls][key] = (kind, name)
                 break
 
         depth += opens - closes

@@ -142,7 +142,7 @@ Options > PDA Settings. The same rows are in SETTINGS.
 | Key Prompts | Auto | Keyboard or Controller. Auto: the device you used last |
 | Controller Buttons | Xbox | Xbox, PlayStation or Nintendo labels. The UI tab shows it while controller support is on |
 | PDA Replaces Main Menu | Off | On: Esc opens the PDA in place of the main menu |
-| Opening Backdrop | PDA | Behind the PDA on the title screen. Native: the game's title picture. Conversion Mod: the title screen a mod runs, such as Project Brutality's. PDA: the theme's backdrop. In a level the theme's backdrop shows |
+| Opening Backdrop | Conversion Mod | Behind the PDA on the title screen. Native: the game's title picture. Conversion Mod: the title screen a mod runs, such as Project Brutality's, or its title picture; the theme's backdrop when no mod brings one. PDA: the theme's backdrop. In a level the theme's backdrop shows |
 | Intermission Backdrop | PDA | Behind the PDA between levels. Native: the game's intermission picture. PDA: the theme's backdrop |
 | Autosave | Normal | Off, Rarely, Normal or Often |
 | PDA Map Replaces Automap | On | The PDA's map draws over the automap |

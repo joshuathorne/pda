@@ -1,7 +1,8 @@
 // PDA_Backdrop: what shows behind the device where the game shows its own screens, in place of the theme's ground.
 // Opening (pda_backdrop_opening): the engine draws its title under the menu, a TITLEMAP when an archive holds one
 // (VkDoom d_main.cpp:1516-1520; Project Brutality's, and Ravik's sounds' after it), else the title page, credits and
-// demos. NATIVE draws the title picture over it, MOD lets that title show, PDA covers it with the theme's ground.
+// demos. NATIVE draws the title picture over it, MOD lets that title show where it is a mod's (PDA_MapData.ModTitle)
+// and is PDA elsewhere, PDA covers it with the theme's ground.
 // Intermission (pda_backdrop_intermission): NATIVE shows the intermission picture the status screen draws under the
 // page (exitpic, enterpic or INTERPIC, a conversion's own included) under the DEFAULT theme's dark glass, whatever
 // theme is worn; PDA covers it. In a level the theme's ground always shows.
@@ -21,10 +22,19 @@ class PDA_Backdrop ui
 
 	ui static PDA_Backdrop Create() { return new("PDA_Backdrop"); }
 
+	// pda_backdrop_opening as it applies: MOD where the engine's title is the game's own is PDA.
+	ui static int OpeningMode()
+	{
+		if(pda_backdrop_opening != BACK_MOD) return pda_backdrop_opening;
+
+		let d = PDA_MapData.Get();
+		return d && d.ModTitle() ? BACK_MOD : BACK_PDA;
+	}
+
 	// How much of the game's title shows through the ground, 0 to 1: what pda_opening_cover leaves, or 0 for the theme's.
 	ui static double Opening()
 	{
-		return pda_backdrop_opening == BACK_PDA ? 0.0 : 1.0 - clamp(pda_opening_cover, 0.0, 1.0);
+		return OpeningMode() == BACK_PDA ? 0.0 : 1.0 - clamp(pda_opening_cover, 0.0, 1.0);
 	}
 
 	// Whether the intermission picture shows behind the device, under DEFAULT's black at pda_inter_cover (PDA_Page.Drawer).
@@ -59,6 +69,29 @@ class PDA_Backdrop ui
 	// picture.
 	private ui static TextureID Lookup()
 	{
+		String nm = TitleName();
+		if(nm.Length() > 0) return TexMan.CheckForTexture(nm, TexMan.Type_MiscPatch);
+
+		TextureID none;
+		return none;
+	}
+
+	// The lump of the title page, the last of its name in any namespace, or -1.
+	clearscope static int TitleLump()
+	{
+		String nm = TitleName();
+		int last = -1;
+
+		for(int l = Wads.FindLump(nm, 0, Wads.AnyNamespace); nm.Length() > 0 && l >= 0;
+			l = Wads.FindLump(nm, l + 1, Wads.AnyNamespace))
+			last = l;
+
+		return last;
+	}
+
+	// The first of the title page's names that is a picture, or "".
+	private clearscope static String TitleName()
+	{
 		Array<int> lumps;
 		Array<String> names;
 		Givers("titlepage", lumps, names);
@@ -80,13 +113,9 @@ class PDA_Backdrop ui
 		names.Push("TITLE");
 
 		for(int i = 0; i < names.Size(); i++)
-		{
-			TextureID t = TexMan.CheckForTexture(names[i], TexMan.Type_MiscPatch);
-			if(t.IsValid()) return t;
-		}
+			if(TexMan.CheckForTexture(names[i], TexMan.Type_MiscPatch).IsValid()) return names[i];
 
-		TextureID none;
-		return none;
+		return "";
 	}
 
 	// Each MAPINFO and ZMAPINFO lump that gives `key`, and the value it gives.
