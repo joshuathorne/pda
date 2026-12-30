@@ -31,3 +31,20 @@ defaultbind "kp."  pda_mapstyle
 defaultbind "kp*"  pda_mapzoomin
 defaultbind "kp/"  pda_mapzoomout
 defaultbind kp5  pda_mapfit
+
+// LAYOUT's edit in play (PDA_LayoutPlay): held, the mouse moves the element LAYOUT pinned and the wheel sizes it.
+// The apostrophe is bound by none of the engine's default bind sets (uzdoom.pk3 engine/commonbinds.txt).
+addmenukey "$PDA_KEY_LAYOUT_HOLD" +pda_layout
+alias +pda_layout "event pda_layout_hold 1"
+alias -pda_layout "event pda_layout_hold 0"
+defaultbind "'" +pda_layout
+
+// Lower and Raise step a setting LAYOUT pinned from IN PLAY, on keypad minus and plus: every one of the engine's
+// default bind sets leaves them to the automap's own table (uzdoom.pk3 engine/commonbinds.txt, defbinds.txt,
+// leftbinds.txt, origbinds.txt). defaultbind takes a key only while it is free (c_bind.cpp:527-548).
+addmenukey "$PDA_KEY_LAYOUT_LOWER" pda_layout_lower
+addmenukey "$PDA_KEY_LAYOUT_RAISE" pda_layout_raise
+alias pda_layout_lower "event pda_layout_step -1"
+alias pda_layout_raise "event pda_layout_step 1"
+defaultbind "kp-" pda_layout_lower
+defaultbind "kp+" pda_layout_raise
