@@ -93,7 +93,7 @@ Automap keys, under THE PDA in Customize Controls. A default key applies while n
 |---|---|
 | NEW GAME | Class, episode, map, difficulty, loadout and START WITH options (god mode, infinite ammo, every found weapon, PB weapon upgrades, a backpack), and the game's own options |
 | LOADOUT | Your weapon sets for NEW GAME, built from weapons you have found |
-| THIS MAP | The level you finished: tally, keys, kills, infighting, times finished and a kill roster. With Josh's Arcade Doom, also score, grade and chains |
+| THIS MAP | The level you finished: tally, keys, kills, infighting, times cleared and a kill roster. With Josh's Arcade Doom, also score, grade and chains |
 | PROGRESS | With Josh's Arcade Doom, records for the current mapset, with each map's best keys found and key doors opened |
 | MAP | The automap, flat or 3D. Above it: explored, secrets, keys found and key doors opened, with your best on that map when an earlier run did better |
 | BESTIARY | Each monster you have killed: health, attacks, and with Josh's Arcade Doom its kills and element damage |

@@ -448,6 +448,15 @@ class PDA_WeaponView ui
 
 			k = end;
 		}
+
+		// A held step that runs into another, as the loop's last rest runs into its first, shares that one's view:
+		// a view of its own frames the resting weapon alone, and the camera zooms in on it and back out (user,
+		// 2026-12-30: "it comes in, scales up, then scales back").
+		for (int k = n - 1; k >= 0; k--)
+		{
+			int next = (k + 1) % n;
+			if (next != k && sHold[k] > 0 && sHold[next] > 0) sView[k] = sView[next];
+		}
 	}
 
 	// The smallest rect holding both; null when neither is a rect.

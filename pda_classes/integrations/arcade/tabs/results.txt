@@ -1,7 +1,7 @@
 // CSH_TabResults: THIS MAP tab, the run that just ended. Score, grade,
 // figures column, kill roster, and foot strips (hit zones, elements).
 //
-// The PDA's own figures come from PDA_MapRun: KILLS, INFIGHTING, ENVIRONMENT, TIMES FINISHED and the kill roster.
+// The PDA's own figures come from PDA_MapRun: KILLS, INFIGHTING, ENVIRONMENT, TIMES CLEARED and the kill roster.
 // Arcade figures come from `csh_last_summary`, banked by score.txt at map end (PDA_ArcData.ESummary names its
 // fields): with a banked run the arcade's summary and roster replace the PDA's and add the score, grade, chains,
 // set figures, hit zones and elements.
@@ -201,7 +201,7 @@ class CSH_TabResults : PDA_GridTab
 		DrawElements(f, left, page.hintY, HINT_ICON * u, 0.26 * u, u);
 	}
 
-	// KILLS, INFIGHTING, ENVIRONMENT and TIMES FINISHED from PDA_MapRun, as the arcade's summary shows them
+	// KILLS, INFIGHTING, ENVIRONMENT and TIMES CLEARED from PDA_MapRun, as the arcade's summary shows them
 	// (PDA_GridTab.SummaryFigures).
 	private double OwnFigures(Font f, double lx, double rx, double y, double lh, double scl)
 	{
@@ -213,7 +213,7 @@ class CSH_TabResults : PDA_GridTab
 
 		if(own[PDA_MapRun.RUN_FINISHED].ToInt() <= 0) return y;
 
-		return SumFig(f, lx, rx, y + lh * 0.3, lh, scl, "TIMES FINISHED", own[PDA_MapRun.RUN_FINISHED], Font.CR_WHITE);
+		return SumFig(f, lx, rx, y + lh * 0.3, lh, scl, "TIMES CLEARED", own[PDA_MapRun.RUN_FINISHED], Font.CR_WHITE);
 	}
 
 	// MONSTERS, ITEMS, SECRETS, KEYS, KEY DOORS, TIME, PAR TIME, TOTAL. The engine's rows (PDA_Bridge) draw only
