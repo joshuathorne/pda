@@ -285,21 +285,21 @@ class PDA_TabLoadout : PDA_SharedTab
 			if(sel || typing)   ink = Font.CR_WHITE;
 			else if(Locked(i))  ink = Font.CR_DARKGRAY;
 
-			// The name shrinks to end before the summary.
-			String cnt = "";
-			double cntX = rx - 10 * u;
+			// Name and summary share the row. The name keeps its width up to half the row (all of it while typed);
+			// the summary takes the rest. Each shrinks, then cuts with "..": a face drawn in pixels shrinks only
+			// to its least pixel.
+			String cnt = isNew ? "" : sets.SummaryAt(i);
+			double cs = HEAD_SCL * u;
+			double avail = rx - lx - 36 * u;
+			if(typing) avail -= PDA_Text.CaretRoom(u);
 
-			if(!isNew)
-			{
-				cnt = sets.SummaryAt(i);
-				cntX = RightOf(f, cnt, rx - 10 * u, HEAD_SCL * u);
-			}
-
-			double room = cntX - 16 * u - (lx + 10 * u);
-			if(typing) room -= PDA_Text.CaretRoom(u);
+			double cw = page.PWidth(f, cnt, cs);
+			double room = max(avail - cw, min(page.PWidth(f, lab, NAME_SCL * u), avail * (typing ? 1.0 : 0.5)));
 
 			double ns = page.PShrink(f, lab, NAME_SCL * u, room);
 			double ty = page.PMidTop(f, ns, barY, barH);
+
+			if(!typing) lab = page.PFit(f, lab, ns, room);
 
 			page.PText(f, lab, lx + 10 * u, ty, ink, ns, false, a);
 
@@ -307,11 +307,15 @@ class PDA_TabLoadout : PDA_SharedTab
 				PDA_Text.Caret(lx + 10 * u + page.PWidth(f, lab, ns), ty,
 							   page.PHeight(f, ns), u, Sk().ink, a);
 
-			if(isNew) continue;
+			double cntRoom = avail - room;
+			if(isNew || cntRoom < 1) continue;
+
+			cs = page.PShrink(f, cnt, cs, cntRoom);
+			cnt = FitPieces(f, cnt, cs, cntRoom);
 
 			// Right-aligned by measurement; PText draws from its x.
-			page.PText(f, cnt, cntX, page.PMidTop(f, HEAD_SCL * u, barY, barH), Font.CR_DARKGRAY, HEAD_SCL * u, false, a,
-					   Sk().accentDim);
+			page.PText(f, cnt, RightOf(f, cnt, rx - 10 * u, cs), page.PMidTop(f, cs, barY, barH), Font.CR_DARKGRAY, cs,
+					   false, a, Sk().accentDim);
 		}
 	}
 
@@ -521,6 +525,31 @@ class PDA_TabLoadout : PDA_SharedTab
 	private double RightOf(Font f, String s, double rx, double scl) const
 	{
 		return rx - page.PWidth(f, s, scl);
+	}
+
+	// A set summary within `room` pixels at `scl`: whole, else its most whole pieces (" + " or "  " ends one) that
+	// fit with "..", else cut mid-piece.
+	private String FitPieces(Font f, String s, double scl, double room) const
+	{
+		if(page.PWidth(f, s, scl) <= room) return s;
+
+		String best = "";
+		int len = s.Length();
+
+		for(int at = 0; at < len; )
+		{
+			int plus = s.IndexOf(" + ", at), gap = s.IndexOf("  ", at);
+			int end = plus < 0 ? gap : (gap < 0 ? plus : min(plus, gap));
+			if(end < 0) break;
+
+			String head = s.Left(end) .. "..";
+			if(page.PWidth(f, head, scl) > room) break;
+
+			best = head;
+			at = end + 2;
+		}
+
+		return best.Length() > 0 ? best : page.PFit(f, s, scl, room);
 	}
 
 	// Column heading and rule. Returns the list top. `wide` is passed in so the rule

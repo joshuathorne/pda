@@ -134,7 +134,7 @@ Options > PDA Settings. The same rows are in SETTINGS.
 
 | Setting | Default | Effect |
 |---|---|---|
-| Theme | DEFAULT | DEFAULT, GHOST, PRAETOR, FACET, or one another mod adds. Siren first loads with FACET, the Doom 4 games with PRAETOR |
+| Theme | Doom | Doom, Ghost, Praetor, Facet, or one another mod adds. Siren first loads with Facet, the Doom 4 games with Praetor |
 | Navigation | Auto | Menu, Rail or Wheel. Auto: the theme's own |
 | Position | Auto | Left, Right, Top or Bottom. Auto: the theme's own |
 | Rail Shows | Auto | Icons, or Icons And Names |

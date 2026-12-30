@@ -115,7 +115,7 @@ class PDA_Page : GenericMenu
 	// The game's title picture behind the device at the title (pda_backdrop_opening).
 	private PDA_Backdrop backdrop;
 
-	// The DEFAULT theme's skin, whose ground covers the intermission picture (DarkGlass).
+	// The DOOM theme's skin, whose ground covers the intermission picture (DarkGlass).
 	private PDA_Skin defaultSkin;
 
 	// The value this page last wrote to pda_watching; see Ticker.
@@ -1727,9 +1727,9 @@ class PDA_Page : GenericMenu
 		{
 			if(art > 0.0 && context == CTX_TITLE) backdrop.Draw(W, H, skin);
 
-			// The intermission picture shows under the DEFAULT theme's ground (black) at pda_inter_cover
+			// The intermission picture shows under the DOOM theme's ground (black) at pda_inter_cover
 			// (user, 2026-12-21), whatever theme is worn; the title through the theme's ground. Where the
-			// backdrop is PDA the ground covers the game's own screen whole: a see-through theme (DEFAULT) let
+			// backdrop is PDA the ground covers the game's own screen whole: a see-through theme (DOOM) let
 			// the intermission picture show brighter under PDA than under Native (user, 2026-12-21).
 			bool covers = art <= 0.0 && (context == CTX_INTERMISSION || context == CTX_TITLE);
 
@@ -1838,7 +1838,7 @@ class PDA_Page : GenericMenu
 		pageSpan = revealAt;
 	}
 
-	// The DEFAULT theme's skin, built once.
+	// The DOOM theme's skin, built once.
 	private PDA_Skin DarkGlass()
 	{
 		if(!defaultSkin) defaultSkin = PDA_SkinService.DefaultTheme();

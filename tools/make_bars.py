@@ -5,7 +5,7 @@ Needs numpy and Pillow.
 
 | Theme  | Files                                   | The bar                                                        |
 | ghost  | graphics/pdaghost/strip9, bracket9       | names alone on a holo strip, the open one in glowing brackets  |
-| doom93 | graphics/pda93/strip9                    | DEFAULT's names alone on its glass, the open one on the menu's red bar (row9) |
+| doom93 | graphics/pda93/strip9                    | DOOM's names alone on its glass, the open one on the menu's red bar (row9) |
 
 One pixel is a design unit. Art is drawn for the top edge; PDA_Bar mirrors it at the bottom. A strip's top and
 bottom bands are the room the bar keeps along its long sides, so they stay thin; its middle row is uniform. A

@@ -1,4 +1,4 @@
-"""Generate the DEFAULT theme's images into graphics/pda93/ (pda_classes/shell/doom93.txt).
+"""Generate the DOOM theme's images into graphics/pda93/ (pda_classes/shell/doom93.txt).
 
 Run: python tools/make_art93.py
 Needs numpy and Pillow.

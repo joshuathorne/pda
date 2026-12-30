@@ -86,7 +86,8 @@ class PDA_SkinService ui
 		if(tell) PDA_Report.Found("skins (skin.*)", names.Size(), offered);
 	}
 
-	// Themes, each with the game it is made for: "GRIMOIRE (Hexen)".
+	// Themes in capital case, each with the game it is made for, DEFAULT_THEME with "default": "Grimoire (Hexen)",
+	// "Doom (default)".
 	ui static void Titles(out Array<String> titles)
 	{
 		Array<Service> mods;
@@ -94,9 +95,9 @@ class PDA_SkinService ui
 
 		for(int i = 0; i < titles.Size(); i++)
 		{
-			titles[i] = titles[i].MakeUpper();
+			String game = titles[i] == DEFAULT_THEME ? "default" : mods[i].GetStringUI("skin.for");
 
-			String game = mods[i].GetStringUI("skin.for");
+			titles[i] = PDA_Text.Capitals(titles[i]);
 			if(game.Length() > 0) titles[i] = titles[i] .. " (" .. game .. ")";
 		}
 	}

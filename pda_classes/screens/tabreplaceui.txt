@@ -50,7 +50,8 @@ class PDA_TabReplaceUI : PDA_SharedTab
 	private int cursor, hot, hotChip;
 
 	private Array<String> themes;
-	// ArcadeThemes: the arcade's name for following first, then its themes; `arcade` without the first.
+	// ArcadeThemes: the arcade's name for following first, then its themes; `arcade` without the first, the arcade's
+	// default Doom marked "(default)" as the PDA's own default is (PDA_SkinService.Titles).
 	private Array<String> arcadeThemes, arcade;
 
 	// Set by Draw, screen pixels: the switch, each list's rows and their width, the navigation's width, rows and
@@ -111,7 +112,8 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		PDA_ArcData.ArcadeThemes(arcadeThemes);
 
 		arcade.Clear();
-		for(int i = 1; i < arcadeThemes.Size(); i++) arcade.Push(arcadeThemes[i]);
+		for(int i = 1; i < arcadeThemes.Size(); i++)
+			arcade.Push(arcadeThemes[i] .. (arcadeThemes[i] ~== "Doom" ? " (default)" : ""));
 
 		cursor = 0;
 		hot = -1;
