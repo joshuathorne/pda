@@ -233,6 +233,10 @@ class PDA_Skin ui
 	int seekFacet;
 	TextureID barArt;		// repeats along the foot of the screen, as tall as the footer's band
 	TextureID cursorArt, cursorArt2;	// the list's cursor (PDA_List), and the frame it blinks to
+
+	// The list's cursor is Project Brutality's turning UAC badge in markInk (PDA_Mark) where PB's frames load; else
+	// cursorArt, or the chevron.
+	bool cursorMark;
 	TextureID footArt;		// repeats along the rule above the footer
 	TextureID lifeArt;		// rides footArt, at the player's health
 

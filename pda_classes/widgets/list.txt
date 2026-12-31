@@ -69,7 +69,10 @@ class PDA_List : PDA_Tabs
 		return (EDGE_GAP + (Marked(sk) ? MARK_W : BAR_LEAD)) * unit;
 	}
 
-	private ui static bool Marked(PDA_Skin sk) { return !sk || sk.cursorArt.IsValid() || !sk.rowArt; }
+	private ui static bool Marked(PDA_Skin sk) { return !sk || sk.cursorMark || sk.cursorArt.IsValid() || !sk.rowArt; }
+
+	// The badge's height over a name's (cursorMark).
+	const BADGE_K = 0.9;
 
 	override void Layout(double lx, double top, double unit, PDA_Skin sk)
 	{
@@ -336,6 +339,10 @@ class PDA_List : PDA_Tabs
 	{
 		bool flip = edge == PDA_Layout.NAV_RIGHT;
 		double cx = Mx(x + (EDGE_GAP + MARK_W * 0.5) * u, 0);
+
+		// PB's badge where its frames load: Draw draws nothing and returns 0 without them.
+		double badge = min(NAME_PX * RailText(sk) * BADGE_K, MARK_W / PDA_Mark.ASPECT) * u;
+		if(sk.cursorMark && PDA_Mark.Draw(cx, mid, badge, sk.markInk, alpha) > 0) return;
 
 		if(!sk.cursorArt.IsValid())
 		{
