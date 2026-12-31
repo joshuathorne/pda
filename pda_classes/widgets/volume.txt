@@ -100,7 +100,7 @@ class PDA_Volume ui
 		if(OnButton(mx, my))
 		{
 			open = !open;
-			Menu.MenuSound(open ? "menu/choose" : "menu/backup");
+			PDA_Sound.Start(open ? "menu/choose" : "menu/backup");
 			return;
 		}
 
@@ -122,7 +122,7 @@ class PDA_Volume ui
 		if(!held) return;
 
 		held = false;
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 	}
 
 	// `steps` of STEP up (positive) or down, with a sound at the new volume; shows the panel.
@@ -133,7 +133,7 @@ class PDA_Volume ui
 
 		open = true;
 		Set(round(c.GetFloat() / STEP + steps) * STEP, how);
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 	}
 
 	void Close()

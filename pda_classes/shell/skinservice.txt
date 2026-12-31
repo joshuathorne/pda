@@ -12,8 +12,8 @@ class PDA_SkinService ui
 	const SEEK_FACET_LEAST = 16;
 	const SEEK_FACET_MOST  = 400;
 
-	// Deepest a frame's side may be, design units: a fifth of the canvas's height.
-	const FRAME_MOST = 216.0;
+	// Tallest a side rail's row may be, design units (railRowH).
+	const RAIL_ROW_MOST = 160.0;
 
 	// Longest skin name a settings row fits.
 	const NAME_MAX = 24;
@@ -21,17 +21,18 @@ class PDA_SkinService ui
 	// The PDA's default theme, which an empty pda_skin, or one naming a theme no loaded mod offers, wears.
 	const DEFAULT_THEME = PDA_Doom93.THEME;
 
-	// A theme's place in the list order (the user's); 7 for one it does not name, which follows by name.
+	// A theme's place in the list order (the user's); 8 for one it does not name, which follows by name.
 	private ui static int Rank(String upper)
 	{
-		if(upper == "GHOST")     return 0;
-		if(upper == "PRAETOR")   return 1;
-		if(upper == "CHARNEL")   return 2;
-		if(upper == "FACET")     return 3;
-		if(upper == "GRIMOIRE")  return 4;
-		if(upper == "WASTELAND") return 5;
-		if(upper == "CASTLE")    return 6;
-		return 7;
+		if(upper == PDA_EmployeeData.THEME) return 0;
+		if(upper == "GHOST")     return 1;
+		if(upper == "PRAETOR")   return 2;
+		if(upper == "CHARNEL")   return 3;
+		if(upper == "FACET")     return 4;
+		if(upper == "GRIMOIRE")  return 5;
+		if(upper == "WASTELAND") return 6;
+		if(upper == "CASTLE")    return 7;
+		return 8;
 	}
 
 	// The themes offered, DEFAULT_THEME first, then in Rank's order: names and services, index-aligned.
@@ -90,7 +91,7 @@ class PDA_SkinService ui
 	}
 
 	// Themes in capital case, each with the game it is made for, DEFAULT_THEME with "default": "Grimoire (Hexen)",
-	// "Doom (default)".
+	// "Bare-Ass In Hell (default)".
 	ui static void Titles(out Array<String> titles)
 	{
 		Array<Service> mods;
@@ -181,7 +182,8 @@ class PDA_SkinService ui
 		return sk;
 	}
 
-	// Sets the text settings of the skin about to draw: PDA_Text.Scale is static and has no skin.
+	// Sets the text settings and the sound set of the skin about to draw: PDA_Text.Scale and PDA_Sound are static and
+	// have no skin.
 	ui static void Publish(PDA_Skin sk)
 	{
 		CVar.GetCVar('pda_text_gain').SetFloat(sk.textScale);
@@ -194,6 +196,7 @@ class PDA_SkinService ui
 		CVar.GetCVar('pda_text_half').SetBool(sk.face && sk.textPixel > 0 && sk.textHalf);
 		CVar.GetCVar('pda_text_pair_at').SetInt(sk.face && sk.textPixel > 0 ? sk.textPairAt : 0);
 		CVar.GetCVar('pda_text_face').SetInt(sk.face && sk.textPixel > 0 ? sk.face.GetHeight() : 0);
+		CVar.GetCVar('pda_sound_set').SetString(sk.soundSet);
 	}
 
 	// Changes whenever Resolve would answer differently for the same `palette`.
@@ -363,6 +366,7 @@ class PDA_SkinService ui
 		else if(k == "rotArt")      s.rotArt = t;
 		else if(k == "rotArt2")     s.rotArt2 = t;
 		else if(k == "barArt")      s.barArt = t;
+		else if(k == "panelTabArt") s.panelTabArt = t;
 		else if(k == "gaugeArt")    s.gaugeArt = t;
 		else if(k == "gaugeArt2")   s.gaugeArt2 = t;
 		else if(k == "faceArt")     s.faceArt = t;
@@ -506,6 +510,9 @@ class PDA_SkinService ui
 		if(k == "headerSplit")  { if(okD) s.headerSplit = d;     return eD; }
 		if(k == "markInk")      { if(okC) s.markInk = c;         return eC; }
 		if(k == "deviceName")   { s.deviceName = v;              return ""; }
+		if(k == "deviceTag")    { s.deviceTag = v;               return ""; }
+		if(k == "headerFlip")   { if(b >= 0) s.headerFlip = (b == 1); return eB; }
+		if(k == "headerFull")   { if(b >= 0) s.headerFull = (b == 1); return eB; }
 
 		// Status lamp
 		if(k == "statusText")   { s.statusText = v;              return ""; }
@@ -519,27 +526,15 @@ class PDA_SkinService ui
 		if(k == "cornerCut")    { if(okD) s.cornerCut = d;       return eD; }
 		if(k == "edgeGround")   { if(okD) s.edgeGround = d;      return eD; }
 
-		// The frame's opening: "left,top,right,bottom" design units in from the screen's edges.
-		if(k == "frameInset")
-		{
-			Array<String> p;
-			v.Split(p, ",");
-
-			bool four = p.Size() == 4;
-			for(int i = 0; four && i < 4; i++) four = PDA_Text.IsNumber(p[i]);
-			if(!four) return "frameInset is left,top,right,bottom: four numbers of design units.";
-
-			s.frameL = clamp(p[0].ToDouble(), 0.0, FRAME_MOST);
-			s.frameT = clamp(p[1].ToDouble(), 0.0, FRAME_MOST);
-			s.frameR = clamp(p[2].ToDouble(), 0.0, FRAME_MOST);
-			s.frameB = clamp(p[3].ToDouble(), 0.0, FRAME_MOST);
-			return "";
-		}
-
 		// Rail
 		if(k == "railIconsOnly"){ if(b >= 0) s.railIconsOnly = (b == 1); return eB; }
 		if(k == "railFrame")    { if(b >= 0) s.railFrame = (b == 1); return eB; }
 		if(k == "railHead")     { if(b >= 0) s.railHead = (b == 1); return eB; }
+		if(k == "railIcons")    { if(b >= 0) s.railIcons = (b == 1); return eB; }
+		if(k == "railNamesEnd") { if(b >= 0) s.railNamesEnd = (b == 1); return eB; }
+		if(k == "railRowH")     { if(okD) s.railRowH = clamp(d, 0.0, RAIL_ROW_MOST); return eD; }
+		if(k == "railCentered") { if(b >= 0) s.railCentered = (b == 1); return eB; }
+		if(k == "filePanels")   { if(b >= 0) s.filePanels = (b == 1); return eB; }
 		if(k == "cursorMark")   { if(b >= 0) s.cursorMark = (b == 1); return eB; }
 		if(k == "listIcons")    { if(b >= 0) s.listIcons = (b == 1); return eB; }
 		if(k == "iconSuffix")   { s.iconSuffix = v;              return ""; }
@@ -585,6 +580,7 @@ class PDA_SkinService ui
 		if(k == "header")       { if(b >= 0) s.header = (b == 1);     return eB; }
 		if(k == "frameRules")   { if(b >= 0) s.frameRules = (b == 1); return eB; }
 		if(k == "cue")          { s.cue = v;                     return ""; }
+		if(k == "soundSet")     { s.soundSet = v;                return ""; }
 
 		// Type
 		if(k == "face" || k == "headFace")
@@ -609,7 +605,7 @@ class PDA_SkinService ui
 
 		if(k == "panelArt" || k == "plateArt" || k == "buttonArt" || k == "buttonOnArt"
 		   || k == "rowArt" || k == "navArt" || k == "iconFrameArt" || k == "chipArt" || k == "chipOnArt"
-		   || k == "keyArt" || k == "switchArt" || k == "knobArt" || k == "frameArt"
+		   || k == "keyArt" || k == "switchArt" || k == "knobArt"
 		   || k == "railCellArt" || k == "railCellOnArt" || k == "railCellHotArt"
 		   || k == "barStripArt" || k == "barCellArt" || k == "barCellOnArt")
 		{
@@ -633,7 +629,6 @@ class PDA_SkinService ui
 			else if(k == "keyArt")    s.keyArt = art;
 			else if(k == "switchArt") s.switchArt = art;
 			else if(k == "knobArt")   s.knobArt = art;
-			else if(k == "frameArt")  s.frameArt = art;
 			else                      s.buttonOnArt = art;
 
 			return "";

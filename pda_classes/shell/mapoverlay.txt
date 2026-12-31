@@ -586,7 +586,7 @@ class PDA_MapOverlay : EventHandler
 		if(n == "F")
 		{
 			following = true;
-			Menu.MenuSound("intermission/tick");
+			PDA_Sound.Start("intermission/tick");
 			return true;
 		}
 

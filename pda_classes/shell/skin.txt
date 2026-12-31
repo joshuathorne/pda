@@ -94,6 +94,14 @@ class PDA_Skin ui
 	// Plate device name; empty keeps "PERSONAL DATA ASSISTANT".
 	String deviceName;
 
+	// Doom 3's header: the device's name at the right end with deviceTag under it, the legend beside the brand with
+	// no box, the context after it.
+	bool headerFlip;
+	String deviceTag;
+
+	// The header spans the screen above the navigation, which stands below it.
+	bool headerFull;
+
 	// Status legend on the plate, with a lamp dot; empty draws neither.
 	// CTX_LEVEL shows statusLive; every other context, intermission included, statusText.
 	String statusText;
@@ -137,8 +145,16 @@ class PDA_Skin ui
 	// A side rail stands in navArt; false leaves navArt to the list alone.
 	bool railFrame;
 
-	// A side rail's names in headFace, in place of the device's face.
-	bool railHead;
+	// A side rail's names in headFace, in place of the device's face. railIcons false: its rows draw no icons, their
+	// names between the cell art's bands; railNamesEnd: names stand back from the row's far end.
+	bool railHead, railIcons, railNamesEnd;
+
+	// A side rail's rows: their height, design units, 0 for the PDA's; standing centered down the rail's edge.
+	double railRowH;
+	bool railCentered;
+
+	// Each page stands its lists and grids in file panels (PDA_Chrome.FilePanel).
+	bool filePanels;
 
 	// Device typeface; null keeps the consumer's. Swappable because text is sized by
 	// design-unit height (PDA_Text.Scale).
@@ -208,6 +224,9 @@ class PDA_Skin ui
 	// Sound of a destination change; "" keeps the page's.
 	String cue;
 
+	// The stem of the theme's own menu sounds, PDA_Sound; "" plays the engine's.
+	String soundSet;
+
 	// Images, each invalid for none (PDA_SkinService.ArtSlot). One pixel is a design unit.
 	TextureID groundArt;	// fills the screen, over `ground`
 
@@ -232,6 +251,7 @@ class PDA_Skin ui
 	TextureID seekFacetArt, seekNodeArt;
 	int seekFacet;
 	TextureID barArt;		// repeats along the foot of the screen, as tall as the footer's band
+	TextureID panelTabArt;	// a folder tab standing on a tall panel's top edge, at its left (PDA_Chrome.Panel)
 	TextureID cursorArt, cursorArt2;	// the list's cursor (PDA_List), and the frame it blinks to
 
 	// The list's cursor is Project Brutality's turning UAC badge in markInk (PDA_Mark) where PB's frames load; else
@@ -311,11 +331,6 @@ class PDA_Skin ui
 
 	// A key cap; a switch's track; a switch's knob. Null wears the chip's (ArtForKey, ArtForSwitch, ArtForKnob).
 	PDA_NineSlice keyArt, switchArt, knobArt;
-
-	// A device drawn round the screen over everything, at the screen's own unit; the page draws in its opening,
-	// frameL, frameT, frameR and frameB design units in from the left, top, right and bottom edges (Opening).
-	PDA_NineSlice frameArt;
-	double frameL, frameT, frameR, frameB;
 
 	// The stem of the controller buttons' strips (PDA_PadArt); "" draws them in blocks.
 	String padArt;
@@ -399,40 +414,6 @@ class PDA_Skin ui
 	PDA_NineSlice ArtForSwitch() const { return switchArt ? switchArt : chipArt; }
 	PDA_NineSlice ArtForKnob() const { return knobArt ? knobArt : (chipOnArt ? chipOnArt : ArtForSwitch()); }
 
-	// Where the page draws on a screen sw by sh: the frame's opening, whole pixels in from each edge at the screen's
-	// unit; the whole screen without frameArt.
-	double, double, double, double Opening(double sw, double sh) const
-	{
-		if(!frameArt) return 0, 0, sw, sh;
-
-		double fu = PDA_Layout.Scale(sw, sh);
-		double l = floor(frameL * fu), t = floor(frameT * fu);
-		double r = floor(frameR * fu), b = floor(frameB * fu);
-
-		return l, t, max(1.0, sw - l - r), max(1.0, sh - t - b);
-	}
-
-	// The page's screen: the opening of a framed skin, else the whole screen, a null skin's too.
-	ui static double ScreenW(PDA_Skin sk)
-	{
-		double sw = Screen.GetWidth(), sh = Screen.GetHeight();
-		if(!sk) return sw;
-
-		double x, y, w, h;
-		[x, y, w, h] = sk.Opening(sw, sh);
-		return w;
-	}
-
-	ui static double ScreenH(PDA_Skin sk)
-	{
-		double sw = Screen.GetWidth(), sh = Screen.GetHeight();
-		if(!sk) return sh;
-
-		double x, y, w, h;
-		[x, y, w, h] = sk.Opening(sw, sh);
-		return h;
-	}
-
 	// The color headFace shows its own colors in (headText).
 	int HeadColor() const { return headText >= 0 ? headText : Font.CR_UNTRANSLATED; }
 
@@ -513,9 +494,11 @@ class PDA_Skin ui
 		s.header      = true;
 		s.frameRules  = true;
 		s.iconSuffix  = "";
+		s.soundSet    = "";
 		s.edgeGround  = 0.0;
 		s.railIconsOnly = false;
 		s.railFrame   = true;
+		s.railIcons   = true;
 		s.iconInked   = false;
 
 		// No graticule, wash or watermark until a theme gives them an alpha.

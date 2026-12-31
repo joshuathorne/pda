@@ -636,7 +636,7 @@ class PDA_TabNewGame : PDA_SharedTab
 			else btnZone = true;
 		}
 
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 	}
 
 	// Moves within the column. Past the last row of DIFFICULTY continues into the LOADOUT list under it, then
@@ -648,7 +648,7 @@ class PDA_TabNewGame : PDA_SharedTab
 			if(dy < 0)
 			{
 				btnZone = false;
-				Menu.MenuSound("intermission/tick");
+				PDA_Sound.Start("intermission/tick");
 			}
 
 			return;
@@ -663,21 +663,21 @@ class PDA_TabNewGame : PDA_SharedTab
 			if(under >= 0) focus = under;
 			else btnZone = true;
 
-			Menu.MenuSound("intermission/tick");
+			PDA_Sound.Start("intermission/tick");
 			return;
 		}
 
 		if(dy < 0 && g.cursor <= 0 && ListAbove(focus) >= 0)
 		{
 			focus = ListAbove(focus);
-			Menu.MenuSound("intermission/tick");
+			PDA_Sound.Start("intermission/tick");
 			return;
 		}
 
 		if(g.MoveCursor(0, dy))
 		{
 			AfterMove(focus);
-			Menu.MenuSound("intermission/tick");
+			PDA_Sound.Start("intermission/tick");
 		}
 	}
 
@@ -712,7 +712,7 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		ClearSet();
 		ShowEpisode();
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 	}
 
 	// Rebuilds the map column for the selected episode, with the cursor on the episode's start:
@@ -763,7 +763,7 @@ class PDA_TabNewGame : PDA_SharedTab
 			if(moved) AfterMove(c);
 		}
 
-		if(Locked(c, i)) { Menu.MenuSound("menu/invalid"); return; }
+		if(Locked(c, i)) { PDA_Sound.Start("menu/invalid"); return; }
 
 		if(c == COL_START && i < starts.Size())
 		{
@@ -783,7 +783,7 @@ class PDA_TabNewGame : PDA_SharedTab
 			options.Toggle(i);
 		}
 
-		if(did) Menu.MenuSound("intermission/tick");
+		if(did) PDA_Sound.Start("intermission/tick");
 	}
 
 	// Breadcrumb, in column order. Rebuilt only when an answer changes.
@@ -884,9 +884,17 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		y += 18 * u;
 
+		// The screen in one file panel, the folder tab's room above it; what it holds stands FilePad in, and twice
+		// that under the panel's top, where the columns set their headings.
+		double fp = PDA_Chrome.FilePad(Sk(), u);
+		y += max(0.0, PDA_Chrome.FileRoom(Sk(), u) - fp);
+
+		PDA_Chrome.FilePanel(left + fp, y + fp, max(0.0, right - left - fp * 2), max(0.0, page.bottom - y - fp * 2),
+							 u, Sk(), 0.95);
+
 		// Reserve the button band first so LAUNCH stays on the page.
-		let box = PDA_Rect.Make(left, y, right - left,
-								max(0.0, page.bottom - y));
+		let box = PDA_Rect.Make(left + fp, y + fp * 2, max(0.0, right - left - fp * 2),
+								max(0.0, page.bottom - y - fp * 3));
 
 		PDA_Rect body, band;
 		[body, band] = box.SplitTop(max(0.0, box.h - (BTN_H + BTN_GAP) * u));
@@ -1080,7 +1088,7 @@ class PDA_TabNewGame : PDA_SharedTab
 		int first = g.FirstVisible();
 		int last = g.LastVisible();
 
-		// Position count for a scrollable column; this tab draws no scrollbar.
+		// Position count for a scrollable column, over its scrollbar.
 		if(g.Scrollable())
 		{
 			String cnt = String.Format("%d / %d", g.cursor + 1, n);
@@ -1104,8 +1112,11 @@ class PDA_TabNewGame : PDA_SharedTab
 
 		if(cut <= 0 || cut >= n) cut = -1;
 
+		// A column that scrolls gives its gutter to the scrollbar.
+		double rowW = g.Scrollable() ? g.cellW : box.w;
+
 		// One size for the rows in view.
-		double room = box.w - 16 * u, ls = NAME_SCL * u;
+		double room = rowW - 16 * u, ls = NAME_SCL * u;
 
 		for(int i = first; i < last && i < n; i++) ls = min(ls, page.PShrink(f, RowLabel(c, i), NAME_SCL * u, room));
 
@@ -1132,7 +1143,7 @@ class PDA_TabNewGame : PDA_SharedTab
 				Screen.Dim(sel ? Sk().select : Sk().hover,
 						   (live ? 0.9 : (sel ? 0.7 : 0.3)) * a,
 						   int(box.x), int(ry),
-						   max(1, int(box.w)), max(1, int(bh)));
+						   max(1, int(rowW)), max(1, int(bh)));
 
 			if(sel)
 				Screen.Dim(Sk().accent, a,
@@ -1153,8 +1164,10 @@ class PDA_TabNewGame : PDA_SharedTab
 
 			page.PText(f, lab, box.x + 8 * u, ty, tc, ls, false, a);
 
-			if(tailW > 0) page.PText(f, tail, box.Right() - 8 * u - tailW, ty, tc, ls, false, a);
+			if(tailW > 0) page.PText(f, tail, box.x + rowW - 8 * u - tailW, ty, tc, ls, false, a);
 		}
+
+		g.DrawBar(Sk(), g.visRows * g.cellH, a);
 
 		return taken;
 	}
@@ -1447,7 +1460,7 @@ class PDA_TabNewGame : PDA_SharedTab
 	{
 		if(Refusal().Length() > 0)
 		{
-			Menu.MenuSound("menu/invalid");
+			PDA_Sound.Start("menu/invalid");
 			return;
 		}
 

@@ -1,4 +1,4 @@
-"""Generate the faces of FACET, PRAETOR, EMPLOYEE DATA DEVICE and HELLBREACH into graphics/<theme>/font/ and their
+"""Generate the faces of FACET, PRAETOR and EMPLOYEE DATA DEVICE into graphics/<theme>/font/ and their
 fontdefs.txt block.
 
 Run: python tools/make_fontthemes.py [--fetch] [FONT...]     (default: every face; the block always holds every
@@ -11,8 +11,8 @@ downloads them from github.com/google/fonts. All are SIL OFL 1.1 (credits.txt, O
 | FACHEAD | Chakra Petch                | FACET's headings (`headFace`): squared, cut corners, white to steel |
 | PRATEXT | Saira Medium, semi-expanded | PRAETOR's text                                            |
 | PRAHEAD | Michroma                    | PRAETOR's headings: wide, square capitals, white to steel |
-| EDDTEXT | Archivo, narrow             | EMPLOYEE DATA DEVICE's and HELLBREACH's text, tracked as Doom 3's PDA lists |
-| EDDHEAD | Saira SemiBold, expanded    | their headings: wide square capitals, the small letters drawn as small capitals |
+| EDDTEXT | Archivo, narrow             | EMPLOYEE DATA DEVICE's text, tracked as Doom 3's PDA lists              |
+| EDDHEAD | Saira SemiBold, expanded    | its headings: wide square capitals, the small letters drawn as small capitals |
 
 The text is 65 units tall, as the PDA's layouts expect (pda_themes docs/themes.md, Typeface). The glyphs are white
 over a luminance range (MinLuminosity, MaxLuminosity), so the CR_ colors follow it.

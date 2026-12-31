@@ -162,17 +162,24 @@ class PDA_TabLoadout : PDA_SharedTab
 				   int(left), int(top), int(right - left), max(1, int(2 * u)));
 		top += 18 * u;
 
+		// Each column in a file panel, the folder tab's room above it; what it holds stands FilePad in.
+		double fp = PDA_Chrome.FilePad(Sk(), u);
+		top += max(0.0, PDA_Chrome.FileRoom(Sk(), u) - fp);
+
 		// The items list's position readout sits under the grids.
 		double floorY = page.bottom - page.PHeight(f, HEAD_SCL * u) - READOUT_GAP * u;
 
 		double sw = (right - left) * SIDE_FRAC;
-		colX[COL_SETS]  = left;
-		colW[COL_SETS]  = sw - 16 * u;
-		colX[COL_ITEMS] = left + sw;
-		colW[COL_ITEMS] = right - (left + sw);
+		colX[COL_SETS]  = left + fp;
+		colW[COL_SETS]  = sw - 16 * u - fp * 2;
+		colX[COL_ITEMS] = left + sw + fp;
+		colW[COL_ITEMS] = right - (left + sw) - fp * 2;
 
-		DrawSets(f, top, floorY, u, a);
-		DrawItems(f, top, floorY, u, a);
+		for(int c = COL_SETS; c <= COL_ITEMS; c++)
+			PDA_Chrome.FilePanel(colX[c], top + fp, colW[c], floorY - top - fp * 2, u, Sk(), 0.95 * a);
+
+		DrawSets(f, top + fp, floorY - fp, u, a);
+		DrawItems(f, top + fp, floorY - fp, u, a);
 
 		DrawKeys(f, left, a);
 
@@ -243,6 +250,9 @@ class PDA_TabLoadout : PDA_SharedTab
 		double y = Head(f, "SETS", lx, rx - lx, top, u, a, focus == COL_SETS);
 
 		g.Layout(lx, rx, y, floorY, u, SetRows());
+
+		// A list that scrolls gives its gutter to the scrollbar.
+		if(g.Scrollable()) rx = lx + g.cellW;
 
 		int barH = max(1, int(g.cellH - BAR_GAP * u));
 
@@ -317,6 +327,8 @@ class PDA_TabLoadout : PDA_SharedTab
 			page.PText(f, cnt, RightOf(f, cnt, rx - 10 * u, cs), page.PMidTop(f, cs, barY, barH), Font.CR_DARKGRAY, cs,
 					   false, a, Sk().accentDim);
 		}
+
+		g.DrawBar(Sk(), g.visRows * g.cellH, a);
 	}
 
 	private void DrawItems(Font f, double top, double floorY, double u, double a)
@@ -345,6 +357,10 @@ class PDA_TabLoadout : PDA_SharedTab
 		double y = Head(f, head, lx, rx - lx, top, u, a, focus == COL_ITEMS);
 
 		g.Layout(lx, rx, y, floorY, u, ItemRows());
+
+		// A list that scrolls gives its gutter to the scrollbar; the position line keeps the column's middle.
+		double mid = (lx + rx) * 0.5;
+		if(g.Scrollable()) rx = lx + g.cellW;
 
 		int barH = max(1, int(g.cellH - BAR_GAP * u));
 
@@ -387,9 +403,12 @@ class PDA_TabLoadout : PDA_SharedTab
 						i > g.FirstVisible());
 		}
 
+		g.DrawBar(Sk(), g.visRows * g.cellH, a);
+
+		// Under the column, below its file panel where one stands.
 		if(g.Scrollable())
 			page.PText(f, String.Format("%d / %d", g.cursor + 1, ItemRows()),
-					   (lx + rx) * 0.5, floorY + READOUT_GAP * u, Font.CR_DARKGRAY,
+					   mid, floorY + PDA_Chrome.FilePad(Sk(), u) + READOUT_GAP * u, Font.CR_DARKGRAY,
 					   HEAD_SCL * u, true, a);
 	}
 
@@ -581,7 +600,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		else        Along(dy);
 
 		if(focus != wasFocus || col[focus].cursor != wasCursor || onX2 != wasX2)
-			Menu.MenuSound("intermission/tick");
+			PDA_Sound.Start("intermission/tick");
 	}
 
 	private void Across(int dx)
@@ -700,7 +719,7 @@ class PDA_TabLoadout : PDA_SharedTab
 
 			if(selectOnly)
 			{
-				Menu.MenuSound("intermission/tick");
+				PDA_Sound.Start("intermission/tick");
 				return;
 			}
 		}
@@ -741,7 +760,7 @@ class PDA_TabLoadout : PDA_SharedTab
 			// A locked row only turns off.
 			if(Shut(k) && !(x2 ? sets.DoubleAt(editing, cn) : sets.HasAt(editing, cn)))
 			{
-				Menu.MenuSound("menu/invalid");
+				PDA_Sound.Start("menu/invalid");
 				return;
 			}
 
@@ -750,7 +769,7 @@ class PDA_TabLoadout : PDA_SharedTab
 		}
 
 		sets.Save();
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 	}
 
 	// DEL on a set.

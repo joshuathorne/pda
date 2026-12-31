@@ -420,7 +420,7 @@ class PDA_TabLayout : PDA_TabSettings
 			done = true;
 		}
 
-		Menu.MenuSound(done ? "menu/choose" : "menu/invalid");
+		PDA_Sound.Start(done ? "menu/choose" : "menu/invalid");
 		return true;
 	}
 
@@ -489,7 +489,7 @@ class PDA_TabLayout : PDA_TabSettings
 		let cv = CVar.FindCVar('pda_layout_side');
 		if(cv) cv.SetInt(s);
 
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 	}
 
 	private void NextSide() { SetSide((Side() + 1) % SIDE_COUNT); }
@@ -607,11 +607,11 @@ class PDA_TabLayout : PDA_TabSettings
 		{
 			pinNote = no;
 			pinFor = Shown();
-			Menu.MenuSound("menu/invalid");
+			PDA_Sound.Start("menu/invalid");
 			return;
 		}
 
-		Menu.MenuSound("menu/choose");
+		PDA_Sound.Start("menu/choose");
 		page.Close();
 	}
 
@@ -669,7 +669,7 @@ class PDA_TabLayout : PDA_TabSettings
 
 		if(!e.xSlider && !e.ySlider)
 		{
-			Menu.MenuSound("menu/invalid");
+			PDA_Sound.Start("menu/invalid");
 			return;
 		}
 
@@ -778,7 +778,7 @@ class PDA_TabLayout : PDA_TabSettings
 		Begin(sz);
 		sz.SetSliderValue(want);
 		Commit();
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 
 		wheelSlider = sz;
 		wheelWant = want;

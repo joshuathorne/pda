@@ -329,7 +329,7 @@ class PDA_TabCorruptionCards : PDA_SharedTab
 		// Opens the compendium on Enter, or on a click on its button.
 		if(ByPointer() && !doorHot) return;
 
-		Menu.MenuSound("menu/advance");
+		PDA_Sound.Start("menu/advance");
 
 		String m = COMPENDIUM;
 		Menu.SetMenu(m);

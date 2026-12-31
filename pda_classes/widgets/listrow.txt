@@ -24,7 +24,7 @@ class PDA_ListRow : OptionMenuItemOptionBase abstract
 		if(n <= 0 || !(back || on)) return OptionMenuItem.MenuEvent(mkey, fromcontroller);
 
 		SetSelection((GetSelection() + (back ? n - 1 : 1)) % n);
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 
 		return true;
 	}

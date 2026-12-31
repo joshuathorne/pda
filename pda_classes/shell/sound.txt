@@ -1,0 +1,24 @@
+// The sounds the PDA plays, through the worn theme's set (skin role `soundSet`, which PDA_SkinService.Publish copies
+// to pda_sound_set): with soundSet=pda/edd/, "menu/choose" plays pda/edd/choose and "intermission/tick" plays
+// pda/edd/tick. A sound the set leaves out plays the engine's.
+class PDA_Sound
+{
+	// The sound to play for `snd`: the set's own, else `snd`.
+	clearscope static String Of(String snd)
+	{
+		String set = CVar.GetCVar('pda_sound_set').GetString();
+		if(set.Length() == 0) return snd;
+
+		String own = set .. snd.Mid(snd.IndexOf("/") + 1);
+		Sound found = own;
+
+		return found != "" ? own : snd;
+	}
+
+	// Menu.MenuSound through the set. The rumble follows the name played: sndinfo.txt maps each of a set's sounds to
+	// the rumble of the engine's.
+	ui static void Start(String snd)
+	{
+		Menu.MenuSound(Of(snd));
+	}
+}

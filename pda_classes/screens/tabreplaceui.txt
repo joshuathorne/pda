@@ -297,7 +297,7 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		if(!c || c.GetInt() == v) return;
 
 		c.SetInt(v);
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 	}
 
 	// Moves row r's value `dir` places through its choices, round when `wrap`.
@@ -343,7 +343,7 @@ class PDA_TabReplaceUI : PDA_SharedTab
 			}
 		}
 
-		if(cursor != was) Menu.MenuSound("menu/cursor");
+		if(cursor != was) PDA_Sound.Start("menu/cursor");
 	}
 
 	override void Wheel(int step) { Nav(0, step); }
@@ -409,7 +409,7 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		else if(kind == K_FOLLOW) PDA_ArcData.SetArcadeFollows(!PDA_ArcData.ArcadeFollows());
 		else                      PDA_ArcData.SetArcadeTheme(arcadeThemes, at - ArcItem(0) + 1);
 
-		Menu.MenuSound("menu/choose");
+		PDA_Sound.Start("menu/choose");
 	}
 
 	override void Draw(Font f, double left, double right, double top, double u)
@@ -468,6 +468,9 @@ class PDA_TabReplaceUI : PDA_SharedTab
 		// the body under the switch scrolls to keep the cursor's row in view, and every list draws whole.
 		if(!body) body = PDA_Scroll.Create();
 		scrolls = !apart || navTall > low - y;
+
+		// The columns in one file panel round them.
+		PDA_Chrome.FilePanel(listX[0], y, span, low - y, u, page.skin, 0.95);
 
 		double limit = low;
 		if(scrolls)

@@ -90,7 +90,7 @@ class PDA_List : PDA_Tabs
 		Measure(f, sk, full);
 
 		double head = top + HEADROOM * u;
-		roomH = PDA_Skin.ScreenH(sk) - head
+		roomH = Screen.GetHeight() - head
 				- (sk && sk.barArt.IsValid() ? PDA_Layout.FOOT_BAND : HEADROOM) * u;
 
 		// The open destination in view when it changes; Roll moves the list between changes.

@@ -288,7 +288,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (!grid.ScrollView(step)) return;
 
 		if (grid.cursor != from) CursorMoved(from);
-		else Menu.MenuSound("intermission/tick");
+		else PDA_Sound.Start("intermission/tick");
 	}
 
 	override void Hover(double mx, double my, bool moved)
@@ -341,7 +341,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (v) v.Resume();
 
 		grid.FollowCursor();
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 		notice = "";
 	}
 
@@ -355,7 +355,7 @@ class PDA_ModuleTab : PDA_SharedTab
 			if (paceHover >= 0 && paceHover < paceX.Size())
 			{
 				let v = SelView();
-				if (v) { v.SetVariant(paceHover); Menu.MenuSound("intermission/tick"); }
+				if (v) { v.SetVariant(paceHover); PDA_Sound.Start("intermission/tick"); }
 				return;
 			}
 
@@ -363,7 +363,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 			if (subject && subject.hover >= 0)
 			{
-				if (subject.Go(subject.hover)) Menu.MenuSound("intermission/tick");
+				if (subject.Go(subject.hover)) PDA_Sound.Start("intermission/tick");
 				SaveSubjectPage();
 				return;
 			}
@@ -392,7 +392,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		{
 			if (subject && subject.Move(subject.AtEnd() ? -subject.page : 1))
 			{
-				Menu.MenuSound("intermission/tick");
+				PDA_Sound.Start("intermission/tick");
 				SaveSubjectPage();
 			}
 			return;
@@ -403,7 +403,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (art.Size() <= 1) return;
 
 		artFrame[sel] = (artFrame[sel] + 1) % art.Size();
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 	}
 
 	// Stores the pager page per row in artFrame.
@@ -436,7 +436,7 @@ class PDA_ModuleTab : PDA_SharedTab
 	private void Refuse(String go, String why)
 	{
 		PDA_Report.Bad(mod, "pda.open", go, why);
-		Menu.MenuSound("menu/invalid");
+		PDA_Sound.Start("menu/invalid");
 	}
 
 	// "CLASS,ARG": focus that destination and pass it ARG. Matched with `is` on a string.
@@ -454,7 +454,7 @@ class PDA_ModuleTab : PDA_SharedTab
 
 			page.Focus(i);
 			page.tabs[i].Handoff(arg);
-			Menu.MenuSound("intermission/tick");
+			PDA_Sound.Start("intermission/tick");
 			return;
 		}
 
@@ -470,7 +470,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		path = to;
 		Rebuild();
 
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 	}
 
 	// Esc pops one path level; false at the root lets the page close.
@@ -489,7 +489,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		Rebuild();
 		grid.cursor = cur;
 
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 		return true;
 	}
 
@@ -501,7 +501,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (netgame)
 		{
 			notice = PDA_Page.NetRefusal();
-			Menu.MenuSound("menu/invalid");
+			PDA_Sound.Start("menu/invalid");
 			return;
 		}
 
@@ -554,7 +554,7 @@ class PDA_ModuleTab : PDA_SharedTab
 			f.Size() > 2 ? f[2].ToInt() : 0,
 			f.Size() > 3 ? f[3].ToInt() : 0);
 
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 	}
 
 	// Digits pick a move, `0` resumes. Arrives via TypedChar, so game bindings
@@ -569,7 +569,7 @@ class PDA_ModuleTab : PDA_SharedTab
 			{
 				int n = v.VariantCount();
 				v.SetVariant((v.VariantIndex() + (ch == 45 ? n - 1 : 1)) % n);
-				Menu.MenuSound("intermission/tick");
+				PDA_Sound.Start("intermission/tick");
 			}
 			return true;
 		}
@@ -615,7 +615,7 @@ class PDA_ModuleTab : PDA_SharedTab
 		if (v.Holding() && v.PhaseIndex() == i) return;
 
 		v.SetPhase(i);
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 	}
 
 	private void ResumeMove()
@@ -1169,8 +1169,14 @@ class PDA_ModuleTab : PDA_SharedTab
 	{
 		double capH = SHELF_GAP * u + page.PHeight(f, SHELF_TEXT * u);
 
+		// In a file panel the box's edges are the panel's; the cells stand FilePad in.
+		double fp = PDA_Chrome.FilePad(Sk(), u);
+		box = PDA_Rect.Make(box.x + fp, box.y + fp, max(0.0, box.w - fp * 2), max(0.0, box.h - fp * 2));
+		PDA_Chrome.FilePanel(box.x, box.y, box.w, box.h, u, Sk(), 0.95 * a);
+
 		grid.Layout(box.x, box.Right(), box.y, box.Bottom() - capH, u, n);
 		DrawCells(f, u, a);
+		grid.DrawBar(Sk(), grid.visRows * grid.cellH, a);
 
 		// Footer under the used rows. Named `used`: identifiers are case-insensitive
 		// and this class has Rows().

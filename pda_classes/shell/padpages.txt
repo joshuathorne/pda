@@ -328,7 +328,7 @@ class PDA_PadReset : OptionMenuItemSafeCommand
 	{
 		if(mkey != Menu.MKEY_MBYes) return Super.MenuEvent(mkey, fromcontroller);
 
-		Menu.MenuSound("menu/choose");
+		PDA_Sound.Start("menu/choose");
 		PDA_EngineCaps.ResetPad(mJoy);
 		return true;
 	}

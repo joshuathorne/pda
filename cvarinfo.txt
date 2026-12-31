@@ -61,7 +61,7 @@ nosave noarchive bool pda_watching = false;
 // (PDA_MapOverlay.kept), so a mod whose overlays hide under the automap reads this by name too.
 nosave noarchive bool pda_map_up = false;
 
-// The theme, by its skin.name (PDA_SkinService.Themes). Empty, or a theme no loaded mod offers, wears DOOM.
+// The theme, by its skin.name (PDA_SkinService.Themes). Empty, or a theme no loaded mod offers, wears BARE-ASS IN HELL.
 nosave string pda_skin = "";
 
 // Set once PDA_SkinPairing has put on the theme made for the game being played, so a player who takes it off keeps
@@ -87,6 +87,9 @@ nosave noarchive int pda_text_white = -1;
 nosave noarchive int pda_text_gray = -1;
 nosave noarchive int pda_text_dim = -1;
 nosave noarchive int pda_text_gold = -1;
+
+// Its soundSet, which PDA_Sound plays from. Published with pda_text_gain.
+nosave noarchive string pda_sound_set = "";
 
 // Navigation, PDA_Page.ENav; where a menu or a rail stands, PDA_Page.ENavEdge; a rail's icons alone or with their
 // names, PDA_Page.ERailNames.
@@ -151,7 +154,7 @@ nosave int   pda_backdrop_opening      = 1;
 nosave int   pda_backdrop_intermission = 2;
 
 // How much the backdrop covers the game's own screen, 0 to 1 (user, 2026-12-21): the title's under the theme's ground
-// (Native, Conversion Mod), the intermission's under DOOM's black (Native).
+// (Native, Conversion Mod), the intermission's under the default theme's black (Native).
 nosave noarchive float pda_opening_cover = 0.6;
 nosave noarchive float pda_inter_cover   = 0.7;
 

@@ -419,9 +419,14 @@ class PDA_Guide ui
 		// A note line stays free under the list for the position.
 		double noteH = f.GetHeight() * PDA_Text.Scale(f, NOTE_PX, u) + NOTE_GAP * u;
 
-		list.Layout(lx, lx + listW, top, floorY - noteH, u, vis.Size());
+		// The list in a file panel down to the floor, its position note inside; what it holds stands FilePad in.
+		double fp = PDA_Chrome.FilePad(sk, u);
+		PDA_Chrome.FilePanel(lx + fp, top + fp, listW - fp * 2, floorY - top - fp * 2, u, sk, 0.95);
+
+		list.Layout(lx + fp, lx + listW - fp, top + fp, floorY - noteH - fp, u, vis.Size());
 
 		DrawList(f, sk, u);
+		list.DrawBar(sk, list.visRows * list.cellH, 1.0);
 
 		if(list.Scrollable())
 			Note(f, String.Format("%d / %d", list.cursor + 1, vis.Size()),

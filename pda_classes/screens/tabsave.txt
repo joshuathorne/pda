@@ -104,7 +104,7 @@ class PDA_TabSaveBase : PDA_SharedTab
 	{
 		if(!panel) return;
 
-		Menu.MenuSound(panel.ToggleMods() ? "menu/change" : "menu/invalid");
+		PDA_Sound.Start(panel.ToggleMods() ? "menu/change" : "menu/invalid");
 	}
 
 	// Enter or click. The panel returns an action; the page performs it,
@@ -137,7 +137,7 @@ class PDA_TabSaveBase : PDA_SharedTab
 		}
 		else if(act == PDA_SavePanel.ACT_DENIED)
 		{
-			Menu.MenuSound("menu/invalid");
+			PDA_Sound.Start("menu/invalid");
 		}
 	}
 
@@ -153,7 +153,7 @@ class PDA_TabSaveBase : PDA_SharedTab
 		if(bare.Length() == 0)
 		{
 			panel.notice = "A SAVE NEEDS A NAME";
-			Menu.MenuSound("menu/invalid");
+			PDA_Sound.Start("menu/invalid");
 			page.OpenEntry(panel.inputSeed);
 			return;
 		}
@@ -279,7 +279,7 @@ class PDA_TabSave : PDA_TabSaveBase
 		if(v == temporal_autosave) return;
 
 		CVar.FindCVar('temporal_autosave').SetInt(v);
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 	}
 }
 

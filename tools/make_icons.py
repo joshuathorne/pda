@@ -1,4 +1,5 @@
-"""Render the PDA's outlined full-color icons from Font Awesome 6 Free Solid into graphics/.
+"""Render the PDA's outlined full-color icons from Font Awesome 6 Free Solid into graphics/, and beside each rail icon
+a line drawing of it, NAME_o.png (skin role iconSuffix=_o: EMPLOYEE DATA DEVICE).
 
 Run: python tools/make_icons.py
      python tools/make_icons.py NAME CODEPOINT OUTDIR   (a consumer's rail icon: NAME.png and NAME_r.png)
@@ -10,6 +11,7 @@ import os
 import sys
 
 sys.path.insert(0, "E:/tmp/pylibs")
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 FA = ("E:/tmp/pylibs/fontawesomefree/static/fontawesomefree/otfs/"
@@ -73,6 +75,11 @@ STENCILS = [
     ("pdaicon/pda_volume_off",    0xF6A9),   # volume-xmark
 ]
 
+# The line drawings: the glyph's own edges, its holes' too, as a white stroke this many final pixels wide, drawn as a
+# stencil in a skin's ink. Rail icons stand 30 design units, 30 to 40 screen pixels: a stroke stays two samples wide
+# under nearest filtering.
+LINE = 4.5
+
 # Results-grid scroll carets, at CARET_SIZE.
 CARETS = [
     ("pdaicon/csh_caretup", 0xF0D8, (210, 210, 220)),   # caret-up
@@ -122,6 +129,16 @@ def stencil(mask, size=SIZE):
     return img.resize((size, size), Image.LANCZOS)
 
 
+def lines(mask, size=SIZE):
+    """Mask -> white RGBA line drawing of its edges: the mask less its core LINE final pixels in."""
+    r = int(round(LINE * SS / 2)) * 2 + 1
+    core = mask.filter(ImageFilter.MinFilter(r))
+    edge = Image.fromarray(np.clip(np.asarray(mask, dtype=int) - np.asarray(core, dtype=int), 0, 255).astype("uint8"))
+    img = Image.new("RGBA", mask.size, (255, 255, 255, 0))
+    img.putalpha(edge)
+    return img.resize((size, size), Image.LANCZOS)
+
+
 def pair(name, cp, out):
     """Write out/NAME.png (full color) and out/NAME_r.png (the 1-bit rail icon set); return the lit retro cells."""
     import make_retro_icons
@@ -159,8 +176,10 @@ def main():
     element_frames(os.path.join(GRAPHICS, "pdaicon"), hot=False)
 
     for path, cp in RAIL:
-        finish(glyph_mask(cp), FILL).save(os.path.join(GRAPHICS, path + ".png"))
-        print("%-26s U+%04X" % (path, cp))
+        mask = glyph_mask(cp)
+        finish(mask, FILL).save(os.path.join(GRAPHICS, path + ".png"))
+        lines(mask).save(os.path.join(GRAPHICS, path + "_o.png"))
+        print("%-26s U+%04X  +_o" % (path, cp))
 
     for path, cp in STENCILS:
         stencil(glyph_mask(cp)).save(os.path.join(GRAPHICS, path + ".png"))

@@ -141,6 +141,7 @@ class PDA_Layout ui
 
 	// Header
 	bool header;
+	bool headerOver;	// the header spans the screen above the navigation (PDA_Skin.headerFull)
 	double headerGap;	// header to top rule, design units
 
 	// Chassis rule positions in absolute pixels, set by Resolve().
@@ -218,41 +219,42 @@ class PDA_Layout ui
 
 		Region(REG_SCREEN).Set(0, 0, W, H);
 
-		// The rail sits on its edge, outside the glass.
+		// The rail sits on its edge, outside the glass; below the header where it spans the screen (headerOver).
 		let rail = Region(REG_RAIL);
 		let glass = Region(REG_GLASS);
+		double top = header && headerOver ? headerH : 0;
 
 		switch(navEdge)
 		{
 			case NAV_RIGHT:
-				rail.Set(W - railW, 0, railW, H);
-				glass.Set(0, 0, W - railW, H);
+				rail.Set(W - railW, top, railW, H - top);
+				glass.Set(0, top, W - railW, H - top);
 				break;
 
 			case NAV_TOP:
-				rail.Set(0, 0, W, railW);
-				glass.Set(0, railW, W, H - railW);
+				rail.Set(0, top, W, railW);
+				glass.Set(0, top + railW, W, H - top - railW);
 				break;
 
 			case NAV_BOTTOM:
 				rail.Set(0, H - railW, W, railW);
-				glass.Set(0, 0, W, H - railW);
+				glass.Set(0, top, W, H - top - railW);
 				break;
 
 			default:
-				rail.Set(0, 0, railW, H);
-				glass.Set(railW, 0, W - railW, H);
+				rail.Set(0, top, railW, H - top);
+				glass.Set(railW, top, W - railW, H - top);
 		}
 
-		Region(REG_HEADER).Set(glass.x, glass.y, glass.w,
-							   header ? headerH : 0);
+		if(top > 0) Region(REG_HEADER).Set(0, 0, W, headerH);
+		else Region(REG_HEADER).Set(glass.x, glass.y, glass.w, header ? headerH : 0);
 
 		// Content centers in the glass. Clamped to the glass: on 4:3 the design half-width
 		// exceeds half the screen.
 		double half = min(halfW * unit, glass.w * 0.5 - margin * unit);
 
 		// Chassis rules bound the content.
-		bandTop = Region(REG_HEADER).Bottom() + headerGap * unit;
+		bandTop = max(Region(REG_HEADER).Bottom(), glass.y) + headerGap * unit;
 		bandBot = glass.Bottom() - footBand * unit;
 
 		double cTop = bandTop + bandGap * unit;

@@ -235,12 +235,13 @@ class PDA_StatusScreen : DoomStatusScreen
 		if(wi_showtotaltime) drawTimeFont(f, 249, 180, cnt_total_time, c);
 	}
 
-	// Same sound call as StatusScreen (statscreen.zs:783).
+	// Same sound call as StatusScreen (statscreen.zs:783), through the worn theme's sounds (PDA_Sound).
 	protected clearscope static void PlayCue(Sound snd)
 	{
 		if(snd == "") return;
 
-		S_StartSound(snd, CHAN_VOICE, CHANF_MAYBE_LOCAL | CHANF_UI, 1,
+		String name = snd;
+		S_StartSound(PDA_Sound.Of(name), CHAN_VOICE, CHANF_MAYBE_LOCAL | CHANF_UI, 1,
 					 ATTN_NONE);
 	}
 }

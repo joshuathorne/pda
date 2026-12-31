@@ -152,7 +152,7 @@ class PDA_Chrome ui
 	// player's face, health and armor.
 	ui static void Bar(Font f, PDA_Rect glass, double y, bool foot, double u, PDA_Skin sk, double alpha)
 	{
-		double W = PDA_Skin.ScreenW(sk), h = glass.Bottom() - y;
+		double W = Screen.GetWidth(), h = glass.Bottom() - y;
 		Vector2 tile = TexMan.GetScaledSize(sk.barArt);
 		double tw = max(1.0, tile.x * u);
 
@@ -597,6 +597,17 @@ class PDA_Chrome ui
 
 		PanelScan(x, y, w, h, u, sk, alpha);
 
+		// A folder tab standing on a tall panel's top edge, PANEL_TAB_IN in from its left; the panel's art, laid
+		// after it, covers its foot.
+		if(sk.panelTabArt.IsValid() && h >= PANEL_TAB_LEAST * u)
+		{
+			Vector2 tz = TexMan.GetScaledSize(sk.panelTabArt);
+			double tw = tz.x * u, th = tz.y * u;
+
+			Screen.DrawTexture(sk.panelTabArt, false, x + PANEL_TAB_IN * u, y - th + PANEL_TAB_SINK * u,
+							   DTA_DestWidthF, tw, DTA_DestHeightF, th, DTA_TopLeft, true, DTA_Alpha, alpha);
+		}
+
 		// Skin panel art replaces the edges and chamfer.
 		if(sk.panelArt)
 		{
@@ -854,6 +865,48 @@ class PDA_Chrome ui
 
 		if(on) Body(kx, ky, kw, kh, u, sk, gray ? sk.rule : sk.ink, 0.95 * alpha, gray ? sk.rule : sk.ink, 0.95 * alpha, false, t);
 		else Body(kx, ky, kw, kh, u, sk, sk.well, 0.0, gray ? sk.rule : sk.inkDim, 0.9 * alpha, false, t);
+	}
+
+	// panelTabArt: the least panel height that wears it, how far in from the panel's left end it stands, and how far
+	// its foot sinks under the panel's top edge, design units.
+	const PANEL_TAB_LEAST = 160.0;
+	const PANEL_TAB_IN    =  40.0;
+	const PANEL_TAB_SINK  =   6.0;
+
+	// A file panel's room round what it holds, design units.
+	const FILE_PAD = 10.0;
+
+	// A file panel (PDA_Skin.filePanels): a panel FILE_PAD round the region (x, y, w, h), on a skin that stands its
+	// pages' lists and grids in them; nothing on any other. Inset what it holds by FilePad to keep a region's edges,
+	// and leave FileRoom above for its padding and folder tab.
+	ui static void FilePanel(double x, double y, double w, double h, double u, PDA_Skin sk, double alpha = 1.0)
+	{
+		if(!sk || !sk.filePanels || w <= 0 || h <= 0) return;
+
+		double pad = FILE_PAD * u;
+		Panel(x - pad, y - pad, w + pad * 2, h + pad * 2, u, sk, alpha);
+	}
+
+	// A file panel's room round what it holds, pixels; 0 on a skin without them.
+	ui static double FilePad(PDA_Skin sk, double u)
+	{
+		return sk && sk.filePanels ? FILE_PAD * u : 0;
+	}
+
+	// The room a file panel takes above what it holds, pixels: its padding and the folder tab standing on it.
+	ui static double FileRoom(PDA_Skin sk, double u)
+	{
+		if(!sk || !sk.filePanels) return 0;
+
+		double room = FILE_PAD;
+
+		if(sk.panelTabArt.IsValid())
+		{
+			Vector2 tz = TexMan.GetScaledSize(sk.panelTabArt);
+			room += max(0.0, tz.y - PANEL_TAB_SINK);
+		}
+
+		return room * u;
 	}
 
 	// The width a chip's art takes at each end, pixels: its wider side inset, at a chip's height.
@@ -1206,8 +1259,13 @@ class PDA_Chrome ui
 				      int(h - 24 * u));
 
 		// `name` is a ZScript type; as a local it compiles until assigned.
-		String caption = sk.deviceName.Length() > 0 ? sk.deviceName
-													: "PERSONAL DATA ASSISTANT";
+		String caption = sk.deviceName.Length() > 0 ? sk.deviceName : DEVICE_NAME;
+
+		if(sk.headerFlip)
+		{
+			FlipHeader(f, hf, x, y, w, h, u, pad, after, ts, ss, caption, context, sk, alpha, ring, live);
+			return HeaderBand(u);
+		}
 
 		PDA_Text.Draw(hf, caption, after + 14 * u, PDA_Text.MidTop(hf, ss, y, h),
 					  Font.CR_GRAY, ss, false, alpha * 0.9,
@@ -1239,6 +1297,66 @@ class PDA_Chrome ui
 		}
 
 		return HeaderBand(u);
+	}
+
+	// The device's name on the header when the skin names none.
+	const DEVICE_NAME = "PERSONAL DATA ASSISTANT";
+
+	// headerFlip: the share of the bar the name stands in over its tag, the tag's size over the legend's, and the
+	// room kept between the legend's side and the name's.
+	const NAME_BAND = 0.66;
+	const NAME_TOP  = 0.08;	// the name's band starts this share down the bar
+	const TAG_K     = 0.78;
+	const FLIP_GAP  = 30.0;
+
+	// Doom 3's header (headerFlip): the device's name at the right end, deviceTag under it; the legend after the
+	// brand's separator, its lamp and words with no box; the context after the legend while it clears the name.
+	private ui static void FlipHeader(Font f, Font hf, double x, double y, double w, double h, double u, double pad,
+									  double after, double ts, double ss, String caption, String context, PDA_Skin sk,
+									  double alpha, double ring, bool live)
+	{
+		String tag = sk.deviceTag;
+		double right = x + w - pad;
+		double tagS = ss * TAG_K;
+		double band = tag.Length() > 0 ? h * NAME_BAND : h;
+		double nameW = hf.StringWidth(caption) * ts;
+		double tagW = tag.Length() > 0 ? f.StringWidth(tag) * tagS : 0;
+
+		double top = tag.Length() > 0 ? h * NAME_TOP : 0;
+
+		PDA_Text.Draw(hf, caption, right - nameW, PDA_Text.MidTop(hf, ts, y + top, band - top), Font.CR_WHITE, ts, false, alpha,
+					  sk.headerInk, ring);
+
+		if(tag.Length() > 0)
+			PDA_Text.Draw(f, tag, right - tagW, PDA_Text.MidTop(f, tagS, y + band, h - band), Font.CR_GRAY, tagS,
+						  false, alpha * 0.9, Fade(sk.headerInk, 0.62), ring);
+
+		String legend = live ? sk.statusLive : sk.statusText;
+		Color lampInk = live ? sk.statusLiveInk : sk.statusInk;
+
+		if(legend.Length() == 0)
+		{
+			legend = sk.statusText;
+			lampInk = sk.statusInk;
+		}
+
+		double floorR = right - max(nameW, tagW) - FLIP_GAP * u;
+		double sy = PDA_Text.MidTop(f, ss, y, h);
+		double lx = after + 14 * u;
+
+		if(legend.Length() > 0)
+		{
+			double lamp = 8 * u;
+
+			PDA_Clip.Fill(lampInk, 0.95 * alpha, int(lx), int(y + (h - lamp) * 0.5), max(1, int(lamp)),
+						  max(1, int(lamp)));
+			PDA_Text.Draw(f, legend, lx + lamp + 9 * u, sy, Font.CR_GREEN, ss, false, alpha, lampInk, ring);
+
+			lx += lamp + 9 * u + f.StringWidth(legend) * ss + FLIP_GAP * u;
+		}
+
+		if(context.Length() > 0 && lx + f.StringWidth(context) * ss <= floorR)
+			PDA_Text.Draw(f, context, lx, sy, Font.CR_DARKGRAY, ss, false, alpha * 0.9, Fade(sk.headerInk, 0.62), ring);
 	}
 
 	// Height Header returns: the bar and its accent rule.

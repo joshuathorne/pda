@@ -161,7 +161,7 @@ class PDA_SavePanel ui
 
 		if(slot < 0)
 		{
-			Menu.MenuSound("menu/invalid");
+			PDA_Sound.Start("menu/invalid");
 			return;
 		}
 
@@ -393,7 +393,7 @@ class PDA_SavePanel ui
 		list.FollowCursor();
 		Refresh();
 
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 		return true;
 	}
 

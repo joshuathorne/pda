@@ -1255,7 +1255,7 @@ class PDA_TabMap : PDA_SharedTab
 		if(owedZoom * steps < 0) owedZoom = 0;
 
 		owedZoom = clamp(owedZoom + steps, -OWED_MAX, OWED_MAX);
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 	}
 
 	private bool CanZoom(int way) const
@@ -1521,7 +1521,7 @@ class PDA_TabMap : PDA_SharedTab
 		if(!down) return false;
 
 		// The automap's own presses: am_gobig fits, am_zoom steps by a notch (a wheel bind).
-		if(cmd ~== "am_gobig") { if(ResetView()) Menu.MenuSound("intermission/tick"); return true; }
+		if(cmd ~== "am_gobig") { if(ResetView()) PDA_Sound.Start("intermission/tick"); return true; }
 
 		if(cmd.Left(8) ~== "am_zoom ")
 		{
@@ -1700,7 +1700,7 @@ class PDA_TabMap : PDA_SharedTab
 		if(InGizmo(ptrX, ptrY))
 		{
 			GizmoTo(ptrX, ptrY);
-			Menu.MenuSound("intermission/tick");
+			PDA_Sound.Start("intermission/tick");
 			return;
 		}
 
@@ -1723,7 +1723,7 @@ class PDA_TabMap : PDA_SharedTab
 
 		SetView(on);
 
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 
 		if(keep) CVar.FindCVar('pda_map_3d').SetBool(view3d);
 	}
@@ -1745,7 +1745,7 @@ class PDA_TabMap : PDA_SharedTab
 		switch(ch)
 		{
 			case 48:	// 0
-				if(ResetView()) Menu.MenuSound("intermission/tick");
+				if(ResetView()) PDA_Sound.Start("intermission/tick");
 				return true;
 
 			case 86:	// V
@@ -1819,7 +1819,7 @@ class PDA_TabMap : PDA_SharedTab
 		// The last offered layer stays on.
 		if((now & Offered()) == 0) now = layers;
 
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 
 		// CVAR_MOD cvars are writable from ui (vmnatives.cpp:906-917).
 		LayerSetting().SetInt(now);
@@ -3572,7 +3572,7 @@ class PDA_TabMap : PDA_SharedTab
 		CVar.FindCVar('pda_map_style').SetInt(min(next, STYLE_MOD));
 		if(next >= STYLE_MOD) CVar.FindCVar('pda_map_theme').SetString(names[next - STYLE_MOD]);
 
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 	}
 
 	// Circle as 24 segments; the engine has no arc primitive.

@@ -210,8 +210,7 @@ class PDA_Grid ui
 		PDA_Chrome.Edges(r.x, r.y, r.w, r.h, th, c, a, a);
 	}
 
-	// Scrollbar line, design units: width, and the thumb's shortest length.
-	const BAR_LINE  =  3.0;
+	// The scrollbar thumb's shortest length, design units.
 	const THUMB_MIN = 16.0;
 
 	// The scrollbar as a control the pointer can take (DrawBar, PDA_GridTab.DrawScrollBar).
@@ -229,21 +228,21 @@ class PDA_Grid ui
 		ScrollView(int(round(frac * maxScroll)) - scroll);
 	}
 
-	// The scrollbar, `h` pixels tall from the grid's top, at the gutter's middle; the whole gutter takes the
-	// pointer. Nothing when every row fits.
+	// The scrollbar, `h` pixels tall from the grid's top, at the gutter's right side, as PDA_Scroll draws its own: a
+	// track, and the thumb the visible share of it. The whole gutter takes the pointer. Nothing when every row fits.
 	void DrawBar(PDA_Skin sk, double h, double alpha = 1.0)
 	{
 		if(!sk || !Scrollable()) return;
 
-		int bx = int(x + w - barWDesign * u * 0.5);
-		int bw = max(1, int(BAR_LINE * u));
+		double bw = max(2.0, PDA_Scroll.BAR_W * u);
+		int bx = int(x + w - bw);
 
-		PDA_Clip.Fill(sk.inkDim, 0.45 * alpha, bx, int(y), bw, int(h));
+		PDA_Clip.Fill(sk.inkDim, 0.20 * alpha, bx, int(y), max(1, int(bw)), int(h));
 
 		double tall = max(THUMB_MIN * u, h * visRows / (visRows + maxScroll));
 		double at = (h - tall) * scroll / maxScroll;
 
-		PDA_Clip.Fill(sk.ink, 0.85 * alpha, bx, int(y + at), bw, int(tall));
+		PDA_Clip.Fill(sk.ink, 0.80 * alpha, bx, int(y + at), max(1, int(bw)), int(tall));
 
 		Grip().Show(x + w - barWDesign * u, y, barWDesign * u, h, y + at, tall, u);
 	}

@@ -1,3 +1,31 @@
-// What the PDA's themes play between destinations (skin role `cue`): tools/make_sound.py.
+// The sounds of the PDA's themes: tools/make_sound.py.
+//
+// EMPLOYEE DATA DEVICE's menu sounds (soundSet=pda/edd/, PDA_Sound), each rumbling as the engine's sound of its
+// name does (uzdoom.pk3 filter/game-doomchex/sndinfo.txt). The $rumble lines stand first: below UZDoom 5 each reads
+// as a sound definition, which the sound's own line below replaces.
+$rumble pda/edd/tick      LIGHT
+$rumble pda/edd/cursor    LIGHT
+$rumble pda/edd/change    LIGHT
+$rumble pda/edd/choose    HEAVY
+$rumble pda/edd/advance   HEAVY
+$rumble pda/edd/backup    MEDIUM
+$rumble pda/edd/clear     MEDIUM
+$rumble pda/edd/invalid   MEDIUM
+$rumble pda/edd/paststats MEDIUM
+$rumble pda/edd/nextstage MEDIUM
+
+// PRAETOR's destination change (skin role `cue`).
 pda/burn "sounds/pdapraetor/burn.wav"
 $limit pda/burn 1
+
+// EMPLOYEE DATA DEVICE's.
+pda/edd/tick      "sounds/pdaedd/tick.wav"
+pda/edd/cursor    "sounds/pdaedd/cursor.wav"
+pda/edd/change    "sounds/pdaedd/change.wav"
+pda/edd/choose    "sounds/pdaedd/choose.wav"
+pda/edd/advance   "sounds/pdaedd/advance.wav"
+pda/edd/backup    "sounds/pdaedd/backup.wav"
+pda/edd/clear     "sounds/pdaedd/clear.wav"
+pda/edd/invalid   "sounds/pdaedd/invalid.wav"
+pda/edd/paststats "sounds/pdaedd/paststats.wav"
+pda/edd/nextstage "sounds/pdaedd/nextstage.wav"

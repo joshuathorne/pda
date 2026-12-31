@@ -129,7 +129,7 @@ class PDA_GridTab : PDA_Tab
 	// Navigation sound.
 	protected ui static void Tick_()
 	{
-		Menu.MenuSound("intermission/tick");
+		PDA_Sound.Start("intermission/tick");
 	}
 
 	// Row format: "SPRITE;NAME;COUNT;HP;TOOK;RESISTS;CLASS" joined by "|".
@@ -440,10 +440,15 @@ class PDA_GridTab : PDA_Tab
 		// Usable rows only; malformed rows reserve no slot.
 		int cells = cellRows.Size();
 
+		// In a file panel the grid stands FilePad in from its edges.
+		double fp = PDA_Chrome.FilePad(Sk(), u);
+		lx += fp;
+		rx -= fp;
+
 		// The card strip is reserved whether or not a card draws; a conditional
 		// reserve would change the row count and with it the selection.
-		double gridTop = y;
-		double floorY = page.bottom - (RosterCard() ? CARD_H * u : 0);
+		double gridTop = y + fp;
+		double floorY = page.bottom - (RosterCard() ? CARD_H * u : 0) - fp;
 
 		// The range and keys under the scroll bar take HINT_ROOM at the PDA's face; a larger face takes
 		// the rest from the grid, so they stay above the footer.
@@ -461,6 +466,8 @@ class PDA_GridTab : PDA_Tab
 			grid.Layout(lx, rx, gridTop,
 						gridTop + allRows * cellH + 1.0, u, cells);
 		}
+
+		PDA_Chrome.FilePanel(lx, gridTop, rx - lx, grid.visRows * cellH, u, Sk(), 0.95);
 
 		// Destination change flares the whole grid.
 		if(pda_chrome_on && page.viewFlareTic >= 0)
@@ -549,6 +556,11 @@ class PDA_GridTab : PDA_Tab
 	// The shelf: one framed cell per entry, filled by DrawShelfCell.
 	protected void DrawShelf(Font f, PDA_Rect box, double u, int count)
 	{
+		// In a file panel the box's edges are the panel's; the cells stand FilePad in.
+		double fp = PDA_Chrome.FilePad(Sk(), u);
+		box = PDA_Rect.Make(box.x + fp, box.y + fp, max(0.0, box.w - fp * 2), max(0.0, box.h - fp * 2));
+		PDA_Chrome.FilePanel(box.x, box.y, box.w, box.h, u, Sk(), 0.95);
+
 		grid.Layout(box.x, box.Right(), box.y, box.Bottom(), u, count);
 
 		// A shelf that scrolls keeps its position line inside the box, under the cells.
@@ -565,6 +577,8 @@ class PDA_GridTab : PDA_Tab
 			ShelfFrame(cx, cy, u, cell, a);
 			DrawShelfCell(f, cx, cy, u, cell, a);
 		}
+
+		grid.DrawBar(Sk(), grid.visRows * grid.cellH, 1.0);
 
 		if(grid.Scrollable())
 			page.PText(f, String.Format("%d / %d", grid.cursor + 1, count),

@@ -2171,7 +2171,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		if(n == 0)
 		{
-			Menu.MenuSound("menu/invalid");
+			PDA_Sound.Start("menu/invalid");
 			return;
 		}
 
@@ -2185,7 +2185,7 @@ class PDA_TabSettings : PDA_SharedTab
 			more = s.joined;
 		}
 
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 		Remark();
 	}
 
@@ -2200,7 +2200,7 @@ class PDA_TabSettings : PDA_SharedTab
 			s.Restore();
 		}
 
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 		Remark();
 	}
 
@@ -2219,7 +2219,7 @@ class PDA_TabSettings : PDA_SharedTab
 			Commit();
 		}
 
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 	}
 
 	// Live typing
@@ -2298,7 +2298,7 @@ class PDA_TabSettings : PDA_SharedTab
 		if(category >= 0 && !onCats)
 		{
 			ToColumn();
-			Menu.MenuSound("menu/backup");
+			PDA_Sound.Start("menu/backup");
 			return true;
 		}
 
@@ -2394,7 +2394,7 @@ class PDA_TabSettings : PDA_SharedTab
 					catCursor = from;
 					subCursor = -1;
 					catRevealDue = true;
-					Menu.MenuSound("menu/cursor");
+					PDA_Sound.Start("menu/cursor");
 					return;
 				}
 			}
@@ -2410,7 +2410,7 @@ class PDA_TabSettings : PDA_SharedTab
 			if(k < 0) SelectCategory(category);
 			else      OpenSub(k);
 
-			Menu.MenuSound("menu/cursor");
+			PDA_Sound.Start("menu/cursor");
 			return;
 		}
 
@@ -2423,7 +2423,7 @@ class PDA_TabSettings : PDA_SharedTab
 			if(CatLands(at))
 			{
 				SelectCategory(at);
-				Menu.MenuSound("menu/cursor");
+				PDA_Sound.Start("menu/cursor");
 				return;
 			}
 		}
@@ -2510,7 +2510,7 @@ class PDA_TabSettings : PDA_SharedTab
 		if(!item.IsGrayed()) return false;
 
 		notice = "THAT SETTING IS NOT AVAILABLE RIGHT NOW";
-		Menu.MenuSound("menu/invalid");
+		PDA_Sound.Start("menu/invalid");
 		return true;
 	}
 
@@ -2716,7 +2716,7 @@ class PDA_TabSettings : PDA_SharedTab
 			{
 				onCats = true;
 				SelectCategory(c);
-				Menu.MenuSound("menu/choose");
+				PDA_Sound.Start("menu/choose");
 				return;
 			}
 
@@ -2726,7 +2726,7 @@ class PDA_TabSettings : PDA_SharedTab
 			{
 				onCats = true;
 				OpenSub(k);
-				Menu.MenuSound("menu/choose");
+				PDA_Sound.Start("menu/choose");
 				return;
 			}
 
@@ -2789,7 +2789,7 @@ class PDA_TabSettings : PDA_SharedTab
 	{
 		if(!btnOn[b])
 		{
-			Menu.MenuSound("menu/invalid");
+			PDA_Sound.Start("menu/invalid");
 			return;
 		}
 
@@ -2870,7 +2870,7 @@ class PDA_TabSettings : PDA_SharedTab
 		Begin(sl);
 		sl.SetSliderValue(clamp(sl.GetSliderValue() + sl.mStep, sl.mMin, sl.mMax));
 		Commit();
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 	}
 
 	// Borrowed rows
@@ -2905,7 +2905,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		typing = at;
 		page.OpenEntry(text, PDA_Page.ENTRY_FREE);
-		Menu.MenuSound("menu/choose");
+		PDA_Sound.Start("menu/choose");
 
 		return true;
 	}
@@ -2951,7 +2951,7 @@ class PDA_TabSettings : PDA_SharedTab
 			if(netgame && starts.Left(4) ~== "map ")
 			{
 				notice = PDA_Page.NetRefusal();
-				Menu.MenuSound("menu/invalid");
+				PDA_Sound.Start("menu/invalid");
 				return true;
 			}
 
@@ -3011,7 +3011,7 @@ class PDA_TabSettings : PDA_SharedTab
 		c.ResetToDefault();
 		Commit();
 
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 	}
 
 	// Keys of a binding row, in the engine's order (KeyBindings.GetAllKeysForCommand).
@@ -3046,7 +3046,7 @@ class PDA_TabSettings : PDA_SharedTab
 		int was = KeyIndex();
 		keyPick = clamp(was + dx, 0, keys.Size() - 1);
 
-		if(keyPick != was) Menu.MenuSound("menu/cursor");
+		if(keyPick != was) PDA_Sound.Start("menu/cursor");
 	}
 
 	// Unbinds one key; the command's other keys stay (KeyBindings.SetBind with an empty command). The
@@ -3071,7 +3071,7 @@ class PDA_TabSettings : PDA_SharedTab
 		if(!was.IsNow()) Record(was);
 
 		keyPick = max(0, k - 1);
-		Menu.MenuSound("menu/clear");
+		PDA_Sound.Start("menu/clear");
 	}
 
 	// Paint editor
@@ -3140,14 +3140,14 @@ class PDA_TabSettings : PDA_SharedTab
 	private void PaintUndo()
 	{
 		paint.mCVar.SetInt(paintWas);
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 	}
 
 	// The cvar's shipped default.
 	private void PaintReset()
 	{
 		paint.SetValue(OptionMenuItemColorPicker.CPF_RESET, 1);
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 	}
 
 	private void PaintNav(int dx, int dy)
@@ -3165,7 +3165,7 @@ class PDA_TabSettings : PDA_SharedTab
 
 		PaintSet(paintRow, PaintChan(paintRow) + (dx > 0 ? CHAN_STEP
 														: -CHAN_STEP));
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 	}
 
 	// Paint row under the pointer, or -1. Tests the editor's viewport, as RowAt does; the swatch
@@ -3256,7 +3256,7 @@ class PDA_TabSettings : PDA_SharedTab
 			if(!PDA_Text.IsNumber(text)) return;
 
 			PaintSet(at, int(text.ToDouble()));
-			Menu.MenuSound("menu/change");
+			PDA_Sound.Start("menu/change");
 			return;
 		}
 
@@ -3268,7 +3268,7 @@ class PDA_TabSettings : PDA_SharedTab
 			Begin(item);
 			item.SetString(0, text);
 			Commit();
-			Menu.MenuSound("menu/change");
+			PDA_Sound.Start("menu/change");
 			return;
 		}
 
@@ -3283,7 +3283,7 @@ class PDA_TabSettings : PDA_SharedTab
 		Begin(sl);
 		sl.SetSliderValue(v);
 		Commit();
-		Menu.MenuSound("menu/change");
+		PDA_Sound.Start("menu/change");
 	}
 
 	override void TextAborted() { typing = -1; }
@@ -3456,7 +3456,7 @@ class PDA_TabSettings : PDA_SharedTab
 				Begin(op);
 				op.SetSelection(i);
 				Commit();
-				Menu.MenuSound("menu/change");
+				PDA_Sound.Start("menu/change");
 			}
 
 			return true;
@@ -3502,7 +3502,7 @@ class PDA_TabSettings : PDA_SharedTab
 			else
 			{
 				keyPick = i;
-				Menu.MenuSound("menu/cursor");
+				PDA_Sound.Start("menu/cursor");
 			}
 
 			return true;
@@ -3575,7 +3575,8 @@ class PDA_TabSettings : PDA_SharedTab
 	private double UnitNow() const
 	{
 		return geoU > 0 ? geoU
-					    : PDA_Layout.Scale(PDA_Skin.ScreenW(page.skin), PDA_Skin.ScreenH(page.skin));
+					    : PDA_Layout.Scale(Screen.GetWidth(),
+										   Screen.GetHeight());
 	}
 
 	private OptionMenuItem ItemAt(int i) const
@@ -3982,6 +3983,15 @@ class PDA_TabSettings : PDA_SharedTab
 
 		DrawFooter(f, edgeL);
 		DrawHelp(f, pageL, right, helpY, u);
+
+		// The categories and the options each in a file panel, below the room for its folder tab.
+		if(page.skin.filePanels)
+		{
+			y += PDA_Chrome.FileRoom(page.skin, u);
+
+			if(cats) PDA_Chrome.FilePanel(left, y, CAT_W * u, listFloor - y, u, page.skin, 0.95);
+			PDA_Chrome.FilePanel(pageL, y, right - pageL, listFloor - y, u, page.skin, 0.95);
+		}
 
 		if(cats) DrawCats(f, left, left + CAT_W * u, y, listFloor, u);
 

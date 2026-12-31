@@ -133,7 +133,7 @@ class PDA_HelpTab : PDA_SharedTab
 		if(to == at) return;
 
 		at = to;
-		Menu.MenuSound("menu/choose");
+		PDA_Sound.Start("menu/choose");
 	}
 
 	override void Nav(int dx, int dy) { if(dx != 0) Turn(dx > 0 ? 1 : -1); }

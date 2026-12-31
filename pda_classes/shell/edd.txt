@@ -1,7 +1,8 @@
-// The EMPLOYEE DATA DEVICE theme: skin.* (pda_themes docs/themes.md). After Doom 3's PDA, held in the hand: the
-// screen set in a rubbered gunmetal device, its glass a grid with the boot screen's rings; beveled steel panels; a
-// rail of gunmetal pills, the open one pulled out with its window lit behind the icon; wide square capitals over a
-// tracked grotesque; the seeker lines in cyan between destinations. Art by tools/make_artedd.py.
+// The EMPLOYEE DATA DEVICE theme: skin.* (pda_themes docs/themes.md). After Doom 3's PDA screen: a grid on dark glass
+// lighter toward the top, the boot screen's rings; beveled steel panels with folder tabs over glass darkening toward
+// the foot; a header plate stepped down on a slant, EMPLOYEE DATA DEVICE and its ID at the right end; a rail of gunmetal
+// pills with a lamp at the left, the open one pulled out and its lamp lit white; wide square capitals over a tracked
+// grotesque; the seeker lines in cyan between destinations; beeps for its sounds. Art by tools/make_artedd.py.
 class PDA_EmployeeData : Service
 {
 	const THEME = "EMPLOYEE DATA DEVICE";
@@ -10,7 +11,7 @@ class PDA_EmployeeData : Service
 	{
 		if(request == "skin.name")  return THEME;
 		if(request == "skin.base")  return "plain";
-		if(request == "skin.roles") return Colors() .. Type() .. Page() .. Controls() .. Nav();
+		if(request == "skin.roles") return Colors() .. Type() .. Page() .. Controls() .. Nav() .. Sounds();
 		if(request == "skin.map")   return Map();
 
 		return "";
@@ -25,27 +26,27 @@ class PDA_EmployeeData : Service
 			.. "|accent=6fdbe8|accentDim=2e6670|select=1d5667|hover=12343d"
 			.. "|glow=2a8c9a|seek=6fdbe8|flash=0e2a30|flare=e4fbff"
 			.. "|ink=d6e6e8|inkDim=7f989b|inkHover=ffffffff|cursor=6fdbe8|absent=2c3f42"
-			.. "|markInk=ff8fe6f0|panelFill=0|ringScale=0"
+			.. "|markInk=ff6fdbe8|panelFill=0|ringScale=0"
 			.. "|statusInk=6fdbe8|statusLiveInk=e0583a";
 	}
 
-	// EDDTEXT and EDDHEAD (tools/make_fontthemes.py) in the EMPLOYEE DATA DEVICE ranges of TEXTCOLO.txt.
+	// EDDTEXT and EDDHEAD (tools/make_fontthemes.py) in the EMPLOYEE DATA DEVICE ranges of TEXTCOLO.txt. Headings in
+	// small capitals, as Doom 3 titles its panels; the rail's names stay in capitals.
 	private clearscope static String Type()
 	{
-		return "|face=EDDTEXT|headFace=EDDHEAD|textScale=1.0|railText=1.45|railHead=1"
+		return "|face=EDDTEXT|headFace=EDDHEAD|textScale=1.0|railText=1.45|railHead=1|smallCaps=1"
 			.. "|whiteText=EddWhite|grayText=EddGray|dimText=EddDim|goldText=EddCyan|restText=EddGray";
 	}
 
-	// The device round the screen; the page in its opening, over the grid glass. The panels carry their glass
-	// (panelFill=0), so their round corners stay round.
+	// The header as Doom 3's: the badge and the status at the left, the name and ID on the lit plate at the right
+	// (headerFlip); headerInk sets its lettering with no black ring, which swallows this face's stems at that size.
+	// The panels carry their own glass (panelFill=0), so their round corners stay round; its lists and grids stand in file panels.
 	private clearscope static String Page()
 	{
-		// headerInk: the plate's lettering in steel with no black ring, which swallows this face's stems at that size.
-		return "|header=1|frameRules=0|deviceName=EMPLOYEE DATA DEVICE|headerInk=ffcfe6e9"
-			.. "|plateArt=graphics/pdaedd/plate9.png,16,23,16,23"
-			.. "|groundArt=graphics/pdaedd/lcd.jpg"
-			.. "|frameArt=graphics/pdaedd/frame.png,400,470,400,470|frameInset=46,34,92,40"
-			.. "|panelArt=graphics/pdaedd/panel9.png,104,20,24,20";
+		return "|header=1|headerFull=1|frameRules=0|headerFlip=1|deviceName=EMPLOYEE DATA DEVICE|deviceTag=UAC-ID 134981|headerInk=ffcfe6e9"
+			.. "|plateArt=graphics/pdaedd/plate9.png,20,23,720,23"
+			.. "|groundArt=graphics/pdaedd/gridglass.jpg"
+			.. "|panelArt=graphics/pdaedd/panel9.png,24,20,24,20|panelTabArt=graphics/pdaedd/foldertab.png|filePanels=1";
 	}
 
 	// Doom 3's buttons: gunmetal pills with a lamp at the left, lit when chosen; key caps in steel; a switch's knob
@@ -60,17 +61,24 @@ class PDA_EmployeeData : Service
 			.. "|padArt=graphics/pdaedd/pad";
 	}
 
-	// The rail: pills free of a frame, the open one pulled out, its icon dark on the lit window. The menu: Doom 3's
-	// PDA FILES, a steel frame, the open name on a teal band. Along the top or bottom: its WEAPONS ledge of slots.
+	// The rail: pills free of a frame with no icons, the names back from the round end, the open one pulled out with
+	// its lamp lit. The menu: Doom 3's PDA FILES, a steel frame, the open name on a teal band. Along the top or
+	// bottom: its WEAPONS ledge of slots, icons as line drawings (iconSuffix=_o, tools/make_icons.py).
 	private clearscope static String Nav()
 	{
-		return "|nav=rail|railFrame=0|iconInk=8fa9ac|iconInkOn=06191d"
-			.. "|railCellArt=graphics/pdaedd/cell9.png,66,31,51,31"
-			.. "|railCellHotArt=graphics/pdaedd/cell9_hot.png,66,31,39,31"
-			.. "|railCellOnArt=graphics/pdaedd/cell9_on.png,66,31,27,31"
+		return "|nav=rail|railFrame=0|railIcons=0|railNamesEnd=1|railRowH=52|railCentered=1|iconSuffix=_o|iconInk=cfe3e6|iconInkOn=06191d"
+			.. "|railCellArt=graphics/pdaedd/cell9.png,30,26,50,26"
+			.. "|railCellHotArt=graphics/pdaedd/cell9_hot.png,30,26,38,26"
+			.. "|railCellOnArt=graphics/pdaedd/cell9_on.png,30,26,26,26"
 			.. "|navArt=graphics/pdaedd/list9.png,96,30,24,24|rowArt=graphics/pdaedd/row9.png,6,6,6,6"
 			.. "|barText=1.1|barStripArt=graphics/pdaedd/strip9.png,28,5,28,5"
 			.. "|barCellArt=graphics/pdaedd/slot9.png,10,10,10,10|barCellOnArt=graphics/pdaedd/slot9_on.png,10,10,10,10";
+	}
+
+	// Beeps in place of the engine's menu sounds, whose choose and tick are Doom's pistol (tools/make_sound.py).
+	private clearscope static String Sounds()
+	{
+		return "|soundSet=pda/edd/";
 	}
 
 	// The automap on the device's glass: walls in cyan, keys in amber, monsters awake in red.
