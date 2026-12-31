@@ -10,7 +10,7 @@ class PDA_Pages : Service
 		if(request == "guide.entries")
 			return "PDA;pda|AUTOSAVE;pda.autosave;pda|LOADOUTS;pda.loadouts;pda|SAVES;pda.saves;pda"
 				.. "|MAP;pda.map;pda|SETTINGS;pda.settings;pda"
-				.. (PDA_TabLayout.SHIPS != 0 ? "|LAYOUT;pda.layout;pda" : "")
+				.. (PDA_TabLayout.Shipped() ? "|LAYOUT;pda.layout;pda" : "")
 				.. "|THEMES;pda.themes;pda"
 				.. "|UNLOCKS;pda.unlocks;pda|INTEGRATIONS;pda.integrations;pda"
 				.. "|DEVELOPERS;pda.developers;pda";
@@ -57,7 +57,7 @@ class PDA_Pages : Service
 				.. "|TEXT;Type to search all settings."
 				.. Clip("settings");
 
-		if(s == "pda.layout" && PDA_TabLayout.SHIPS != 0)
+		if(s == "pda.layout" && PDA_TabLayout.Shipped())
 			return "HEAD;LAYOUT"
 				.. "|TEXT;Drag on the game: move the HUD element picked in the panel. Wheel: size it."
 				.. "|TEXT;E: edit it in play. Hold [+pda_layout]: the mouse moves it, the wheel sizes it. Esc: done."
@@ -85,7 +85,7 @@ class PDA_Pages : Service
 				.. "|TEXT;Meteor Smash: fist modes in ARMORY, elements in LOADOUT."
 				.. "|TEXT;Thermal Vision: scope keys in ARMORY."
 				.. "|TEXT;Gun Bonsai: SKILLS pages, with PDA Themes."
-				.. (PDA_TabLayout.SHIPS != 0 ? "|TEXT;HUD mods: placed in LAYOUT."
+				.. (PDA_TabLayout.Shipped() ? "|TEXT;HUD mods: placed in LAYOUT."
 						.. "|NOTE;Project Brutality, Glory Kills, Target Spy, Ultimate Classic Minimap and more." : "")
 				.. "|HEAD;GAMES"
 				.. "|TEXT;Doom, Heretic, Hexen"

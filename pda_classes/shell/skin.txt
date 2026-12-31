@@ -137,6 +137,9 @@ class PDA_Skin ui
 	// A side rail stands in navArt; false leaves navArt to the list alone.
 	bool railFrame;
 
+	// A side rail's names in headFace, in place of the device's face.
+	bool railHead;
+
 	// Device typeface; null keeps the consumer's. Swappable because text is sized by
 	// design-unit height (PDA_Text.Scale).
 	Font face;
@@ -302,6 +305,14 @@ class PDA_Skin ui
 	// A chip, a key cap and a switch's track; the chosen chip and a switch's knob. Null draws them in controlForm.
 	PDA_NineSlice chipArt, chipOnArt;
 
+	// A key cap; a switch's track; a switch's knob. Null wears the chip's (ArtForKey, ArtForSwitch, ArtForKnob).
+	PDA_NineSlice keyArt, switchArt, knobArt;
+
+	// A device drawn round the screen over everything, at the screen's own unit; the page draws in its opening,
+	// frameL, frameT, frameR and frameB design units in from the left, top, right and bottom edges (Opening).
+	PDA_NineSlice frameArt;
+	double frameL, frameT, frameR, frameB;
+
 	// The stem of the controller buttons' strips (PDA_PadArt); "" draws them in blocks.
 	String padArt;
 
@@ -378,6 +389,45 @@ class PDA_Skin ui
 
 	// A theme offers the wheel when it dresses one; the wheel stands on the left.
 	bool HasWheel() const { return wheelArt.IsValid(); }
+
+	// The art a key cap, a switch's track and a switch's knob wear; null for controlForm.
+	PDA_NineSlice ArtForKey() const { return keyArt ? keyArt : chipArt; }
+	PDA_NineSlice ArtForSwitch() const { return switchArt ? switchArt : chipArt; }
+	PDA_NineSlice ArtForKnob() const { return knobArt ? knobArt : (chipOnArt ? chipOnArt : ArtForSwitch()); }
+
+	// Where the page draws on a screen sw by sh: the frame's opening, whole pixels in from each edge at the screen's
+	// unit; the whole screen without frameArt.
+	double, double, double, double Opening(double sw, double sh) const
+	{
+		if(!frameArt) return 0, 0, sw, sh;
+
+		double fu = PDA_Layout.Scale(sw, sh);
+		double l = floor(frameL * fu), t = floor(frameT * fu);
+		double r = floor(frameR * fu), b = floor(frameB * fu);
+
+		return l, t, max(1.0, sw - l - r), max(1.0, sh - t - b);
+	}
+
+	// The page's screen: the opening of a framed skin, else the whole screen, a null skin's too.
+	ui static double ScreenW(PDA_Skin sk)
+	{
+		double sw = Screen.GetWidth(), sh = Screen.GetHeight();
+		if(!sk) return sw;
+
+		double x, y, w, h;
+		[x, y, w, h] = sk.Opening(sw, sh);
+		return w;
+	}
+
+	ui static double ScreenH(PDA_Skin sk)
+	{
+		double sw = Screen.GetWidth(), sh = Screen.GetHeight();
+		if(!sk) return sh;
+
+		double x, y, w, h;
+		[x, y, w, h] = sk.Opening(sw, sh);
+		return h;
+	}
 
 	// The color headFace shows its own colors in (headText).
 	int HeadColor() const { return headText >= 0 ? headText : Font.CR_UNTRANSLATED; }

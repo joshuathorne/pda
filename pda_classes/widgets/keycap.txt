@@ -274,11 +274,11 @@ class PDA_Keycap ui
 		return Color(78, 80, 90);
 	}
 
-	// Either side of the glyph on a keyboard cap: PAD, or the end of the skin's chip art where that is
+	// Either side of the glyph on a keyboard cap: PAD, or the end of the skin's key art where that is
 	// wider, so a slanted or framed end clears the label. KeyBody draws the art at u.
 	ui static double EndPad(PDA_Skin sk, double u)
 	{
-		return max(PAD * u, PDA_Chrome.ChipEnd(sk, u));
+		return max(PAD * u, sk ? PDA_Chrome.ArtEnd(sk.ArtForKey(), u) : 0);
 	}
 
 	// Cap width before drawing, for row layout and wrapping, for the skin `sk` it draws with.
@@ -485,14 +485,16 @@ class PDA_Keycap ui
 		KeyBody(sk, floor(x + (w - bw) * 0.5), floor(y + (CAP_H * u - bh) * 0.5), bw, bh, px, u, alpha);
 	}
 
-	// A keyboard cap's box: the skin's chip art, else its control form; the pixel form keeps the pixel cap, and the
+	// A keyboard cap's box: the skin's key art, else its control form; the pixel form keeps the pixel cap, and the
 	// flat form is a flat box like its chips.
 	private ui static void KeyBody(PDA_Skin sk, double x, double y, double w, double h, double px, double u,
 								   double alpha)
 	{
 		int form = sk.controlForm;
 
-		if(sk.chipArt) sk.chipArt.Draw(x, y, w, h, u, alpha);
+		let art = sk.ArtForKey();
+
+		if(art) art.Draw(x, y, w, h, u, alpha);
 		else if(form == PDA_Skin.FORM_PIXEL) PixelCap(sk, x, y, w, h, px, alpha);
 		else PDA_Chrome.Body(x, y, w, h, u, sk, sk.accentDim, 0.88 * alpha, sk.rule, 0.55 * alpha);
 	}
@@ -503,7 +505,7 @@ class PDA_Keycap ui
 		return f ? f.StringWidth(word) * PDA_Text.Scale(f, TEXT_PX, u) + EndPad(sk, u) * 2 : 0;
 	}
 
-	// A control, its word in the accent so it reads apart from a key: on the skin's chip art, else an outline in
+	// A control, its word in the accent so it reads apart from a key: on the skin's key art, else an outline in
 	// the skin's control form. Returns the width it took.
 	ui static double Control(Font f, PDA_Skin sk, String word, double x, double y, double u, double alpha = 1.0)
 	{
@@ -516,7 +518,9 @@ class PDA_Keycap ui
 		double bx = floor(x + (w - bw) * 0.5);
 		double by = floor(y + (CAP_H * u - bh) * 0.5);
 
-		if(sk.chipArt) sk.chipArt.Draw(bx, by, bw, bh, u, alpha);
+		let art = sk.ArtForKey();
+
+		if(art) art.Draw(bx, by, bw, bh, u, alpha);
 		else
 			PDA_Chrome.Body(bx, by, bw, bh, u, sk, sk.accentDim, 0.16 * alpha, sk.accent, 0.9 * alpha, false,
 							max(1.0, floor(2.0 * u)));

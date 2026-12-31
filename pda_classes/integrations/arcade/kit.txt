@@ -248,7 +248,8 @@ class CSH_Kit ui
 			if(it is 'Powerup' || it is 'BackpackItem') AddPower(it);
 	}
 
-	// Kit rows: the lump's rows before its first section. A row whose ammo class does not resolve is skipped (normal without PB).
+	// Kit rows: the lump's rows before its first section. A row whose card class or ammo class does not resolve is
+	// skipped: without PB, or without the add-on that declares the card (PBX's JetPackCard spends PB's PB_Fuel).
 	private void BuildKit(CSH_GenLump equipment)
 	{
 		for(int i = 0; i < equipment.Size(); i++)
@@ -265,6 +266,9 @@ class CSH_Kit ui
 			if(ammo.Length() == 0) continue;
 
 			// Cast through a Name variable: a literal binds PB at compile time.
+			Name cn = f[0];
+			if(!(class<Object>)(cn)) continue;
+
 			Name an = ammo;
 			class<Inventory> ac = (class<Inventory>)(an);
 			if(!ac) continue;

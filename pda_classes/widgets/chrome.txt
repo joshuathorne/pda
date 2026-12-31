@@ -152,7 +152,7 @@ class PDA_Chrome ui
 	// player's face, health and armor.
 	ui static void Bar(Font f, PDA_Rect glass, double y, bool foot, double u, PDA_Skin sk, double alpha)
 	{
-		double W = Screen.GetWidth(), h = glass.Bottom() - y;
+		double W = PDA_Skin.ScreenW(sk), h = glass.Bottom() - y;
 		Vector2 tile = TexMan.GetScaledSize(sk.barArt);
 		double tw = max(1.0, tile.x * u);
 
@@ -813,7 +813,7 @@ class PDA_Chrome ui
 	}
 
 	// Two-state toggle. The state is the knob's side and fill, never a hue: a theme's accent may be red
-	// or green. With chip art the track wears chipArt, and the knob wears chipOnArt flush to one end at
+	// or green. With art the track wears the skin's ArtForSwitch, and the knob its ArtForKnob flush to one end at
 	// the track's height and art scale, so its outer end lies on the track's, slanted or square: lit when
 	// on, dimmed when off.
 	ui static void Toggle(double x, double y, double w, double h, PDA_Skin sk,
@@ -826,16 +826,18 @@ class PDA_Chrome ui
 
 		double ga = gray ? 0.5 : 1.0;
 
-		if(sk.chipArt)
+		let track = sk.ArtForSwitch();
+
+		if(track)
 		{
-			let knob = sk.chipOnArt ? sk.chipOnArt : sk.chipArt;
+			let knob = sk.ArtForKnob();
 			double s = u * clamp(h / (CHIP_H * u), 0.5, 1.0);
 
 			// Wide enough for both of the art's ends unsqueezed (PDA_NineSlice.Draw halves an end that
 			// would cross the middle).
 			double kw = min(w, max(w * 0.5, (knob.left + knob.right) * s));
 
-			sk.chipArt.Draw(x, y, w, h, s, alpha * ga);
+			track.Draw(x, y, w, h, s, alpha * ga);
 			knob.Draw(on ? x + w - kw : x, y, kw, h, s, alpha * ga * (on ? 1.0 : KNOB_OFF_A));
 			return;
 		}
@@ -857,9 +859,13 @@ class PDA_Chrome ui
 	// The width a chip's art takes at each end, pixels: its wider side inset, at a chip's height.
 	ui static double ChipEnd(PDA_Skin sk, double u)
 	{
-		if(!sk || !sk.chipArt) return 0;
+		return sk ? ArtEnd(sk.chipArt, u) : 0;
+	}
 
-		return max(sk.chipArt.left, sk.chipArt.right) * u;
+	// The same for any nine-slice: its wider side inset, pixels; 0 for none.
+	ui static double ArtEnd(PDA_NineSlice art, double u)
+	{
+		return art ? max(art.left, art.right) * u : 0;
 	}
 
 	// A toggle's and a chip's height the art is made for, design units.

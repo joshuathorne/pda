@@ -1,5 +1,10 @@
 """Generate pda_equipment.txt: PB equipment cards, ammo art, weapon modes, ARMORY notes and pages, upgrades.
-Run: python tools/make_equipment.py [--accept] [project_brutality*.pk3]  (default: newest staging pk3 under Mods/).
+Run: python tools/make_equipment.py [--accept] [project_brutality*.pk3 [ADDON ...]]
+  (default: the newest staging pk3 under Mods/, then the newest pk3 of each folder in ADDON_GLOBS).
+
+An ADDON is an archive that loads after PB and declares its own equipment cards, wheels, upgrades and pickups
+through PB's classes (Project Brutality Extended). Its rows join PB's; CSH_Kit and CSH_Armory drop every row whose
+class does not resolve, so they show only while it loads.
 
 Facts PB's files never state come from tools/armory_hand.txt. Each line names the PB state labels it was
 written against; tools/armory_hand.lock holds their hashes, and a run fails when one changed. Re-check the
@@ -121,10 +126,27 @@ TOKTOGIVE = re.compile(r'(?i)\.\s*tokentogive\s*=\s*"(\w*)"')
 
 # Alias suffixes of faces that mean a capability is off. Dropped only when the
 # toggle has another face. PB's source gives no structural signal for these.
-ABSENCE = ("_WHEEL_SINGLE", "_SUPPRESSOFF")
+# PBX: $PBX_DeagleEdit_Single, $PBX_LaserOff, $PBX_nvgOffWW, $PB_SAW_GATHEROFF.
+ABSENCE = ("_WHEEL_SINGLE", "_SUPPRESSOFF", "EDIT_SINGLE", "RIFLE_SINGLE", "_LASEROFF", "_NVGOFFWW", "_GATHEROFF")
 
-# `if(requester.FindInventory("DragonBreathUpgrade"))`, the unlock gate.
-GATE = re.compile(r'(?i)FindInventory\s*\(\s*"(\w+)"')
+# `if(requester.FindInventory("DragonBreathUpgrade"))`, the unlock gate; PBX
+# writes `if(PBX_CheckInv("LA_Upgraded"))` (PBX_WeaponWheel.zs PBX_CheckInv).
+GATE = re.compile(r'(?i)(?:FindInventory|PBX_CheckInv)\s*\(\s*"(\w+)"')
+
+# A face that stands in for a locked one by its token, which no code reads:
+# PBX's LA_Select_No, CB_Select_NO, EX_Select_No, SelectCSG_No, Saw_No_SSG.
+PLACEHOLDER = re.compile(r'(?i)_no(?:_|$)')
+
+# A face that changes the wheel's page ($PBX_CSSG_PAGE2_WW).
+PAGEFACE = re.compile(r'(?i)_PAGE\d')
+
+# A container named for one page of several (CSSGWeaponWheelPage1): its pages
+# are the containers of the same stem, in page order.
+PAGED = re.compile(r'(?i)^(\w+?Page)(\d+)$')
+
+# Archives that load after PB and use its card, wheel and upgrade classes, as
+# globs under E:/M.Doom; the newest file of each is read.
+ADDON_GLOBS = ("Mods/Project Brutality Extended/pbx-*.pk3",)
 
 # `case 'lowcal': s = "MBLK";`
 CASE = re.compile(r"""case\s*['"](\w+)['"]\s*:\s*s\s*=\s*"(\w{1,4})"
@@ -155,9 +177,82 @@ def find_pk3():
     return max(pool, key=os.path.getmtime)
 
 
-def cards_from(pk3):
+def find_addons():
+    """The newest archive of each ADDON_GLOBS pattern that has one."""
+    tree = os.path.join(ROOT, "..", "..", "..")
+    out = []
+    for pat in ADDON_GLOBS:
+        found = glob.glob(os.path.join(tree, pat))
+        if found:
+            out.append(max(found, key=os.path.getmtime))
+    return out
+
+
+class Stack:
+    """PB's archive and the add-ons after it, read as one ZipFile: namelist() and read(). Each name carries
+    "@N/" for its archive's position, so two archives' same paths stay apart and basename and suffix tests still
+    hold. An add-on lists only the scripts its root ZSCRIPT and DECORATE lumps include, besides its other lumps:
+    Project Brutality Extended ships files nothing includes, and Spas12_Old.zs declares a second PBX_SPAS12."""
+
+    def __init__(self, pb, addons=()):
+        import weapon_states
+        import games
+        from pathlib import Path
+
+        self.paths = [pb] + list(addons)
+        self.zips = [zipfile.ZipFile(p) for p in self.paths]
+        self.names = []
+        for i, z in enumerate(self.zips):
+            names = [n for n in z.namelist() if not n.endswith("/")]
+            if i:
+                kept = self._compiled(weapon_states, Path(self.paths[i]), games.DOOM2_FILTERS)
+                names = [n for n in names if not n.lower().endswith(SCAN_EXT) or n.lower() in kept
+                         or os.path.basename(n).lower().split(".")[0] in ("language", "keyconf", "cvarinfo")]
+            self.names += ["@%d/%s" % (i, n) for n in names]
+
+    @staticmethod
+    def _compiled(ws, path, filters):
+        """Lowercased names of the scripts an archive's root ZSCRIPT and DECORATE lumps reach by #include."""
+        lumps = ws.archive_files(path, filters)
+        files = {k: v for k, v in lumps.items() if not k.startswith("#")}
+        roots = lumps.get("#roots", [])
+        seen = set()
+
+        def visit(key, rel):
+            key = key.lower().replace("\\", "/")
+            if key not in files and rel:
+                key = os.path.normpath(os.path.join(rel, key)).replace("\\", "/").lower()
+            if key in seen or key not in files:
+                return
+            seen.add(key)
+            for m in ws.INCLUDE.finditer(strip_comments(files[key]().decode("latin-1"))):
+                visit(m.group(1) or m.group(2), os.path.dirname(key))
+
+        for label, short, reader in roots:
+            if short in ("zscript", "decorate"):
+                seen.add(label.split(":", 1)[1])
+                for m in ws.INCLUDE.finditer(strip_comments(reader().decode("latin-1"))):
+                    visit(m.group(1) or m.group(2), "")
+        return seen
+
+    def namelist(self):
+        return self.names
+
+    def read(self, name):
+        i, n = name[1:].split("/", 1)
+        return self.zips[int(i)].read(n)
+
+    @staticmethod
+    def addon(name):
+        """True for a name an add-on holds."""
+        return not name.startswith("@0/")
+
+    def label(self):
+        return " + ".join(os.path.basename(p) for p in self.paths)
+
+
+def cards_from(z):
     """Every equipmentCard subclass in the archive, as column dicts."""
-    z = zipfile.ZipFile(pk3)
     out = []
 
     for name in z.namelist():
@@ -191,9 +286,8 @@ def cards_from(pk3):
     return out
 
 
-def ammo_art(pk3):
+def ammo_art(z):
     """pool class -> sprite base, by joining the switch to the properties."""
-    z = zipfile.ZipFile(pk3)
 
     sprite_of = {}      # ammotype -> sprite base
     type_of = {}        # class -> ammotype
@@ -202,7 +296,7 @@ def ammo_art(pk3):
         if not name.lower().endswith(SCAN_EXT):
             continue
         try:
-            src = z.read(name).decode("latin-1")
+            src = strip_comments(z.read(name).decode("latin-1"))
         except Exception:
             continue
 
@@ -229,6 +323,104 @@ def ammo_art(pk3):
     return rows, len(sprite_of), len(type_of)
 
 
+# PBX's wheels call the helpers of its mixin PBX_GenericSpecialWheel (Zscript/Weapons/BaseWeapon/PBX_WeaponWheel.zs)
+# where PB allocates faces itself. pbx_faces rewrites each call as the faces it pushes, one allocation each, so
+# _mode_rows reads them as it reads PB's.
+PBX_DIR = "graphics/WeaponWheel/"                                   # IMAGE_DIRECTORY
+PBX_SCOPE = [("$PBX_GoScope", PBX_DIR + "ScopeMode.png", "PBX_Toggle_Scope")]
+PBX_NVG = [("$PBX_nvgOnWW", "GRAPHICS/HiResPickups/Powerups/VISR1.png", "PBX_Toggle_NVG"),
+           ("$PBX_nvgOffWW", "GRAPHICS/HiResPickups/Powerups/VISR1.png", "PBX_Toggle_NVG")]
+
+# A call whose first argument is the face array: `PBX_AddWheel(spw, ...)`.
+SPWCALL = re.compile(r"\b(\w+)\s*\(\s*spw\b")
+LITERAL = re.compile(r'"([^"]*)"')
+
+
+def pbx_laser(folder):
+    """PBX_LaserWheel's two faces, by the laser's state: on offers off, off offers on."""
+    return [("$PBX_LaserON", PBX_DIR + folder + "/LaserOn.png", "PBX_Toggle_Laser"),
+            ("$PBX_LaserOff", PBX_DIR + folder + "/LaserOff.png", "PBX_Toggle_Laser")]
+
+
+def call_args(body, open_paren):
+    """(arguments split at top-level commas, index past the call's `;`) of the call opened at `open_paren`."""
+    args, depth, cur, i = [], 0, [], open_paren + 1
+    while i < len(body):
+        c = body[i]
+        if c == '"':
+            j = body.find('"', i + 1)
+            j = len(body) - 1 if j < 0 else j
+            cur.append(body[i:j + 1])
+            i = j + 1
+            continue
+        if c in "([":
+            depth += 1
+        elif c in ")]":
+            if depth == 0:
+                args.append("".join(cur).strip())
+                end = body.find(";", i)
+                return args, (len(body) if end < 0 else end + 1)
+            depth -= 1
+        elif c == "," and depth == 0:
+            args.append("".join(cur).strip())
+            cur = []
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    return args, len(body)
+
+
+def helper_faces(name, args):
+    """The faces a PBX wheel helper pushes as (alias, img, token); None for a call that pushes none we read.
+    A call naming img:, alias: and token: by literals is PBX_AddWheel's shape (CSSG's AddUpgradeSlot passes them
+    through to it); PBX_AddWheel prefixes IMAGE_DIRECTORY and appends .png."""
+    low = name.lower()
+    lits = [LITERAL.search(a) for a in args[1:] if not re.match(r"\w+\s*:", a)]
+    folder = next((m.group(1) for m in lits if m), "")
+    if low == "pbx_laserwheel":
+        return pbx_laser(folder)
+    if low == "pbx_scopewheel":
+        return list(PBX_SCOPE)
+    if low == "pbx_nvgwheel":
+        return list(PBX_NVG)
+    if low == "pbx_genericwheel":
+        return pbx_laser(folder) + PBX_SCOPE + PBX_NVG
+    named = {}
+    for a in args[1:]:
+        m = re.match(r"(\w+)\s*:(.*)$", a, re.S)
+        if m:
+            lit = LITERAL.search(m.group(2))
+            if lit:
+                named[m.group(1).lower()] = lit.group(1)
+    if {"img", "alias", "token"} <= set(named):
+        alias = named["alias"]
+        # NormalRifleWheel names "PB_WHEEL_FULL" without the $ that makes it a LANGUAGE key.
+        if not alias.startswith("$") and alias.upper() in LANGTEXT:
+            alias = "$" + alias
+        return [(alias, PBX_DIR + named["img"] + ".png", named["token"])]
+    return None
+
+
+def pbx_faces(body):
+    """`body` with every PBX wheel helper call rewritten as its faces' allocations, in braces, so a braceless
+    `if(...)` or `else` above the call still holds all of them."""
+    out, last = [], 0
+    for m in SPWCALL.finditer(body):
+        if m.start() < last:
+            continue
+        args, end = call_args(body, body.index("(", m.start()))
+        faces = helper_faces(m.group(1), args)
+        if faces is None:
+            continue
+        out.append(body[last:m.start()])
+        out.append("{ " + " ".join('new("PB_SpecialWheel_Mode"); f.Alias = "%s"; f.img = "%s"; f.tokentogive = "%s";'
+                                   % f for f in faces) + " }")
+        last = end
+    out.append(body[last:])
+    return "".join(out)
+
+
 def _mode_rows(body):
     """Modes of one container as (alias, icon, gate), split per allocation (53 faces)."""
     rows = []
@@ -237,7 +429,7 @@ def _mode_rows(body):
 
     regions = []         # (start, end, gate, is_else)
 
-    for pos, g in sorted(gates.items()):
+    for _pos, g in sorted(gates.items()):
         # The gate's own block: the brace right after the condition. A braceless
         # `if(...) return 3;` gates nothing here (PB_MinigunWheel.GetSPCount).
         head = re.match(r"\s*\)*\s*\{", body[g.end():])
@@ -278,14 +470,15 @@ def _mode_rows(body):
                 return gate, is_else
         return "", False
 
-    # A gate is an unlock when its else-branch holds the NOTAVAILABLE placeholder.
+    # A gate is an unlock when its else-branch holds a placeholder: the NOTAVAILABLE alias, or PBX's
+    # token that gives nothing.
     unlock = set()
 
     for a, b, gate, is_else in regions:
         if not is_else:
             continue
         chunk = body[a:b]
-        if "NOTAVAILABLE" in chunk.upper():
+        if "NOTAVAILABLE" in chunk.upper() or any(PLACEHOLDER.search(k) for k in TOKTOGIVE.findall(chunk)):
             unlock.add(gate)
 
     starts = [m.start() for m in ALLOC.finditer(body)]
@@ -299,13 +492,16 @@ def _mode_rows(body):
 
         alias = al.group(1)
 
-        # Locked-mode placeholder; the reader draws the real mode as locked.
-        if "NOTAVAILABLE" in alias.upper():
+        # Locked-mode placeholder; the reader draws the real mode as locked. A page face is navigation.
+        if "NOTAVAILABLE" in alias.upper() or PAGEFACE.search(alias):
             continue
 
         # Last img is the unsuppressed icon.
         imgs = IMG.findall(chunk)
         tk = TOKTOGIVE.search(chunk)
+
+        if tk and PLACEHOLDER.search(tk.group(1)):
+            continue
 
         gate, is_else = region_of(at)
 
@@ -323,14 +519,26 @@ def _mode_rows(body):
     for r in rows:
         faces.setdefault(r[3], []).append(r)
 
-    return [r[:3] for r in rows
+    kept = [r[:3] for r in rows
             if not (r[3] and len(faces[r[3]]) > 1
                     and r[0].upper().endswith(ABSENCE))]
 
+    # One row per mode where both branches of an unlock offer it (PBX's ExcavatorWheel draws Drop and Drill
+    # with other icons once upgraded): the first face's place, ungated if either branch is.
+    out, at = [], {}
+    for alias, icon, gate in kept:
+        if alias in at:
+            i = at[alias]
+            if not gate:
+                out[i] = (alias, out[i][1], "")
+            continue
+        at[alias] = len(out)
+        out.append((alias, icon, gate))
+    return out
 
-def weapon_modes(pk3):
+
+def weapon_modes(z):
     """weapon class -> [(alias, icon, gate), ...] in wheel order."""
-    z = zipfile.ZipFile(pk3)
 
     wheel_of = {}
     modes_of = {}
@@ -357,17 +565,28 @@ def weapon_modes(pk3):
             if "GetSpecials" not in body:
                 continue
 
-            rows = _mode_rows(body)
+            rows = _mode_rows(pbx_faces(body))
             if rows:
                 modes_of[h.group(1)] = rows
 
     out = []
 
     for weap in sorted(wheel_of):
-        for alias, icon, gate in modes_of.get(wheel_of[weap], []):
+        for alias, icon, gate in [r for c in pages_of(wheel_of[weap], modes_of) for r in modes_of[c]]:
             out.append((weap, alias, icon, gate))
 
     return out, len(wheel_of), len(modes_of)
+
+
+def pages_of(container, modes_of):
+    """The containers whose faces a weapon's wheel shows: its own, or every page of a paged one
+    (PBX's CSSGWeaponWheelPage1 and its Page2 shells, reached by a page face), in page order."""
+    m = PAGED.match(container)
+    if not m:
+        return [container] if container in modes_of else []
+    stem = m.group(1).lower()
+    pages = [(int(p.group(2)), c) for c in modes_of for p in [PAGED.match(c)] if p and p.group(1).lower() == stem]
+    return [c for _n, c in sorted(pages)]
 
 
 def strip_comments(src):
@@ -395,15 +614,26 @@ def strip_comments(src):
 
 
 def language(z):
-    """LANGUAGE key -> text with color escapes removed."""
+    """LANGUAGE key -> text with color escapes removed. PB's language.enu, then an add-on's LANGUAGE lumps
+    (PBX: LANGUAGE, Language.Weapons, ...), their English sections only; PB's keys keep PB's text."""
     out = {}
     for n in z.namelist():
-        if os.path.basename(n).lower() != "language.enu":
+        base = os.path.basename(n).lower()
+        if base != "language.enu" and not (z.addon(n) and base.split(".")[0] == "language"):
             continue
+        english = True
         for line in z.read(n).decode("utf-8", "replace").splitlines():
+            head = re.match(r"\s*\[([^\]]*)\]", line)
+            if head and z.addon(n):
+                english = bool(re.search(r"(?i)\b(enu|en|default)\b", head.group(1)))
+                continue
             m = re.match(r'\s*([A-Za-z0-9_]+)\s*=\s*"(.*)";', line)
-            if m:
-                out[m.group(1).upper()] = re.sub(r"\\c(\[[^\]]*\]|.)", "", m.group(2))
+            if m and english:
+                text = re.sub(r"\\c(\[[^\]]*\]|.)", "", m.group(2))
+                if z.addon(n):
+                    out.setdefault(m.group(1).upper(), text)
+                else:
+                    out[m.group(1).upper()] = text
     return out
 
 
@@ -458,7 +688,8 @@ def axis_of(alias, lang):
     text = lang.get(key, alias)
     if "_AKIMBO" in key:
         return "AKIMBO"
-    if "SUPPRESS" in key:
+    # PBX's laser, scope and night-vision faces (PBX_WeaponWheel.zs) are attachments, like PB's suppressor.
+    if "SUPPRESS" in key or re.search(r"_(LASERON|LASEROFF|GOSCOPE|NVGONWW|NVGOFFWW)$", key):
         return "PART"
     if text.lower().startswith("secondary"):
         return "ALT"
@@ -566,10 +797,13 @@ def weapon_roster(z):
     out = {}
 
     for n in z.namelist():
-        if not n.lower().endswith(("zsplayer.zsc", "zsplayer.zs")):
+        mine = n.lower().endswith(("zsplayer.zsc", "zsplayer.zs"))
+        if not (mine or (z.addon(n) and n.lower().endswith(SCAN_EXT))):
             continue
 
         t = z.read(n).decode("latin-1")
+        if not mine:
+            t = strip_comments(t)
 
         for m in re.finditer(r"Player\.WeaponSlot\s+\d+\s*,([^;]*);", t, re.I):
             for w in re.findall(r'"([^"]+)"', m.group(1)):
@@ -595,9 +829,8 @@ def spawn_sprite(body):
     return ""
 
 
-def weapon_upgrades(pk3):
+def weapon_upgrades(z):
     """Return (rows, skipped) for every PB_UpgradeItem; skipped entries carry a reason."""
-    z = zipfile.ZipFile(pk3)
     roster = weapon_roster(z)
     rows, skipped = [], []
 
@@ -651,14 +884,54 @@ def weapon_upgrades(pk3):
                          tag.group(1) if tag else "",
                          spr.group(1).upper() if spr else spawn_sprite(body)))
 
+    got, why = token_upgrades(z, roster)
+    rows += got
+    skipped += why
+
     rows.sort()
 
     return rows, skipped
 
 
-def powerups(pk3):
+# PBX_UpgradeBase (PBX Zscript/Weapons/PBX_Weapons_Upgrades.zs): `PBX_UpgradeBase.upgradetoken 'ExplosiveUpgrade'`,
+# set on pickup by CSSGUpgradeBase's Pickup state.
+UPTOKEN = re.compile(r"(?i)PBX_UpgradeBase\.upgradetoken\s+['\"](\w+)['\"]")
+ALTICON = re.compile(r'(?i)Inventory\.AltHUDIcon\s+"(\w+)"')
+
+
+def token_upgrades(z, roster):
+    """(rows, skipped) for the add-on upgrades that name their token in a property, below PB_UpgradeItem."""
+    bodies = class_bodies(z)
+    parent = {}
+    for name in z.namelist():
+        if z.addon(name) and name.lower().endswith(SCAN_EXT):
+            for h in CLASSDEF.finditer(strip_comments(z.read(name).decode("latin-1"))):
+                parent.setdefault(h.group(1).lower(), h.group(2).lower())
+
+    rows, skipped = [], []
+    for low, body in sorted(bodies.items()):
+        tok = UPTOKEN.search(body)
+        chain, p = [low], parent.get(low)
+        while p and p not in chain:
+            chain.append(p)
+            p = parent.get(p)
+        if not tok or "pb_upgradeitem" not in chain or re.search(r"(?i)\babstract\b", body.split("{", 1)[0]):
+            continue
+        head = CLASSLINE.match(body)
+        cls = head.group(1) if head else low
+        tests = [g for c in chain for g in GUARDS.findall(bodies.get(c, ""))
+                 + [g for g, _n in GRANTS.findall(bodies.get(c, ""))]]
+        weapon = next((roster[g.lower()] for g in tests if g.lower() in roster), "")
+        if not weapon:
+            skipped.append((cls, "names no weapon in the slot roster"))
+            continue
+        art = ALTICON.search(body)
+        rows.append((weapon, cls, tok.group(1), "", art.group(1).upper() if art else spawn_sprite(body)))
+    return rows, skipped
+
+
+def powerups(z):
     """(effect class, pickup class) for every PB_Inventory pickup that grants an effect."""
-    z = zipfile.ZipFile(pk3)
     parent, body_of = {}, {}
 
     for name in z.namelist():
@@ -779,7 +1052,6 @@ def hand_facts(z, modes, roster, accept):
         raise SystemExit("armory_hand.txt:\n  " + "\n  ".join(errors))
 
     drift = sorted(k for k, h in seen.items() if k in lock and lock[k] != h)
-    fresh = sorted(k for k in seen if k not in lock)
 
     if drift and not accept:
         raise SystemExit("PB changed the code these armory_hand.txt lines describe; re-check them, "
@@ -804,13 +1076,19 @@ def main():
     if not pk3 or not os.path.exists(pk3):
         raise SystemExit("no Project Brutality pk3 found - pass one as argv[1]")
 
-    found = cards_from(pk3)
+    addons = args[1:] if args else find_addons()
+    for a in addons:
+        if not os.path.exists(a):
+            raise SystemExit("no add-on archive %s" % a)
+
+    z = Stack(pk3, addons)
+    found = cards_from(z)
 
     if not found:
         raise SystemExit(
             "found no equipmentCard subclasses in %s - the declaration shape "
             "changed, and a silently empty roster is worse than this error"
-            % os.path.basename(pk3))
+            % z.label())
 
     rows = []
     seen = set()
@@ -823,12 +1101,12 @@ def main():
 
     rows.sort(key=lambda r: r["CLASS"])
 
-    art, ncases, ntypes = ammo_art(pk3)
-
-    modes, nweap, nwheel = weapon_modes(pk3)
-
-    z = zipfile.ZipFile(pk3)
     LANGTEXT.update(language(z))
+
+    art, ncases, ntypes = ammo_art(z)
+
+    modes, nweap, nwheel = weapon_modes(z)
+
     roster = weapon_roster(z)
     bodies = class_bodies(z)
 
@@ -849,14 +1127,14 @@ def main():
 
     notes, pages, figures, keys, nlocked, ndrift = hand_facts(z, modes, roster, accept)
 
-    upgrades, upskipped = weapon_upgrades(pk3)
+    upgrades, upskipped = weapon_upgrades(z)
 
     if not upgrades:
         raise SystemExit(
             "parsed no upgrades - PB ships eight PB_UpgradeItem subclasses, "
             "so an empty table means the declaration shape changed")
 
-    powers = powerups(pk3)
+    powers = powerups(z)
 
     if not powers:
         raise SystemExit(
@@ -883,7 +1161,7 @@ def main():
         f.write("# so CSH_Kit resolves each one at runtime and drops the row\n")
         f.write("# if it does not resolve - which is what makes PB optional.\n")
         f.write("#\n")
-        f.write("# Source: %s\n" % os.path.basename(pk3))
+        f.write("# Source: %s\n" % z.label())
         f.write("#\n")
         f.write("# %s\n" % HEADER)
 
@@ -971,7 +1249,7 @@ def main():
             f.write(";".join(row) + "\n")
 
     print("wrote %s" % OUT)
-    print("  source:  %s" % os.path.basename(pk3))
+    print("  source:  %s" % z.label())
     print("  cards:   %d" % len(rows))
     for r in rows:
         print("    %-16s %-28s %s" % (r["CLASS"], r["TAG"], r["AMMO"]))

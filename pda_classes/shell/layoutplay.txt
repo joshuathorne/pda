@@ -197,9 +197,11 @@ class PDA_LayoutPlay : StaticEventHandler
 	}
 
 	// "event pda_layout_hold 1" and "0", from +pda_layout; "event pda_layout_step -1" and "1", from
-	// pda_layout_lower and pda_layout_raise (KEYCONF).
+	// pda_layout_lower and pda_layout_raise (KEYCONF), while LAYOUT is listed.
 	override void ConsoleProcess(ConsoleEvent e)
 	{
+		if(!PDA_TabLayout.Shipped()) return;
+
 		if(e.Name ~== "pda_layout_hold")      Hold(e.Args[0] != 0);
 		else if(e.Name ~== "pda_layout_step") Step(e.Args[0]);
 	}

@@ -1,7 +1,5 @@
 """The games the PDA's generators read, each as the engine stacks its archives. Imported by make_weapon_crops.py
 and make_game_facts.py; the GAMES keys other than pb are the words PDA_Presence.Game answers."""
-import os
-import zipfile
 from pathlib import Path
 
 TREE = Path(__file__).resolve().parent.parent.parent.parent.parent      # E:\M.Doom
@@ -69,6 +67,13 @@ GAMES = {
     # Pandemonia with its Anarchy, Insurrection and Renovation add-ons, as roms/Doom - Pandemonia.zdl loads them (GZDoom 4.12.2).
     'pand': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Pandemonia/Pandemonia-v2.5.4.2.pk3', 'Mods/Pandemonia/Pand-Anarchy-Weapons-v1.3.3.pk3',
              'Mods/Pandemonia/Pand-Anarchy-Monsters-v1.3.3.pk3', 'Mods/Pandemonia/Pand-Insurrection-v1.4.0.3.pk3', 'Mods/Pandemonia/Pand-Renovation-v0.1.pk3'],
+}
+
+# Stacks an add-on loads over in place of a game's own, as make_addon_rows.py's BASE; none is a game word.
+# pb_staging: Project Brutality Extended loads only on a PB that declares the add-on equipment slots (PB 958633162,
+# 2026-12-23: equipmentCard.getdestSlot), newer than pb's; this pk3 holds PB_Staging 41f451ebc.
+BASES = {
+    'pb_staging': ['Source Ports/DOOM2.WAD', WIDE, 'Mods/Project Brutality/Project_Brutality-PB_Staging-12-31-2026.pk3'],
 }
 
 # A pk3's filter/<name>/ folders a game reads, least specific first; a later one overrides within its archive.

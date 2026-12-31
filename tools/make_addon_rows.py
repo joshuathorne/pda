@@ -3,8 +3,9 @@
 
 Usage: python tools/make_addon_rows.py BASE LOG ADDON [ADDON ...]
 
-BASE is a key of tools/games.py, the game the add-ons load over (pb for Project Brutality, doom2 for Doom II); ADDON
-an archive path relative to E:/M.Doom, in the load order after BASE's archives. LOG is the engine log of a `pda_dev 1`
+BASE is a key of tools/games.py GAMES or BASES, the stack the add-ons load over (pb for Project Brutality, pb_staging
+for the newer PB that Project Brutality Extended needs); ADDON an archive path relative to E:/M.Doom, in the load order
+after BASE's archives. LOG is the engine log of a `pda_dev 1`
 run of that stack that opened ARMORY (the conversion audit's run.ps1, as make_weapon_crops.py and make_weapon_walks.py
 read). The stack runs through both generators as the game `*`; only classes an ADDON declares get rows: walk rows under
 `*` in pda_weapon_walks.txt, which CSH_GenLump.ForGame hands every game, and crop rows in pda_weapon_crops.txt, which
@@ -63,11 +64,12 @@ def splice_walks(rows, classes):
 
 
 def splice_crops(rows, classes, addons):
-    """The crops file with the rows of `classes` replaced by `rows`, and a src line per ADDON."""
+    """The crops file with the rows of `classes` replaced by `rows`, and a src line per ADDON; the src lines of add-ons
+    an earlier run named stay."""
     text = crops.OUT.read_text(encoding='utf-8')
     lines = text.splitlines()
     src = ['// src|%s|%s' % (GAME, a.rsplit('/', 1)[-1]) for a in addons]
-    lines = [ln for ln in lines if not ln.startswith('// src|%s|' % GAME)
+    lines = [ln for ln in lines if ln not in src
              and (ln.startswith('//') or ln.split('|')[0].lower() not in classes)]
     last_src = max((i for i, ln in enumerate(lines) if ln.startswith('// src|')), default=1)
     lines = lines[:last_src + 1] + src + lines[last_src + 1:] + rows
@@ -77,7 +79,7 @@ def splice_crops(rows, classes, addons):
 
 
 def main(argv):
-    if len(argv) < 3 or argv[0] not in games.GAMES or not os.path.exists(argv[1]):
+    if len(argv) < 3 or argv[0] not in {**games.GAMES, **games.BASES} or not os.path.exists(argv[1]):
         sys.exit(__doc__)
     base, log, addons = argv[0], argv[1], [a.replace('\\', '/') for a in argv[2:]]
     for a in addons:
@@ -91,7 +93,7 @@ def main(argv):
         classes |= got
 
     # The stack as one game the generators read; GAMES is the dict both imported.
-    games.GAMES[GAME] = games.GAMES[base] + addons
+    games.GAMES[GAME] = {**games.GAMES, **games.BASES}[base] + addons
 
     got, report = walks.game_rows(GAME, log, walks.existing_rows())
     mine = [r for r in got if r[1].lower() in classes]

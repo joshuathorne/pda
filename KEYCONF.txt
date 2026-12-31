@@ -31,3 +31,11 @@ defaultbind "kp."  pda_mapstyle
 defaultbind "kp*"  pda_mapzoomin
 defaultbind "kp/"  pda_mapzoomout
 defaultbind kp5  pda_mapfit
+
+// LAYOUT's edit in play (PDA_LayoutPlay): held, the mouse moves the element LAYOUT pinned and the wheel sizes it;
+// Lower and Raise step a setting LAYOUT pinned from IN PLAY. Bound on the PDA's Developer page, with no default key
+// while LAYOUT is held out of the release (MENUDEF PDA_Developer).
+alias +pda_layout "event pda_layout_hold 1"
+alias -pda_layout "event pda_layout_hold 0"
+alias pda_layout_lower "event pda_layout_step -1"
+alias pda_layout_raise "event pda_layout_step 1"

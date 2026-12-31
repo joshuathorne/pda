@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Draws the hi-fi controller buttons of FACET and PRAETOR (the padArt role), standard library only.
+"""Draws the hi-fi controller buttons of FACET, PRAETOR, EMPLOYEE DATA DEVICE and HELLBREACH (the padArt role),
+standard library only.
 
 graphics/<theme>/pad<size>.png is a row of square cells, one file per drawn height so a button shows
 pixel for pixel under nearest filtering. The cell order is CELLS, mirrored by PDA_PadArt's constants
@@ -20,6 +21,10 @@ THEMES = {
                      cut=26, chamfer=False),
     "pdapraetor": dict(top="2b2226", bot="0b0b0e", edge="a8281f", hi="ff8a70", lit="e8352a", ink="e8ecf0",
                        cut=16, chamfer=True),
+    "pdaedd": dict(top="4e6669", bot="1f2d30", edge="9fbcbf", hi="e4fbff", lit="6fdbe8", ink="eef8f9",
+                   cut=8, chamfer=True),
+    "pdahellbreach": dict(top="4f5557", bot="1e2022", edge="c8b4aa", hi="ffc4a0", lit="ff6a45", ink="f6f2ee",
+                          cut=8, chamfer=True),
 }
 
 XBOX = (("4fbd5e", "24702f"), ("e4564d", "922420"), ("4c90e6", "22498f"), ("e9bd35", "9a7010"))

@@ -3575,8 +3575,7 @@ class PDA_TabSettings : PDA_SharedTab
 	private double UnitNow() const
 	{
 		return geoU > 0 ? geoU
-					    : PDA_Layout.Scale(Screen.GetWidth(),
-										   Screen.GetHeight());
+					    : PDA_Layout.Scale(PDA_Skin.ScreenW(page.skin), PDA_Skin.ScreenH(page.skin));
 	}
 
 	private OptionMenuItem ItemAt(int i) const

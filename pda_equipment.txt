@@ -5,14 +5,31 @@
 # so CSH_Kit resolves each one at runtime and drops the row
 # if it does not resolve - which is what makes PB optional.
 #
-# Source: project_brutality-PB_Staging-11-1-26.pk3
+# Source: project_brutality-PB_Staging-11-1-26.pk3 + pbx-12-31-27.pk3
 #
 # CLASS;TAG;TOKEN;OWNED;AMMO;ICON
+AcidChargeCard;$PB_ACIDCHR_TAG;PBX_AcidChargeToken;;PBX_AcidChargeAmmo;graphics/Equipments/Charges/AcidCharge/AcidChargeIcon.png
+BandagesCard;$PBX_BANDAGES_TAG;PBX_BandagesToken;;PBX_BandagesAmmo;graphics/Equipments/Healing/Bandages/BandagesIcon.png
+ChaosGrenadeCard;$PBX_CHAOSGREN_TAG;PBX_ChaosGrenadeToken;;PBX_ChaosGrenadeAmmo;graphics/Equipments/ChaosGrenade/ChaosGrenadeIcon.png
+CloakCard;$PBX_CLOAK_TAG;PBX_CloakToken;;PBX_CloakAmmo;graphics/Equipments/Cloak/CloakIcon.png
 FragGrenCard;$PB_FRAGGRENADE_TAG;PB_FragGrenadeToken;;PB_GrenadeAmmo;graphics/pywheel/Equip_Frag.png
+GasMaskCard;$PBX_GASMASK_TAG;PBX_GASMASKToken;;PBX_GasMaskAmmo;graphics/Equipments/GasMask/GasMaskIcon.png
+IFAKCard;$PBX_IFAK_TAG;PBX_IFAKToken;;PBX_IFAKAmmo;graphics/Equipments/Healing/IFAK/IFAKIco.png
+IncenGrenCard;$PB_INCENDIARYGRENADE_TAG;PB_IncendiaryGrenadeToken;;PB_IncendiaryGrenadeAmmo;graphics/Equipments/IncendiaryGrenade/Equip_Incen.png
+JetPackCard;$PBX_JETPACK_TAG;PBX_JetPackToken;;PB_Fuel;graphics/Equipments/JetPack/JetpackIcon.png
+LaserChargeCard;$PB_LASERCHR_TAG;PBX_LaserChargeToken;;PBX_LaserChargeAmmo;graphics/Equipments/Charges/LaserCharge/LaserChargeIcon.png
 LeechCard;$PB_LEECH_TAG;PB_LeechToken;;PB_DTech;graphics/pywheel/Equip_Leech.png
+MedPackCard;$PBX_MEDPACK_TAG;PBX_MedPackToken;;PBX_MedPackAmmo;graphics/Equipments/Healing/MedPack/MedPackIcon.png
+NVGCard;$PBX_NVG_TAG;PBX_NVGToken;;PBX_NVGAmmo;graphics/Equipments/NVG/NVGIcon.png
+PainkillerCard;$PBX_PAINKILLER_TAG;PBX_PainkillerToken;;PBX_PainkillerAmmo;graphics/Equipments/Healing/Painkiller/PainkillerIcon.png
 ProxMinCard;$PB_PROXMINE_TAG;PB_ProxMineToken;;PB_ProxMineAmmo;graphics/pywheel/Equip_Mine.png
 ShouldCanCard;$PB_QUICKLAUNCHER_TAG;PB_QuickLauncherToken;;PB_QuickLauncherAmmo;graphics/pywheel/Equip_RevGun.png
+SmokeGrenCard;$PBX_SMOKEGRENADE_TAG;PBX_SmokeGrenadeToken;;PBX_SmokeGrenadeAmmo;graphics/Equipments/SmokeGrenade/Equip_Smoke.png
+StimpackCard;$PBX_STIMPACK_TAG;PBX_StimpackToken;;PBX_StimpackAmmo;graphics/Equipments/Healing/Stimpack/StimpackIcon.png
 StunGrenCard;$PB_STUNGRENADE_TAG;PB_StunGrenadeToken;;PB_StunGrenadeAmmo;graphics/pywheel/Equip_Stun.png
+SwarmChargeCard;$PBX_SWARMCHR_TAG;PBX_SwarmChargeToken;;PBX_SwarmChargeAmmo;graphics/Equipments/Charges/SwarmCharge/SwarmChargeIcon.png
+TripmineCard;$PBX_TRIPMINE_TAG;PBX_TripmineToken;;PBX_TripmineAmmo;graphics/Equipments/Tripmine/TripmineIcon.png
+VoidGrenCard;$PBX_VOIDGREN_TAG;PBX_VoidGrenadeToken;;PBX_VoidGrenadeAmmo;graphics/Equipments/VoidGrenade/VoidGrenadeIcon.png
 
 # The ammo pools' own floor art, which PB assigns at RUNTIME
 # from PB_SetAmmoSprite rather than in a Spawn state - so a
@@ -62,6 +79,100 @@ PB_StunGrenadeAmmo;STNG
 # that grants it); AXIS the card group; GROUP PB's name for a toggle.
 @weaponmodes
 # WEAPON;ALIAS;ICON;GATE;AXIS;GROUP
+PBX_44PDW;$PBX_44PDW_Single_WW;graphics/WeaponWheel/44PDW/SingleAction.png;;FIRE;
+PBX_44PDW;$PBX_44PDW_Double_WW;graphics/WeaponWheel/44PDW/DoubleAction.png;;FIRE;
+PBX_44PDW;$PBX_44PDW_Triple_WW;graphics/WeaponWheel/44PDW/TripleAction.png;;FIRE;
+PBX_44PDW;$PBX_44PDW_Quad_WW;graphics/WeaponWheel/44PDW/QuadAction.png;;FIRE;
+PBX_44PDW;$PBX_LaserON;graphics/WeaponWheel/44PDW/LaserOn.png;;PART;
+PBX_BDPBattleRifle;$PB_WHEEL_BURST;graphics/WeaponWheel/BattleRifle/BR_Burst.png;;FIRE;
+PBX_BDPBattleRifle;$PB_WHEEL_SEMI;graphics/WeaponWheel/BattleRifle/BR_Semi.png;;FIRE;
+PBX_BDPBattleRifle;$PBX_LaserON;graphics/WeaponWheel/BattleRifle/LaserOn.png;;PART;
+PBX_BDPRailgun;$PBX_LaserON;graphics/WeaponWheel/PlatRailgun/LaserOn.png;;PART;
+PBX_BDPRailgun;$PBX_GoScope;graphics/WeaponWheel/ScopeMode.png;;PART;
+PBX_BDPRailgun;$PBX_nvgOnWW;GRAPHICS/HiResPickups/Powerups/VISR1.png;;PART;
+PBX_BDPRailgun;$PBX_BDPRailgun_SpawnHologram;graphics/WeaponWheel/PlatRailgun/spawnHologram.png;;FIRE;
+PBX_CSSG;$PBX_CSSG_SINGLE;graphics/WeaponWheel/CSSG/SG_SingleFire.png;;ALT;
+PBX_CSSG;$PBX_CSSG_HOOK;graphics/WeaponWheel/CSSG/SG_Meathook.png;;ALT;
+PBX_CSSG;$PBX_CM_BUCKLD;graphics/WeaponWheel/CSSG/SG_Buck.png;;FIRE;
+PBX_CSSG;$PBX_CM_SLUGLD;graphics/WeaponWheel/CSSG/SG_Slug.png;;FIRE;
+PBX_CSSG;$PBX_CM_FLCHLD;graphics/WeaponWheel/CSSG/SG_Flechette.png;;FIRE;
+PBX_CSSG;$PBX_CM_FLAKLD;graphics/WeaponWheel/CSSG/SG_Flak.png;;FIRE;
+PBX_CSSG;$PBX_CM_DGBTLD;graphics/WeaponWheel/CSSG/SG_DB.png;;FIRE;
+PBX_CSSG;$PBX_CM_EXPLLD;graphics/WeaponWheel/CSSG/SG_Explosive.png;;FIRE;
+PBX_CSSG;$PBX_CM_WPLOAD;graphics/WeaponWheel/CSSG/SG_WPhosphorus.png;;FIRE;
+PBX_CSSG;$PBX_CM_DOOMLD;graphics/WeaponWheel/CSSG/SG_Doom.png;;FIRE;
+PBX_CSSG;$PBX_CM_DNMKULD;graphics/WeaponWheel/CSSG/SG_Danmaku.png;;FIRE;
+PBX_CSSG;$PBX_CM_SUBZRLD;graphics/WeaponWheel/CSSG/SG_SubZ.png;;FIRE;
+PBX_CSSG;$PBX_CM_HELFRLD;graphics/WeaponWheel/CSSG/SG_HellFire.png;;FIRE;
+PBX_CSSG;$PBX_CM_ACIDLD;graphics/WeaponWheel/CSSG/SG_Acid.png;;FIRE;
+PBX_ChainsawEdited;$PB_SAW_GATHERON;graphics/WeaponWheel/ChainsawEdit/EnableHeal.png;;FIRE;
+PBX_ChainsawEdited;$PBX_ChainsawEdit_Slash;graphics/WeaponWheel/ChainsawEdit/Slash.png;;ALT;
+PBX_ChainsawEdited;$PBX_ChainsawEdit_Throw;graphics/WeaponWheel/ChainsawEdit/Throw.png;;ALT;
+PBX_ChainsawEdited;$PBX_ChainsawEdit_SSG;graphics/WeaponWheel/ChainsawEdit/QuickSSG.png;PB_SSG;ALT;
+PBX_CryoASG;$PBX_CryoASG_PlasmaBlast;graphics/WeaponWheel/CryoASG/PlasmaBlast.png;;FIRE;
+PBX_CryoASG;$PBX_CryoASG_FreezeBlast;graphics/WeaponWheel/CryoASG/FreezeBlast.png;;FIRE;
+PBX_CryoASG;$PBX_CryoASG_LightningArc;graphics/WeaponWheel/CryoASG/LightningArc.png;;FIRE;
+PBX_CryoASG;$PBX_CryoASG_StunBomb;graphics/WeaponWheel/CryoASG/StunBomb.png;;ALT;
+PBX_CryoASG;$PBX_CryoASG_IceSpear;graphics/WeaponWheel/CryoASG/IceSpear.png;;ALT;
+PBX_CryoASG;$PBX_CryoASG_PlasmaBreath;graphics/WeaponWheel/CryoASG/PlasmaBreath.png;;ALT;
+PBX_CryoSG;$PBX_CryoSG_PlasmaBlast;graphics/WeaponWheel/CryoSG/PlasmaBlast.png;;FIRE;
+PBX_CryoSG;$PBX_CryoSG_PlasmaBreath;graphics/WeaponWheel/CryoSG/PlasmaBreath.png;;FIRE;
+PBX_CryoSG;$PBX_CryoSG_Freeze;graphics/WeaponWheel/CryoSG/FreezeBlast.png;;FIRE;
+PBX_DeagleEdited;$PBX_SECONDARY_ZOOM;graphics/WeaponWheel/DeagleEdit/Deag_Zoom.png;;ALT;
+PBX_DeagleEdited;$PBX_Coin_Select;graphics/WeaponWheel/DeagleEdit/Deag_Coin.png;;ALT;
+PBX_DeagleEdited;$PBX_DeagleEdit_Akimbo;graphics/WeaponWheel/DeagleEdit/dualwield.png;;AKIMBO;
+PBX_DeagleEdited;$PBX_LaserON;graphics/WeaponWheel/DeagleEdit/LaserOn.png;;PART;
+PBX_DemonExt;$PBX_DemonExt_Laser;graphics/WeaponWheel/DemonExt/LaserAlt.png;;FIRE;
+PBX_DemonExt;$PBX_DemonExt_Incin;graphics/WeaponWheel/DemonExt/IncinerationAlt.png;ArtifactIncinerator;FIRE;
+PBX_DemonExt;$PBX_DemonExt_Lightning;graphics/WeaponWheel/DemonExt/LightningAlt.png;ArtifactLightning;FIRE;
+PBX_Excavator;$PBX_Excavator_DropMode;graphics/WeaponWheel/Excavator/DropAltUpgraded.png;;FIRE;
+PBX_Excavator;$PBX_Excavator_DrillMode;graphics/WeaponWheel/Excavator/DrillAltUpgraded.png;;FIRE;
+PBX_Excavator;$PBX_Excavator_BolaMode;graphics/WeaponWheel/Excavator/BolaAlt.png;Excavator_Upgraded;FIRE;
+PBX_Excavator;$PBX_Excavator_SawMode;graphics/WeaponWheel/Excavator/SawAlt.png;Excavator_Upgraded;FIRE;
+PBX_MP5;$PB_FIREMODE_SEMI;graphics/WeaponWheel/MP5/Semiauto.png;;FIRE;
+PBX_MP5;$PB_FIREMODE_BURST;graphics/WeaponWheel/MP5/Burst.png;;FIRE;
+PBX_MP5;$PB_FIREMODE_FULL;graphics/WeaponWheel/MP5/Fullauto.png;;FIRE;
+PBX_MP5;$PBX_LaserON;graphics/WeaponWheel/MP5/LaserOn.png;;PART;
+PBX_MetalSniper;$PBX_MetalSniper_AimMode;graphics/WeaponWheel/MetalSniper/ADSAlt.png;;ALT;
+PBX_MetalSniper;$PBX_MetalSniper_GrenMode;graphics/WeaponWheel/MetalSniper/GrenadeAlt.png;;ALT;
+PBX_MetalSniper;$PBX_MetalSniper_Standard;graphics/WeaponWheel/MetalSniper/StandardAlt.png;;FIRE;
+PBX_MetalSniper;$PBX_MetalSniper_Resonance;graphics/WeaponWheel/MetalSniper/ResonanceAlt.png;;FIRE;
+PBX_MetalSniper;$PBX_LaserON;graphics/WeaponWheel/MetalSniper/LaserOn.png;;PART;
+PBX_MetalSniper;$PBX_GoScope;graphics/WeaponWheel/ScopeMode.png;;PART;
+PBX_MetalSniper;$PBX_nvgOnWW;GRAPHICS/HiResPickups/Powerups/VISR1.png;;PART;
+PBX_NormalRifle;$PB_WHEEL_BURST;graphics/WeaponWheel/NormalRifle/Burst.png;;FIRE;
+PBX_NormalRifle;$PB_WHEEL_FULL;graphics/WeaponWheel/NormalRifle/fullauto.png;;FIRE;
+PBX_NormalRifle;$PBX_NormalRifle_Akimbo;graphics/WeaponWheel/NormalRifle/dualwield.png;;AKIMBO;
+PBX_NormalRifle;$PBX_LaserON;graphics/WeaponWheel/NormalRifle/LaserOn.png;;PART;
+PBX_PlasmaBlaster;$PBX_PlasmaBlaster_Semi;graphics/WeaponWheel/PlasmaBlaster/semi.png;;FIRE;
+PBX_PlasmaBlaster;$PBX_PlasmaBlaster_Auto;graphics/WeaponWheel/PlasmaBlaster/fullauto.png;;FIRE;
+PBX_PlasmaBlaster;$PBX_PlasmaBlaster_Burst;graphics/WeaponWheel/PlasmaBlaster/burst.png;;ALT;
+PBX_PlasmaBlaster;$PBX_PlasmaBlaster_Charge;graphics/WeaponWheel/PlasmaBlaster/blast.png;;ALT;
+PBX_Prosurv_Ballista;$PBX_Crossbow_Standard;graphics/WeaponWheel/ProsurvBallista/StandardBallista.png;;FIRE;
+PBX_Prosurv_Ballista;$PBX_Crossbow_Explosive;graphics/WeaponWheel/ProsurvBallista/ExplosiveBallista.png;;FIRE;
+PBX_Prosurv_Ballista;$PBX_Crossbow_Demonic;graphics/WeaponWheel/ProsurvBallista/DemonicBallista.png;Crossbow_Upgraded;FIRE;
+PBX_Prosurv_Ballista;$PBX_Crossbow_Shock;graphics/WeaponWheel/ProsurvBallista/ShockBallista.png;Crossbow_Upgraded;FIRE;
+PBX_Prosurv_LeverAction;$PBX_LeverAction_Magnum_WW;graphics/WeaponWheel/LeverAction/Magnum.png;;FIRE;
+PBX_Prosurv_LeverAction;$PBX_LeverAction_Marlin_WW;graphics/WeaponWheel/LeverAction/Marlin.png;LA_Upgraded;FIRE;
+PBX_Prosurv_LeverAction;$PBX_LaserON;graphics/WeaponWheel/LeverAction/LaserOn.png;;PART;
+PBX_RevolverEdited;$PBX_SECONDARY_ZOOM;graphics/WeaponWheel/RevolverEdit/Rev_Zoom.png;;ALT;
+PBX_RevolverEdited;$PBX_Coin_Select;graphics/WeaponWheel/RevolverEdit/Rev_Coin.png;;ALT;
+PBX_RevolverEdited;$PBX_RevEdit_Akimbo;graphics/WeaponWheel/RevolverEdit/dualwield.png;;AKIMBO;
+PBX_RevolverEdited;$PBX_LaserON;graphics/WeaponWheel/RevolverEdit/LaserOn.png;;PART;
+PBX_SGLEdited;$PB_SGL_WHEEL_IMPACT;graphics/pywheel/grenade_impact.png;;FIRE;
+PBX_SGLEdited;$PB_SGL_WHEEL_STICKY;graphics/pywheel/grenade_sticky.png;;FIRE;
+PBX_SGLEdited;$PB_SGL_WHEEL_INCENDIARY;graphics/pywheel/grenade_incendiary.png;;FIRE;
+PBX_SGLEdited;$PB_SGL_WHEEL_CRYO;graphics/pywheel/grenade_cryo.png;;FIRE;
+PBX_SGLEdited;$PB_SGL_WHEEL_ACID;graphics/pywheel/grenade_acid.png;;FIRE;
+PBX_SPAS12;$PBX_SECONDARY_ZOOM;graphics/WeaponWheel/SPAS-12/SP12_Fold_Zoom.png;;ALT;
+PBX_SPAS12;$PBX_SPAS12_DUALFIRE;graphics/WeaponWheel/SPAS-12/SP12_Fold_Blast.png;;ALT;
+PBX_SPAS12;$PBX_SPAS12_UNFOLD_STOCK_WW;graphics/WeaponWheel/SPAS-12/SP12_Fold.png;;FIRE;
+PBX_SPAS12;$PBX_SPAS12_FOLD_STOCK_WW;graphics/WeaponWheel/SPAS-12/SP12_Unfold.png;;FIRE;
+PBX_SPAS12;$PBX_SPAS12_MANUAL_WW;graphics/WeaponWheel/SPAS-12/SG_Slug.png;;FIRE;
+PBX_SPAS12;$PBX_SPAS12_SEMI_WW;graphics/WeaponWheel/SPAS-12/SG_Buck.png;;FIRE;
+PBX_XM21;$PBX_LaserON;graphics/WeaponWheel/XM21/LaserOn.png;;PART;
+PBX_XM21;$PBX_GoScope;graphics/WeaponWheel/ScopeMode.png;;PART;
+PBX_XM21;$PBX_nvgOnWW;GRAPHICS/HiResPickups/Powerups/VISR1.png;;PART;
 PB_Carbine;$PB_CARBINE_WHEEL_AKIMBO;graphics/pywheel/Carbine_Dual.png;;AKIMBO;
 PB_Carbine;$PB_WHEEL_FULL;graphics/pywheel/Carbine_Auto.png;;FIRE;
 PB_Carbine;$PB_WHEEL_BURST;graphics/pywheel/Carbine_Burst.png;;FIRE;
@@ -227,6 +338,21 @@ PB_MG42;Modes;-
 # The pickup that names and pictures each inventory effect.
 @powerups
 # POWER;PICKUP
+PBX_PowerInfiniteAmmo;PBX_AmmoSphere
+PBX_PowerInvisTainted;PBX_BlackBlur
+PBX_PowerTaintedRegen;PBX_DarkMegaSphere
+PBX_PowerDeflect;PBX_DeflectSphere
+PBX_PowerElectAura;PBX_ElectricAuraSphere
+PBX_PowerFireAura;PBX_FireAuraSphere
+PBX_PowerFlight;PBX_FlightSphere
+PBX_PowerFrostAura;PBX_FrostAuraSphere
+PBX_PowerInvulTainted;PBX_GoldInvul
+PBX_PowerProtection;PBX_GuardSphere
+PBX_PowerBuddha;PBX_LegendSphere
+PBX_PowerDrain;PBX_LifestealOrb
+PBX_PowerRegeneration;PBX_RegenSphere
+PBX_PowerFrightener;PBX_TerrorSphere
+PBX_PowerTimeFreezer;PBX_TimeSphere
 PB_PowerStrength;PB_Berserk
 PB_PowerInvis;PB_BlurSphere
 PB_PowerDoomDamage;PB_Doomsphere
@@ -243,6 +369,18 @@ PB_PowerIronFeet;PB_RadSuit
 # the Pickup state - see the header.
 @upgrades
 # WEAPON;UPGRADE;TOKEN;TAG;SPRITE
+PBX_CSSG;AcidShellsUpgradePickup;AcidShellsUpgrade;;AHELA0
+PBX_CSSG;DanmakuShellsUpgrade;DanmakuUpgrade;;THELA0
+PBX_CSSG;DoomShellsUpgrade;TripleDoomUpgrade;;DHELA0
+PBX_CSSG;ExplosiveShellsUpgrade;ExplosiveUpgrade;;XHELA0
+PBX_CSSG;HellFireShellsUpgrade;HellFireUpgrade;;HHELA0
+PBX_CSSG;SubZeroShellsUpgrade;SubZeroUpgrade;;FHELA0
+PBX_CSSG;WPShellsUpgrade;WhitePhosphorusUpgrade;;PHELA0
+PBX_Excavator;PBX_ExcavatorUpgrade;Excavator_Upgraded;$PBX_Excavator_UpgradeTag;EX_ZA0
+PBX_LMGEdited;LMG_Upgrade;LMGUpgraded;$PBX_Weapons_LMGUpgrade_Tag2;LMPUA0
+PBX_Prosurv_Ballista;PBX_DemonicBallistaUpgrade;Crossbow_Upgraded;$PBX_CrossbowBallista_Tag;CB_ZZ0
+PBX_Prosurv_LeverAction;LeverAction_Upgrade;LA_Upgraded;;LVR5A0
+PBX_SGLEdited;SGL_Upgrade;SGLUpgraded;$PBX_Weapons_SGLUpgrade_Tag2;BSGLA0
 PB_AutoShotgun;PB_AutoshotgunUpgrade;AutoshotgunDrumMag;;A9SCA0
 PB_DMR;PB_HDMRUpgrade;DMRUpgraded;$PB_HDMR_TAG;HIFLA0
 PB_Flamethrower;PB_FlamethrowerUpgrade;FlamerUpgraded;;FSPWB0

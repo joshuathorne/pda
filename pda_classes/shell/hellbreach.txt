@@ -1,0 +1,85 @@
+// The HELLBREACH theme: skin.* (pda_themes docs/themes.md). Doom 3's PDA once Hell gets in: the glass fractured from
+// two impacts and lit red-orange from beneath, the steel gone cold gray, its lamps and selections burning; the foot
+// kept dark for the hints. The same pills, frames and faces as EMPLOYEE DATA DEVICE, with no device round it; the
+// seeker lines in ember between destinations. Art by tools/make_artedd.py.
+class PDA_Hellbreach : Service
+{
+	const THEME = "HELLBREACH";
+
+	override String GetStringUI(String request, String s, int i, double d, Object o, Name n)
+	{
+		if(request == "skin.name")  return THEME;
+		if(request == "skin.base")  return "plain";
+		if(request == "skin.roles") return Colors() .. Type() .. Page() .. Controls() .. Nav();
+		if(request == "skin.map")   return Map();
+
+		return "";
+	}
+
+	// Cold steel on black glass; ember for where you are.
+	private clearscope static String Colors()
+	{
+		return "ground=080708|dim=1.0"
+			.. "|chassis=1c1a1a|glass=090809|glassEdge=6a6462|well=070606"
+			.. "|rule=544e4b|divider=332e2c|scan=2a2220"
+			.. "|accent=ff6a45|accentDim=7a2a1c|select=5c1610|hover=2e0e0a"
+			.. "|glow=9a2a14|seek=ff6a45|flash=2a0a06|flare=ffc08a"
+			.. "|ink=e6e2de|inkDim=8f8a86|inkHover=ffffffff|cursor=ff6a45|absent=3a3432"
+			.. "|markInk=ffff7a52|panelFill=0|ringScale=0"
+			.. "|statusInk=a8a29e|statusLiveInk=ff4a2a";
+	}
+
+	// The faces of EMPLOYEE DATA DEVICE (tools/make_fontthemes.py) in the HELLBREACH ranges of TEXTCOLO.txt.
+	private clearscope static String Type()
+	{
+		return "|face=EDDTEXT|headFace=EDDHEAD|textScale=1.0|railText=1.45|railHead=1"
+			.. "|whiteText=HellWhite|grayText=HellGray|dimText=HellDim|goldText=HellEmber|restText=HellGray";
+	}
+
+	// The fractured glass behind everything; the header a steel plate stepped down on a slant. The panels carry
+	// their glass (panelFill=0), so their round corners stay round.
+	private clearscope static String Page()
+	{
+		// headerInk: the plate's lettering with no black ring, which swallows this face's stems at that size.
+		return "|header=1|frameRules=0|headerInk=ffe6e2de"
+			.. "|plateArt=graphics/pdahellbreach/plate9.png,20,23,720,23"
+			.. "|groundArt=graphics/pdahellbreach/breach.jpg"
+			.. "|panelArt=graphics/pdahellbreach/panel9.png,104,20,24,20";
+	}
+
+	// The pills of EMPLOYEE DATA DEVICE, their lamps red; key caps in steel; the rest beveled.
+	private clearscope static String Controls()
+	{
+		return "|controlForm=bevel"
+			.. "|buttonArt=graphics/pdahellbreach/button9.png,24,22,24,22"
+			.. "|buttonOnArt=graphics/pdahellbreach/button9_on.png,24,22,24,22"
+			.. "|chipArt=graphics/pdahellbreach/chip9.png,20,17,19,17"
+			.. "|chipOnArt=graphics/pdahellbreach/chip9_on.png,20,17,19,17"
+			.. "|keyArt=graphics/pdahellbreach/key9.png,9,9,9,9"
+			.. "|switchArt=graphics/pdahellbreach/switch9.png,17,17,17,17"
+			.. "|knobArt=graphics/pdahellbreach/knob9.png,17,17,17,17"
+			.. "|padArt=graphics/pdahellbreach/pad";
+	}
+
+	// As EMPLOYEE DATA DEVICE's, in ember.
+	private clearscope static String Nav()
+	{
+		return "|nav=rail|railFrame=0|iconInk=a8a29e|iconInkOn=2a0804"
+			.. "|railCellArt=graphics/pdahellbreach/cell9.png,66,31,51,31"
+			.. "|railCellHotArt=graphics/pdahellbreach/cell9_hot.png,66,31,39,31"
+			.. "|railCellOnArt=graphics/pdahellbreach/cell9_on.png,66,31,27,31"
+			.. "|navArt=graphics/pdahellbreach/list9.png,96,30,24,24|rowArt=graphics/pdahellbreach/row9.png,6,6,6,6"
+			.. "|barText=1.1|barStripArt=graphics/pdahellbreach/strip9.png,28,5,28,5"
+			.. "|barCellArt=graphics/pdahellbreach/slot9.png,10,10,10,10"
+			.. "|barCellOnArt=graphics/pdahellbreach/slot9_on.png,10,10,10,10";
+	}
+
+	// The automap burning: walls in ember, keys in gold, monsters awake in white-hot red.
+	private clearscope static String Map()
+	{
+		return "wall=ff6a45|edge=7a2a1c|secret=ffc08a|missed=5a2a1c|key=ffd040"
+			.. "|awake=ffffff|asleep=a8605a|friend=9ad890|item=e6d6cc|you=fbf6f2"
+			.. "|dark=0.75|lampReach=600|awakeReach=220|asleepReach=80|pulse=0.5"
+			.. "|cone=0.24|coneReach=540|glow=1.0";
+	}
+}

@@ -73,6 +73,10 @@ class PDA_Page : GenericMenu
 	// REG_CONTENT's bottom edge, the floor every tab body stops at.
 	double u, left, right, cx, top, bottom, glassX;
 
+	// Where the frame's opening starts on the screen (PDA_Skin.Opening): the page draws offset by it, and a
+	// pointer's screen position is moved back by it into the page's.
+	double frameX, frameY;
+
 	// Top of the key hint under a destination, on the footer button's line.
 	double hintY;
 
@@ -961,8 +965,8 @@ class PDA_Page : GenericMenu
 		if(type == MOUSE_Move && p.live) p.MouseMoved(abs(mx - p.curX) + abs(my - p.curY));
 		else if(type == MOUSE_Click) p.KeyPressed(-1, "click");
 
-		p.curX = mx;
-		p.curY = my;
+		p.curX = mx - int(frameX);
+		p.curY = my - int(frameY);
 		p.live = true;
 
 		if(type == MOUSE_Move) p.moveSeq++;
@@ -1191,8 +1195,8 @@ class PDA_Page : GenericMenu
 			if(ev.Type == UIEvent.Type_MouseMove && !mMouseCapture
 			   && m_use_mouse != 1)
 			{
-				p.curX = ev.MouseX;
-				p.curY = ev.MouseY;
+				p.curX = ev.MouseX - int(frameX);
+				p.curY = ev.MouseY - int(frameY);
 				p.live = true;
 				p.moveSeq++;
 			}
@@ -1688,15 +1692,23 @@ class PDA_Page : GenericMenu
 		// Draw order is reveal order; reset each frame.
 		revealAt = 0;
 
-		double W = Screen.GetWidth();
-		double H = Screen.GetHeight();
+		double sw = Screen.GetWidth();
+		double sh = Screen.GetHeight();
+
+		// Bare tab: skip all device drawing; regions cover the whole frame, at the tab's unit.
+		bool bare = IsBare();
+
+		// A framed skin's page is the frame's opening (frameArt): laid out at its size, drawn offset into it.
+		double W = sw, H = sh;
+		frameX = 0;
+		frameY = 0;
+		bool framed = !bare && skin && skin.frameArt;
+		if(framed) [frameX, frameY, W, H] = skin.Opening(sw, sh);
 
 		// Resolve layout before drawing. Rail and header report their own size,
 		// which needs the unit scale first.
 		u = lay.UnitFor(W, H);
 
-		// Bare tab: skip all device drawing; regions cover the whole frame, at the tab's unit.
-		bool bare = IsBare();
 		if(bare) u = ActiveTab().BareUnit(W, H, u);
 
 		double railW = 0;
@@ -1725,7 +1737,7 @@ class PDA_Page : GenericMenu
 
 		if(!bare)
 		{
-			if(art > 0.0 && context == CTX_TITLE) backdrop.Draw(W, H, skin);
+			if(art > 0.0 && context == CTX_TITLE) backdrop.Draw(sw, sh, skin);
 
 			// The intermission picture shows under the DOOM theme's ground (black) at pda_inter_cover
 			// (user, 2026-12-21), whatever theme is worn; the title through the theme's ground. Where the
@@ -1734,17 +1746,24 @@ class PDA_Page : GenericMenu
 			bool covers = art <= 0.0 && (context == CTX_INTERMISSION || context == CTX_TITLE);
 
 			if(art > 0.0 && context == CTX_INTERMISSION)
-				Screen.Dim(DarkGlass().ground, clamp(pda_inter_cover, 0.0, 1.0), 0, 0, int(W), int(H));
+				Screen.Dim(DarkGlass().ground, clamp(pda_inter_cover, 0.0, 1.0), 0, 0, int(sw), int(sh));
 			else
-				Screen.Dim(skin.ground, covers ? 1.0 : min(clamp(skin.dim, 0.0, 1.0), 1.0 - art), 0, 0, int(W), int(H));
+				Screen.Dim(skin.ground, covers ? 1.0 : min(clamp(skin.dim, 0.0, 1.0), 1.0 - art), 0, 0, int(sw), int(sh));
 
 			// The theme's own backdrop (ground art, light, wire) draws where the game's picture is hidden.
 			if(art <= 0.0)
 			{
-				PDA_Chrome.Ground(W, H, skin);
-				PDA_Chrome.Lighting(W, H, skin, washFrom, active, TurnAge());
+				PDA_Chrome.Ground(sw, sh, skin);
+				PDA_Chrome.Lighting(sw, sh, skin, washFrom, active, TurnAge());
 			}
+		}
 
+		// The rest of the page draws in the frame's opening; the engine moves clip rectangles with it
+		// (v_2ddrawer.cpp:509-512, 567-568).
+		Vector2 offWas = Screen.SetOffset(frameX, frameY);
+
+		if(!bare)
+		{
 			// The map destination draws the map itself.
 			if(art <= 0.0 && skin.wireAlpha > 0.0 && Chrome() && !(ActiveTab() is "PDA_TabMap"))
 			{
@@ -1830,6 +1849,10 @@ class PDA_Page : GenericMenu
 		}
 
 		if(askOn) DrawAsk(f, u, H);
+
+		// The device round the page, over everything, at the screen's own size and unit.
+		Screen.SetOffset(offWas.x, offWas.y);
+		if(framed) skin.frameArt.Draw(0, 0, sw, sh, PDA_Layout.Scale(sw, sh), 1.0);
 
 		// Last, so hit tests use this frame's rectangles.
 		if(acts) DispatchClick();

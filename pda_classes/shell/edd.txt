@@ -1,0 +1,84 @@
+// The EMPLOYEE DATA DEVICE theme: skin.* (pda_themes docs/themes.md). After Doom 3's PDA, held in the hand: the
+// screen set in a rubbered gunmetal device, its glass a grid with the boot screen's rings; beveled steel panels; a
+// rail of gunmetal pills, the open one pulled out with its window lit behind the icon; wide square capitals over a
+// tracked grotesque; the seeker lines in cyan between destinations. Art by tools/make_artedd.py.
+class PDA_EmployeeData : Service
+{
+	const THEME = "EMPLOYEE DATA DEVICE";
+
+	override String GetStringUI(String request, String s, int i, double d, Object o, Name n)
+	{
+		if(request == "skin.name")  return THEME;
+		if(request == "skin.base")  return "plain";
+		if(request == "skin.roles") return Colors() .. Type() .. Page() .. Controls() .. Nav();
+		if(request == "skin.map")   return Map();
+
+		return "";
+	}
+
+	// Teal steel on dark glass; cyan for where you are.
+	private clearscope static String Colors()
+	{
+		return "ground=071012|dim=1.0"
+			.. "|chassis=101c1f|glass=061013|glassEdge=4d6a6e|well=040a0b"
+			.. "|rule=3e5a5e|divider=233a3e|scan=1d3438"
+			.. "|accent=6fdbe8|accentDim=2e6670|select=1d5667|hover=12343d"
+			.. "|glow=2a8c9a|seek=6fdbe8|flash=0e2a30|flare=e4fbff"
+			.. "|ink=d6e6e8|inkDim=7f989b|inkHover=ffffffff|cursor=6fdbe8|absent=2c3f42"
+			.. "|markInk=ff8fe6f0|panelFill=0|ringScale=0"
+			.. "|statusInk=6fdbe8|statusLiveInk=e0583a";
+	}
+
+	// EDDTEXT and EDDHEAD (tools/make_fontthemes.py) in the EMPLOYEE DATA DEVICE ranges of TEXTCOLO.txt.
+	private clearscope static String Type()
+	{
+		return "|face=EDDTEXT|headFace=EDDHEAD|textScale=1.0|railText=1.45|railHead=1"
+			.. "|whiteText=EddWhite|grayText=EddGray|dimText=EddDim|goldText=EddCyan|restText=EddGray";
+	}
+
+	// The device round the screen; the page in its opening, over the grid glass. The panels carry their glass
+	// (panelFill=0), so their round corners stay round.
+	private clearscope static String Page()
+	{
+		// headerInk: the plate's lettering in steel with no black ring, which swallows this face's stems at that size.
+		return "|header=1|frameRules=0|deviceName=EMPLOYEE DATA DEVICE|headerInk=ffcfe6e9"
+			.. "|plateArt=graphics/pdaedd/plate9.png,16,23,16,23"
+			.. "|groundArt=graphics/pdaedd/lcd.jpg"
+			.. "|frameArt=graphics/pdaedd/frame.png,400,470,400,470|frameInset=46,34,92,40"
+			.. "|panelArt=graphics/pdaedd/panel9.png,104,20,24,20";
+	}
+
+	// Doom 3's buttons: gunmetal pills with a lamp at the left, lit when chosen; key caps in steel; a switch's knob
+	// in its groove; the rest beveled.
+	private clearscope static String Controls()
+	{
+		return "|controlForm=bevel"
+			.. "|buttonArt=graphics/pdaedd/button9.png,24,22,24,22|buttonOnArt=graphics/pdaedd/button9_on.png,24,22,24,22"
+			.. "|chipArt=graphics/pdaedd/chip9.png,20,17,19,17|chipOnArt=graphics/pdaedd/chip9_on.png,20,17,19,17"
+			.. "|keyArt=graphics/pdaedd/key9.png,9,9,9,9"
+			.. "|switchArt=graphics/pdaedd/switch9.png,17,17,17,17|knobArt=graphics/pdaedd/knob9.png,17,17,17,17"
+			.. "|padArt=graphics/pdaedd/pad";
+	}
+
+	// The rail: pills free of a frame, the open one pulled out, its icon dark on the lit window. The menu: Doom 3's
+	// PDA FILES, a steel frame, the open name on a teal band. Along the top or bottom: its WEAPONS ledge of slots.
+	private clearscope static String Nav()
+	{
+		return "|nav=rail|railFrame=0|iconInk=8fa9ac|iconInkOn=06191d"
+			.. "|railCellArt=graphics/pdaedd/cell9.png,66,31,51,31"
+			.. "|railCellHotArt=graphics/pdaedd/cell9_hot.png,66,31,39,31"
+			.. "|railCellOnArt=graphics/pdaedd/cell9_on.png,66,31,27,31"
+			.. "|navArt=graphics/pdaedd/list9.png,96,30,24,24|rowArt=graphics/pdaedd/row9.png,6,6,6,6"
+			.. "|barText=1.1|barStripArt=graphics/pdaedd/strip9.png,28,5,28,5"
+			.. "|barCellArt=graphics/pdaedd/slot9.png,10,10,10,10|barCellOnArt=graphics/pdaedd/slot9_on.png,10,10,10,10";
+	}
+
+	// The automap on the device's glass: walls in cyan, keys in amber, monsters awake in red.
+	private clearscope static String Map()
+	{
+		return "wall=6fdbe8|edge=2e6670|secret=a6f2fa|missed=2a4a52|key=e0b04a"
+			.. "|awake=ff6a4d|asleep=6f8f94|friend=7cd6a0|item=c9dde0|you=f0fbfc"
+			.. "|dark=0.75|lampReach=600|awakeReach=220|asleepReach=80|pulse=0.5"
+			.. "|cone=0.24|coneReach=540|glow=1.0";
+	}
+}

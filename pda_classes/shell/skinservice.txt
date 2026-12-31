@@ -12,6 +12,9 @@ class PDA_SkinService ui
 	const SEEK_FACET_LEAST = 16;
 	const SEEK_FACET_MOST  = 400;
 
+	// Deepest a frame's side may be, design units: a fifth of the canvas's height.
+	const FRAME_MOST = 216.0;
+
 	// Longest skin name a settings row fits.
 	const NAME_MAX = 24;
 
@@ -516,9 +519,27 @@ class PDA_SkinService ui
 		if(k == "cornerCut")    { if(okD) s.cornerCut = d;       return eD; }
 		if(k == "edgeGround")   { if(okD) s.edgeGround = d;      return eD; }
 
+		// The frame's opening: "left,top,right,bottom" design units in from the screen's edges.
+		if(k == "frameInset")
+		{
+			Array<String> p;
+			v.Split(p, ",");
+
+			bool four = p.Size() == 4;
+			for(int i = 0; four && i < 4; i++) four = PDA_Text.IsNumber(p[i]);
+			if(!four) return "frameInset is left,top,right,bottom: four numbers of design units.";
+
+			s.frameL = clamp(p[0].ToDouble(), 0.0, FRAME_MOST);
+			s.frameT = clamp(p[1].ToDouble(), 0.0, FRAME_MOST);
+			s.frameR = clamp(p[2].ToDouble(), 0.0, FRAME_MOST);
+			s.frameB = clamp(p[3].ToDouble(), 0.0, FRAME_MOST);
+			return "";
+		}
+
 		// Rail
 		if(k == "railIconsOnly"){ if(b >= 0) s.railIconsOnly = (b == 1); return eB; }
 		if(k == "railFrame")    { if(b >= 0) s.railFrame = (b == 1); return eB; }
+		if(k == "railHead")     { if(b >= 0) s.railHead = (b == 1); return eB; }
 		if(k == "listIcons")    { if(b >= 0) s.listIcons = (b == 1); return eB; }
 		if(k == "iconSuffix")   { s.iconSuffix = v;              return ""; }
 		if(k == "iconInk")      { if(okC) { s.iconInk = c; s.iconInked = true; } return eC; }
@@ -587,6 +608,7 @@ class PDA_SkinService ui
 
 		if(k == "panelArt" || k == "plateArt" || k == "buttonArt" || k == "buttonOnArt"
 		   || k == "rowArt" || k == "navArt" || k == "iconFrameArt" || k == "chipArt" || k == "chipOnArt"
+		   || k == "keyArt" || k == "switchArt" || k == "knobArt" || k == "frameArt"
 		   || k == "railCellArt" || k == "railCellOnArt" || k == "railCellHotArt"
 		   || k == "barStripArt" || k == "barCellArt" || k == "barCellOnArt")
 		{
@@ -607,6 +629,10 @@ class PDA_SkinService ui
 			else if(k == "iconFrameArt") s.iconFrameArt = art;
 			else if(k == "chipArt")  s.chipArt = art;
 			else if(k == "chipOnArt") s.chipOnArt = art;
+			else if(k == "keyArt")    s.keyArt = art;
+			else if(k == "switchArt") s.switchArt = art;
+			else if(k == "knobArt")   s.knobArt = art;
+			else if(k == "frameArt")  s.frameArt = art;
 			else                      s.buttonOnArt = art;
 
 			return "";
