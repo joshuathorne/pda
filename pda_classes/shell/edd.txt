@@ -41,9 +41,12 @@ class PDA_EmployeeData : Service
 	// The header as Doom 3's: the badge and the status at the left, the name and ID on the lit plate at the right
 	// (headerFlip); headerInk sets its lettering with no black ring, which swallows this face's stems at that size.
 	// The panels carry their own glass (panelFill=0), so their round corners stay round; its lists and grids stand in file panels.
+	// In a level the explored map turns behind the page as a wireframe, as GHOST's (user, 2027-01-01), through glass
+	// light enough to show it.
 	private clearscope static String Page()
 	{
 		return "|header=1|headerFull=1|frameRules=0|headerFlip=1|deviceName=EMPLOYEE DATA DEVICE|deviceTag=UAC-ID 134981|headerInk=ffcfe6e9"
+			.. "|wire=6fdbe8|wireAlpha=0.8"
 			.. "|plateArt=graphics/pdaedd/plate9.png,20,23,720,23"
 			.. "|groundArt=graphics/pdaedd/gridglass.jpg"
 			.. "|panelArt=graphics/pdaedd/panel9.png,24,20,24,20|panelTabArt=graphics/pdaedd/foldertab.png|filePanels=1";

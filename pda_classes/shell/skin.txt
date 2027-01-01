@@ -242,6 +242,12 @@ class PDA_Skin ui
 	TextureID bleedArt, leafArt, meltArt, shatterArt, rotArt, rotArt2;	// between destinations, in place of the seeker lines (PDA_Turn)
 	double turnPace;	// their speed over the PDA's own; 0 is 1
 
+	// The theme's own picture between destinations, drawn by turnBy, the Service the skin was built from, answering
+	// skin.turn (PDA_Turn.Call): turnTime seconds long (0 is 1), the new destination hidden for turnVeil of it.
+	bool turnDraw;
+	double turnTime, turnVeil;
+	Service turnBy;
+
 	// The seeker lines (PDA_Chrome.Transition). seekPass: one pass from a corner to the opposite one, from another
 	// corner at each change, in place of out and back. seekWake: a glow behind each line, a share of the span; 0
 	// is none. seekFacetArt: white art of an upright triangle, laid as a lattice seekFacet design units wide whose

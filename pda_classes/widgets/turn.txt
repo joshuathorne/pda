@@ -11,6 +11,7 @@
 //           out of the screen in pieces
 //   leaf    the page lifts by its lower corner and turns over, off the destination already under
 //           it (PDA_Skin.leafArt)
+//   drawn   the theme's Service draws it, answering skin.turn each frame (PDA_Skin.turnDraw)
 class PDA_Turn ui
 {
 	// Durations, tics.
@@ -120,21 +121,30 @@ class PDA_Turn ui
 	ui static double Pace(PDA_Skin sk) { return sk.turnPace > 0 ? sk.turnPace : 1.0; }
 
 	// Whether the skin has a picture of its own.
-	ui static bool Has(PDA_Skin sk) { return sk && (sk.decode || sk.bleedArt.IsValid() || sk.meltArt.IsValid() || sk.rotArt.IsValid() || sk.shatterArt.IsValid() || sk.leafArt.IsValid()); }
+	ui static bool Has(PDA_Skin sk) { return sk && (Drawn(sk) || sk.decode || sk.bleedArt.IsValid() || sk.meltArt.IsValid() || sk.rotArt.IsValid() || sk.shatterArt.IsValid() || sk.leafArt.IsValid()); }
+
+	// Whether the theme's Service draws it.
+	ui static bool Drawn(PDA_Skin sk) { return sk.turnDraw && sk.turnBy; }
+
+	// A drawn one's length, tics.
+	private ui static double DrawnTics(PDA_Skin sk) { return (sk.turnTime > 0 ? sk.turnTime : 1.0) * TICRATE; }
 
 	// Whether it is still running `age` tics after the change.
 	ui static bool Running(double age, PDA_Skin sk)
 	{
 		age *= Pace(sk);
-		return age >= 0 && age < (sk.decode ? CODE_TICS : sk.bleedArt.IsValid() ? BLEED_TICS : sk.meltArt.IsValid() ? MELT_TICS
+		return age >= 0 && age < (Drawn(sk) ? DrawnTics(sk) : sk.decode ? CODE_TICS : sk.bleedArt.IsValid() ? BLEED_TICS : sk.meltArt.IsValid() ? MELT_TICS
 						   : sk.rotArt.IsValid() ? ROT_TICS : sk.shatterArt.IsValid() ? SHATTER_TICS : LEAF_TICS);
 	}
 
-	// Whether the new destination waits: a bleed has yet to cover the page, or a window to light.
+	// Whether the new destination waits: a bleed has yet to cover the page, a window to light, or a drawn one to
+	// pass its turnVeil.
 	ui static bool Veils(double age, PDA_Skin sk)
 	{
 		age *= Pace(sk);
-		if(sk.decode || age < 0) return false;
+		if(age < 0) return false;
+		if(Drawn(sk)) return age < DrawnTics(sk) * sk.turnVeil;
+		if(sk.decode) return false;
 		if(sk.bleedArt.IsValid()) return age < BLEED_TICS * COVER;
 
 		return !sk.meltArt.IsValid() && !sk.rotArt.IsValid() && sk.shatterArt.IsValid() && age < LIT;
@@ -144,12 +154,26 @@ class PDA_Turn ui
 	void Draw(PDA_Rect box, double age, int seed, Font f, double u, PDA_Skin sk)
 	{
 		age *= Pace(sk);
-		if(sk.decode)             Code(box, age, seed, f, u, sk);
+		if(Drawn(sk))             Call(box, age / DrawnTics(sk), seed, sk);
+		else if(sk.decode)        Code(box, age, seed, f, u, sk);
 		else if(sk.bleedArt.IsValid()) Bleed(box, age / BLEED_TICS, seed, sk.bleedArt);
 		else if(sk.meltArt.IsValid()) Melt(box, age * MELT_ALL / MELT_TICS, seed, sk.meltArt);
 		else if(sk.rotArt.IsValid()) Rot(box, age / ROT_TICS, seed, u, sk);
 		else if(sk.shatterArt.IsValid()) Shatter(box, age, seed, sk);
 		else                      Leaf(box, age / LEAF_TICS, sk);
+	}
+
+	// The theme's own: its Service draws with Screen in the box, "x,y,w,h" in screen pixels, clipped to it. `p` is
+	// 0 to 1 of the way through; the seed varies from one change to the next. The answer is unused.
+	private void Call(PDA_Rect b, double p, int seed, PDA_Skin sk)
+	{
+		int cx, cy, cw, ch;
+		[cx, cy, cw, ch] = PDA_Clip.Push(b.x, b.y, b.w, b.h);
+
+		String box = String.Format("%d,%d,%d,%d", int(b.x), int(b.y), int(b.w), int(b.h));
+		sk.turnBy.GetStringUI("skin.turn", box, seed, clamp(p, 0.0, 1.0));
+
+		PDA_Clip.Pop(cx, cy, cw, ch);
 	}
 
 	// A settled scramble of three numbers.

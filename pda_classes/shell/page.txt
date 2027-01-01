@@ -894,6 +894,9 @@ class PDA_Page : GenericMenu
 		let now = ActiveTab();
 		if(now) now.OnEnter();
 
+		// The skin's cue, as the transition starts; an engine name plays the skin's soundSet.
+		if(skin && skin.cue.Length() > 0 && Chrome() && !IsBare()) PDA_Sound.Start(skin.cue);
+
 		// Remember the tab for the next open. Action tabs and bare ones are excluded: the device reopens on a tab
 		// with its rail.
 		let br = PDA_Bridge.Get();
@@ -906,7 +909,7 @@ class PDA_Page : GenericMenu
 		FocusChanged();
 	}
 
-	// Silent by default.
+	// After the skin's cue.
 	protected virtual void FocusChanged() {}
 
 	// Whether a deliberate leave (key, footer) is allowed now. Consumers

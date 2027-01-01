@@ -126,7 +126,8 @@ def steel_ring(t, w, h, r, th, ins, tab=None, fade=False):
     col = layer(h, w, t.steel)
     col = col + (t.steel_hi - t.steel) * lit[..., None] + (t.steel_lo - t.steel) * dark[..., None]
     if fade:
-        rgb, a = rows(h, w, t.glass_top, t.glass_foot), inner * (0.90 + 0.07 * (y / max(1, h - 1)))
+        # 0.72 to 0.78: the explored level turning behind the page (wire) shows through.
+        rgb, a = rows(h, w, t.glass_top, t.glass_foot), inner * (0.72 + 0.06 * (y / max(1, h - 1)))
     else:
         rgb, a = layer(h, w, t.glass), inner * 0.93
     rgb, a = lay((rgb, a), col, ring)

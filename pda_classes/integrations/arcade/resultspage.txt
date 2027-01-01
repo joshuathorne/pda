@@ -21,7 +21,7 @@ class CSH_ResultsPage : PDA_Page
 		return "";
 	}
 
-	// Sound cues; the framework plays none.
+	// Sound cues; the framework plays the skin's cue on a destination change (PDA_Page.Focus).
 
 	// Count tick every fourth tic.
 	override void RevealTick(int tic)
@@ -31,10 +31,10 @@ class CSH_ResultsPage : PDA_Page
 
 	override void RevealDone() { Cue("intermission/nextstage"); }
 
-	// The skin's cue, if it names one.
+	// The intermission's, where the skin names no cue.
 	override void FocusChanged()
 	{
-		Cue(skin.cue.Length() > 0 ? skin.cue : "intermission/nextstage");
+		if(skin.cue.Length() == 0) Cue("intermission/nextstage");
 	}
 
 	// Same call as StatusScreen.PlaySound (statscreen.zs:783), which a Menu cannot reach, through the worn theme's

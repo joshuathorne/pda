@@ -143,6 +143,7 @@ class PDA_SkinService ui
 		let sk = PDA_Skin.Plain();
 
 		Apply(sk, s.GetStringUI("skin.roles"), s, "skin.roles");
+		sk.turnBy = s;
 
 		return sk;
 	}
@@ -444,6 +445,8 @@ class PDA_SkinService ui
 
 		// Pace of the picture between destinations
 		if(k == "turnPace")     { if(okD) s.turnPace = clamp(d, 0.5, 2.5); return eD; }
+		if(k == "turnTime")     { if(okD) s.turnTime = clamp(d, 0.2, 3.0); return eD; }
+		if(k == "turnVeil")     { if(okD) s.turnVeil = clamp(d, 0.0, 1.0); return eD; }
 		if(k == "headLeast")    { if(okD) s.headLeast = clamp(d, 0.0, 1.0); return eD; }
 		if(k == "barText")      { if(okD) s.barText = clamp(d, 0.5, 2.5); return eD; }
 
@@ -576,6 +579,7 @@ class PDA_SkinService ui
 
 		if(k == "wheelShows")   { if(okI) s.wheelShows = max(0, n);   return eI; }
 		if(k == "decode")       { if(b >= 0) s.decode = (b == 1);     return eB; }
+		if(k == "turnDraw")     { if(b >= 0) s.turnDraw = (b == 1);   return eB; }
 		if(k == "barStats")     { if(b >= 0) s.barStats = (b == 1);   return eB; }
 		if(k == "header")       { if(b >= 0) s.header = (b == 1);     return eB; }
 		if(k == "frameRules")   { if(b >= 0) s.frameRules = (b == 1); return eB; }
