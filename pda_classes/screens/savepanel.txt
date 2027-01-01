@@ -660,7 +660,7 @@ class PDA_SavePanel ui
 			bool here = !compare || now.Find(was[i]) != now.Size();
 			if(!here) gone++;
 
-			AddMod(was[i], here ? Font.CR_GRAY : Font.CR_ORANGE, i + 1);
+			AddMod(was[i], here ? Font.CR_GRAY : Warn(), i + 1);
 		}
 
 		int added = 0;
@@ -675,7 +675,7 @@ class PDA_SavePanel ui
 				AddMod("ADDED SINCE THIS SAVE", Font.CR_GRAY, -1);
 			}
 
-			AddMod(now[i], Font.CR_ORANGE, 0);
+			AddMod(now[i], Warn(), 0);
 		}
 
 		modHead = PDA_SaveStamp.Summary(n);
@@ -728,7 +728,7 @@ class PDA_SavePanel ui
 		y = PDA_Text.Para(f, modHead, x, y, w, toggleHot ? Font.CR_WHITE : Font.CR_GRAY, ls, alpha, u);
 		hitH = y - hitY;
 
-		if(modNote.Length() > 0) y = PDA_Text.Para(f, modNote, x, y, w, Font.CR_ORANGE, ls, alpha, u);
+		if(modNote.Length() > 0) y = PDA_Text.Para(f, modNote, x, y, w, Warn(), ls, alpha, u);
 
 		modRowH = f.GetHeight() * ls;
 
@@ -828,10 +828,11 @@ class PDA_SavePanel ui
 				PDA_Clip.Fill(skin.hover, 0.70 * alpha,
 						   int(lx), int(ry), int(lw), int(bh));
 
-			// Red: old engine version. Yellow: missing wads. Same as loadsavemenu.zs:242-249.
-			int col = Font.CR_TAN;
+			// Red: old engine version. Yellow: missing wads. Same as loadsavemenu.zs:242-249, in the skin's badText where it
+			// sets one.
+			int col = Font.CR_GRAY;
 
-			// Orange: different mod stack. bMissingWads checks only the IWAD and map wad.
+			// Orange, or the skin's warnText: different mod stack. bMissingWads checks only the IWAD and map wad.
 			// See PDA_SaveStamp.
 			bool foreign = PDA_SaveStamp.Foreign(n);
 
@@ -840,9 +841,9 @@ class PDA_SavePanel ui
 			bool dead = n.bOldVersion || n.bMissingWads;
 			double rowA = dead ? alpha * 0.45 : alpha;
 
-			if(n.bOldVersion)       col = Font.CR_RED;
-			else if(n.bMissingWads) col = Font.CR_YELLOW;
-			else if(foreign)        col = Font.CR_ORANGE;
+			if(n.bOldVersion)       col = Bad(Font.CR_RED);
+			else if(n.bMissingWads) col = Bad(Font.CR_YELLOW);
+			else if(foreign)        col = Warn();
 			else if(on)             col = Font.CR_WHITE;
 
 			String title = n.SaveTitle;
@@ -948,7 +949,7 @@ class PDA_SavePanel ui
 		String flaw = SlotFault();
 
 		if(flaw.Length() > 0)
-			cy = Wrapped(f, flaw, cy, Font.CR_BRICK, ls, alpha);
+			cy = Wrapped(f, flaw, cy, Bad(Font.CR_BRICK), ls, alpha);
 
 		String slotNote = SlotNote();
 
@@ -964,8 +965,13 @@ class PDA_SavePanel ui
 
 		Font cf = FaceFor(f, bodyFace, comment);
 
-		Wrapped(cf, comment, cy, Font.CR_ORANGE, TextScale(cf, COMMENT_PX), alpha);
+		Wrapped(cf, comment, cy, Font.CR_WHITE, TextScale(cf, COMMENT_PX), alpha);
 	}
+
+	// A save's state in the skin's colors (PDA_Skin.warnText, badText, goodText), else the engine's.
+	private int Warn() const { return skin && skin.warnText >= 0 ? skin.warnText : Font.CR_ORANGE; }
+	private int Bad(int engine) const { return skin && skin.badText >= 0 ? skin.badText : engine; }
+	private int Good() const { return skin && skin.goodText >= 0 ? skin.goodText : Font.CR_GREEN; }
 
 	// Draws `s` wrapped to the preview column and returns the next paragraph's top.
 	private double Wrapped(Font f, String s, double y, int col, double scl, double alpha) const
@@ -990,7 +996,7 @@ class PDA_SavePanel ui
 			changes.Split(lines, "\n");
 
 			for(int i = 0; i < lines.Size(); i++)
-				cy = Wrapped(f, lines[i], cy, listed && toggleHot ? Font.CR_WHITE : Font.CR_ORANGE, ls, alpha);
+				cy = Wrapped(f, lines[i], cy, listed && toggleHot ? Font.CR_WHITE : Warn(), ls, alpha);
 		}
 		else if(summary.Length() > 0)
 			cy = Wrapped(f, summary, cy, listed && toggleHot ? Font.CR_WHITE : Font.CR_GRAY, ls, alpha);
@@ -1013,7 +1019,7 @@ class PDA_SavePanel ui
 		String note = PDA_SaveStamp.NoteFor(n);
 
 		if(note.Length() > 0)
-			cy = Wrapped(f, "FOR  " .. note.MakeUpper(), cy, Font.CR_GREEN, ls, alpha);
+			cy = Wrapped(f, "FOR  " .. note.MakeUpper(), cy, Good(), ls, alpha);
 
 		return cy;
 	}
@@ -1032,7 +1038,7 @@ class PDA_SavePanel ui
 		String msg = Standing();
 
 		if(msg.Length() > 0)
-			PDA_Text.Draw(f, msg, lx, ly + lh + NOTE_GAP * u, Font.CR_BRICK,
+			PDA_Text.Draw(f, msg, lx, ly + lh + NOTE_GAP * u, Bad(Font.CR_BRICK),
 						  TextScale(f, NOTE_PX), false, alpha);
 	}
 

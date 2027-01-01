@@ -194,6 +194,11 @@ class PDA_Skin ui
 	// The navigation's names but the open one, in headFace; -1 is the face's own colors, faded.
 	int restText;
 
+	// A save's state on SAVE and LOAD (PDA_SavePanel), from TEXTCOLO: warnText, a save made under other mods and
+	// the mods that changed; badText, a save the engine refuses and what is wrong with one; goodText, what a save
+	// was made for. -1 keeps the engine's orange, red and green.
+	int warnText, badText, goodText;
+
 	// What headFace is drawn in where it shows its own colors: headings, the open name, figures; -1 is the
 	// face's own. An engine face draws its own colors from the game's: OriginalBigFont untranslated takes
 	// BigFont's (v_font.cpp:893-900), so a game whose BigFont is a FON2 (D4D, Death Foretold) tints it.
@@ -482,6 +487,9 @@ class PDA_Skin ui
 		s.dimText     = -1;
 		s.goldText    = -1;
 		s.restText    = -1;
+		s.warnText    = -1;
+		s.badText     = -1;
+		s.goodText    = -1;
 		s.headText    = -1;
 		s.deviceName  = "";
 		// Every theme's legend unless it names its own: idle out of a level, live in one.

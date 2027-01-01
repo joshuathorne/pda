@@ -486,7 +486,8 @@ class PDA_SkinService ui
 		if(k == "ringScale")    { if(okD) s.ringScale = d;       return eD; }
 		if(k == "textScale")    { if(okD) s.textScale = clamp(d, TEXT_LEAST, TEXT_MOST); return eD; }
 		if(k == "typeOn")       { if(b >= 0) s.typeOn = (b == 1);     return eB; }
-		if(k == "whiteText" || k == "grayText" || k == "dimText" || k == "goldText" || k == "restText" || k == "headText")
+		if(k == "whiteText" || k == "grayText" || k == "dimText" || k == "goldText" || k == "restText" || k == "headText"
+		   || k == "warnText" || k == "badText" || k == "goodText")
 		{
 			int col = Font.FindFontColor(v);
 			if(col == Font.CR_UNTRANSLATED) return "no such color. Declare it in TEXTCOLO.";
@@ -496,6 +497,9 @@ class PDA_SkinService ui
 			else if(k == "dimText")  s.dimText = col;
 			else if(k == "restText") s.restText = col;
 			else if(k == "headText") s.headText = col;
+			else if(k == "warnText") s.warnText = col;
+			else if(k == "badText")  s.badText = col;
+			else if(k == "goodText") s.goodText = col;
 			else                     s.goldText = col;
 
 			return "";
