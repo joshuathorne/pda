@@ -135,6 +135,17 @@ class PDA_MoveChain ui
 		return i + 1 < kinds.Size() ? w + JoinWidth(kinds[i + 1], u) : w;
 	}
 
+	// The whole chain on one line.
+	double Width(Font f, PDA_Skin sk, double u)
+	{
+		double all;
+
+		for(int i = 0; i < kinds.Size(); i++)
+			if(!Joiner(i)) all += StepWidth(f, sk, i, u);
+
+		return all;
+	}
+
 	// The widest step, which a line must hold.
 	double Widest(Font f, PDA_Skin sk, double u)
 	{
