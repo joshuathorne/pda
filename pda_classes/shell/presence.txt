@@ -72,6 +72,9 @@ class PDA_Presence
 		if(HasClass('Shot_Gun2'))            return "bd21";
 		// Brutal Doom Black Edition by its player class (bezscripts/zPlayer.zsc:15), which only its 3.37 and 3.38 declare.
 		if(HasClass('BEDoomer'))             return "bdbe";
+		// LiTDoom, built on Brutal Doom v21 Gold, by its Survivalist class (LiTDOOM 0.5 Beta.pk3 FootSteps.txt:144), which
+		// no other archive declares; it shares v21's BrutalWeapon, Doomer2 and TacticalDoomer.
+		if(HasClass('MiseryDoomer'))         return "litdoom";
 
 		// Weapon mods over Doom, by their player classes: ROPlayer (Russian Overkill zscript/BasePlayer.zsc:35),
 		// Guncaster (zscript/Player/Guncaster.txt:97), Trailblazer (zscript/Blazer.txt:1), PK_PainkillerPlayer

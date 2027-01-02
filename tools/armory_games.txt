@@ -4749,3 +4749,379 @@ pand;RageRunePower;item;NAME;Rage Rune;
 pand;ResistanceRunePower;item;NAME;Resistance Rune;
 # source: pand PandZS/Items/Inventory/Runes/RuneStrength.txt:43 StrengthRunePower Tag "RunePower"; Strength Rune (:10)
 pand;StrengthRunePower;item;NAME;Strength Rune;
+
+# ================================================================ LiTDoom (LiTDOOM 0.5 Beta.pk3)
+# ARMORY and EQUIPMENT facts for LiTDoom 0.5 Beta (litdoom).
+# Format: tools/armory_games.txt (GAME;CLASS;KIND;KEY;VALUE;LABELS). Paths are entries of
+# Mods/LiTDoom/LiTDOOM 0.5 Beta.pk3 (text lumps unpacked at E:/tmp/litdoom/src, same paths and lines; the pk3 folder
+# Decorate/ sits at src/DECORATE.dir/). The root DECORATE lump #includes the actor files, many of them root lumps
+# without an extension (KnOife, Claymores, GARRSTUFF, NEWFLARES, POWERUPS, RECOMBINER); ACS sources sit in Source/
+# and at the root (COMMANDS.txt, DemonMorph.txt), each checked against the strings of its compiled ACS/*.o.
+#
+# LiTDoom is Brutal Doom v21 Gold with its own weapons and items. bd21.txt's wording is reused where LiTDoom's class
+# behaves the same; every citation below is LiTDoom's own line. The audit ran as Doomer2 "Doom Guy"
+# (run_lit_s1.log "pawn Doomer2"; FootSteps.txt:48-51).
+#
+# Cards come from the slot table (KEYCONF.txt:9-18), so weapons outside it get no card and no rows here: the dual
+# weapons (DualPistols, DualSMG, DualMP40, DualRifles, DUalPlasmaRifles) that Special Action swaps in, SlugShotgun
+# (the slug load, given with every Shot_Gun, WeaponSpawners.txt:270-271), UberRailGun (the railgun's Anti-Materiel
+# Mode, given with every RailGun, WeaponSpawners.txt:924-925), Revolver2 and DSweap2 (declared, never given).
+#
+# Special Action is the dual alias (KEYCONF.txt:66-68, puke 308), which gives StartDualWield (COMMANDS.txt:126-130).
+# Four player classes (KEYCONF.txt:1-5): Doom Guy (Doomer2) carries IsNOTTacticalClass (FootSteps.txt:85); Space
+# Marine, Survivalist and Scientist carry IsTacticalClass (FootSteps.txt:131, :157, :208).
+
+# ============================================================================================ ARMORY
+
+# ---- Cards the game never gives
+
+# source: Dragonslayer.txt:16 `+WEAPON.CHEATNOTWEAPON` and no ednum (:4); a search of every lump (DECORATE, ACS objects, the three map wads) names DSweap only in its own file and KEYCONF.txt:9 setslot. Its twin DSweap2 (Dragonslayer2.txt:3) is named only by the favorite-weapon script (Source/WEAPONSCRIPTS.acs:338, :1262), which gives nothing
+litdoom;DSweap;figure;CARD;-;
+
+# ---- Names
+
+# source: WeaponSpawners.txt:57-59 RifleSpawner's Tactical branch logs "You got the UAC Galits...di BR762 Battle Rifle!" (one accented letter elided) and gives LiTRifle to every IsTacticalClass class; LiTRifle's Tag "Assault Rifle" (LITRifle.txt:18) repeats Rifle's (Rifle.txt:20)
+litdoom;LiTRifle;figure;NAME;BR762 Battle Rifle;
+# source: REVOLVER.txt:19 `Inventory.Pickupmessage "You got the .50 Revolver!"` and no Tag (REVOLVER.txt:7-24); it fires .50 rounds (50Ammo, :13)
+litdoom;Revolver;figure;NAME;.50 Revolver;
+# source: Mp40.txt:438 `Inventory.PickupMessage "You got the Super Secret Weapon: Hitler's Buzzsaw"` and no Tag
+litdoom;HitlersBuzzsaw;figure;NAME;Hitler's Buzzsaw;
+# source: NukeLauncher.txt:15 `Inventory.PickupMessage "You got the Nuclear Rocket Launcher (Slot 7)"` and no Tag
+litdoom;NukeLauncher;figure;NAME;Nuclear Rocket Launcher;
+# source: FlameCannon.txt:11 `Inventory.PickupMessage "You got the Mancubus Flame Cannon (Slot 8)"` and no Tag
+litdoom;FlameCannon;figure;NAME;Mancubus Flame Cannon;
+# source: Grenades.txt:10 `Inventory.Pickupmessage "You got a Frag Grenade!  (Slot 0)"` and no Tag
+litdoom;HandGrenades;figure;NAME;Frag Grenade;
+# source: THROWABLEVIALS.txt:38 `Inventory.Pickupmessage "You got an Hellfire Vial!  (Slot 9)"` and no Tag
+litdoom;HELLFIREVIAL;figure;NAME;Hellfire Vial;
+# source: THROWABLEVIALS.txt:349 `Inventory.Pickupmessage "You got an Acid Mist Vial!  (Slot 9)"` and no Tag
+litdoom;ACIDMISTVIAL;figure;NAME;Acid Mist Vial;
+# source: NEWFLARES:12 `Inventory.Pickupmessage "You got a Flare"` and no Tag
+litdoom;NewFlare;figure;NAME;Flare;
+
+# ---- Pictures
+
+# source: NEWFLARES:133-135 `Spawn: GRND H -1` is the hand grenade's frame (Grenades.txt:119-121), which the card shows. NewFlare is only a start item (FootSteps.txt:76, :126, :171, :220); the flares the game places are Flare pickups, NFLP A or B (Mutators/Items/Flares.txt:17-25)
+litdoom;NewFlare;figure;ART;NFLPA0;
+# source: KnOife:20-21 `Spawn: BRKN A -1` is the broken knife's frame (BrokenKnife, KnOife:620-627). The knife the game places is KnifeSpawner, resting on KNFA B (WeaponSpawners.txt:1317-1320), which gives Knife (:1325)
+litdoom;Knife;figure;ART;KNFAB0;
+# source: Ammo.txt:829 `Inventory.Icon "NKAMA0"`; Nuke's Spawn frame is the bullet clip `CLIP A -1` (Ammo.txt:834-835), which the card shows as the ammo picture
+litdoom;NukeLauncher;figure;AMMOART;NKAMA0;
+
+# ---- MAGAZINE
+
+# source: KnOife:8 `Weapon.AmmoType2 "KnifeDurability"` is the blade's wear (GARRSTUFF:295-300, "parts to repair your knife", 20): each hit takes 1 or 2 (KnOife:527, :534) and a spent blade is swapped for a spare knife (:376-388). Nothing loads it
+litdoom;Knife;figure;MAGAZINE;-;ReadyIdle Broken
+# source: Machinegun.txt:7 `Weapon.AmmoType2 "AmmoRocket"` feeds the underbarrel grenade (AmmoUse2 1, :9, ShortGrenade with useammo at :235). Bullets come straight from Clip2 (AmmoUse1 1 :6, FBF_USEAMMO at :196, :214), so there is no magazine
+litdoom;Machinegun;figure;MAGAZINE;-;Fire AltFire
+
+# ---- FLAGS
+
+# source: Dragonslayer.txt:13 `damagetype Saw`, Fire swings ten DSAttack/DSAttack2 blades (:72-81); no +WEAPON.MELEEWEAPON (:10-16)
+litdoom;DSweap;figure;FLAGS;+MELEE;Fire Hold Attack2
+# source: Saw.txt:308-309 A_Saw with SSawPuff2 and the SawDamageHorizontal blades; no +WEAPON.MELEEWEAPON (:9-12)
+litdoom;Chain_saw;figure;FLAGS;+MELEE;Fire AltFire
+# source: Axe.txt:226-227 A_Saw with AxePuffs and the AxeAttack swing; no +WEAPON.MELEEWEAPON (:10-15)
+litdoom;BrutalAxe;figure;FLAGS;+MELEE;Fire Hold AltFire AltHold
+# source: Explosives.txt:414-423 the grenades' Explode spawns GrenadeExplosion, A_Explode(250,250) (:330); Fire fires ShortGrenade (GrenadeLaunch.txt:89), AltFire GrenadeMissile (:107)
+litdoom;GrenadeLauncher;figure;FLAGS;+EXPLOSIVE;Fire AltFire
+# source: Explosives.txt:822 NuclearRocket `A_Explode(90, 1500, 1, 1, 1400)`, fired at NukeLauncher.txt:173
+litdoom;NukeLauncher;figure;FLAGS;+EXPLOSIVE;Fire
+# source: HellishMissile.txt:230 revenantseekermissiles2 `A_Explode(20, 120, 1)`, fired at :167 and :176
+litdoom;HellishMissileLauncher;figure;FLAGS;+EXPLOSIVE;Fire OpenFire2
+# source: Grenades.txt:285-287 FragGrenadeExplosion A_Explode(250,100), (100,160), (50,220), spawned by HandGrenade (:241)
+litdoom;HandGrenades;figure;FLAGS;+EXPLOSIVE;Fire Hold AltFire AltHold
+# source: THROWABLEVIALS.txt:290 HellfireExplosion `A_Explode(150, 150, 0,150,0,0,0,BulletPuff, fire)`, spawned by the thrown vial (:229)
+litdoom;HELLFIREVIAL;figure;FLAGS;+EXPLOSIVE;Fire Hold
+# source: THROWABLEVIALS.txt:645 AcidMistExplosion `A_Explode(40, 300, XF_HURTSOURCE, ...)`, then 10-damage pulses (:700), spawned by the thrown vial (:566)
+litdoom;ACIDMISTVIAL;figure;FLAGS;+EXPLOSIVE;Fire Hold
+# source: Claymores:325 ClaymoreBoom `A_Explode(950, 100)`, spawned by a PlacedClaymore's Death (:291), which Fire plants (:54)
+litdoom;ClaymoreMine;figure;FLAGS;+EXPLOSIVE;Fire
+
+# ---- PER SHOT: the guns set AmmoUse 0 and take a round from the magazine by hand. Each round loaded costs 1 reserve unit.
+
+# source: Pistol.txt:186 `A_Takeinventory("BDPistolAmmo",1)` one round per shot, InsertBullets takes 1 Clip1 per round (:377)
+litdoom;BrutalPistol;figure;PER SHOT;1;Fire
+# source: SubMachinegun.txt:247 `A_Takeinventory("BDSMGAmmo",1)` one round per shot
+litdoom;BrutalSMG;figure;PER SHOT;1;Fire
+# source: REVOLVER.txt:225 `A_Takeinventory("RevolverAmmo",1)` one round per shot, 1 50Ammo per round loaded (:306-307)
+litdoom;Revolver;figure;PER SHOT;1;Fire
+# source: Mp40.txt:227 `A_Takeinventory("MP40Ammo",1)` one round per shot
+litdoom;MP40;figure;PER SHOT;1;Fire
+# source: Shotgun.txt:144 `A_Takeinventory("ShotgunAmmo",1)` one shell per shot, 1 AmmoShell per shell loaded (:433-434)
+litdoom;Shot_Gun;figure;PER SHOT;1;Fire
+# source: SSG.txt:249 `A_TakeInventory("SSGAmmo", 2)` both barrels per shot, 2 AmmoShell reload both (:356-357)
+litdoom;SSG;figure;PER SHOT;2;Fire
+# source: AssaultShotgun.txt:183 `A_Takeinventory("AssaultShotgunAmmo",1)` one shell per shot, 1 AmmoShell per shell loaded (:370-371)
+litdoom;AssaultShotgun;figure;PER SHOT;1;Fire
+# source: LITRifle.txt:278 `A_Takeinventory("RifleAmmo",1)` one round per shot (and :290, :302 in the other two fire frames)
+litdoom;LiTRifle;figure;PER SHOT;1;Fire
+# source: Rifle.txt:268 `A_Takeinventory("RifleAmmo",1)` one round per shot
+litdoom;Rifle;figure;PER SHOT;1;Fire
+# source: GrenadeLaunch.txt:79 `A_TakeInventory("GLAmmo", 1)` one grenade per shot, a reload takes 1 AmmoRocket (:130-131)
+litdoom;GrenadeLauncher;figure;PER SHOT;1;Fire
+# source: RocketLauncher.txt:268 `A_Takeinventory("RocketRounds",1)` in RecoilAnimation, which Fire falls into (:241-258), 1 AmmoRocket per rocket loaded (:377-378)
+litdoom;Rocket_Launcher;figure;PER SHOT;1;Fire RecoilAnimation
+# source: Railgun.txt:148 needs 10, :151 `A_Takeinventory("RailgunAmmo", 10)` per shot, 1 AmmoCell per round loaded (:292-293)
+litdoom;RailGun;figure;PER SHOT;10;Fire
+# source: Plasma.txt:190 `A_Takeinventory("PlasmaAmmo",1)` one round per shot
+litdoom;Plasma_Gun;figure;PER SHOT;1;Fire
+# source: BFG.txt:162 needs 50, :165 `A_TakeInventory("AmmoCell", 50)` per shot (AmmoUse 0, :7)
+litdoom;BIG_FUCKING_GUN;figure;PER SHOT;50;Fire
+# source: FlameCannon.txt:170 needs 10, Fireball takes 10 Gas (:184) for one BigFireBallWithGravity (AmmoUse 0, :6)
+litdoom;FlameCannon;figure;PER SHOT;10;Fire Fireball
+# source: Flamethrower.txt:168 needs 1, the first flame takes 5 Gas (:177), the eight flames of a cycle take 5 4 6 5 5 6 4 5 (:177-220) (AmmoUse 0, :6)
+litdoom;Flamethrower2;figure;PER SHOT;5;Fire Flamethrower
+# source: Saw.txt:310, :315, :320, :325 `A_TakeInventory("SawFuel", 1)` four times a swing, hit or miss (AmmoUse1 0, :3)
+litdoom;Chain_saw;figure;PER SHOT;4;Fire
+# source: NEWFLARES:92 `A_TakeInventory("flare", 1)` when the flare leaves your hand, which Fire falls into (:72-88) (AmmoUse1 0, :6)
+litdoom;NewFlare;figure;PER SHOT;1;Fire FireLit
+
+# ---- KEYS: Special Action
+
+# source: Melee.txt:215 StartDualWield goes to CheckGrab2, :85 under PowerStrength2 (berserk, POWERUPS:85) it jumps to GrabAttack, which fires BerserkGrabAttack (:120) and holds what it caught (:124-141); Fire throws a held foe or barrel (:326-333)
+litdoom;Melee_Attacks;note;KEYS;With berserk, Special Action grabs a foe or barrel. Fire throws it;CheckGrab2 GrabAttack
+# source: KnOife:206-212 DualWield gives readythrow and raises the knife to throw, Fire then goes to ThrowKnife (:110), which fires ThrownKnife (:246) for 1 knife (:248). The thrown knife leaves a KnifeSpawner where it lands (:596) unless it broke. Special Action again lowers it (:223, Backtomelee :226)
+litdoom;Knife;note;KEYS;Special Action readies a throw. Fire throws the knife, which you pick up where it lands;DualWield Throwready ThrowKnife
+# source: Axe.txt:22-36 DualWield throws ThrowedAxe (:33) for 3 durability (:31) and takes the axe (:35), ThrowedAxe drops a BrutalAxe where it lands (:1254) unless it broke (:1251-1252)
+litdoom;BrutalAxe;note;KEYS;Special Action throws the axe. Pick it up where it lands;DualWield StrongThrow
+# source: Shotgun.txt:601-606 DualWield needs a slug (AmmoSlug), :608-615 refuses while buckshot is loaded ("You must unload all buckshots shells first."), GetDual selects SlugShotgun (:636). Unload Gun is the unreloader alias (KEYCONF.txt:34-35)
+litdoom;Shot_Gun;note;KEYS;Special Action switches to slug rounds once the shells are unloaded;DualWield CheckUnload SlugAnimation GetDual
+# source: Railgun.txt:417-421 DualWield needs UberRailgun, which every railgun pickup gives (WeaponSpawners.txt:924-925), GetDual prints "Anti-materiel Mode" and selects it (:439-440). UberRailGun's Fire needs 50 rounds (UberRailgun.txt:150) and takes all 50 as it charges (6 eight times and 2, :157-189)
+litdoom;RailGun;note;KEYS;Special Action switches to Anti-Materiel Mode, one charged shot for all 50 rounds;DualWield GetDual
+# source: Pistol.txt:527-532 DualWield needs DualPistols, which a pistol pickup gives while you hold one (WeaponSpawners.txt:142, :152), GetDual selects DualPistols (:547)
+litdoom;BrutalPistol;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+# source: Mp40.txt:397-402 DualWield needs DualMP40 (WeaponSpawners.txt:187, :196), GetDual selects DualMP40 (:419)
+litdoom;MP40;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+# source: Rifle.txt:526-532 DualWield needs DualRifles (RifleSpawner, WeaponSpawners.txt:43, :54), GetDual selects it. Only Doom Guy gets this rifle: the spawner and the stealth-kill steal give tactical classes the BR762 instead (WeaponSpawners.txt:41, Zombiemen.txt:682-685)
+litdoom;Rifle;note;KEYS;Special Action dual wields after you pick up a second one;DualWield GetDual
+# source: SubMachinegun.txt:446-452 DualWield goes to NoDual for IsTacticalClass (:449, "The Doomguy Class is the only one who can dual wield most light firearms." :474), else needs DualSMG (WeaponSpawners.txt:497, :504), GetDual selects it (:469)
+litdoom;BrutalSMG;note;KEYS;As Doom Guy, Special Action dual wields after you pick up a second one;DualWield GetDual NoDual
+# source: Plasma.txt:493-499 DualWield goes to Nodual for IsTacticalClass (:496, :519-520), else needs DualPlasmaRifles, GetDual selects it (:516)
+litdoom;Plasma_Gun;note;KEYS;As Doom Guy, Special Action dual wields after you pick up a second one;DualWield GetDual Nodual
+
+# ---- KEYS: quick keys from any weapon (key aliases and ACS)
+
+# source: KEYCONF.txt:162-168 `alias knifethrow "pukename QUICKTHROW"` on H and `alias quickknife "pukename quickknife"` on J, Source/WEAPONSCRIPTS.acs:1555-1587 give throwtoken or slashtoken while you carry a knife (ACS/WEAPONSCRIPTS.o holds QUICKKNIFE, QUICKTHROW, slashtoken, throwtoken), DEFAULTWEAPON.txt:1199-1294 QuickSlash and QuickThrow swing or throw from any BrutalWeapon
+litdoom;Knife;note;KEYS;Quick Knife Slash and Throw Knife work from any weapon while you carry knives;
+# source: KEYCONF.txt:154-156 `alias quickflare "pukename QUICKFLARE"` on N, Source/WEAPONSCRIPTS.acs:88-93 gives flaretoken (ACS/WEAPONSCRIPTS.o holds QUICKFLARE, flaretoken), DEFAULTWEAPON.txt:683-713 TossFlare throws an ActiveFlare for 1 Flare from any BrutalWeapon
+litdoom;NewFlare;note;KEYS;Throw Flare tosses one from any weapon;
+# source: Source/WEAPONSCRIPTS.acs:95-131 SETFAVORITE (alias favoriteset on U, KEYCONF.txt:105-107) with a slot 9 throwable in hand sets grenadefavorite, hellfirefavorite, acidmistfavorite or minesfavorite (ACS/WEAPONSCRIPTS.o holds all four), DEFAULTWEAPON.txt:575-681 Quick Explosive Throw (grenadetoss on G, KEYCONF.txt:158-160, puke 315 TossGrenade, COMMANDS.txt:74-79) throws the favorite. Doom Guy starts with grenadefavorite (FootSteps.txt:89)
+litdoom;HandGrenades;note;KEYS;With it in hand, Set Favorite Weapon makes Quick Explosive Throw use it from any weapon;
+# source: Source/WEAPONSCRIPTS.acs:108-112 hellfirefavorite, DEFAULTWEAPON.txt:616-637 Hellfireyeet throws a HellfireVialyeet for 1 HellfireAmmo
+litdoom;HELLFIREVIAL;note;KEYS;With it in hand, Set Favorite Weapon makes Quick Explosive Throw use it from any weapon;
+# source: Source/WEAPONSCRIPTS.acs:114-118 acidmistfavorite, DEFAULTWEAPON.txt:639-661 Acidyeet throws an AcidMistyeet for 1 acidmistAmmo. The Scientist starts with acidmistfavorite (FootSteps.txt:212)
+litdoom;ACIDMISTVIAL;note;KEYS;With it in hand, Set Favorite Weapon makes Quick Explosive Throw use it from any weapon;
+# source: Source/WEAPONSCRIPTS.acs:120-124 minesfavorite, DEFAULTWEAPON.txt:663-681 Mineplace plants a PlacedClaymore for 1 ClaymoreAmmo
+litdoom;ClaymoreMine;note;KEYS;With it in hand, Set Favorite Weapon makes Quick Explosive Throw use it from any weapon;
+
+# ---- FIRE
+
+# source: KnOife:114-115 each slash fires knifehitscan, which takes KnifeDurability 2 off a wall (:527) and 1 off flesh (:534); at 0 ReadyIdle logs "A knife has broken" (:73-76) and Broken swaps in a spare knife with 20 durability (:376-388), or takes the knife when none is left (:377-382)
+litdoom;Knife;note;FIRE;Each hit wears the blade. A spare knife replaces a broken one;Fire ReadyIdle Broken
+# source: Axe.txt:226-227 each swing fires AxeAttack, which takes 1 AxeDurability per hit (:1008, :1124); EndSwing prints "The axe has broken!" and takes the axe at 0 (:244-247)
+litdoom;BrutalAxe;note;FIRE;Each hit wears the axe. It breaks at zero;Fire EndSwing
+# source: RocketLauncher.txt:247 Fire while aiming (Zoomed) goes to ZoomedFire, which needs 3 rounds (:303), fires an UberRocket (:312, Damage 1500, Explosives.txt:80) and takes 2 (:313) plus 1 in ZoomedRecoil (:325)
+litdoom;Rocket_Launcher;note;FIRE;While aiming, one shot spends 3 rockets on a rocket that hits for 1500;Fire ZoomedFire ZoomedRecoil
+# source: Grenades.txt:87-89 Hold loops on A_Refire while the button is down, the throw comes on release (:92). Deselect with the pin out (FiredGrenade) goes to DropGrenade (:66), which fires HandGrenadeDroped at your feet (:70-73)
+litdoom;HandGrenades;note;FIRE;Hold to keep the pin out. Switching weapons then drops it live;Fire Hold Deselect DropGrenade
+# source: THROWABLEVIALS.txt:109 the vial's HellfireExplosion throws 17 flames around (:264-280), leaves 4 Durableflame fires (:281-287) and blasts for 150 (:290)
+litdoom;HELLFIREVIAL;note;FIRE;Bursts into a blast of fire that leaves flames burning;Fire Hold
+# source: THROWABLEVIALS.txt:448 the vial's AcidMistExplosion blasts for 40 (:645), then pulses 10 acid damage with XF_HURTSOURCE until acidtimer reaches 50 (:656-703)
+litdoom;ACIDMISTVIAL;note;FIRE;Leaves a lingering acid cloud that also hurts you;Fire Hold
+# source: Claymores:54 Fire plants a PlacedClaymore, which arms after 30 tics (:276-278), looks 48 units around (:281) and blows on the first foe it sees (:284-291)
+litdoom;ClaymoreMine;note;FIRE;Plants a mine that arms after a second and blows when a foe comes near;Fire
+
+# ---- ALT
+
+# source: Melee.txt:352-358 AltFire with a grabbed foe goes to its Shield state, ShieldZombieman gives and selects ZMANShield, the body held as a shield (:898-907)
+litdoom;Melee_Attacks;note;ALT;Holding a grabbed foe, Alt Fire raises it as a shield;AltFire ShieldZombieman ShieldImp
+# source: KnOife:163-188 AltFire raises the knife, AltHold charges KnifeCharge up to 50 (:167-168), AltAttack stabs and leaves a bleeding wound by charge: KnifeDOT1 under 25 (PoisonDamage 5, :469), KnifeDOT2 from 25 (10, :493), KnifeDOT3 at 50 (20, :498)
+litdoom;Knife;note;ALT;Hold to charge a stab that leaves a bleeding wound. Longer charges bleed more;AltFire AltHold AltAttack
+# source: Axe.txt:761-788 AltFire winds up (ASEG ABCDE 3, :767, a 10-tic hold :775) then fires AltAxeAttack at 0, 20 and -20 degrees (:785-788), each taking 3 AxeDurability per hit (:1170, :1184)
+litdoom;BrutalAxe;note;ALT;Hold to wind up a wide heavy swing that wears the axe faster;AltFire AltHold AltEndSwing
+# source: Saw.txt:347-350 AltFire saws with SSawPuff2 and four SawDamageVertical blades for 2 SawFuel
+litdoom;Chain_saw;note;ALT;A vertical cut for 2 fuel;AltFire
+# source: Pistol.txt:436-447 AltFire gives or takes PistolBurstFire ("Burst fire" / "Single shot"), Fire jumps to Fire2 on it (:178), which fires 3 rounds (:221, :233, :252)
+litdoom;BrutalPistol;note;ALT;Switches between single shots and 3-round bursts;AltFire StopAlt Fire2
+# source: REVOLVER.txt:231-260 AltFire fires with a spread of 3 (:236) against Fire's 0.5 (:208), in about 18 tics against Fire's 24 (:226-228), and repeats while held (:252)
+litdoom;Revolver;note;ALT;Fans the hammer for faster shots with a much wider spread;AltFire
+# source: SSG.txt:372-381 AltFire takes 1 SSGAmmo (:380) for one barrel, the next goes to AltFire2 (:377), which takes 1 for the other (:407)
+litdoom;SSG;note;ALT;Fires one barrel at a time, 1 shell each;AltFire AltFire2
+# source: Minigun.txt:352-375 AltFire gives Spin and spins the barrels up, AltFire again stops them (StopAlt), and Fire skips its spin-up while Spin is held (:209, spin-up :210-214)
+litdoom;MiniGun;note;ALT;Toggles the barrels spinning so Fire starts at once;AltFire StopAlt
+# source: Machinegun.txt:226-244 AltFire fires a ShortGrenade with useammo (:235) at AmmoUse2 1 AmmoRocket (:9) and gives FiredMGGrenade (:241), then the next AltFire or Reload reloads it first (:230, :248, ReloadGrenade :250-267)
+litdoom;Machinegun;note;ALT;Fires an underbarrel grenade for 1 rocket. It reloads before the next one;AltFire Reload ReloadGrenade
+# source: GrenadeLaunch.txt:107 AltFire fires GrenadeMissile, which bounces (Explosives.txt:363-371) and blows when STGrenadeTimer reaches 6, one step each 12 tics (:381-398)
+litdoom;GrenadeLauncher;note;ALT;Lobs a bouncing grenade that blows after about 2 seconds;AltFire
+# source: RocketLauncher.txt:444-459 AltFire zooms 3x (:448) and gives PowerLightAmp (:449) until NoAim (:469-474)
+litdoom;Rocket_Launcher;note;ALT;Aims through a 3x scope with night vision;AltFire HoldAim
+# source: Plasma.txt:207 needs 10, the charge takes 2 then 1 eight times (:213-245), the release fires 10 PlasmaBall75 (:283-292)
+litdoom;Plasma_Gun;note;ALT;Hold to charge, release a spread of 10 plasma balls for 10 cells;AltFire AltHold
+# source: FlameCannon.txt:177 AltFire needs 20, Flamethrower fires four flames at 5 Gas each (:195-218)
+litdoom;FlameCannon;note;ALT;A burst of 4 flames for 20 gasoline;AltFire Flamethrower
+# source: Grenades.txt:98-117 AltFire takes 1 GrenadeAmmo (:102) and fires HandGrenadeAlt (:113), Speed 8 (:268-270) against HandGrenade's 30 (:199)
+litdoom;HandGrenades;note;ALT;A short underhand lob;AltFire AltHold
+# source: Claymores:62-81 Altfire swings the sapper pincers: a PlacedClaymore, SentryGun or recombiner within 90 units in sight goes to removemine, which fires Disarm (:80); else "You are not close enough to anything you can disarm or disassemble." (:70)
+litdoom;ClaymoreMine;note;ALT;The sapper pincers disarm a nearby mine or sentry gun, or take apart a recombiner;Altfire removemine
+# source: NEWFLARES:101-121 AltFire lights a flare for 1 Flare (:112) and holds it lit for light (LitFlare), Fire then throws it (FireLit, :73, :88-94) and AltFire again rolls it at your feet (Flareroll, :103, :123-131)
+litdoom;NewFlare;note;ALT;Lights a flare to carry. Fire throws it and Alt Fire drops it;AltFire LitFlare FireLit Flareroll
+
+# ---- RELOAD
+
+# source: Melee.txt:28 Reload under PowerStrength2 goes to SelectFatalityModes (:35-38), FatalityOn prints "RIP AND TEAR! Mode Selected: Jabs performs fatalities." (:40), FatalityOff "SMASH Mode Selected: Jabs crushes enemies." (:48). Artifact.txt:229 the berserk pack prints "Press Reload (R) to alternate execution modes"
+litdoom;Melee_Attacks;note;RELOAD;With berserk, Reload switches punches between fatalities and smashes;Reload SelectFatalityModes FatalityOn FatalityOff
+
+# ---- IN HAND: Reload states that reload nothing, and one that needs its real branch
+
+# source: Melee.txt:27-33 Reload cracks the knuckles (`PUNS E 7 A_PlaySound("Knuckled")` :30) and moves no ammo
+litdoom;Melee_Attacks;page;IN HAND;RELOAD=-;Reload
+# source: BFG.txt:19-21 `Ready3: Ready: Reload:` share the idle loop
+litdoom;BIG_FUCKING_GUN;page;IN HAND;RELOAD=-;Reload
+# source: Unmaker.txt:21-23 `Ready: Ready3: Reload:` share the idle loop
+litdoom;Unmaker;page;IN HAND;RELOAD=-;Reload
+# source: NukeLauncher.txt:21-23 `Ready: Ready3: Reload:` share the idle loop
+litdoom;NukeLauncher;page;IN HAND;RELOAD=-;Reload
+# source: FlameCannon.txt:15-17 `Ready: Ready3: Reload:` share the idle loop
+litdoom;FlameCannon;page;IN HAND;RELOAD=-;Reload
+# source: Flamethrower.txt:18-20 `Ready: Ready3: Reload:` share the idle loop
+litdoom;Flamethrower2;page;IN HAND;RELOAD=-;Reload
+# source: HellishMissile.txt:20-22 `Ready: Ready3: Reload:` share the idle loop
+litdoom;HellishMissileLauncher;page;IN HAND;RELOAD=-;Reload
+# source: Machinegun.txt:245-249 Reload goes straight back to Ready unless a grenade was fired (the IN HAND step shows one still frame); ReloadGrenade (:250-267) is the reload it plays in the game
+litdoom;Machinegun;page;IN HAND;RELOAD=ReloadGrenade;Reload ReloadGrenade
+
+# ========================================================================================= EQUIPMENT
+# ---- Names: rows whose Tag is an internal word
+
+# source: Mutators/Items/MedicalBackpacks.txt:110 `Inventory.PickupMessage "You got a portable medical kit."` Tag "Healthpack2" (:112)
+litdoom;HealthPack2;item;NAME;Portable Medical Kit;
+# source: LOGS:7 `Inventory.PickupMessage "You picked up a scientist's PDA."` Tag "MonsterPDA" (:10)
+litdoom;ImpLog;item;NAME;Scientist's PDA;
+# source: POWERUPS:151 `Inventory.PickupMessage "You got a MILD Health Stim injector!"` Tag "Stimhealth" (:153)
+litdoom;HealStim;item;NAME;Mild Health Stim;
+# source: POWERUPS:188 `Inventory.PickupMessage "You got a POTENT Health Stim injector!"` Tag "Stimhealth2" (:190)
+litdoom;HealStim2;item;NAME;Potent Health Stim;
+# source: POWERUPS:225 `Inventory.PickupMessage "You got an ADAMANTINE SKIN Stim injector!"` Tag "Stimiron" (:227)
+litdoom;IRONSTIM;item;NAME;Adamantine Skin Stim;
+# source: POWERUPS:261 `Inventory.PickupMessage "You got an ROCK SKIN Stim injector!"` Tag "StimROCK" (:263)
+litdoom;ROCKSTIM;item;NAME;Rock Skin Stim;
+# source: POWERUPS:296 `Inventory.PickupMessage "You got an Erythropoietin Stim injector!"` Tag "Stimstamina" (:298)
+litdoom;StaminaStim;item;NAME;Erythropoietin Stim;
+# source: POWERUPS:330 `Inventory.PickupMessage "You got a Berserker Stimulant injector!"` Tag "Stimberserk" (:332)
+litdoom;BerserkStim;item;NAME;Berserker Stimulant;
+# source: POWERUPS:364 `Inventory.PickupMessage "You got a Rampage Stimulant injector!"` Tag "Stimberserk" (:366), the same Tag as the Berserker Stimulant
+litdoom;RampageStim;item;NAME;Rampage Stimulant;
+# source: POWERUPS:398 `Inventory.PickupMessage "You got a Chaos Stimulant injector!"` Tag "Stimchaos" (:400)
+litdoom;ChaosStim;item;NAME;Chaos Stimulant;
+# source: POWERUPS:438 `Inventory.PickupMessage "You got an Alpha Demon Pheromones injector!"` Tag "StimFear" (:440)
+litdoom;Pheromones;item;NAME;Alpha Demon Pheromones;
+# source: POWERUPS:471 `Inventory.PickupMessage "You got a Predator Stimulant injector!"` Tag "StimSEE" (:473)
+litdoom;PredatorStim;item;NAME;Predator Stimulant;
+# source: POWERUPS:504 `Inventory.PickupMessage "You got an Anti-Hazard Stimulant injector!"` Tag "StimCURE" (:506)
+litdoom;HazardStim;item;NAME;Anti-Hazard Stimulant;
+# source: POWERUPS:537 `Inventory.PickupMessage "You got a Clairvoyance Stimulant injector!"` Tag "Stimclairvoyance" (:539)
+litdoom;ClairVoyance;item;NAME;Clairvoyance Stimulant;
+
+# ---- Names: untagged rows and misleading inherited Tags
+
+# source: Artifact.txt:99 `Inventory.PickupMessage "You got the Overpowered Sphere! KILL, KILL, KILL!"` Tag "Overpowered" (:101). Placed in Invulnerability spots (BD_Mut_OverpoweredSpawner, Mutators/Spawner.txt:256, :275)
+litdoom;Allsphere;item;NAME;Overpowered Sphere;
+# source: Artifact.txt:242 `Inventory.PickupMessage "$GOTINVIS"`, language.enu:35 `GOTINVIS = "Partial Invisibility";` no Tag. Monsters drop it (Actors/MonsterExpansion/Monsters/Wraith.txt:29, Incarnate.txt:39) and CapturedMarine leaves it (CapturedMarine.txt:44, :96)
+litdoom;SuperBlurSphere;item;NAME;Partial Invisibility;
+# source: Artifact.txt:270 `Inventory.PickupMessage "You got the Demon Strength Rune. RIP AND TEAR!"` DemonStrengthRune inherits BerserkPack's Tag "Berserk Pack" (:263, :205)
+litdoom;DemonStrengthRune;item;NAME;Demon Strength Rune;
+# source: Artifact.txt:291 SummonRune : BerserkPack inherits the Tag "Berserk Pack" (:205); its pickup message (:299) names it the Demon Strength Rune; the sacrificial altar spawns it (CRATES&ALTARS:460)
+litdoom;SummonRune;item;NAME;Demon Strength Rune;
+# source: Health2.txt:10 `Inventory.PickupMessage "You shattered a Soul Crystal."` Soulcrystal replaces HealthBonus (:2) under the Tag "Health Bonus" (:9)
+litdoom;Soulcrystal;item;NAME;Soul Crystal;
+# source: Ammo.txt:8 `Inventory.PickupMessage "$GOTBACKPACK"` no Tag, language.enu:48 `GOTBACKPACK = "Picked up a backpack full of ammo!";` given by the placed backpack BackPackNew (GARRSTUFF:509, :520) and the supply pack (Mutators/Items/SupplyPack.txt:21)
+litdoom;AmmoSuply;item;NAME;Backpack;
+# source: Mutators/Items/SupplyPack.txt:6 `Inventory.PickupMessage "You found an Emergency Supply Pack"` no Tag
+litdoom;SupplyPack;item;NAME;Emergency Supply Pack;
+# source: Mutators/Items/RegenSphere.txt:28 `Inventory.PickupMessage "Regeneration!"` Tag "Regen" (:30)
+litdoom;RegenSphere;item;NAME;Regeneration;
+# source: Mutators/Items/Goggles.txt:13 `Inventory.PickupMessage "Night Vision Goggles!"` no Tag. Infrared2 replaces the light amp visor's spot (NightVisionSpawner, Artifact.txt:431-435)
+litdoom;Infrared2;item;NAME;Night Vision Goggles;
+# source: Mutators/Items/Radiationsuit.txt:12 `Inventory.PickupMessage "UAC Hazardous Enviroment Suit!"` no Tag (spelling corrected). HevSuit replaces Radsuit (:1)
+litdoom;HevSuit;item;NAME;UAC Hazardous Environment Suit;
+# source: DemonMorph.txt:19 BaronMorph gives DRBPatch, the baron morph (DemonRunesPatch.txt:1-3). Its only starter is the Demon Sphere, DemonRuneMix (Artifact.txt:392 `Inventory.PickupMessage "You got the Demon Sphere"`), which picks the baron or the revenant morph at random (:413-418). ACS/DemonMorph.o holds BaronMorph and DRBPatch
+litdoom;DRBPatch;item;NAME;Demon Sphere;
+# source: DemonMorph.txt:65 RevenantMorph gives DRRPatch, the revenant morph (DemonRunesPatch.txt:116-118), the other half of the Demon Sphere (Artifact.txt:416-418)
+litdoom;DRRPatch;item;NAME;Demon Sphere;
+
+# ---- Categories: carried inventory-bar items listed as powerups
+
+# source: Mutators/Items/Goggles.txt:1-13 `Infrared2 : Inventory` with +INVENTORY.INVBAR (:8) and MaxAmount 2 (:11), worn and taken off from the inventory bar (ToggleGoggles, KEYCONF.txt:140, :147)
+litdoom;Infrared2;item;CAT;EQUIPMENT;
+# source: Mutators/Items/Radiationsuit.txt:1-12 `HevSuit : Inventory` with +INVENTORY.INVBAR (:8) and MaxAmount 1 (:10), worn from the inventory bar (ToggleRadsuit, KEYCONF.txt:141, :148). The Scientist starts with it (FootSteps.txt:219)
+litdoom;HevSuit;item;CAT;EQUIPMENT;
+
+# ---- Pictures
+
+# source: Ammo.txt:829 `Inventory.Icon "NKAMA0"`; Nuke's Spawn frame is the bullet clip `CLIP A -1` (:834-835), which the row shows
+litdoom;Nuke;item;ART;NKAMA0;
+
+# ---- Untagged inventory-bar items the game places
+
+# source: Mutators/Items/Beacon.txt:9 `Inventory.PickupMessage "This Distress Beacon allows you to call in allies to help you in combat"` (+INVENTORY.INVBAR :5). Placed by the friendly spawner in partial invisibility spots (Mutators/Spawner.txt:324, :344) and loot (LootSpawners.txt:265)
+litdoom;Beacon;item;NAME;Distress Beacon;
+# source: Mutators/Items/SentryGun.txt:149 `Inventory.PickupMessage "You picked up a sentry gun!"` (+INVENTORY.INVBAR :144), its Use sets up a SentryGun (:167). Placed in partial invisibility and light amp spots (Mutators/Spawner.txt:340, Artifact.txt:436) and crates (CRATES&ALTARS:211)
+litdoom;SentryBox;item;NAME;Sentry Gun;
+# source: Mutators/Companions/COMPANIONAllySpawner.txt:10 `Inventory.PickupMessage "You got a Sentry-Bot Deployment Device!"` (+INVBAR :12), crafted at the recombiner (RECOMBINER:725)
+litdoom;SentryBotTeleportBeacon;item;NAME;Sentry-Bot Deployment Device;
+# source: Mutators/Items/TechArmor.txt:4 `Inventory.PickupMessage "Picked up the UAC Level-IV Energy Tech Armor"` (+Inventory.InvBar :9), its Use needs 200 energy cells (:33-34). Placed in armor spots (Mutators/Spawner.txt:65) and crafted (RECOMBINER:1061)
+litdoom;TechArmor;item;NAME;UAC Level-IV Energy Tech Armor;
+# source: GARRSTUFF:452 `Inventory.PickupMessage "You picked up a deployable heavy machine gun!"` (+INVENTORY.INVBAR :448), its Use sets up a Heavymachinegun (:461). Placed in chaingun spots (WeaponSpawners.txt:589)
+litdoom;PortableHMG;item;NAME;Deployable Heavy Machine Gun;
+# source: GARRSTUFF:605 `Inventory.PickupMessage "You found a common lithium battery."` (+INVBAR :602). Placed by the ammo spawners (AMMOGARR:667, :809, :1293); the Scientist starts with 3 (FootSteps.txt:224)
+litdoom;Batterypickup;item;NAME;Lithium Battery;
+# source: GARRSTUFF:650 `Inventory.PickupMessage "You picked up a portable movement tracker"` (+INVENTORY.INVBAR :646). Loot (LootSpawners.txt:296) and crafted (RECOMBINER:891)
+litdoom;Radar;item;NAME;Portable Movement Tracker;
+# source: GARRSTUFF:684 `Inventory.PickupMessage "You picked up a life support armor module"` (+INVENTORY.INVBAR :680). Loot (LootSpawners.txt:309) and crafted (RECOMBINER:1137)
+litdoom;LifeModule;item;NAME;Life Support Armor Module;
+# source: RECOMBINER:9 `Inventory.PickupMessage "You picked up a portable recombiner!"` (+INVENTORY.INVBAR :4), its Use sets the recombiner down (:17). Placed by the ammo and backpack spawners (AMMOGARR:651, Mutators/Spawner.txt:41), loot (LootSpawners.txt:290); the Scientist starts with one (FootSteps.txt:223)
+litdoom;Recombinerpickup;item;NAME;Portable Recombiner;
+# source: GARRSTUFF:177 `Inventory.PickupMessage "You found a fuel tank!"` (+Inventory.InvBar :189). Placed by the ammo spawners (AMMOGARR:147, :701)
+litdoom;FuelSpawner;item;NAME;Fuel Tank;
+# source: CRATES&ALTARS:15 `Inventory.PickupMessage "This key looks like could open old fashioned padlocks. Time to look around."` (+Inventory.Invbar :17); it opens a ClosedCrate (:36, :77). Placed in backpack spots (Mutators/Spawner.txt:87) and dropped by zombies (Comando.txt:44, Actors/MonsterExpansion/Monsters/Major.txt:15)
+litdoom;Cratekey;item;NAME;Padlock Key;
+# source: CRATES&ALTARS:276 `Inventory.PickupMessage "You picked up a Ritual Dagger"` (+Inventory.Invbar :278). Archviles and barons drop it (ArchVile.txt:30, Baron.txt:45)
+litdoom;Dagger;item;NAME;Ritual Dagger;
+
+# ---- Rows the game never places, or the player never holds as an item of their own
+
+# source: Artifact.txt:152 NightVision's pickup is its only giver, and NightVision is never placed: InfraRed's spot is NightVisionSpawner (Artifact.txt:431), which drops Infrared2 or a SentryBox (:433-436), and Infrared2 replaces NightVision itself (Mutators/Items/Goggles.txt:1)
+litdoom;NightVisionGiver;item;ROW;-;
+# source: Artifact.txt:336 RadSuits' pickup is its only giver, and RadSuits never spawns: HevSuit replaces Radsuit (Mutators/Items/Radiationsuit.txt:1), declared after RadSuits' own `Replaces Radsuit` (Artifact.txt:320; DECORATE:271 #includes Mutators/Items/Radiationsuit.txt after ARTIFACT.txt at DECORATE:47)
+litdoom;RadSuit2;item;ROW;-;
+# source: RocketLauncher.txt:501-518 TimeFreezer2 is declared and named nowhere else (no spawner, drop, give or ACS string in any lump)
+litdoom;TimeFreezer2;item;ROW;-;
+# source: CapturedMarine.txt:780 `ACTOR BlurSphere2: BlurSphere //Replaces BlurSphere` with the replacement commented out, and its Spawn turns into a CapturedMarine at once (:785-788); nothing names it
+litdoom;BlurSphere2;item;ROW;-;
+# source: Mutators/Items/SupplyPack.txt:34-55 PackMedikit is named nowhere else: the supply pack gives HealthPack2 (:22), and its Spawn is a 0-tic loop (:51-53)
+litdoom;PackMedikit;item;ROW;-;
+# source: Artifact.txt:114 the Overpowered Sphere's pickup is DoomsphereST's only giver (an auto-activating PowerupGiver, Mutators/Items/DoomSphere.txt:6-16); its effect runs under the Overpowered Sphere's row
+litdoom;DoomsphereST;item;ROW;-;
+# source: Artifact.txt:113 the Overpowered Sphere's pickup is TurbosphereST's only giver (auto-activating, Mutators/Items/TurboSphere.txt:6-16)
+litdoom;TurbosphereST;item;ROW;-;
+# source: Artifact.txt:115 and Source/ACSPOWERUPS.acs:120 (ACS/ACSPOWERUPS.o holds RageSphere) give RageSphere straight to the player with the Overpowered Sphere and the Berserker Stimulant (BERSERKSTIM, Source/ACSPOWERUPS.acs:116-120; auto-activating, Mutators/Items/RageSphere.txt:1-11); its only drops are in Daedabus.dec, Overlord.dec and ANNIHILATOR.dec, which DECORATE never #includes
+litdoom;RageSphere;item;ROW;-;
+# source: DoubleSphere (Mutators/Items/DoubleSphere.txt:6) is dropped only by Actors/MonsterExpansion/Monsters/ANNIHILATOR.dec:46, Daedabus.dec:34 and Overlord.dec:27, which DECORATE never #includes; no other lump names it
+litdoom;DoubleSphere;item;ROW;-;
+# source: Mutators/Items/RegenSphere.txt:42 `A_GiveInventory("RegenGiver", 1)` the effect the Regeneration sphere hands over (auto-activating PowerupGiver, :1-12)
+litdoom;RegenGiver;item;ROW;-;
+# source: Mutators/Items/MedicalBackpacks.txt:93 and Source/BLEEDINGACS.acs:230 (ACS/BLEEDINGACS.o holds bandagespower) give it when bandages are used: the healing effect (auto-activating PowerupGiver, POWERUPS:29-37)
+litdoom;Bandagespower;item;ROW;-;
+# source: Mutators/Items/MedicalBackpacks.txt:132 and Source/BLEEDINGACS.acs:243 give it when a portable medical kit is used: the healing effect (auto-activating PowerupGiver, POWERUPS:46-55)
+litdoom;HealthPackpower;item;ROW;-;
+# source: Artifact.txt:223 `A_GiveInventory("BerserkResist")` the toughness the berserk pack hands over (auto-activating PowerupGiver, POWERUPS:71-76)
+litdoom;BerserkResist;item;ROW;-;
+# source: Source/ACSPOWERUPS.acs:26-30 the ACIDIMMUNE ENTER script gives it while the acid protection holds (ACS/ACSPOWERUPS.o holds ACIDIMMUNE and Acidimmunity; auto-activating PowerupGiver, POWERUPS:694-699)
+litdoom;Acidimmunity;item;ROW;-;
+# source: Source/ACSPOWERUPS.acs:184-186 GIVEROCKSKIN, the Rock Skin Stim's effect (ACS/ACSPOWERUPS.o holds ROCKSKINPOWER; auto-activating PowerupGiver, POWERUPS:707-713)
+litdoom;ROCKSKINPower;item;ROW;-;
+# source: Source/ACSPOWERUPS.acs:179-181 GIVEIRONSKIN, the Adamantine Skin Stim's effect (ACS/ACSPOWERUPS.o holds IRONSKINPOWER; auto-activating PowerupGiver, POWERUPS:721-727)
+litdoom;IRONSKINPower;item;ROW;-;
+# source: GARRSTUFF:127-138 Rupture is a wound: monsters give it to the player they hit (Baron.txt:1375, Cacodemo.txt:1044 A_GiveInventory("rupture",1,AAPTR_TRACER)) and it runs the RUPTURE bleeding script (:138, Source/BLEEDINGACS.acs:104)
+litdoom;Rupture;item;ROW;-;
